@@ -32,7 +32,7 @@ import {
   releaseAiJob,
   useBulkImportMenu,
 } from '@/services/api/requests/ai';
-import { useMenuItemSearch } from '@/services/api/requests/menu-items';
+import { useAllMenuItemNames } from '@/services/api/requests/menu-items';
 
 const JOB_KEY = 'rms.menu-import.job';
 
@@ -68,7 +68,7 @@ export default function MenuImport(): ReactElement | null {
   const [reviewEarly, setReviewEarly] = useState(false);
   const { job, items, refetch } = useAiJob(jobId);
   const importMenu = useBulkImportMenu();
-  const live = useMenuItemSearch({ page: 1, pageSize: 100, activeOnly: false }, Boolean(jobId));
+  const live = useAllMenuItemNames(Boolean(jobId));
 
   useEffect(() => setJobId(rememberedJob()), []);
 
@@ -80,7 +80,7 @@ export default function MenuImport(): ReactElement | null {
   }, [items, jobId, loadedJobId]);
 
   // Flag dishes the live menu already has (by name, any category).
-  const liveNames = new Set((live.data?.data ?? []).map((item) => item.name.trim().toLowerCase()));
+  const liveNames = new Set((live.data ?? []).map((name) => name.trim().toLowerCase()));
   useEffect(() => {
     if (!liveNames.size) return;
     setRows((current) => {

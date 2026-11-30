@@ -69,6 +69,28 @@ export function useMenuItemSearch(
   });
 }
 
+/**
+ * Every menu item's name (all pages of the search, active or not): for checking scanned dishes
+ * against the whole live menu, however long it is.
+ */
+export function useAllMenuItemNames(enabled: boolean): UseQueryResult<string[]> {
+  return useQuery({
+    queryKey: [MenuItemQueryKey.Items, 'all-names'],
+    queryFn: async (): Promise<string[]> => {
+      const names: string[] = [];
+      for (let page = 1; ; page += 1) {
+        const response = await api.get('/menu-items/search', {
+          params: { page, pageSize: 100, activeOnly: false },
+        });
+        const result = menuItemSearchResponseSchema.parse(response.data);
+        names.push(...result.data.map((item) => item.name));
+        if (!result.data.length || names.length >= result.meta.total) return names;
+      }
+    },
+    enabled,
+  });
+}
+
 /** The seeded ingredient feeds the recipe picker. */
 export function useStockItems(enabled: boolean): UseQueryResult<StockItem[]> {
   return useQuery({
