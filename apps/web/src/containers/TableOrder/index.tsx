@@ -373,6 +373,11 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
                           {(!canEdit || item.sentQuantity > 0) && item.specialInstructions && (
                             <p className="break-words">{item.specialInstructions}</p>
                           )}
+                          {item.stockUsageIssues?.map((issue) => (
+                            <p key={issue} className="break-words text-destructive">
+                              Stock usage skipped. {issue}
+                            </p>
+                          ))}
                           {item.sentQuantity > 0 && (
                             <Badge variant="secondary">
                               {item.sentQuantity === item.quantity
@@ -380,18 +385,13 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
                                 : `${item.sentQuantity} of ${item.quantity} sent to kitchen`}
                             </Badge>
                           )}
-                          {canEdit && (
+                          {canEdit && item.sentQuantity === 0 && (
                             <Button
                               type="button"
                               variant="outline"
                               size="sm"
-                              disabled={isMutating || item.sentQuantity > 0}
+                              disabled={isMutating}
                               aria-label={`Remove ${item.name} from order`}
-                              title={
-                                item.sentQuantity > 0
-                                  ? 'Items sent to the kitchen cannot be removed'
-                                  : undefined
-                              }
                               onClick={async () => {
                                 try {
                                   await removeOrderItem({ orderId: order.id, itemId: item.id });
