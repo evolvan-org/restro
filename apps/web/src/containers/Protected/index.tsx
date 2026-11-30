@@ -7,6 +7,7 @@ import { type ReactElement, type ReactNode, Suspense, useEffect, useState } from
 
 import AppHeader from '@/components/AppHeader';
 import AppSidebar from '@/components/AppSidebar';
+import MobileNavigation from '@/components/AppSidebar/MobileNavigation';
 import CaptainBottomNavigation from '@/components/CaptainBottomNavigation';
 import navigationStyles from '@/components/CaptainBottomNavigation/navigation.module.css';
 import EmailVerificationBanner from '@/components/EmailVerificationBanner';
@@ -104,10 +105,16 @@ export default function ProtectedLayout({
         <EmailVerificationBanner />
         <QrOrdersWatcher />
         <main
-          className={cn('flex-1', showCaptainNavigation && navigationStyles.contentWithBottomBar)}
+          className={cn(
+            'flex-1',
+            showCaptainNavigation
+              ? navigationStyles.contentWithBottomBar
+              : 'pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0',
+          )}
         >
           {children}
         </main>
+        {!showCaptainNavigation && <MobileNavigation onMore={() => setMobileNavOpen(true)} />}
       </div>
       {showCaptainNavigation && (
         <Suspense fallback={null}>
