@@ -141,12 +141,12 @@ export default function Profile({ security = false }: { security?: boolean }): R
                 <FieldGroup>
                   <div className="flex items-center gap-3">
                     <span
-                    className="flex size-12 items-center justify-center rounded-full bg-muted text-lg font-semibold"
-                    aria-hidden
-                  >
-                    {Array.from(profile.data.name.trim())[0]?.toUpperCase()}
-                  </span>
-                </div>
+                      className="flex size-12 items-center justify-center rounded-full bg-muted text-lg font-semibold"
+                      aria-hidden
+                    >
+                      {Array.from(profile.data.name.trim())[0]?.toUpperCase()}
+                    </span>
+                  </div>
                   <Field data-invalid={Boolean(profileForm.formState.errors.name)}>
                     <FieldLabel htmlFor="profile-name">Name</FieldLabel>
                     <Input
