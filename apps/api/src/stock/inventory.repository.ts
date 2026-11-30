@@ -291,6 +291,16 @@ export class InventoryWriteContext {
     });
   }
 
+  /** Unit cost of the newest batch, for pricing a shortfall when there is no average cost yet. */
+  async latestBatchCost(stockItemId: string): Promise<Prisma.Decimal | null> {
+    const latest = await this.tx.stockBatch.findFirst({
+      where: { restaurantId: this.restaurantId, stockItemId },
+      orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }],
+      select: { unitCost: true },
+    });
+    return latest?.unitCost ?? null;
+  }
+
   createBatch(data: Omit<Prisma.StockBatchUncheckedCreateInput, 'restaurantId'>) {
     return this.tx.stockBatch.create({ data: { ...data, restaurantId: this.restaurantId } });
   }
