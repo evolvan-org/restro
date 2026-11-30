@@ -8,7 +8,9 @@ import type {
 } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 
+import { INVENTORY_LOCK_WAITER_TIMEOUT_MS } from '../common/database/inventory-lock';
 import { createKotTickets } from '../common/database/kot-tickets';
+import { type MenuSetupRecord, menuSetupSelect } from '../common/database/menu-setup';
 import { PrismaService } from '../common/database/prisma.service';
 import { setTableLifecycleStatus } from '../common/database/table-lifecycle';
 
@@ -154,12 +156,16 @@ export type OrderOpeningContext = {
 
 export type LockedOrderContext = {
   order: Pick<OrderRecord, 'id' | 'status'> | null;
-  findMenuItem: (id: string) => Promise<{
-    id: string;
-    price: Prisma.Decimal;
-    isAvailable: boolean;
-    variants: { id: string; name: string; price: Prisma.Decimal }[];
-  } | null>;
+  findMenuItem: (id: string) => Promise<
+    | (MenuSetupRecord & {
+        id: string;
+        name: string;
+        price: Prisma.Decimal;
+        isAvailable: boolean;
+        variants: { id: string; name: string; price: Prisma.Decimal }[];
+      })
+    | null
+  >;
   findItem: (id: string) => Promise<{
     id: string;
     status: OrderRecord['items'][number]['status'];
@@ -206,6 +212,8 @@ export type LockedOrderContext = {
 
 export type LockedKotContext = {
   kot: KotQueueRecord | null;
+  /** The locking transaction, for writers that must commit with the status (sales deduction). */
+  tx: Prisma.TransactionClient;
   /** Writes the KOT and every one of its items in this transaction; completedAt is stamped on COMPLETED. */
   setStatus: (status: KotStatus) => Promise<KotQueueRecord>;
 };
@@ -237,8 +245,10 @@ export class OrdersRepository {
               where: { id, restaurantId, isActive: true },
               select: {
                 id: true,
+                name: true,
                 price: true,
                 isAvailable: true,
+                ...menuSetupSelect,
                 variants: {
                   where: { isActive: true },
                   select: { id: true, name: true, price: true },
@@ -495,49 +505,59 @@ export class OrdersRepository {
     id: string,
     action: (context: LockedKotContext) => Promise<T>,
   ): Promise<T> {
-    return this.prisma.$transaction(async (tx) => {
-      const candidate = await tx.kot.findFirst({
-        where: { id, restaurantId },
-        select: { orderId: true },
-      });
-      if (candidate) {
-        // Share the existing order lock with firing/completion before locking the ticket.
-        await tx.$queryRaw`SELECT id FROM orders WHERE id = ${candidate.orderId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
-        await tx.$queryRaw`SELECT id FROM kots WHERE id = ${id}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
-      }
-      const ticket = await tx.kot.findFirst({
-        where: { id, restaurantId },
-        select: kotQueueSelect,
-      });
-      return action({
-        kot: ticket,
-        setStatus: async (status) => {
-          await tx.kot.update({
-            where: { id, restaurantId },
-            data: { status, completedAt: status === 'COMPLETED' ? new Date() : null },
-          });
-          await tx.kotItem.updateMany({
-            where: { kotId: id, kot: { restaurantId } },
-            data: { status },
-          });
-          // The guest hears "Your food is on its way" only when every ticket of the round is
-          // Ready, so "Guest notified · h:mm pm" is stamped on all of them at that moment.
-          const roundId = ticket?.qrRound ? ticket.qrRoundId : null;
-          if (status === 'READY' && roundId) {
-            const waiting = await tx.kot.count({
-              where: { restaurantId, qrRoundId: roundId, status: { in: ['PENDING', 'PREPARING'] } },
+    return this.prisma.$transaction(
+      async (tx) => {
+        const candidate = await tx.kot.findFirst({
+          where: { id, restaurantId },
+          select: { orderId: true },
+        });
+        if (candidate) {
+          // Share the existing order lock with firing/completion before locking the ticket.
+          await tx.$queryRaw`SELECT id FROM orders WHERE id = ${candidate.orderId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
+          await tx.$queryRaw`SELECT id FROM kots WHERE id = ${id}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
+        }
+        const ticket = await tx.kot.findFirst({
+          where: { id, restaurantId },
+          select: kotQueueSelect,
+        });
+        return action({
+          kot: ticket,
+          tx,
+          setStatus: async (status) => {
+            await tx.kot.update({
+              where: { id, restaurantId },
+              data: { status, completedAt: status === 'COMPLETED' ? new Date() : null },
             });
-            if (waiting === 0) {
-              await tx.kot.updateMany({
-                where: { restaurantId, qrRoundId: roundId, guestNotifiedAt: null },
-                data: { guestNotifiedAt: new Date() },
+            await tx.kotItem.updateMany({
+              where: { kotId: id, kot: { restaurantId } },
+              data: { status },
+            });
+            // The guest hears "Your food is on its way" only when every ticket of the round is
+            // Ready, so "Guest notified · h:mm pm" is stamped on all of them at that moment.
+            const roundId = ticket?.qrRound ? ticket.qrRoundId : null;
+            if (status === 'READY' && roundId) {
+              const waiting = await tx.kot.count({
+                where: {
+                  restaurantId,
+                  qrRoundId: roundId,
+                  status: { in: ['PENDING', 'PREPARING'] },
+                },
               });
+              if (waiting === 0) {
+                await tx.kot.updateMany({
+                  where: { restaurantId, qrRoundId: roundId, guestNotifiedAt: null },
+                  data: { guestNotifiedAt: new Date() },
+                });
+              }
             }
-          }
-          return tx.kot.findFirstOrThrow({ where: { id, restaurantId }, select: kotQueueSelect });
-        },
-      });
-    });
+            return tx.kot.findFirstOrThrow({ where: { id, restaurantId }, select: kotQueueSelect });
+          },
+        });
+        // Leaving PENDING deducts recipe stock under the inventory lock, which may wait out an
+        // inventory write.
+      },
+      { timeout: INVENTORY_LOCK_WAITER_TIMEOUT_MS },
+    );
   }
 
   findById(restaurantId: string, orderId: string): Promise<OrderRecord | null> {
