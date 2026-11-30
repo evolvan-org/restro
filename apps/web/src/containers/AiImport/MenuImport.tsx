@@ -17,7 +17,7 @@ import {
   FloatingAiProgress,
   PartialReadBanner,
 } from '@/components/AiScan/AiStates';
-import { reviewMenuRows,syncScanItems } from '@/components/AiScan/menu/menu-scan-rows';
+import { reviewMenuRows, syncScanItems } from '@/components/AiScan/menu/menu-scan-rows';
 import { MenuScanReview } from '@/components/AiScan/menu/MenuScanReview';
 import { MenuScanStreaming } from '@/components/AiScan/menu/MenuScanStreaming';
 import { ScanCapture } from '@/components/AiScan/ScanCapture';
