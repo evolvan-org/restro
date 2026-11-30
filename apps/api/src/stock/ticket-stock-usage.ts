@@ -36,8 +36,7 @@ export async function recordTicketStockUsage(
   const lines = await tx.kotItem.findMany({
     where: {
       kotId,
-      kot: { restaurantId, correctionOf: null },
-      voidedAt: null,
+      kot: { restaurantId },
       orderItem: { status: 'ACTIVE' },
       stockMovements: { none: { kind: 'USAGE' } },
     },

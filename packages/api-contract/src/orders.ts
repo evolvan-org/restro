@@ -33,7 +33,6 @@ export const orderItemSchema = z
     specialInstructions: z.string().nullable(),
     selections: orderSelectionSnapshotSchema.nullable().optional(),
     status: z.enum(['ACTIVE', 'CANCELLED']),
-    canVoid: z.boolean().optional(),
     stockUsageIssues: z.array(z.string()).optional(),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
@@ -48,7 +47,6 @@ export const orderSchema = z
     reservationId: z.string().uuid().nullable(),
     createdByUserId: z.string().uuid(),
     status: orderStatusSchema,
-    canDiscard: z.boolean().optional(),
     readyToServe: z
       .boolean()
       .describe('True when at least one KOT exists and all KOTs are COMPLETED; derived read only'),
@@ -72,15 +70,6 @@ export const createOrderRequestSchema = z
 export const currentOrderQuerySchema = z
   .object({ tableId: z.string().uuid('Table id must be a UUID') })
   .strict();
-
-const orderCorrectionReason = z.string().trim().min(1, 'Enter a reason').max(255);
-
-export const discardOrderRequestSchema = z.object({ reason: orderCorrectionReason }).strict();
-export const voidOrderItemRequestSchema = z
-  .object({ reason: orderCorrectionReason, expectedUpdatedAt: z.string().datetime() })
-  .strict();
-export type DiscardOrderRequest = z.infer<typeof discardOrderRequestSchema>;
-export type VoidOrderItemRequest = z.infer<typeof voidOrderItemRequestSchema>;
 
 export const completeOrderResponseSchema = orderSchema;
 
@@ -159,7 +148,6 @@ export const kotItemSchema = z
     specialInstructions: z.string().nullable(),
     status: kotStatusSchema,
     stockUsageIssue: z.string().nullable().optional(),
-    void: z.object({ reason: z.string(), at: z.string().datetime() }).strict().optional(),
   })
   .strict();
 
@@ -169,7 +157,6 @@ export const kotSchema = z
     orderId: z.string().uuid(),
     kotNumber: z.string().regex(/^KOT-\d{6,}$/),
     destination: kotDestinationSchema,
-    correctionOf: z.string().optional(),
     status: kotStatusSchema,
     preparation: preparationSchema.optional(),
     printStatus: thermalTicketPrintStatusSchema.nullable().optional(),

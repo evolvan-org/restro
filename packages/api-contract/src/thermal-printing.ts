@@ -91,14 +91,12 @@ export type ThermalTicketLayout = z.infer<typeof thermalTicketLayoutSchema>;
 type StationTicket = {
   destination: 'KITCHEN' | 'BAR';
   kotNumber: string;
-  correctionOf?: string;
   table: { tableNumber: string; section: { name: string } };
   createdAt: string;
   items: readonly {
     quantity: number;
     name: string;
     specialInstructions: string | null;
-    void?: { reason: string };
   }[];
   qr?: { approvedBy: string } | null;
 };
@@ -109,23 +107,11 @@ export function formatThermalTicket(
 ): Pick<ThermalDocument, 'title' | 'lines'> {
   const table = 'Table ' + ticket.table.tableNumber;
   const header = ticket.kotNumber + ' / ' + table;
-  const items = ticket.items.flatMap(
-    ({ quantity, name, specialInstructions, void: cancellation }) => [
-      (cancellation ? 'VOID ' : '') + quantity + ' x ' + name,
-      ...(cancellation
-        ? ['  Reason: ' + cancellation.reason]
-        : specialInstructions
-          ? ['  ' + specialInstructions]
-          : []),
-    ],
-  );
+  const items = ticket.items.flatMap(({ quantity, name, specialInstructions }) => [
+    quantity + ' x ' + name,
+    ...(specialInstructions ? ['  ' + specialInstructions] : []),
+  ]);
   const title = ticket.destination + ' TICKET';
-  if (ticket.correctionOf) {
-    return {
-      title: 'VOID ' + title,
-      lines: [header, 'Original ticket ' + ticket.correctionOf, ticket.createdAt, '', ...items],
-    };
-  }
   if (layout === 'COMPACT') return { title, lines: [header, ...items] };
   if (layout === 'DETAILED') {
     return {
@@ -138,8 +124,7 @@ export function formatThermalTicket(
         '',
         ...items,
         '',
-        'Total items: ' +
-          ticket.items.reduce((count, item) => count + (item.void ? 0 : item.quantity), 0),
+        'Total items: ' + ticket.items.reduce((count, item) => count + item.quantity, 0),
       ],
     };
   }

@@ -64,7 +64,6 @@ export const Permission = {
   ORDER_READ: 'order:read',
   ORDER_WRITE: 'order:write',
   ORDER_UPDATE: 'order:update',
-  ORDER_VOID_ITEM: 'order:void-item',
 
   // Kitchen order tickets
   KOT_READ: 'kot:read',

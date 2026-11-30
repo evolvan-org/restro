@@ -4,16 +4,12 @@ type DatabaseClient = Prisma.TransactionClient;
 
 export type KotGroup = {
   destination: KotDestination;
-  correctionOf?: string;
   items: {
     orderItemId: string;
     quantity: number;
     componentMenuItemId?: string | null;
     nameSnapshot?: string | null;
     instructionsSnapshot?: string | null;
-    voidedAt?: Date;
-    voidedByUserId?: string;
-    voidReason?: string;
   }[];
 };
 
@@ -53,9 +49,9 @@ export async function createKotTickets<TSelect extends Prisma.KotSelect>(
   });
   const autoDestinations = new Set(autoPrinters.map(({ destination }) => destination));
   const sentAt = new Date();
+  const status = 'PENDING';
   return Promise.all(
     groups.map((group, index) => {
-      const status = group.correctionOf ? 'COMPLETED' : 'PENDING';
       return tx.kot.create({
         data: {
           restaurantId,
@@ -64,8 +60,6 @@ export async function createKotTickets<TSelect extends Prisma.KotSelect>(
           kotNumber: `KOT-${String(firstNumber + index).padStart(6, '0')}`,
           destination: group.destination,
           status,
-          correctionOf: group.correctionOf,
-          completedAt: group.correctionOf ? sentAt : null,
           printStatus: autoDestinations.has(group.destination) ? 'QUEUED' : null,
           createdAt: sentAt,
           ...(qr && {
@@ -80,8 +74,7 @@ export async function createKotTickets<TSelect extends Prisma.KotSelect>(
             create: {
               restaurantId,
               recordedByUserId: createdByUserId,
-              action: group.correctionOf ? 'VOID' : 'SENT',
-              reason: group.correctionOf ? group.items[0]?.voidReason : undefined,
+              action: 'SENT',
               status,
               version: 0,
               isPriority: false,

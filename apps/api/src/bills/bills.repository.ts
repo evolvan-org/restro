@@ -27,7 +27,7 @@ const orderSelect = {
       quantity: true,
       sentQuantity: true,
       nameSnapshot: true,
-      kotItems: { where: { voidedAt: null }, select: { quantity: true } },
+      kotItems: { select: { quantity: true } },
       unitPrice: true,
       variantName: true,
       menuItem: { select: { name: true } },

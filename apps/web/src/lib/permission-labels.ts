@@ -52,7 +52,6 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
       { permission: Permission.ORDER_READ, label: 'View orders' },
       { permission: Permission.ORDER_WRITE, label: 'Place orders' },
       { permission: Permission.ORDER_UPDATE, label: 'Change orders' },
-      { permission: Permission.ORDER_VOID_ITEM, label: 'Void pending kitchen items' },
     ],
   },
   {

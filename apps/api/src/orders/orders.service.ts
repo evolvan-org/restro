@@ -12,7 +12,6 @@ import {
   type CaptainOrderListResponse,
   type CompleteOrderResponse,
   type CreateOrderRequest,
-  type DiscardOrderRequest,
   type FireOrderResponse,
   KOT_STATUS_TRANSITIONS,
   type KotBoardQuery,
@@ -29,7 +28,6 @@ import {
   type PreparationHistoryResponse,
   type UpdateKotStatusRequest,
   type UpdateKotStatusResponse,
-  type VoidOrderItemRequest,
 } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 import { Permission } from '@rms/permissions';
@@ -99,29 +97,6 @@ export class OrdersService {
     return toOrder(record);
   }
 
-  async discard(actor: Actor, orderId: string, input: DiscardOrderRequest): Promise<Order> {
-    return toOrder(await this.repository.discard(actor, orderId, input));
-  }
-
-  async voidItem(
-    actor: Actor,
-    orderId: string,
-    itemId: string,
-    input: VoidOrderItemRequest,
-  ): Promise<Order> {
-    const { order, corrections } = await this.repository.voidPendingItem(
-      actor,
-      orderId,
-      itemId,
-      input,
-    );
-    this.printing.scheduleAutomatic(
-      actor.restaurantId,
-      corrections.filter((ticket) => ticket.printStatus === 'QUEUED').map((ticket) => ticket.id),
-    );
-    return toOrder(order);
-  }
-
   async complete(actor: Actor, orderId: string): Promise<CompleteOrderResponse> {
     const order = await this.repository.findCompletedPaidOrder(actor.restaurantId, orderId);
     if (order) return toOrder(order);
@@ -161,14 +136,6 @@ export class OrdersService {
         if (context.kot.status !== input.expectedStatus) {
           throw new ConflictException(
             'This ticket has changed on another screen. Refresh and try again.',
-          );
-        }
-        if (context.kot.items.length && context.kot.items.every((item) => item.voidedAt)) {
-          if (context.kot.status === 'PENDING' && input.status === 'COMPLETED') {
-            return context.setStatus('COMPLETED');
-          }
-          throw new ConflictException(
-            'This ticket was voided. Acknowledge it on the station screen',
           );
         }
         if (context.kot.heldAt) {
@@ -214,11 +181,8 @@ export class OrdersService {
         if (kot.controlVersion !== input.expectedVersion) {
           throw new ConflictException('This ticket changed. Refresh and try again.');
         }
-        if (
-          kot.status === 'COMPLETED' ||
-          (kot.items.length && kot.items.every((item) => item.voidedAt))
-        )
-          throw new ConflictException('Completed or fully voided tickets cannot be changed');
+        if (kot.status === 'COMPLETED')
+          throw new ConflictException('Completed tickets cannot be changed');
         switch (input.action) {
           case 'ACCEPT':
             if (kot.status !== 'PENDING')

@@ -87,9 +87,7 @@ export function useTransitionKot(
             {
               ...ticket,
               status: input.status,
-              items: ticket.items.map((item) =>
-                item.void ? item : { ...item, status: input.status },
-              ),
+              items: ticket.items.map((item) => ({ ...item, status: input.status })),
             },
           ];
         }),
