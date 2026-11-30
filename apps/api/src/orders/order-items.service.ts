@@ -43,6 +43,7 @@ export class OrderItemsService {
         // carries only the difference.
         const existing = await context.findMergeableItem({
           menuItemId: menuItem.id,
+          variantId: line.variantId,
           specialInstructions: line.specialInstructions,
           unitPrice: line.unitPrice,
           configurationKey: line.configurationKey,

@@ -14,7 +14,13 @@ export const menuItemRevisionSchema = z
     reason: menuHistoryReasonSchema,
     recordedBy: z.object({ id: z.string().uuid(), name: z.string() }).strict(),
     createdAt: z.string().datetime(),
-    snapshot: menuItemSchema,
+    snapshot: menuItemSchema.extend({
+      // Earlier price and recipe revisions predate imported portions and AI review metadata.
+      dietType: menuItemSchema.shape.dietType.optional(),
+      variants: menuItemSchema.shape.variants.optional(),
+      recipeSource: menuItemSchema.shape.recipeSource.optional(),
+      recipeReviewedAt: menuItemSchema.shape.recipeReviewedAt.optional(),
+    }),
   })
   .strict();
 

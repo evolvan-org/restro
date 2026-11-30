@@ -1,4 +1,4 @@
-import { inventorySupplyMeasures, unitSchema } from '@rms/api-contract';
+import { inventorySupplyMeasures, portionFactorSchema, unitSchema } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 import { z } from 'zod';
 
@@ -8,6 +8,7 @@ import { InventoryWriteContext } from './inventory.repository';
 const recipeSchema = z.object({
   menuItemId: z.string().uuid(),
   recipeRequired: z.boolean(),
+  portionFactor: portionFactorSchema.optional(),
   ingredients: z.array(
     z.object({
       stockItemId: z.string().uuid(),
@@ -46,7 +47,12 @@ export async function recordTicketStockUsage(
       componentMenuItemId: true,
       nameSnapshot: true,
       orderItem: {
-        select: { menuItemId: true, recipeSnapshot: true, menuItem: { select: { name: true } } },
+        select: {
+          menuItemId: true,
+          recipeSnapshot: true,
+          variant: { select: { portionFactor: true } },
+          menuItem: { select: { name: true } },
+        },
       },
     },
     orderBy: { id: 'asc' },
@@ -67,7 +73,11 @@ export async function recordTicketStockUsage(
         where: { id: menuId, restaurantId },
         select: recipeObservationSelect,
       });
-      if (menu) recipe = recipeObservation(menu);
+      if (menu) {
+        const portionFactor =
+          menuId === line.orderItem.menuItemId ? line.orderItem.variant?.portionFactor : undefined;
+        recipe = recipeObservation(menu, portionFactor);
+      }
     }
     const issue = await postRecipe(
       inventory,
@@ -97,7 +107,10 @@ async function postRecipe(
   const requirements = new Map<string, { amount: Prisma.Decimal; baseUnit: string }>();
   for (const ingredient of recipe.ingredients) {
     const { baseUnit, factor } = inventorySupplyMeasures[ingredient.unit];
-    const amount = new Decimal(ingredient.quantity).times(factor).times(line.quantity);
+    const amount = new Decimal(ingredient.quantity)
+      .times(factor)
+      .times(recipe.portionFactor ?? 1)
+      .times(line.quantity);
     const previous = requirements.get(ingredient.stockItemId);
     if (previous && previous.baseUnit !== baseUnit)
       return 'Inconsistent recipe units for ' + line.name;
@@ -115,15 +128,12 @@ async function postRecipe(
     if (!stock?.isActive || !stock.openedAt || stock.baseUnit !== requirement.baseUnit) {
       return 'Set up opening stock and compatible recipe units for ' + (stock?.name ?? line.name);
     }
-    const balance = stock.currentStock.minus(requirement.amount);
-    if (
-      requirement.amount.lte(0) ||
-      requirement.amount.gt(MAX_QUANTITY) ||
-      balance.abs().gt(MAX_QUANTITY)
-    ) {
+    const amount = requirement.amount.toDecimalPlaces(3, Decimal.ROUND_HALF_UP);
+    const balance = stock.currentStock.minus(amount);
+    if (amount.lte(0) || amount.gt(MAX_QUANTITY) || balance.abs().gt(MAX_QUANTITY)) {
       return 'Stock usage is outside the supported range for ' + stock.name;
     }
-    plan.push({ stock, amount: requirement.amount, balance });
+    plan.push({ stock, amount, balance });
   }
 
   const reason = (kotNumber + ' · ' + line.name).slice(0, 500);

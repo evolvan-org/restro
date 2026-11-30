@@ -20,6 +20,11 @@ import type {
   OrderRecord,
 } from './orders.repository';
 
+/** "Chicken Tikka (Half)" for a portion; the plain name otherwise. */
+export function lineName(name: string, variantName: string | null | undefined): string {
+  return variantName ? `${name} (${variantName})` : name;
+}
+
 export function toOrder(record: OrderRecord): Order {
   const {
     kots,
@@ -53,7 +58,7 @@ export function toOrder(record: OrderRecord): Order {
           !bill &&
           item.status === 'ACTIVE' &&
           canVoidTicketLines(kotItems),
-        name: nameSnapshot ?? menuItem.name,
+        name: nameSnapshot ?? lineName(menuItem.name, item.variantName),
         itemType: itemTypeSnapshot ?? menuItem.itemType,
         selections:
           selectionSnapshot == null ? null : orderSelectionSnapshotSchema.parse(selectionSnapshot),
@@ -89,7 +94,7 @@ export function toKot(record: KotRecord): Kot {
       }) => ({
         ...item,
         menuItemId: componentMenuItemId ?? orderItem.menuItemId,
-        name: nameSnapshot ?? orderItem.menuItem.name,
+        name: nameSnapshot ?? lineName(orderItem.menuItem.name, orderItem.variantName),
         specialInstructions: instructionsSnapshot ?? orderItem.specialInstructions,
         ...(voidedAt && { void: { reason: voidReason ?? '', at: voidedAt.toISOString() } }),
       }),
@@ -189,7 +194,11 @@ export function toCaptainOrderSummary(record: CaptainOrderRecord): CaptainOrderS
     status: record.status,
     bill: record.bill ? { billNumber: record.bill.billNumber, status: record.bill.status } : null,
     itemCount: active.reduce((count, item) => count + item.quantity, 0),
-    itemNames: [...new Set(active.map((item) => item.nameSnapshot ?? item.menuItem.name))],
+    itemNames: [
+      ...new Set(
+        active.map((item) => item.nameSnapshot ?? lineName(item.menuItem.name, item.variantName)),
+      ),
+    ],
     kotCounts,
     openedAt: record.openedAt.toISOString(),
     completedAt: record.completedAt?.toISOString() ?? null,

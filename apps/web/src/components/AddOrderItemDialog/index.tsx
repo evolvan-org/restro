@@ -9,6 +9,7 @@ import {
 import { type ReactElement, useEffect } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 
+import { DietMarker } from '@/components/AiScan/markers';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -51,6 +52,7 @@ export default function AddOrderItemDialog({
     defaultValues: getAddOrderItemDefaults(item),
   });
   const config = item.customizations ?? emptyMenuCustomizations();
+  const sizes = [...item.variants, ...config.variants];
   const variantId = useWatch({ control, name: 'variantId' });
   const modifierIds = useWatch({ control, name: 'modifierIds' });
   const quantity = useWatch({ control, name: 'quantity' });
@@ -72,10 +74,16 @@ export default function AddOrderItemDialog({
     >
       <DialogContent className="max-h-[90svh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Add {item.name}</DialogTitle>
+          <DialogTitle className="flex items-center gap-2">
+            <DietMarker diet={item.dietType} showLabel={false} />
+            Add {item.name}
+          </DialogTitle>
           <DialogDescription>
-            Standard price: {item.price}. Select sizes and extras below. The server confirms the
-            current price and choices before adding. Identical choices and notes share one line.
+            {item.variants.length
+              ? 'Select a portion and any extras below.'
+              : `Standard price: ${item.price}. Select sizes and extras below.`}{' '}
+            The server confirms the current price and choices before adding. Identical choices and
+            notes share one line.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -87,21 +95,23 @@ export default function AddOrderItemDialog({
           noValidate
           className="space-y-4"
         >
-          {config.variants.length > 0 && (
+          {sizes.length > 0 && (
             <label className="block space-y-2 text-sm font-medium">
               Size
               <select
                 className="w-full rounded border p-2"
                 disabled={isSaving}
+                aria-invalid={Boolean(errors.variantId)}
                 {...register('variantId', { setValueAs: (value: string) => value || undefined })}
               >
-                <option value="">Standard · {item.price}</option>
-                {config.variants.map((variant) => (
+                {!item.variants.length && <option value="">Standard · {item.price}</option>}
+                {sizes.map((variant) => (
                   <option key={variant.id} value={variant.id}>
                     {variant.name} · {variant.price}
                   </option>
                 ))}
               </select>
+              <FieldError>{errors.variantId?.message}</FieldError>
             </label>
           )}
           {config.groups.map((group) => (

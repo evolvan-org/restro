@@ -38,6 +38,7 @@ export const recipeObservationSelect = {
 /** All cost facts are observed at ordering time; unknown cost is retained as null. */
 export function recipeObservation(
   item: Prisma.MenuItemGetPayload<{ select: typeof recipeObservationSelect }>,
+  portionFactor?: Prisma.Decimal,
 ) {
   let known = item.recipeItems.length > 0;
   let cost = new Prisma.Decimal(0);
@@ -46,7 +47,12 @@ export function recipeObservation(
     const average = line.stockItem.averageUnitCost;
     const compatible = measure.baseUnit === line.stockItem.baseUnit;
     const amount =
-      average !== null && compatible ? line.quantity.mul(measure.factor).mul(average) : null;
+      average !== null && compatible
+        ? line.quantity
+            .mul(measure.factor)
+            .mul(portionFactor ?? 1)
+            .mul(average)
+        : null;
     if (amount === null) known = false;
     else cost = cost.plus(amount);
     return {
@@ -61,6 +67,7 @@ export function recipeObservation(
   return {
     menuItemId: item.id,
     recipeRequired: item.recipeRequired,
+    ...(portionFactor && { portionFactor: portionFactor.toString() }),
     ingredients,
     cost: known ? cost.toFixed(8) : null,
   };
@@ -72,9 +79,13 @@ export async function buildOrderLine(
   findItem: (id: string) => Promise<OrderingMenuRecord | null>,
 ): Promise<NewOrderLine> {
   const config = menuCustomizationsSchema.parse(menuItem.customizations);
-  const variant = input.variantId
-    ? config.variants.find((candidate) => candidate.id === input.variantId)
-    : null;
+  const portion = menuItem.variants.find((candidate) => candidate.id === input.variantId);
+  const variant = portion
+    ? { id: portion.id, name: portion.name, price: portion.price.toFixed(2) }
+    : config.variants.find((candidate) => candidate.id === input.variantId);
+  if (!input.variantId && menuItem.variants.length) {
+    throw new BadRequestException('Choose a portion for this item');
+  }
   if (input.variantId && !variant)
     throw new BadRequestException('The selected size is unavailable');
   const ids = input.modifierIds ?? [];
@@ -144,10 +155,10 @@ export async function buildOrderLine(
   };
   const recipeSnapshot: Prisma.InputJsonObject = {
     version: 1,
-    menu: recipeObservation(menuItem),
+    menu: recipeObservation(menuItem, portion?.portionFactor),
     components: recipes,
-    // A priced size or substitution does not establish its ingredient quantities.
-    customizationCostKnown: !variant && modifiers.length === 0,
+    // Manual sizes and substitutions do not establish their ingredient quantities.
+    customizationCostKnown: (!variant || Boolean(portion)) && modifiers.length === 0,
   };
   const names = [
     menuItem.name,
@@ -156,6 +167,8 @@ export async function buildOrderLine(
   ];
   return {
     menuItemId: menuItem.id,
+    variantId: portion?.id ?? null,
+    variantName: portion?.name ?? null,
     quantity: input.quantity,
     specialInstructions: input.specialInstructions?.trim() || null,
     unitPrice: price,

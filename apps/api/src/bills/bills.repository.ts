@@ -29,6 +29,7 @@ const orderSelect = {
       nameSnapshot: true,
       kotItems: { where: { voidedAt: null }, select: { quantity: true } },
       unitPrice: true,
+      variantName: true,
       menuItem: { select: { name: true } },
     },
     orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],

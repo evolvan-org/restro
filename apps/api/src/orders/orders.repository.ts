@@ -62,6 +62,8 @@ const orderSelect = {
     select: {
       id: true,
       menuItemId: true,
+      variantId: true,
+      variantName: true,
       kotItems: {
         where: { voidedAt: null },
         select: {
@@ -119,6 +121,7 @@ const kotSelect = {
         select: {
           menuItemId: true,
           specialInstructions: true,
+          variantName: true,
           menuItem: { select: { name: true } },
         },
       },
@@ -161,6 +164,7 @@ const captainOrderSelect = {
       unitPrice: true,
       status: true,
       nameSnapshot: true,
+      variantName: true,
       menuItem: { select: { name: true } },
     },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -201,11 +205,17 @@ const orderingMenuSelect = {
   itemType: true,
   isAvailable: true,
   customizations: true,
+  variants: {
+    where: { isActive: true },
+    select: { id: true, name: true, price: true, portionFactor: true },
+  },
 } satisfies Prisma.MenuItemSelect;
 
 export type OrderingMenuRecord = Prisma.MenuItemGetPayload<{ select: typeof orderingMenuSelect }>;
 export type NewOrderLine = {
   menuItemId: string;
+  variantId: string | null;
+  variantName: string | null;
   quantity: number;
   specialInstructions: string | null;
   unitPrice: Prisma.Decimal;
@@ -252,6 +262,7 @@ export type LockedOrderContext = {
   } | null>;
   findMergeableItem: (match: {
     menuItemId: string;
+    variantId: string | null;
     specialInstructions: string | null;
     unitPrice: Prisma.Decimal;
     configurationKey: string;
@@ -269,11 +280,12 @@ export type LockedOrderContext = {
       sentQuantity: number | null;
       menuItemId: string;
       nameSnapshot: string | null;
+      variantName: string | null;
       itemTypeSnapshot: ServingType | null;
       selectionSnapshot: Prisma.JsonValue;
       specialInstructions: string | null;
       kotItems: { quantity: number }[];
-      menuItem: { itemType: 'FOOD' | 'BAR' };
+      menuItem: { name: string; itemType: 'FOOD' | 'BAR' };
     }[]
   >;
   createKots: (
@@ -349,12 +361,19 @@ export class OrdersRepository {
               },
             });
           },
-          findMergeableItem: ({ menuItemId, specialInstructions, unitPrice, configurationKey }) =>
+          findMergeableItem: ({
+            menuItemId,
+            variantId,
+            specialInstructions,
+            unitPrice,
+            configurationKey,
+          }) =>
             tx.orderItem.findFirst({
               where: {
                 orderId,
                 order: { restaurantId },
                 menuItemId,
+                variantId,
                 specialInstructions,
                 unitPrice,
                 configurationKey,
@@ -395,11 +414,12 @@ export class OrdersRepository {
                 sentQuantity: true,
                 menuItemId: true,
                 nameSnapshot: true,
+                variantName: true,
                 itemTypeSnapshot: true,
                 selectionSnapshot: true,
                 specialInstructions: true,
                 kotItems: { where: { voidedAt: null }, select: { quantity: true } },
-                menuItem: { select: { itemType: true } },
+                menuItem: { select: { name: true, itemType: true } },
               },
               orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
             }),

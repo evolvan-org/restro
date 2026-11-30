@@ -41,6 +41,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import { ThermalPrintingService } from '../thermal-printing/thermal-printing.service';
 import {
+  lineName,
   sentQuantity,
   toCaptainOrderSummary,
   toKot,
@@ -343,6 +344,7 @@ export class OrdersService {
         const kitchenItems: NewKotLine[] = [];
         const barItems: NewKotLine[] = [];
         for (const item of unsentItems) {
+          const name = item.nameSnapshot ?? lineName(item.menuItem.name, item.variantName);
           const selection =
             item.selectionSnapshot == null
               ? null
@@ -359,7 +361,7 @@ export class OrdersService {
             : [
                 {
                   menuItemId: item.menuItemId,
-                  name: item.nameSnapshot,
+                  name,
                   itemType: item.itemTypeSnapshot ?? item.menuItem.itemType,
                   quantity: 1,
                 },
@@ -372,9 +374,7 @@ export class OrdersService {
               orderItemId: item.id,
               componentMenuItemId: component.menuItemId,
               quantity: component.quantity * item.quantity,
-              nameSnapshot: selection?.components.length
-                ? `${component.name} — ${item.nameSnapshot ?? 'Combo'}`
-                : (item.nameSnapshot ?? undefined),
+              nameSnapshot: selection?.components.length ? `${component.name} — ${name}` : name,
               instructionsSnapshot: notes,
             };
             (component.itemType === 'FOOD' ? kitchenItems : barItems).push(line);
