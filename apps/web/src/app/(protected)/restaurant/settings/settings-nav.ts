@@ -1,81 +1,71 @@
 import { Permission } from '@rms/permissions';
 
+export const SETTINGS_PATH = '/restaurant/settings';
+
 export type SettingsNavItem = {
   label: string;
-  href: string;
-  /** Hidden unless the user holds this permission. */
-  permission: Permission;
+  segment: string;
+  permission?: Permission;
 };
 
-export type SettingsNavGroup = {
+type SettingsNavGroup = {
   label: string;
-  items: readonly SettingsNavItem[];
+  items: readonly (SettingsNavItem & { tabs?: readonly SettingsNavItem[] })[];
 };
 
 export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
   {
-    label: 'RESTAURANT',
+    label: 'Account',
     items: [
-      {
-        label: 'General',
-        href: '/restaurant/settings/general',
-        permission: Permission.SETTINGS_READ,
-      },
-      { label: 'Team', href: '/restaurant/settings/team', permission: Permission.USER_READ },
-      { label: 'Roles', href: '/restaurant/settings/roles', permission: Permission.ROLE_READ },
+      { label: 'Profile', segment: 'profile' },
+      { label: 'Security', segment: 'security' },
     ],
   },
   {
-    label: 'FLOOR SETUP',
+    label: 'Restaurant',
     items: [
+      { label: 'General', segment: 'general', permission: Permission.SETTINGS_READ },
       {
-        label: 'Dining sections',
-        href: '/restaurant/settings/dining-sections',
-        permission: Permission.SETTINGS_READ,
-      },
-      {
-        label: 'Tables',
-        href: '/restaurant/settings/tables',
-        permission: Permission.SETTINGS_READ,
-      },
-      {
-        label: 'Table statuses',
-        href: '/restaurant/settings/table-statuses',
-        permission: Permission.SETTINGS_READ,
+        label: 'Team & roles',
+        segment: 'team',
+        tabs: [
+          { label: 'Team', segment: 'team', permission: Permission.USER_READ },
+          { label: 'Roles', segment: 'roles', permission: Permission.ROLE_READ },
+        ],
       },
     ],
   },
   {
-    label: 'MENU',
+    label: 'Service setup',
     items: [
       {
-        label: 'Menu categories',
-        href: '/restaurant/settings/menu-categories',
-        permission: Permission.SETTINGS_READ,
+        label: 'Floor',
+        segment: 'dining-sections',
+        tabs: [
+          {
+            label: 'Dining sections',
+            segment: 'dining-sections',
+            permission: Permission.SETTINGS_READ,
+          },
+          { label: 'Tables', segment: 'tables', permission: Permission.SETTINGS_READ },
+          {
+            label: 'Table statuses',
+            segment: 'table-statuses',
+            permission: Permission.SETTINGS_READ,
+          },
+        ],
       },
+      { label: 'Menu categories', segment: 'menu-categories', permission: Permission.MENU_READ },
+      { label: 'QR ordering', segment: 'qr-ordering', permission: Permission.SETTINGS_READ },
     ],
   },
   {
-    label: 'ORDERING',
+    label: 'Billing',
     items: [
-      {
-        label: 'QR ordering',
-        href: '/restaurant/settings/qr-ordering',
-        permission: Permission.SETTINGS_READ,
-      },
-    ],
-  },
-  {
-    label: 'BILLING',
-    items: [
-      {
-        label: 'Tax & discounts',
-        href: '/restaurant/settings/tax-discounts',
-        permission: Permission.SETTINGS_READ,
-      },
+      { label: 'Tax & discounts', segment: 'tax-discounts', permission: Permission.SETTINGS_READ },
       {
         label: 'Cancellation reasons',
-        href: '/restaurant/settings/cancellation-reasons',
+        segment: 'cancellation-reasons',
         permission: Permission.SETTINGS_READ,
       },
     ],

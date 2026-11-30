@@ -10,9 +10,7 @@ import { type ReactElement, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import usePermissions from '@/hooks/auth/usePermissions';
-import { formatRoleLabel } from '@/lib/utils';
 import { useSetupChecklist } from '@/services/api/requests/onboarding';
-import { useProfile } from '@/services/api/requests/profile';
 import { useQrSummary } from '@/services/api/requests/qr-orders';
 
 import { NAV_GROUPS, type NavItem } from './navigation';
@@ -36,15 +34,6 @@ function writeStoredCollapsed(value: boolean): void {
   } catch {
     // Storage can be unavailable (private mode); the toggle still works for this session.
   }
-}
-
-/** Computes initials from a display name, e.g. "Bharat V." -> "BV". */
-function getInitials(name?: string): string {
-  if (!name) return 'U';
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'U';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
 /** A nav item is active on its own route and any nested route beneath it. */
@@ -259,7 +248,7 @@ function StationDisplayLinks({ collapsed }: { collapsed?: boolean }): ReactEleme
 }
 
 /**
- * Sidebar footer carrying restaurant settings and the user profile summary.
+ * Sidebar footer with station displays and Settings.
  */
 function SidebarFooter({
   collapsed,
@@ -269,65 +258,26 @@ function SidebarFooter({
   onNavigate?: () => void;
 }): ReactElement {
   const pathname = usePathname();
-  const { data: profile } = useProfile();
-  const { can } = usePermissions();
-
-  const canManageRestaurant = can(Permission.SETTINGS_READ);
-  const isSettingsActive = isActiveRoute(pathname, '/restaurant/settings');
-  const roleLabel = profile?.role ? formatRoleLabel(profile.role) : '';
-  const initials = getInitials(profile?.name);
+  const active = isActiveRoute(pathname, '/restaurant/settings');
 
   return (
     <div className="flex shrink-0 flex-col gap-1.5 border-t border-sidebar-border p-3">
       <StationDisplayLinks collapsed={collapsed} />
-      {canManageRestaurant && (
-        <Link
-          href="/restaurant/settings"
-          onClick={onNavigate}
-          aria-current={isSettingsActive ? 'page' : undefined}
-          title={collapsed ? 'Restaurant settings' : undefined}
-          className={cn(
-            'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-sidebar-ring/50',
-            collapsed && 'justify-center px-0',
-            isSettingsActive
-              ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
-              : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-          )}
-        >
-          <Settings className="size-5 shrink-0" aria-hidden />
-          <span className={cn('truncate', collapsed && 'sr-only')}>Restaurant settings</span>
-        </Link>
-      )}
-
       <Link
-        href="/profile"
+        href="/restaurant/settings"
         onClick={onNavigate}
-        title={
-          collapsed
-            ? `${profile?.name ?? 'Profile'}${roleLabel ? ` (${roleLabel})` : ''}`
-            : undefined
-        }
+        aria-current={active ? 'page' : undefined}
+        title={collapsed ? 'Settings' : undefined}
         className={cn(
-          'flex items-center gap-3 rounded-md px-2 py-1.5 outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-sidebar-ring/50',
+          'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-sidebar-ring/50',
           collapsed && 'justify-center px-0',
+          active
+            ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
+            : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
         )}
       >
-        <span
-          className="flex size-8 shrink-0 select-none items-center justify-center rounded-full bg-sidebar-accent text-xs font-semibold text-sidebar-foreground"
-          aria-hidden
-        >
-          {initials}
-        </span>
-        {!collapsed && (
-          <div className="flex min-w-0 flex-col">
-            <span className="truncate text-sm font-semibold text-sidebar-foreground">
-              {profile?.name ?? 'User'}
-            </span>
-            {roleLabel && (
-              <span className="truncate text-xs text-sidebar-foreground/60">{roleLabel}</span>
-            )}
-          </div>
-        )}
+        <Settings className="size-5 shrink-0" aria-hidden />
+        <span className={cn('truncate', collapsed && 'sr-only')}>Settings</span>
       </Link>
     </div>
   );
