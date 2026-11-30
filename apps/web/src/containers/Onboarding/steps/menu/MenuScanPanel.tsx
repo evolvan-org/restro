@@ -11,7 +11,7 @@ import {
   PartialReadBanner,
 } from '@/components/AiScan/AiStates';
 import { AiSuggestedChip } from '@/components/AiScan/markers';
-import { mergeScanItems, reviewMenuRows } from '@/components/AiScan/menu/menu-scan-rows';
+import { reviewMenuRows, syncScanItems } from '@/components/AiScan/menu/menu-scan-rows';
 import { MenuScanReview } from '@/components/AiScan/menu/MenuScanReview';
 import { MenuScanStreaming } from '@/components/AiScan/menu/MenuScanStreaming';
 import { hasBlockedPages, ScanCapture } from '@/components/AiScan/ScanCapture';
@@ -60,12 +60,14 @@ export function MenuScanStep({
 
   const latest = useRef({ menu, save });
   latest.current = { menu, save };
+  // Only once the job has loaded: before that `items` is empty, not "every row was removed".
+  const loadedJobId = job?.id;
   useEffect(() => {
     const { menu: current, save: persist } = latest.current;
-    if (!current.scanJobId) return;
-    const merged = mergeScanItems(current.rows, items, current.scanJobId);
-    if (merged) persist({ rows: merged });
-  }, [items]);
+    if (!current.scanJobId || loadedJobId !== current.scanJobId) return;
+    const synced = syncScanItems(current.rows, items, current.scanJobId);
+    if (synced) persist({ rows: synced });
+  }, [items, loadedJobId]);
 
   async function start(): Promise<void> {
     setUploading(true);
@@ -124,12 +126,8 @@ export function MenuScanStep({
         setUploadError(`Page ${page}: ${blocked}`);
         return;
       }
-      const pageSeqs = new Set(items.filter((item) => item.page === page).map((item) => item.seq));
-      save({
-        rows: menu.rows.filter(
-          (row) => !(row.ai && row.ai.jobId === menu.scanJobId && pageSeqs.has(row.ai.seq)),
-        ),
-      });
+      // The page's old rows leave the draft only once the retake is accepted: the server replaces
+      // them, and the next refresh syncs the draft. A failed retake keeps them.
       await retakeScanPage('menu', menu.scanJobId, page, photo);
       setReviewEarly(false);
       refetch();

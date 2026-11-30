@@ -17,7 +17,7 @@ import {
   FloatingAiProgress,
   PartialReadBanner,
 } from '@/components/AiScan/AiStates';
-import { mergeScanItems, reviewMenuRows } from '@/components/AiScan/menu/menu-scan-rows';
+import { reviewMenuRows,syncScanItems } from '@/components/AiScan/menu/menu-scan-rows';
 import { MenuScanReview } from '@/components/AiScan/menu/MenuScanReview';
 import { MenuScanStreaming } from '@/components/AiScan/menu/MenuScanStreaming';
 import { ScanCapture } from '@/components/AiScan/ScanCapture';
@@ -72,10 +72,12 @@ export default function MenuImport(): ReactElement | null {
 
   useEffect(() => setJobId(rememberedJob()), []);
 
+  // Only once the job has loaded: before that `items` is empty, not "every row was removed".
+  const loadedJobId = job?.id;
   useEffect(() => {
-    if (!jobId) return;
-    setRows((current) => mergeScanItems(current, items, jobId) ?? current);
-  }, [items, jobId]);
+    if (!jobId || loadedJobId !== jobId) return;
+    setRows((current) => syncScanItems(current, items, jobId) ?? current);
+  }, [items, jobId, loadedJobId]);
 
   // Flag dishes the live menu already has (by name, any category).
   const liveNames = new Set((live.data?.data ?? []).map((item) => item.name.trim().toLowerCase()));

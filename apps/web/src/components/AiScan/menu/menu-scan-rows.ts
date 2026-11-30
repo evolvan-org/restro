@@ -43,23 +43,32 @@ export function scanItemToRow(item: AiJobItem, jobId: string): OnboardingMenuRow
       flagNote: row.flagNote,
       reviewed: false,
     },
-    // Headers, taglines and likely duplicates start out left out; the owner can keep them.
-    excluded: row.flag !== 'dish',
+    // Headers and taglines start out left out. Likely duplicates stay in, flagged for a look:
+    // leaving a real dish out silently is worse than showing one row twice.
+    excluded: row.flag === 'not_a_dish',
   };
 }
 
-/** Appends rows for job items the draft doesn't have yet (idempotent by job + seq). */
-export function mergeScanItems(
+/**
+ * Keeps the draft's rows for a scan in step with the scan's saved rows (by job + seq): adds rows
+ * it doesn't have yet, and removes rows the server no longer has, because their page was read
+ * again (after a dropped connection) or retaken. Pass the job's full, loaded item list only.
+ * Returns null when nothing changed.
+ */
+export function syncScanItems(
   rows: readonly OnboardingMenuRow[],
   items: readonly AiJobItem[],
   jobId: string,
 ): OnboardingMenuRow[] | null {
-  const have = new Set(rows.filter((row) => row.ai?.jobId === jobId).map((row) => row.ai!.seq));
+  const live = new Set(items.map((item) => item.seq));
+  const kept = rows.filter((row) => row.ai?.jobId !== jobId || live.has(row.ai.seq));
+  const have = new Set(kept.filter((row) => row.ai?.jobId === jobId).map((row) => row.ai!.seq));
   const fresh = items
     .filter((item) => !have.has(item.seq))
     .map((item) => scanItemToRow(item, jobId))
     .filter((row): row is OnboardingMenuRow => row !== null);
-  return fresh.length ? [...rows, ...fresh] : null;
+  if (!fresh.length && kept.length === rows.length) return null;
+  return [...kept, ...fresh];
 }
 
 export type ReviewGroup = 'attention' | 'ready' | 'out';
@@ -107,7 +116,12 @@ export function reviewMenuRows(rows: readonly OnboardingMenuRow[]): MenuReview {
   for (const row of rows) {
     let group: ReviewGroup;
     if (row.excluded) group = 'out';
-    else if (issuesByKey.has(row.key) || isLowConfidence(row)) group = 'attention';
+    else if (
+      issuesByKey.has(row.key) ||
+      isLowConfidence(row) ||
+      (row.ai?.flag === 'duplicate' && !row.ai.reviewed)
+    )
+      group = 'attention';
     else group = 'ready';
     groups.set(row.key, group);
     summary[group] += 1;

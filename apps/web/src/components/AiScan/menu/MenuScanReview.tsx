@@ -48,8 +48,8 @@ function Snippet({
 
 /**
  * Review of scanned rows (board "Menu scan: review"): problems first, each with the reason and the
- * photo snippet; likely duplicates and non-dishes start out left out; "Accept all high-confidence"
- * for the rest. Every value is editable in place. Keyboard: A accepts the first problem.
+ * photo snippet; non-dishes start out left out, likely duplicates stay in under "needs attention";
+ * "Accept all high-confidence" for the rest. Every value is editable in place. Keyboard: A accepts the first problem.
  */
 export function MenuScanReview({
   rows,
