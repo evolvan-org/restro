@@ -16,7 +16,7 @@ const box = {
   type: 'ARRAY',
   items: { type: 'INTEGER' },
   description:
-    'Bounding box of the printed line on the page: [ymin, xmin, ymax, xmax], each 0–1000',
+    'Bounding box of the whole printed line, from the name through to its price (include the price): [ymin, xmin, ymax, xmax], each 0–1000',
 };
 const pageFields = {
   documentType: { type: 'STRING', enum: ['menu', 'invoice', 'other'] },
@@ -43,18 +43,25 @@ export const MENU_SYSTEM = `You read photos of Indian restaurant menus and retur
 ${PAGE_CHECK('menu')}
 Rules:
 - One row per printed line. Section headings, taglines, tax notes ("prices inclusive of taxes"), timings and phone numbers are rows with kind "header" or "note", never "dish".
-- name: clean English title case ("Paneer Tikka"). originalName: the text exactly as printed when it is not plain English (Hindi, regional script, Hinglish spelling), else null.
-- category: the section heading the dish sits under, in English title case.
+- name: clean English title case ("Paneer Tikka"). Keep any size, count or volume printed with the dish as part of the name ("Veg Momos (6 pcs)", "Coke 300 ml", "Kingfisher Premium 650 ml"): two lines that differ only by size are two dishes. originalName: the text exactly as printed when it is not plain English (Hindi, regional script, Hinglish spelling), else null.
+- category: the section heading the dish sits under, in English title case. Never use the restaurant's name, a tagline or the page title as a category.
 - type: "BAR" only for drinks served from a bar (alcohol, mocktails, soft drinks, juices, lassi, tea and coffee also count as BAR); everything else "FOOD".
 - diet: from the printed veg/non-veg marker (green square/dot = VEG, red/brown triangle or dot = NON_VEG), else infer from the dish name (egg dishes = EGG); "UNKNOWN" if truly unclear.
-- price: digits only as a decimal string, no currency symbol. If the dish has portion prices (Half/Full, Small/Large, Quarter), put each in variants and set price to null.
+- price: digits only as a decimal string, no currency symbol or "/-". If the dish has portion prices (Half/Full, Small/Large, Quarter), put each in variants and set price to null. Two prices printed as "a / b" (or "a | b") are two portions, in the order of the column headings (usually Half / Full). If only one portion has a price ("— / 300"), give that one portion.
 - Never invent a price. If a digit is unclear, give your best reading, lower confidence, and add an issue such as: Price read as "2Z0". Suggested ₹220.
 - confidence: 0–100 for the whole row. Lower it for any unclear field and explain each doubt in issues (max 3, short, plain English).
 - rawText: the printed line as you read it.
 - Return rows in reading order.`;
 
-export function menuPagePrompt(page: number, pages: number): string {
-  return `This is page ${page} of ${pages} of the menu. Read every line on this page.`;
+export function menuPagePrompt(
+  page: number,
+  pages: number,
+  carryOver: string | null = null,
+): string {
+  const continued = carryOver
+    ? ` The previous page ended in the section "${carryOver}": dishes at the top of this page, before any new section heading, belong to "${carryOver}".`
+    : '';
+  return `This is page ${page} of ${pages} of the menu. Read every line on this page.${continued}`;
 }
 
 export const MENU_SCHEMA = {

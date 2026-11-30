@@ -376,3 +376,44 @@ describe('imageDimensions', () => {
     expect(imageDimensions(Buffer.from([0xff, 0xd8, 0x00, 0x00]), 'image/jpeg')).toBeNull();
   });
 });
+
+describe('sections that continue onto the next page', () => {
+  it('tells page 2 which section page 1 ended in', async () => {
+    const prompts: string[] = [];
+    const provider = new FakeProvider('ok', 0);
+    provider.stream = async function* (request: AiRequest): AsyncIterable<AiStreamChunk> {
+      prompts.push(request.prompt);
+      const rows =
+        prompts.length === 1
+          ? [
+              { ...dish('Paneer Tikka', 92), category: 'Starters' },
+              { ...dish('Chilli Paneer', 92), category: 'Chinese' },
+            ]
+          : [{ ...dish('Veg Manchurian', 92), category: 'Chinese' }];
+      yield { text: JSON.stringify(menu(rows)) };
+    };
+    const twoPages = {
+      ...job('MENU_SCAN'),
+      result: {
+        pages: [1, 2].map((page) => ({
+          page,
+          status: 'pending',
+          quality: null,
+          itemCount: 0,
+          title: null,
+        })),
+        invoiceHeader: null,
+        droppedRows: 0,
+      },
+    } as unknown as AiJobRecord;
+    await new MenuScanHandler(provider, images, repository, config).run({
+      job: twoPages,
+      signal: new AbortController().signal,
+      emit: () => Promise.resolve(),
+      saveResult: () => Promise.resolve(),
+      recordUsage: () => Promise.resolve(),
+    });
+    expect(prompts[0]).not.toMatch(/previous page/);
+    expect(prompts[1]).toMatch(/previous page ended in the section "Chinese"/);
+  });
+});

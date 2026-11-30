@@ -113,6 +113,28 @@ describe('row mapping', () => {
         variants: [{ name: 'Half' }, { name: 'Full' }],
       });
 
+      const single = mapMenuRow(
+        { ...base, name: 'Shahi Paneer', variants: [{ name: 'Full', price: '300' }] },
+        1,
+      );
+      // One portion price ("— / 300") is the dish's price, not a lost price.
+      expect(single).toMatchObject({ price: '300', variants: [] });
+      expect(single?.issues).toEqual([]);
+
+      // Gemini's reading of "— / 300": a ₹0 Half and a ₹300 Full.
+      const blankHalf = mapMenuRow(
+        {
+          ...base,
+          name: 'Shahi Paneer',
+          variants: [
+            { name: 'Half', price: '0' },
+            { name: 'Full', price: '300' },
+          ],
+        },
+        1,
+      );
+      expect(blankHalf).toMatchObject({ price: '300', variants: [] });
+
       const priceless = mapMenuRow({ ...base, name: 'Thali' }, 1);
       expect(priceless?.confidence).toBeLessThanOrEqual(60);
       expect(priceless?.issues.join(' ')).toMatch(/price/i);

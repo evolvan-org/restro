@@ -102,10 +102,12 @@ export function mapMenuRow(raw: Raw, page: number): MenuScanRow | null {
         const v = (variant ?? {}) as Raw;
         const variantName = text(v.name, 50);
         const price = decimalOrNull(v.price);
-        return variantName && price && Number(price) >= 0 ? [{ name: variantName, price }] : [];
+        // A blank portion often comes back as 0 ("— / 300"); no portion is sold for ₹0.
+        return variantName && price && Number(price) > 0 ? [{ name: variantName, price }] : [];
       })
     : [];
-  const price = decimalOrNull(raw.price);
+  // A single portion price ("— / 300") is simply the dish's price.
+  const price = decimalOrNull(raw.price) ?? (variants.length === 1 ? variants[0]!.price : null);
   let rowConfidence = confidence(raw.confidence);
   if (kind === 'dish' && price === null && variants.length < 2) {
     issues.push('No price found on the menu. Enter the price.');

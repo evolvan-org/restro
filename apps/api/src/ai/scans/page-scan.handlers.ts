@@ -50,6 +50,8 @@ type PageReader = {
   beforeSave(row: Record<string, unknown>, page: number): Record<string, unknown>;
   /** Forgets what was remembered from `page`: its saved rows are being replaced. */
   forgetPage(page: number): void;
+  /** Context carried from the page before `page` into its prompt (menu: its last section). */
+  carryOver(page: number): string | null;
   /** Reads the page-level fields once the page's JSON is complete. */
   finish(full: Record<string, unknown> | null, result: AiJobResult): void;
   /** How sure the model was of a mapped row; null for rows that don't count (headers, notes). */
@@ -132,7 +134,7 @@ abstract class PageScanHandler implements AiJobHandler {
   protected abstract readonly schema: Record<string, unknown>;
   protected abstract readonly task: 'menu-page' | 'invoice-page';
   protected abstract readonly wrongDocument: AiJobErrorCode;
-  protected abstract prompt(page: number, pages: number): string;
+  protected abstract prompt(page: number, pages: number, carryOver: string | null): string;
   protected abstract reader(job: AiJobRecord): Promise<PageReader>;
 
   private readonly logger = new Logger(PageScanHandler.name);
@@ -157,6 +159,7 @@ abstract class PageScanHandler implements AiJobHandler {
     image: { type: string; data: Buffer },
     pageResult: ScanPageResult,
     result: AiJobResult,
+    carryOver: string | null,
     options: ReadOptions,
   ): Promise<ReadOutcome> {
     const stream = new JsonArrayStream(reader.arrayKey);
@@ -175,7 +178,7 @@ abstract class PageScanHandler implements AiJobHandler {
       model: this.model,
       fallbackModel: this.fallbackModel,
       system: this.system,
-      prompt: this.prompt(pageResult.page, result.pages.length),
+      prompt: this.prompt(pageResult.page, result.pages.length, carryOver),
       images: [{ mimeType: image.type, data: image.data }],
       imageDetail: options.detail,
       responseSchema: this.schema,
@@ -280,11 +283,12 @@ abstract class PageScanHandler implements AiJobHandler {
     image: { type: string; data: Buffer },
     pageResult: ScanPageResult,
     result: AiJobResult,
+    carryOver: string | null,
     options: ReadOptions,
   ): Promise<PageAttempt> {
     for (let attempt = 1; ; attempt += 1) {
       try {
-        return await this.readPage(context, reader, image, pageResult, result, options);
+        return await this.readPage(context, reader, image, pageResult, result, carryOver, options);
       } catch (error) {
         if (context.signal.aborted) return { kind: 'aborted' };
         if (error instanceof AiStreamInterruptedError && attempt < AI_STREAM_RESUME_ATTEMPTS) {
@@ -329,18 +333,28 @@ abstract class PageScanHandler implements AiJobHandler {
         continue;
       }
 
+      // A section that continues from the previous page keeps its name (pages are read in order).
+      const carryOver = reader.carryOver(pageResult.page);
       // Default detail first; a poor or unreadable read is re-read once at extra detail.
-      const first = await this.readWithResume(context, reader, image, pageResult, result, {
-        detail: 'default',
-        probation: true,
-      });
+      const first = await this.readWithResume(
+        context,
+        reader,
+        image,
+        pageResult,
+        result,
+        carryOver,
+        {
+          detail: 'default',
+          probation: true,
+        },
+      );
       if (first.kind === 'aborted') break;
       let last: PageAttempt = first;
       if (first.kind === 'poor' || (first.kind === 'stopped' && first.status === 'unreadable')) {
         this.logger.log(
           `job=${job.id} page=${pageResult.page} ${first.kind === 'poor' ? 'doubtful rows' : 'unreadable'} at default detail; re-reading at ultra detail`,
         );
-        last = await this.readWithResume(context, reader, image, pageResult, result, {
+        last = await this.readWithResume(context, reader, image, pageResult, result, carryOver, {
           detail: 'ultra',
           probation: false,
         });
@@ -420,18 +434,24 @@ export class MenuScanHandler extends PageScanHandler {
     this.fallbackModel = config.get<string>('AI_MODEL_MENU_FALLBACK');
   }
 
-  protected prompt(page: number, pages: number): string {
-    return menuPagePrompt(page, pages);
+  protected prompt(page: number, pages: number, carryOver: string | null): string {
+    return menuPagePrompt(page, pages, carryOver);
   }
 
   protected async reader(job: AiJobRecord): Promise<PageReader> {
     // Duplicate detection spans pages, including rows saved before a restart or retake.
     const saved: SavedDishes = new Map();
+    /** The section of the last dish saved from each page. */
+    const lastSection = new Map<number, string>();
+    const remember = (row: MenuScanRow, page: number): void => {
+      if (row.flag !== 'not_a_dish' && row.category.trim()) lastSection.set(page, row.category);
+    };
     for (const item of await this.repository.items(job.id)) {
       const row = menuScanRowSchema.safeParse(item.data);
       if (!row.success) continue;
       const page = item.page ?? 1;
       if (row.data.flag === 'dish') markMenuDuplicate(row.data, page, saved);
+      remember(row.data, page);
     }
     return {
       arrayKey: 'rows',
@@ -446,8 +466,19 @@ export class MenuScanHandler extends PageScanHandler {
             }
           : null,
       map: (raw, page) => mapMenuRow(raw, page),
-      beforeSave: (row, page) => markMenuDuplicate(row as MenuScanRow, page, saved),
-      forgetPage: (page) => forgetPageDishes(saved, page),
+      beforeSave: (row, page) => {
+        const marked = markMenuDuplicate(row as MenuScanRow, page, saved);
+        remember(marked, page);
+        return marked;
+      },
+      forgetPage: (page) => {
+        forgetPageDishes(saved, page);
+        lastSection.delete(page);
+      },
+      carryOver: (page) => {
+        const earlier = [...lastSection.keys()].filter((entry) => entry < page);
+        return earlier.length ? (lastSection.get(Math.max(...earlier)) ?? null) : null;
+      },
       finish: () => undefined,
     };
   }
@@ -483,6 +514,7 @@ export class InvoiceScanHandler extends PageScanHandler {
       arrayKey: 'lines',
       beforeSave: (row) => row,
       forgetPage: () => undefined,
+      carryOver: () => null,
       score: (row) => ({ confidence: Number(row.confidence ?? 0), priceDoubt: false }),
       map: (raw, page) => mapInvoiceLine(raw, page),
       finish: (full, result) => {
