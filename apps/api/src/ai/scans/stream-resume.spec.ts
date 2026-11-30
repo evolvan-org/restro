@@ -10,12 +10,13 @@ import { AiStreamInterruptedError } from '../provider/ai-provider';
 import { FakeProvider } from '../provider/fake.provider';
 import { GeminiProvider } from '../provider/gemini.provider';
 import type { ScanImageStore } from '../storage/scan-image.store';
-import { InvoiceScanHandler, MenuScanHandler, rowKey } from './page-scan.handlers';
+import { InvoiceScanHandler, MenuScanHandler } from './page-scan.handlers';
 import { RecipeDraftHandler } from './recipe-draft.handler';
 
 /*
- * Gemini sometimes closes a stream mid-response. Every scan kind must resume the read without
- * losing or duplicating rows (the `flaky` fake drops each request's first stream halfway).
+ * Gemini sometimes closes a stream mid-response. Every scan kind must recover without losing or
+ * duplicating rows (the `flaky` fake drops every other stream halfway): a page is read again from
+ * scratch, replacing the rows the dropped read had saved.
  */
 
 jest.setTimeout(20_000);
@@ -57,15 +58,24 @@ function job(kind: AiJobRecord['kind'], input: unknown = {}, pages = 1): AiJobRe
   } as AiJobRecord;
 }
 
+/** A run's context plus a repository that, like the database, deletes a page's saved rows. */
 function context(record: AiJobRecord): {
   context: JobRunContext;
   items: JobItemInput[];
+  repository: AiJobsRepository;
   result: () => AiJobResult;
 } {
   const items: JobItemInput[] = [];
   let last = record.result;
   return {
     items,
+    repository: {
+      items: () => Promise.resolve([]),
+      deletePageItems: (_jobId: string, page: number) => {
+        items.splice(0, items.length, ...items.filter((item) => item.page !== page));
+        return Promise.resolve();
+      },
+    } as unknown as AiJobsRepository,
     result: () => last,
     context: {
       job: record,
@@ -84,21 +94,26 @@ function context(record: AiJobRecord): {
 }
 
 async function read(
-  makeHandler: (provider: FakeProvider) => {
+  makeHandler: (
+    provider: FakeProvider,
+    repository: AiJobsRepository,
+  ) => {
     run(context: JobRunContext): Promise<{ status: string }>;
   },
   kind: AiJobRecord['kind'],
 ): Promise<{ status: string; names: string[]; pageStatus: string | undefined }> {
   const run = async (scenario: 'ok' | 'flaky') => {
     const harness = context(job(kind));
-    const outcome = await makeHandler(new FakeProvider(scenario, 0)).run(harness.context);
+    const outcome = await makeHandler(new FakeProvider(scenario, 0), harness.repository).run(
+      harness.context,
+    );
     const names = harness.items.map((item) =>
       String(item.data.name ?? item.data.description ?? ''),
     );
     return { status: outcome.status, names, pageStatus: harness.result().pages[0]?.status };
   };
   const [clean, flaky] = [await run('ok'), await run('flaky')];
-  // The resumed read must produce exactly what an uninterrupted read produces.
+  // The recovered read must leave exactly what an uninterrupted read leaves.
   expect(flaky.names).toEqual(clean.names);
   return flaky;
 }
@@ -106,7 +121,7 @@ async function read(
 describe('resuming interrupted AI streams', () => {
   it('menu scan: re-reads the page and saves each row once', async () => {
     const result = await read(
-      (provider) => new MenuScanHandler(provider, images, repository, config),
+      (provider, store) => new MenuScanHandler(provider, images, store, config),
       'MENU_SCAN',
     );
     expect(result.status).toBe('SUCCEEDED');
@@ -116,7 +131,7 @@ describe('resuming interrupted AI streams', () => {
 
   it('invoice scan: re-reads the page and saves each line once', async () => {
     const result = await read(
-      (provider) => new InvoiceScanHandler(provider, images, repository, config),
+      (provider, store) => new InvoiceScanHandler(provider, images, store, config),
       'INVOICE_SCAN',
     );
     expect(result.status).toBe('SUCCEEDED');
@@ -224,17 +239,5 @@ describe('Gemini overload fallback', () => {
     await provider.generate(request);
 
     expect(models).toEqual(['primary', 'fallback', 'fallback']);
-  });
-});
-
-describe('rowKey', () => {
-  it('ignores case and spacing but not content', () => {
-    const fields = ['name', 'price'];
-    expect(rowKey({ name: ' Paneer  Tikka', price: '220' }, fields)).toBe(
-      rowKey({ name: 'paneer tikka', price: '220' }, fields),
-    );
-    expect(rowKey({ name: 'Paneer Tikka', price: '220' }, fields)).not.toBe(
-      rowKey({ name: 'Paneer Tikka', price: '240' }, fields),
-    );
   });
 });

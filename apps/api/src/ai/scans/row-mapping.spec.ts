@@ -1,11 +1,15 @@
-import { dishKey } from '@rms/api-contract';
+import { type MenuScanRow } from '@rms/api-contract';
 
 import {
   boxFromModel,
   decimalOrNull,
+  forgetPageDishes,
   mapInvoiceLine,
   mapMenuRow,
+  markMenuDuplicate,
+  menuDuplicateKey,
   mergeInvoiceHeader,
+  type SavedDishes,
 } from './row-mapping';
 
 describe('row mapping', () => {
@@ -40,12 +44,7 @@ describe('row mapping', () => {
     };
 
     it('keeps a valid dish', () => {
-      const row = mapMenuRow(
-        { ...base, name: 'Paneer Tikka', price: '280' },
-        1,
-        dishKey,
-        new Map(),
-      );
+      const row = mapMenuRow({ ...base, name: 'Paneer Tikka', price: '280' }, 1);
       expect(row).toMatchObject({
         name: 'Paneer Tikka',
         price: '280',
@@ -54,28 +53,45 @@ describe('row mapping', () => {
       });
     });
 
-    it('flags a dish it already saw as a likely duplicate', () => {
-      const seen = new Map<string, string>();
-      mapMenuRow({ ...base, name: 'Paneer Tikka', price: '280' }, 1, dishKey, seen);
-      const again = mapMenuRow(
-        { ...base, name: 'Paneer Tikka (Tandoori)', price: '290' },
-        1,
-        dishKey,
-        seen,
-      );
-      expect(again).toMatchObject({
+    const dish = (name: string, category = 'Starters'): MenuScanRow =>
+      mapMenuRow({ ...base, name, category, price: '280' }, 1)!;
+
+    it('flags a dish already saved as a likely duplicate, and only once saved', () => {
+      const saved: SavedDishes = new Map();
+      expect(markMenuDuplicate(dish('Paneer Tikka'), 1, saved).flag).toBe('dish');
+      expect(markMenuDuplicate(dish('Paneer  tikka'), 1, saved)).toMatchObject({
         flag: 'duplicate',
         flagNote: 'Looks the same as Paneer Tikka.',
       });
+      // Mapping alone remembers nothing: a row thrown away can't make a later one a "repeat".
+      mapMenuRow({ ...base, name: 'Dal Makhani', price: '250' }, 1);
+      expect(markMenuDuplicate(dish('Dal Makhani'), 1, saved).flag).toBe('dish');
+    });
+
+    it('treats sizes, counts and sections as different dishes', () => {
+      const saved: SavedDishes = new Map();
+      for (const row of [
+        dish('Veg Momos (6 pcs)'),
+        dish('Veg Momos (12 pcs)'),
+        dish('Coke 300 ml', 'Drinks'),
+        dish('Coke 500 ml', 'Drinks'),
+        dish('Plain', 'Dosa'),
+        dish('Plain', 'Uttapam'),
+      ]) {
+        expect(markMenuDuplicate(row, 1, saved).flag).toBe('dish');
+      }
+      expect(menuDuplicateKey('Dosa', 'Plain')).not.toBe(menuDuplicateKey('Uttapam', 'Plain'));
+    });
+
+    it('forgets a page whose rows are being read again', () => {
+      const saved: SavedDishes = new Map();
+      markMenuDuplicate(dish('Paneer Tikka'), 2, saved);
+      forgetPageDishes(saved, 2);
+      expect(markMenuDuplicate(dish('Paneer Tikka'), 2, saved).flag).toBe('dish');
     });
 
     it('marks headers and notes as not dishes', () => {
-      const row = mapMenuRow(
-        { ...base, kind: 'note', name: 'Prices inclusive of taxes' },
-        1,
-        dishKey,
-        new Map(),
-      );
+      const row = mapMenuRow({ ...base, kind: 'note', name: 'Prices inclusive of taxes' }, 1);
       expect(row?.flag).toBe('not_a_dish');
     });
 
@@ -91,24 +107,21 @@ describe('row mapping', () => {
           ],
         },
         1,
-        dishKey,
-        new Map(),
       );
       expect(portions).toMatchObject({
         price: null,
         variants: [{ name: 'Half' }, { name: 'Full' }],
       });
 
-      const priceless = mapMenuRow({ ...base, name: 'Thali' }, 1, dishKey, new Map());
+      const priceless = mapMenuRow({ ...base, name: 'Thali' }, 1);
       expect(priceless?.confidence).toBeLessThanOrEqual(60);
       expect(priceless?.issues.join(' ')).toMatch(/price/i);
     });
 
     it('drops a row without a name and unknown diets become null', () => {
-      expect(mapMenuRow({ ...base, name: '  ' }, 1, dishKey, new Map())).toBeNull();
+      expect(mapMenuRow({ ...base, name: '  ' }, 1)).toBeNull();
       expect(
-        mapMenuRow({ ...base, name: 'Soup', price: '90', diet: 'UNKNOWN' }, 1, dishKey, new Map())
-          ?.dietType,
+        mapMenuRow({ ...base, name: 'Soup', price: '90', diet: 'UNKNOWN' }, 1)?.dietType,
       ).toBeNull();
     });
   });

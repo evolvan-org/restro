@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import {
   type AiJobErrorCode,
   type AiJobKind,
-  dishKey,
+  type MenuScanRow,
   menuScanRowSchema,
   type ScanPageResult,
 } from '@rms/api-contract';
@@ -29,20 +29,29 @@ import {
 } from '../provider/ai-provider';
 import { ScanImageStore } from '../storage/scan-image.store';
 import { JsonArrayStream, parseJsonObject } from '../streaming/json-array-stream';
-import { mapInvoiceLine, mapMenuRow, mergeInvoiceHeader } from './row-mapping';
+import {
+  forgetPageDishes,
+  mapInvoiceLine,
+  mapMenuRow,
+  markMenuDuplicate,
+  mergeInvoiceHeader,
+  type SavedDishes,
+} from './row-mapping';
 
 type PageReader = {
   /** Element key of the streamed array. */
   arrayKey: string;
   /** Maps one raw element; null drops it. */
   map(raw: Record<string, unknown>, page: number): Record<string, unknown> | null;
+  /**
+   * Last step before a row is saved (menu: flag likely duplicates of rows already saved). Only
+   * saved rows are remembered, so rows a re-read throws away can't make later rows look repeated.
+   */
+  beforeSave(row: Record<string, unknown>, page: number): Record<string, unknown>;
+  /** Forgets what was remembered from `page`: its saved rows are being replaced. */
+  forgetPage(page: number): void;
   /** Reads the page-level fields once the page's JSON is complete. */
   finish(full: Record<string, unknown> | null, result: AiJobResult): void;
-  /**
-   * Fields that identify a row when an interrupted page is read again. Kept to what any model
-   * reads the same way: kind, category and raw text vary when the fallback model does the re-read.
-   */
-  keyFields: readonly string[];
   /** How sure the model was of a mapped row; null for rows that don't count (headers, notes). */
   score(row: Record<string, unknown>): { confidence: number; priceDoubt: boolean } | null;
 };
@@ -64,7 +73,7 @@ export function isPoorRead(stats: RowStats): boolean {
   );
 }
 
-type HeldRow = { key: string; row: Record<string, unknown> | null };
+type HeldRow = { row: Record<string, unknown> | null };
 type ReadOptions = { detail: 'default' | 'ultra'; probation: boolean };
 type ReadOutcome =
   /** Finished; rows were saved and pushed. */
@@ -110,21 +119,6 @@ export function pageVerdict(
   return { stop: null, quality: null, decided };
 }
 
-/** Content key of a raw row: the identifying fields, whitespace- and case-insensitive. */
-export function rowKey(raw: Record<string, unknown>, fields: readonly string[]): string {
-  const normalize = (value: unknown): unknown =>
-    typeof value === 'string'
-      ? value.trim().replace(/\s+/g, ' ').toLowerCase()
-      : Array.isArray(value)
-        ? value.map(normalize)
-        : value && typeof value === 'object'
-          ? Object.fromEntries(
-              Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, normalize(v)]),
-            )
-          : (value ?? null);
-  return JSON.stringify(fields.map((field) => normalize(raw[field])));
-}
-
 /**
  * Shared page-by-page reading for menu and invoice scans. Each pending page is read with one
  * streamed call; rows are saved and pushed as they arrive. Pages a restart interrupted, or that
@@ -154,9 +148,8 @@ abstract class PageScanHandler implements AiJobHandler {
    *
    * - With `probation`, the first rows are held back: if they turn out doubtful the read is
    *   aborted and the caller re-reads at more detail, so weak rows never reach the owner's screen.
-   * - On a resumed attempt (after an interrupted stream) the model reads the page again from the
-   *   top, so rows matching ones already handled (same content, counted so repeats on a menu
-   *   survive) are skipped and only the rest are saved.
+   * - A page is always read whole: when a read is repeated, the page's saved rows are replaced
+   *   first (see `resetPage`), never matched by content.
    */
   private async readPage(
     context: JobRunContext,
@@ -164,10 +157,8 @@ abstract class PageScanHandler implements AiJobHandler {
     image: { type: string; data: Buffer },
     pageResult: ScanPageResult,
     result: AiJobResult,
-    handled: Map<string, number>,
     options: ReadOptions,
   ): Promise<ReadOutcome> {
-    const skip = new Map(handled);
     const stream = new JsonArrayStream(reader.arrayKey);
     const expected = this.task === 'menu-page' ? 'menu' : 'invoice';
     const stats: RowStats = { rows: 0, confidenceSum: 0, priceDoubts: 0 };
@@ -176,10 +167,8 @@ abstract class PageScanHandler implements AiJobHandler {
     // Stops the request once the page-level verdict (or the held rows) say it isn't worth reading.
     const stop = new AbortController();
     let checking = true;
-    const release = async (entry: HeldRow): Promise<void> => {
-      handled.set(entry.key, (handled.get(entry.key) ?? 0) + 1);
-      await this.saveRow(context, entry.row, pageResult, result);
-    };
+    const release = (entry: HeldRow): Promise<void> =>
+      this.saveRow(context, reader, entry.row, pageResult, result);
 
     for await (const chunk of this.provider.stream({
       task: this.task,
@@ -207,14 +196,7 @@ abstract class PageScanHandler implements AiJobHandler {
         checking = !verdict.decided;
       }
       for (const element of elements) {
-        const raw = element as Record<string, unknown>;
-        const key = rowKey(raw, reader.keyFields);
-        const pending = skip.get(key) ?? 0;
-        if (pending > 0) {
-          skip.set(key, pending - 1);
-          continue;
-        }
-        const row = reader.map(raw, pageResult.page);
+        const row = reader.map(element as Record<string, unknown>, pageResult.page);
         const score = row ? reader.score(row) : null;
         if (score) {
           stats.rows += 1;
@@ -222,10 +204,10 @@ abstract class PageScanHandler implements AiJobHandler {
           if (score.priceDoubt) stats.priceDoubts += 1;
         }
         if (!probation) {
-          await release({ key, row });
+          await release({ row });
           continue;
         }
-        held.push({ key, row });
+        held.push({ row });
         if (stats.rows >= PROBATION_ROWS) {
           if (isPoorRead(stats)) {
             stop.abort();
@@ -252,23 +234,46 @@ abstract class PageScanHandler implements AiJobHandler {
 
   private async saveRow(
     context: JobRunContext,
+    reader: PageReader,
     row: Record<string, unknown> | null,
     pageResult: ScanPageResult,
     result: AiJobResult,
   ): Promise<void> {
     if (!row) {
       result.droppedRows += 1;
+      pageDropped.set(pageResult, (pageDropped.get(pageResult) ?? 0) + 1);
       return;
     }
+    const saved = reader.beforeSave(row, pageResult.page);
     await context.emit({
       page: pageResult.page,
-      confidence: Number(row.confidence ?? 0),
-      data: row,
+      confidence: Number(saved.confidence ?? 0),
+      data: saved,
     });
     pageResult.itemCount += 1;
   }
 
-  /** One read of a page, resuming interrupted streams (see `readPage`). */
+  /**
+   * Removes everything saved from a page so it can be read again from scratch: its rows (the web
+   * drops them on its next refresh), its dropped-row count, and what the reader remembered.
+   */
+  private async resetPage(
+    context: JobRunContext,
+    reader: PageReader,
+    pageResult: ScanPageResult,
+    result: AiJobResult,
+  ): Promise<void> {
+    const dropped = pageDropped.get(pageResult) ?? 0;
+    if (pageResult.itemCount === 0 && dropped === 0) return;
+    await this.repository.deletePageItems(context.job.id, pageResult.page);
+    reader.forgetPage(pageResult.page);
+    result.droppedRows = Math.max(0, result.droppedRows - dropped);
+    pageDropped.delete(pageResult);
+    pageResult.itemCount = 0;
+    await context.saveResult(result, doneCount(result.pages));
+  }
+
+  /** One read of a page; an interrupted stream reads the page again from scratch. */
   private async readWithResume(
     context: JobRunContext,
     reader: PageReader,
@@ -277,17 +282,16 @@ abstract class PageScanHandler implements AiJobHandler {
     result: AiJobResult,
     options: ReadOptions,
   ): Promise<PageAttempt> {
-    // Rows of this read already handled (saved or dropped), by content, across attempts.
-    const handled = new Map<string, number>();
     for (let attempt = 1; ; attempt += 1) {
       try {
-        return await this.readPage(context, reader, image, pageResult, result, handled, options);
+        return await this.readPage(context, reader, image, pageResult, result, options);
       } catch (error) {
         if (context.signal.aborted) return { kind: 'aborted' };
         if (error instanceof AiStreamInterruptedError && attempt < AI_STREAM_RESUME_ATTEMPTS) {
           this.logger.warn(
-            `job=${context.job.id} page=${pageResult.page} stream interrupted after ${pageResult.itemCount} row(s); resuming (attempt ${attempt + 1})`,
+            `job=${context.job.id} page=${pageResult.page} stream interrupted after ${pageResult.itemCount} row(s); reading the page again (attempt ${attempt + 1})`,
           );
+          await this.resetPage(context, reader, pageResult, result);
           await resumeDelay(attempt);
           continue;
         }
@@ -305,8 +309,11 @@ abstract class PageScanHandler implements AiJobHandler {
     for (const pageResult of result.pages) {
       if (pageResult.status !== 'pending' && pageResult.status !== 'reading') continue;
       if (context.signal.aborted) break;
-      if (pageResult.status === 'reading')
+      if (pageResult.status === 'reading') {
+        // Interrupted by a restart: its rows are read again, so forget them first.
         await this.repository.deletePageItems(job.id, pageResult.page);
+        reader.forgetPage(pageResult.page);
+      }
       Object.assign(pageResult, { status: 'reading', itemCount: 0, quality: null, title: null });
       delete pageResult.retakeSuggested;
       await context.saveResult(result, doneCount(result.pages));
@@ -339,9 +346,11 @@ abstract class PageScanHandler implements AiJobHandler {
         });
         if (last.kind === 'aborted') break;
         if (first.kind === 'poor' && last.kind !== 'read') {
-          // The re-read gave nothing better: keep the first read's rows, and suggest a retake.
+          // The re-read gave nothing better: keep the first read's rows (replacing anything the
+          // re-read saved before it failed), and suggest a retake.
+          await this.resetPage(context, reader, pageResult, result);
           for (const entry of first.held) {
-            await this.saveRow(context, entry.row, pageResult, result);
+            await this.saveRow(context, reader, entry.row, pageResult, result);
           }
           pageResult.status = pageResult.itemCount > 0 ? 'done' : 'unreadable';
           pageResult.quality = 'blurry';
@@ -367,6 +376,9 @@ abstract class PageScanHandler implements AiJobHandler {
     return outcome(result.pages, unavailable, this.wrongDocument);
   }
 }
+
+/** Rows dropped (unmappable) per page in this run, so a page reset can take them back out. */
+const pageDropped = new WeakMap<ScanPageResult, number>();
 
 function doneCount(pages: readonly ScanPageResult[]): number {
   return pages.filter((page) => page.status !== 'pending' && page.status !== 'reading').length;
@@ -413,15 +425,16 @@ export class MenuScanHandler extends PageScanHandler {
   }
 
   protected async reader(job: AiJobRecord): Promise<PageReader> {
-    // Duplicate detection spans pages, including rows read before a restart or retake.
-    const seen = new Map<string, string>();
+    // Duplicate detection spans pages, including rows saved before a restart or retake.
+    const saved: SavedDishes = new Map();
     for (const item of await this.repository.items(job.id)) {
       const row = menuScanRowSchema.safeParse(item.data);
-      if (row.success && row.data.flag === 'dish') seen.set(dishKey(row.data.name), row.data.name);
+      if (!row.success) continue;
+      const page = item.page ?? 1;
+      if (row.data.flag === 'dish') markMenuDuplicate(row.data, page, saved);
     }
     return {
       arrayKey: 'rows',
-      keyFields: ['name', 'price'],
       // Every dish line counts, including ones flagged as a possible duplicate.
       score: (row) =>
         row.flag !== 'not_a_dish'
@@ -432,7 +445,9 @@ export class MenuScanHandler extends PageScanHandler {
                 : false,
             }
           : null,
-      map: (raw, page) => mapMenuRow(raw, page, dishKey, seen),
+      map: (raw, page) => mapMenuRow(raw, page),
+      beforeSave: (row, page) => markMenuDuplicate(row as MenuScanRow, page, saved),
+      forgetPage: (page) => forgetPageDishes(saved, page),
       finish: () => undefined,
     };
   }
@@ -466,7 +481,8 @@ export class InvoiceScanHandler extends PageScanHandler {
   protected reader(): Promise<PageReader> {
     return Promise.resolve({
       arrayKey: 'lines',
-      keyFields: ['description', 'amount'],
+      beforeSave: (row) => row,
+      forgetPage: () => undefined,
       score: (row) => ({ confidence: Number(row.confidence ?? 0), priceDoubt: false }),
       map: (raw, page) => mapInvoiceLine(raw, page),
       finish: (full, result) => {

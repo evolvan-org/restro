@@ -288,6 +288,17 @@ describe('re-reading poor pages at extra detail', () => {
     expect(result.status).toBe('SUCCEEDED');
   });
 
+  it('does not mark the re-read dishes as duplicates of the read it replaced', async () => {
+    // Reviewer's case: same dishes, first read too doubtful, re-read at extra detail.
+    const { provider } = byDetail({
+      default: menu(names('Same', 10, 50)),
+      ultra: menu(names('Same', 10, 95)),
+    });
+    const result = await run(handler(provider), 'MENU_SCAN');
+    expect(result.items).toHaveLength(10);
+    expect(result.items.every((item) => item.data.flag === 'dish')).toBe(true);
+  });
+
   it('suggests a retake when even the extra-detail read is doubtful', async () => {
     const { provider } = byDetail({
       default: menu(names('Weak', 10, 50)),

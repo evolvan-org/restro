@@ -51,12 +51,46 @@ export function boxFromModel(value: unknown, page: number): SourceBox | null {
 
 const DIETS = new Set(['VEG', 'NON_VEG', 'EGG']);
 
-export function mapMenuRow(
-  raw: Raw,
-  page: number,
-  dishKeyOf: (name: string) => string,
-  seen: Map<string, string>,
-): MenuScanRow | null {
+/**
+ * Identity of a dish for duplicate detection: its section plus its full name. Sizes and counts
+ * stay ("Momos (6 pcs)" vs "(12 pcs)", "Coke 300 ml" vs "500 ml"), and the same name under two
+ * sections ("Plain" under Dosa and under Uttapam) is two dishes.
+ */
+export function menuDuplicateKey(category: string, name: string): string {
+  const clean = (value: string): string =>
+    value
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim();
+  return `${clean(category)}|${clean(name)}`;
+}
+
+/** Dishes already saved in a scan, by `menuDuplicateKey`, with the page each was read from. */
+export type SavedDishes = Map<string, { name: string; page: number }>;
+
+/**
+ * Flags a dish as a likely duplicate of one already saved, and records it otherwise. Called only
+ * when a row is actually saved, so rows a re-read throws away never make later rows look like
+ * repeats. Duplicates are flagged for the owner to check; they aren't left out.
+ */
+export function markMenuDuplicate(row: MenuScanRow, page: number, saved: SavedDishes): MenuScanRow {
+  if (row.flag !== 'dish') return row;
+  const key = menuDuplicateKey(row.category, row.name);
+  const first = saved.get(key);
+  if (first) {
+    return { ...row, flag: 'duplicate', flagNote: `Looks the same as ${first.name}.` };
+  }
+  saved.set(key, { name: row.name, page });
+  return row;
+}
+
+/** Forgets the dishes saved from `page` (its rows are being read again or were retaken). */
+export function forgetPageDishes(saved: SavedDishes, page: number): void {
+  for (const [key, entry] of saved) if (entry.page === page) saved.delete(key);
+}
+
+/** Maps one model row; duplicates are flagged later, when the row is saved (`markMenuDuplicate`). */
+export function mapMenuRow(raw: Raw, page: number): MenuScanRow | null {
   const name = text(raw.name, 255);
   if (!name) return null;
   const kind = raw.kind === 'header' || raw.kind === 'note' ? raw.kind : 'dish';
@@ -86,15 +120,6 @@ export function mapMenuRow(
   } else if (kind === 'note') {
     flag = 'not_a_dish';
     flagNote = 'Looks like a note or tagline, not a dish.';
-  } else {
-    const key = dishKeyOf(name);
-    const first = seen.get(key);
-    if (first) {
-      flag = 'duplicate';
-      flagNote = `Looks the same as ${first}.`;
-    } else if (key) {
-      seen.set(key, name);
-    }
   }
 
   const type = raw.type === 'BAR' ? 'BAR' : 'FOOD';
