@@ -1,9 +1,13 @@
-import type {
-  CaptainOrderSummary,
-  Kot,
-  KotQueueItem,
-  Order,
-  OrderListItem,
+import {
+  type CaptainOrderSummary,
+  type Kot,
+  KOT_PRINT_ATTEMPT_TIMEOUT_MS,
+  KOT_PRINT_QUEUE_TIMEOUT_MS,
+  type KotQueueItem,
+  type Order,
+  type OrderListItem,
+  orderSelectionSnapshotSchema,
+  type PreparationState,
 } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 
@@ -30,16 +34,25 @@ export function toOrder(record: OrderRecord): Order {
     completedAt: record.completedAt?.toISOString() ?? null,
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
-    items: record.items.map(({ menuItem, kotItems, ...item }) => ({
-      ...item,
-      sentQuantity: sentQuantity(kotItems),
-      name: lineName(menuItem.name, item.variantName),
-      itemType: menuItem.itemType,
-      unitPrice: item.unitPrice.toFixed(2),
-      lineTotal: orderItemTotal(item).toFixed(2),
-      createdAt: item.createdAt.toISOString(),
-      updatedAt: item.updatedAt.toISOString(),
-    })),
+    items: record.items.map(
+      ({ menuItem, kotItems, nameSnapshot, itemTypeSnapshot, selectionSnapshot, ...item }) => ({
+        ...item,
+        sentQuantity: sentQuantity(kotItems, item.sentQuantity),
+        stockUsageIssues: [
+          ...new Set(
+            kotItems.flatMap(({ stockUsageIssue }) => (stockUsageIssue ? [stockUsageIssue] : [])),
+          ),
+        ],
+        name: nameSnapshot ?? lineName(menuItem.name, item.variantName),
+        itemType: itemTypeSnapshot ?? menuItem.itemType,
+        selections:
+          selectionSnapshot == null ? null : orderSelectionSnapshotSchema.parse(selectionSnapshot),
+        unitPrice: item.unitPrice.toFixed(2),
+        lineTotal: orderItemTotal(item).toFixed(2),
+        createdAt: item.createdAt.toISOString(),
+        updatedAt: item.updatedAt.toISOString(),
+      }),
+    ),
   };
 }
 
@@ -50,13 +63,48 @@ export function toKot(record: KotRecord): Kot {
     kotNumber: record.kotNumber,
     destination: record.destination,
     status: record.status,
+    preparation: toPreparation(record),
+    printStatus: ticketPrintStatus(record),
     createdAt: record.createdAt.toISOString(),
-    items: record.items.map(({ orderItem, ...item }) => ({
-      ...item,
-      menuItemId: orderItem.menuItemId,
-      name: lineName(orderItem.menuItem.name, orderItem.variantName),
-      specialInstructions: orderItem.specialInstructions,
-    })),
+    items: record.items.map(
+      ({ orderItem, componentMenuItemId, nameSnapshot, instructionsSnapshot, ...item }) => ({
+        ...item,
+        menuItemId: componentMenuItemId ?? orderItem.menuItemId,
+        name: nameSnapshot ?? lineName(orderItem.menuItem.name, orderItem.variantName),
+        specialInstructions: instructionsSnapshot ?? orderItem.specialInstructions,
+      }),
+    ),
+  };
+}
+
+function ticketPrintStatus(record: KotRecord): Kot['printStatus'] {
+  const status = record.printStatus ?? null;
+  const now = Date.now();
+  if (status === 'QUEUED' && record.createdAt.getTime() <= now - KOT_PRINT_QUEUE_TIMEOUT_MS)
+    return 'UNCONFIRMED';
+  if (
+    status === 'PRINTING' &&
+    (record.printAttemptAt?.getTime() ?? 0) <= now - KOT_PRINT_ATTEMPT_TIMEOUT_MS
+  )
+    return 'UNCONFIRMED';
+  return status;
+}
+
+export function toPreparation(record: {
+  controlVersion: number;
+  acceptedAt: Date | null;
+  heldAt: Date | null;
+  holdReason: string | null;
+  isPriority: boolean;
+  targetSeconds: number | null;
+}): PreparationState {
+  return {
+    version: record.controlVersion,
+    acceptedAt: record.acceptedAt?.toISOString() ?? null,
+    heldAt: record.heldAt?.toISOString() ?? null,
+    holdReason: record.holdReason,
+    isPriority: record.isPriority,
+    targetSeconds: record.targetSeconds,
   };
 }
 
@@ -80,8 +128,8 @@ export function firstName(name: string): string {
   return name.trim().split(/\s+/)[0] ?? name;
 }
 
-export function sentQuantity(kotItems: { quantity: number }[]): number {
-  return kotItems.reduce((total, kotItem) => total + kotItem.quantity, 0);
+export function sentQuantity(kotItems: { quantity: number }[], recorded?: number | null): number {
+  return recorded ?? kotItems.reduce((total, kotItem) => total + kotItem.quantity, 0);
 }
 
 /** Use persisted snapshots and decimal arithmetic; cancelled lines remain visible as history. */
@@ -121,7 +169,11 @@ export function toCaptainOrderSummary(record: CaptainOrderRecord): CaptainOrderS
     status: record.status,
     bill: record.bill ? { billNumber: record.bill.billNumber, status: record.bill.status } : null,
     itemCount: active.reduce((count, item) => count + item.quantity, 0),
-    itemNames: [...new Set(active.map((item) => lineName(item.menuItem.name, item.variantName)))],
+    itemNames: [
+      ...new Set(
+        active.map((item) => item.nameSnapshot ?? lineName(item.menuItem.name, item.variantName)),
+      ),
+    ],
     kotCounts,
     openedAt: record.openedAt.toISOString(),
     completedAt: record.completedAt?.toISOString() ?? null,
