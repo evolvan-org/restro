@@ -134,7 +134,6 @@ export default function MenuCustomizationsDialog({ item, onClose }: Props): Reac
     resolver: zodResolver(menuCustomizationsSchema),
     defaultValues: getMenuCustomizationDefaults(item),
   });
-  const variants = useFieldArray({ control: form.control, name: 'variants' });
   const groups = useFieldArray({ control: form.control, name: 'groups' });
   const components = useFieldArray({ control: form.control, name: 'components' });
   const selectedComponents = useWatch({ control: form.control, name: 'components' });
@@ -168,42 +167,13 @@ export default function MenuCustomizationsDialog({ item, onClose }: Props): Reac
     >
       <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Sizes extras and combos for {item.name}</DialogTitle>
+          <DialogTitle>Extras and combos for {item.name}</DialogTitle>
           <DialogDescription>
-            Configure portion prices, required choices and included combo components. Changes are
-            recorded in history. The standard portion uses the menu price.
+            Configure required choices, extras and included combo components. Changes are recorded
+            in history. Set sizes as Portions in the menu item form.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} noValidate className="space-y-6">
-          <fieldset className="space-y-3" disabled={isPending}>
-            <legend className="font-semibold">Sizes</legend>
-            {variants.fields.map((field, index) => (
-              <div key={field.id} className="space-y-2 rounded border p-3">
-                <label className="block text-sm">
-                  Size name
-                  <Input {...form.register(`variants.${index}.name`)} />
-                </label>
-                <label className="block text-sm">
-                  Price for this size
-                  <Input inputMode="decimal" {...form.register(`variants.${index}.price`)} />
-                </label>
-                <Button type="button" variant="outline" onClick={() => variants.remove(index)}>
-                  Remove size
-                </Button>
-              </div>
-            ))}
-            <Button
-              type="button"
-              variant="outline"
-              disabled={variants.fields.length >= 20}
-              onClick={() =>
-                variants.append({ id: crypto.randomUUID(), name: '', price: item.price })
-              }
-            >
-              Add size
-            </Button>
-            {errors.variants && <p role="alert">Check each size name and price.</p>}
-          </fieldset>
           <fieldset className="space-y-3" disabled={isPending}>
             <legend className="font-semibold">Extras and substitutions</legend>
             {groups.fields.map((field, index) => (

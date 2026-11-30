@@ -107,7 +107,7 @@ export class MenuItemsController {
 
   @Put(':id/customizations')
   @RequirePermissions(Permission.MENU_WRITE)
-  @ApiOperation({ summary: 'Configure sizes, modifier choices and combo components' })
+  @ApiOperation({ summary: 'Configure modifier choices and combo components' })
   @ApiBody({ schema: zodOpenApiSchema(menuCustomizationsSchema) })
   @ApiOkResponse({ schema: zodOpenApiSchema(menuItemSchema) })
   @ApiBadRequestResponse(apiError('Invalid choices or cyclic combo components'))

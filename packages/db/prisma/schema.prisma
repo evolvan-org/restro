@@ -678,7 +678,7 @@ model MenuItem {
   /// AI_DRAFT recipes stay flagged until a person reviews them (`recipeReviewedAt`).
   recipeSource     RecipeSource @default(MANUAL) @map("recipe_source")
   recipeReviewedAt DateTime?    @map("recipe_reviewed_at") @db.Timestamptz(6)
-  customizations   Json         @default("{\"variants\":[],\"groups\":[],\"components\":[]}")
+  customizations   Json         @default("{\"groups\":[],\"components\":[]}")
   createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
 

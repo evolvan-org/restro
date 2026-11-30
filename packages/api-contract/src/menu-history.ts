@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { paginatedResponseSchema, paginationQuerySchema } from './common';
+import { menuCustomizationsBaseSchema, menuVariantSchema } from './menu-customizations';
 import { menuItemSchema } from './menu-items';
 
 export const menuHistoryReasonSchema = z.enum(['BASELINE', 'CREATED', 'UPDATED', 'PRICE_CHANGED']);
@@ -20,6 +21,10 @@ export const menuItemRevisionSchema = z
       variants: menuItemSchema.shape.variants.optional(),
       recipeSource: menuItemSchema.shape.recipeSource.optional(),
       recipeReviewedAt: menuItemSchema.shape.recipeReviewedAt.optional(),
+      // Revisions saved before portions became the only size mechanism may carry legacy sizes.
+      customizations: menuCustomizationsBaseSchema
+        .extend({ variants: z.array(menuVariantSchema).optional() })
+        .optional(),
     }),
   })
   .strict();

@@ -46,21 +46,20 @@ export const menuComboComponentSchema = z
   .object({ menuItemId: z.string().uuid(), quantity: z.number().int().min(1).max(100) })
   .strict();
 
-export const menuCustomizationsSchema = z
+/** Sizes are not configured here: portions (`menu_item_variants`) are the only size mechanism. */
+export const menuCustomizationsBaseSchema = z
   .object({
-    variants: z.array(menuVariantSchema).max(20),
     groups: z.array(menuModifierGroupSchema).max(20),
     components: z.array(menuComboComponentSchema).max(50),
   })
-  .strict()
-  .superRefine((config, context) => {
-    const ids = [
-      ...config.variants.map((variant) => variant.id),
-      ...config.groups.flatMap((group) => [
-        group.id,
-        ...group.modifiers.map((option) => option.id),
-      ]),
-    ];
+  .strict();
+
+export const menuCustomizationsSchema = menuCustomizationsBaseSchema.superRefine(
+  (config, context) => {
+    const ids = config.groups.flatMap((group) => [
+      group.id,
+      ...group.modifiers.map((option) => option.id),
+    ]);
     if (new Set(ids).size !== ids.length) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
@@ -76,7 +75,8 @@ export const menuCustomizationsSchema = z
         message: 'A combo component may only appear once',
       });
     }
-  });
+  },
+);
 
 export type MenuVariant = z.infer<typeof menuVariantSchema>;
 export type MenuModifier = z.infer<typeof menuModifierSchema>;
@@ -85,5 +85,5 @@ export type MenuComboComponent = z.infer<typeof menuComboComponentSchema>;
 export type MenuCustomizations = z.infer<typeof menuCustomizationsSchema>;
 
 export function emptyMenuCustomizations(): MenuCustomizations {
-  return { variants: [], groups: [], components: [] };
+  return { groups: [], components: [] };
 }

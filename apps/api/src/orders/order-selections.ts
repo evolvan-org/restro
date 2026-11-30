@@ -80,9 +80,11 @@ export async function buildOrderLine(
 ): Promise<NewOrderLine> {
   const config = menuCustomizationsSchema.parse(menuItem.customizations);
   const portion = menuItem.variants.find((candidate) => candidate.id === input.variantId);
-  const variant = portion
-    ? { id: portion.id, name: portion.name, price: portion.price.toFixed(2) }
-    : config.variants.find((candidate) => candidate.id === input.variantId);
+  const variant = portion && {
+    id: portion.id,
+    name: portion.name,
+    price: portion.price.toFixed(2),
+  };
   if (!input.variantId && menuItem.variants.length) {
     throw new BadRequestException('Choose a portion for this item');
   }
@@ -157,8 +159,8 @@ export async function buildOrderLine(
     version: 1,
     menu: recipeObservation(menuItem, portion?.portionFactor),
     components: recipes,
-    // Manual sizes and substitutions do not establish their ingredient quantities.
-    customizationCostKnown: (!variant || Boolean(portion)) && modifiers.length === 0,
+    // Extras and substitutions do not establish their ingredient quantities.
+    customizationCostKnown: modifiers.length === 0,
   };
   const names = [
     menuItem.name,

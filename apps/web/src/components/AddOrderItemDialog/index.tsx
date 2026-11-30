@@ -52,7 +52,6 @@ export default function AddOrderItemDialog({
     defaultValues: getAddOrderItemDefaults(item),
   });
   const config = item.customizations ?? emptyMenuCustomizations();
-  const sizes = [...item.variants, ...config.variants];
   const variantId = useWatch({ control, name: 'variantId' });
   const modifierIds = useWatch({ control, name: 'modifierIds' });
   const quantity = useWatch({ control, name: 'quantity' });
@@ -81,7 +80,7 @@ export default function AddOrderItemDialog({
           <DialogDescription>
             {item.variants.length
               ? 'Select a portion and any extras below.'
-              : `Standard price: ${item.price}. Select sizes and extras below.`}{' '}
+              : `Standard price: ${item.price}. Select any extras below.`}{' '}
             The server confirms the current price and choices before adding. Identical choices and
             notes share one line.
           </DialogDescription>
@@ -95,17 +94,16 @@ export default function AddOrderItemDialog({
           noValidate
           className="space-y-4"
         >
-          {sizes.length > 0 && (
+          {item.variants.length > 0 && (
             <label className="block space-y-2 text-sm font-medium">
-              Size
+              Portion
               <select
                 className="w-full rounded border p-2"
                 disabled={isSaving}
                 aria-invalid={Boolean(errors.variantId)}
                 {...register('variantId', { setValueAs: (value: string) => value || undefined })}
               >
-                {!item.variants.length && <option value="">Standard · {item.price}</option>}
-                {sizes.map((variant) => (
+                {item.variants.map((variant) => (
                   <option key={variant.id} value={variant.id}>
                     {variant.name} · {variant.price}
                   </option>

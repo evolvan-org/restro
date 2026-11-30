@@ -62,9 +62,7 @@ export function getOrderSelectionPricePreview(
 ): { unitPrice: string; total: string } | null {
   if (!Number.isInteger(quantity) || quantity < 1) return null;
   const config = item.customizations ?? emptyMenuCustomizations();
-  const variant =
-    item.variants.find((candidate) => candidate.id === variantId) ??
-    config.variants.find((candidate) => candidate.id === variantId);
+  const variant = item.variants.find((candidate) => candidate.id === variantId);
   const selected = new Set(modifierIds ?? []);
   const unit = config.groups
     .flatMap((group) => group.modifiers)

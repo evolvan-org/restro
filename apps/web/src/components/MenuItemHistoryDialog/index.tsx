@@ -83,11 +83,11 @@ export default function MenuItemHistoryDialog({ item, onClose }: Props): ReactEl
               )}
               {entry.snapshot.customizations && (
                 <details className="mt-3 text-sm">
-                  <summary className="cursor-pointer">Saved sizes, extras and combo setup</summary>
+                  <summary className="cursor-pointer">Saved extras and combo setup</summary>
                   <ul className="mt-2 list-inside list-disc space-y-1">
-                    {entry.snapshot.customizations.variants.map((variant) => (
+                    {(entry.snapshot.customizations.variants ?? []).map((variant) => (
                       <li key={variant.id}>
-                        Size: {variant.name} · {variant.price}
+                        Size (legacy): {variant.name} · {variant.price}
                       </li>
                     ))}
                     {entry.snapshot.customizations.groups.map((group) => (
