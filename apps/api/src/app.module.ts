@@ -19,6 +19,7 @@ import { StatusModule } from './status/status.module';
 import { StockModule } from './stock/stock.module';
 import { TableModule } from './table/table.module';
 import { UsersModule } from './users/users.module';
+import { WasteModule } from './waste/waste.module';
 
 @Module({
   imports: [
@@ -41,6 +42,7 @@ import { UsersModule } from './users/users.module';
     OrdersModule,
     BillsModule,
     StockModule,
+    WasteModule,
     ReservationsModule,
     OnboardingModule,
     AiModule,
