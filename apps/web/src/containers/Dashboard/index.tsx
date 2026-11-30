@@ -1,7 +1,7 @@
 'use client';
 
 import { Permission } from '@rms/permissions';
-import type { ReactElement } from 'react';
+import { type ReactElement, Suspense } from 'react';
 
 import {
   SegmentedControl,
@@ -97,7 +97,13 @@ export default function Dashboard(): ReactElement | null {
 
   // Captains (the `table:be-captain` eligibility marker, never granted by the Owner bypass) get
   // their own scoped view; every other role keeps the dashboard below unchanged.
-  if (can(Permission.TABLE_BE_CAPTAIN)) return <CaptainDashboard />;
+  if (can(Permission.TABLE_BE_CAPTAIN)) {
+    return (
+      <Suspense fallback={null}>
+        <CaptainDashboard />
+      </Suspense>
+    );
+  }
 
   return (
     <DashboardContent key={profile.email} storageKey={`${VIEW_STORAGE_KEY}:${profile.email}`} />

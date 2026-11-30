@@ -1,15 +1,20 @@
 'use client';
 
+import { Permission } from '@rms/permissions';
+import { cn } from 'cn';
 import { usePathname, useRouter } from 'next/navigation';
-import { type ReactElement, type ReactNode, useEffect, useState } from 'react';
+import { type ReactElement, type ReactNode, Suspense, useEffect, useState } from 'react';
 
 import AppHeader from '@/components/AppHeader';
 import AppSidebar from '@/components/AppSidebar';
+import CaptainBottomNavigation from '@/components/CaptainBottomNavigation';
+import navigationStyles from '@/components/CaptainBottomNavigation/navigation.module.css';
 import EmailVerificationBanner from '@/components/EmailVerificationBanner';
 import QrOrdersWatcher from '@/components/QrOrdersWatcher';
 import useAccessibleHome from '@/hooks/auth/useAccessibleHome';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useAppLayout from '@/hooks/useAppLayout';
+import { isCaptainNavigationPath } from '@/lib/captain-navigation';
 import { getRoutePermissions } from '@/lib/route-access';
 import { useProfile } from '@/services/api/requests/profile';
 import { useAccessToken } from '@/store/hooks/auth';
@@ -33,7 +38,7 @@ export default function ProtectedLayout({
   const accessToken = useAccessToken();
   const { variant } = useAppLayout();
   const profile = useProfile();
-  const { canAny } = usePermissions();
+  const { can, canAny } = usePermissions();
   const home = useAccessibleHome();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
@@ -86,15 +91,27 @@ export default function ProtectedLayout({
     return null;
   }
 
+  const showCaptainNavigation =
+    can(Permission.TABLE_BE_CAPTAIN) &&
+    can(Permission.DASHBOARD_READ) &&
+    isCaptainNavigationPath(pathname);
+
   return (
-    <div className="flex min-h-svh">
+    <div className={cn('flex min-h-svh', navigationStyles.shell)}>
       <AppSidebar mobileOpen={mobileNavOpen} onMobileOpenChange={setMobileNavOpen} />
       <div className="flex min-w-0 flex-1 flex-col">
         <AppHeader onMenuClick={() => setMobileNavOpen(true)} />
         <EmailVerificationBanner />
         <QrOrdersWatcher />
-        <main className="flex-1">{children}</main>
+        <main className={cn('flex-1', showCaptainNavigation && navigationStyles.contentWithBottomBar)}>
+          {children}
+        </main>
       </div>
+      {showCaptainNavigation && (
+        <Suspense fallback={null}>
+          <CaptainBottomNavigation pathname={pathname} />
+        </Suspense>
+      )}
     </div>
   );
 }
