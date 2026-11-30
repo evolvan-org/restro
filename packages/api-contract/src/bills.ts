@@ -1,16 +1,186 @@
+import { DATE_RANGE_PRESETS, type DateRangePreset } from '@rms/shared';
 import { z } from 'zod';
 
 import { billStatusSchema } from './bill-summary';
-import { paginatedResponseSchema, paginationQuerySchema } from './common';
+import { dateOnlySchema, paginatedResponseSchema, paginationQuerySchema } from './common';
 
 /** Decimal wire values; never transport billing money through binary floats. */
 export const billMoneySchema = z.string().regex(/^\d{1,10}\.\d{2}$/);
 export { billStatusSchema } from './bill-summary';
 export const paymentMethodSchema = z.enum(['CASH', 'CARD', 'UPI']);
 export const generateBillRequestSchema = z.object({}).strict();
-export const billListQuerySchema = paginationQuerySchema
-  .extend({ status: billStatusSchema.optional() })
+
+/**
+ * Optional inclusive restaurant-local date range. A bill's date is `paidAt` when PAID and
+ * `generatedAt` otherwise, so list rows add up to the table totals for the same range.
+ */
+const billDateRangeFields = {
+  from: dateOnlySchema
+    .optional()
+    .describe(
+      'Inclusive restaurant-local start date (YYYY-MM-DD). Supply both dates or omit both.',
+    ),
+  to: dateOnlySchema
+    .optional()
+    .describe('Inclusive restaurant-local end date (YYYY-MM-DD). Supply both dates or omit both.'),
+};
+
+function validateBillDateRange(
+  { from, to }: { from?: string; to?: string },
+  context: z.RefinementCtx,
+): void {
+  if (from === undefined && to === undefined) return;
+  if (from === undefined || to === undefined) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: [from === undefined ? 'from' : 'to'],
+      message: 'Supply both dates or omit both',
+    });
+    return;
+  }
+  // YYYY-MM-DD strings compare in calendar order.
+  if (from > to) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['to'],
+      message: 'End date must be on or after the start date',
+    });
+  }
+}
+
+/** Field shape of the bill list query, for OpenAPI. Validate with `billListQuerySchema`. */
+export const billListParamsSchema = paginationQuerySchema
+  .extend({
+    status: billStatusSchema.optional(),
+    includePaymentMethod: z.literal('true').optional(),
+    tableId: z.string().uuid().optional().describe('Only bills for orders on this table'),
+    ...billDateRangeFields,
+  })
   .strict();
+export const billListQuerySchema = billListParamsSchema.superRefine(validateBillDateRange);
+
+/** Presets the server resolves against the restaurant-local today. */
+export const BILL_TOTALS_PRESETS = DATE_RANGE_PRESETS.filter(
+  (preset): preset is Exclude<DateRangePreset, 'allTime' | 'custom'> =>
+    preset !== 'allTime' && preset !== 'custom',
+);
+export const billTotalsPresetSchema = z.enum(
+  BILL_TOTALS_PRESETS as [(typeof BILL_TOTALS_PRESETS)[number], ...typeof BILL_TOTALS_PRESETS],
+);
+
+/** Field shape of the table totals query, for OpenAPI. Validate with `billTotalsQuerySchema`. */
+export const billTotalsParamsSchema = z
+  .object({
+    tableId: z.string().uuid().optional().describe('Return only this table'),
+    preset: billTotalsPresetSchema
+      .optional()
+      .describe(
+        'Range resolved in the restaurant timezone. Use instead of from/to; omit both for all time.',
+      ),
+    ...billDateRangeFields,
+  })
+  .strict();
+/**
+ * Supply a `preset`, or `from` and `to`, or nothing. Nothing means "All time": the first bill's
+ * local date through today.
+ */
+export const billTotalsQuerySchema = billTotalsParamsSchema.superRefine((query, context) => {
+  if (query.preset !== undefined && (query.from !== undefined || query.to !== undefined)) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['preset'],
+      message: 'Use either a preset or from/to dates, not both',
+    });
+    return;
+  }
+  validateBillDateRange(query, context);
+});
+
+const billAggregateMoneySchema = z.string().regex(/^\d+\.\d{2}$/);
+
+// Response schemas are not .strict(): a field added to the API must not break older clients.
+export const billTotalsSchema = z.object({
+  /** Sum of PAID bill totals (GST included, tips excluded), dated by `paidAt`. */
+  paidTotal: billAggregateMoneySchema,
+  paidCount: z.number().int().nonnegative(),
+  /** Sum of OPEN bill totals, dated by `generatedAt`. */
+  pendingTotal: billAggregateMoneySchema,
+  pendingCount: z.number().int().nonnegative(),
+  cancelledCount: z.number().int().nonnegative(),
+});
+
+export const billTableTotalsSchema = z.object({
+  id: z.string().uuid(),
+  tableNumber: z.string(),
+  capacity: z.number().int().nonnegative(),
+  isActive: z.boolean(),
+  totals: billTotalsSchema,
+});
+
+export const billSectionTotalsSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  sortOrder: z.number().int(),
+  totals: billTotalsSchema,
+  tables: z.array(billTableTotalsSchema),
+});
+
+export const billTableTotalsResponseSchema = z.object({
+  range: z.object({
+    from: dateOnlySchema,
+    to: dateOnlySchema,
+    /** True when neither a preset nor dates were supplied. */
+    allTime: z.boolean(),
+  }),
+  timezone: z.string(),
+  currency: z.string(),
+  totals: billTotalsSchema,
+  sections: z.array(billSectionTotalsSchema),
+});
+
+export const billTimelineParamsSchema = z
+  .object({
+    from: dateOnlySchema,
+    to: dateOnlySchema,
+    unit: z.enum(['day', 'month', 'year']),
+    tableId: z.string().uuid().optional(),
+  })
+  .strict();
+export const BILL_TIMELINE_DAILY_MAX_DAYS = 31;
+export const BILL_TIMELINE_MONTHLY_MAX_DAYS = 5 * 366;
+
+export const billTimelineQuerySchema = billTimelineParamsSchema
+  .superRefine(validateBillDateRange)
+  .superRefine(({ from, to, unit }, context) => {
+    const maxDays =
+      unit === 'day'
+        ? BILL_TIMELINE_DAILY_MAX_DAYS
+        : unit === 'month'
+          ? BILL_TIMELINE_MONTHLY_MAX_DAYS
+          : Infinity;
+    if (Date.parse(to) - Date.parse(from) >= maxDays * 86_400_000) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['to'],
+        message: `The requested interval is limited to ${maxDays} calendar days`,
+      });
+    }
+  });
+
+export const billTimelineSchema = z.object({
+  unit: billTimelineParamsSchema.shape.unit,
+  currency: z.string(),
+  buckets: z.array(
+    z.object({
+      from: dateOnlySchema,
+      to: dateOnlySchema,
+      paidTotal: billAggregateMoneySchema,
+    }),
+  ),
+});
+
+export type BillTimelineQuery = z.infer<typeof billTimelineQuerySchema>;
+export type BillTimeline = z.infer<typeof billTimelineSchema>;
 
 export const billLineSchema = z
   .object({
@@ -49,7 +219,9 @@ export const billSchema = z
   })
   .strict();
 
-export const billListResponseSchema = paginatedResponseSchema(billSchema);
+export const billListResponseSchema = paginatedResponseSchema(
+  billSchema.extend({ paymentMethod: paymentMethodSchema.nullable().optional() }),
+);
 export const updateBillRequestSchema = z
   .object({
     discount: z
@@ -142,6 +314,11 @@ export const billInvoiceSchema = z
 
 export type Bill = z.infer<typeof billSchema>;
 export type BillListQuery = z.infer<typeof billListQuerySchema>;
+export type BillTotalsQuery = z.infer<typeof billTotalsQuerySchema>;
+export type BillTotals = z.infer<typeof billTotalsSchema>;
+export type BillTableTotals = z.infer<typeof billTableTotalsSchema>;
+export type BillSectionTotals = z.infer<typeof billSectionTotalsSchema>;
+export type BillTableTotalsResponse = z.infer<typeof billTableTotalsResponseSchema>;
 export type BillListResponse = z.infer<typeof billListResponseSchema>;
 export type UpdateBillRequest = z.infer<typeof updateBillRequestSchema>;
 export type CancelBillRequest = z.infer<typeof cancelBillRequestSchema>;

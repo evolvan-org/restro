@@ -12,6 +12,12 @@ import type {
   BillInvoice,
   BillListQuery,
   BillListResponse,
+  BillSectionTotals,
+  BillTableTotalsResponse,
+  BillTimeline,
+  BillTimelineQuery,
+  BillTotals,
+  BillTotalsQuery,
   CancelBillRequest,
   RecordPaymentRequest,
   RecordPaymentResponse,
@@ -31,6 +37,7 @@ import {
   BillsRepository,
   type LockedBillingContext,
   PaymentConflictError,
+  type TableTotalsRow,
 } from './bills.repository';
 
 @Injectable()
@@ -87,7 +94,58 @@ export class BillsService {
 
   async list(actor: Actor, query: BillListQuery): Promise<BillListResponse> {
     const { items, total } = await this.repository.list(actor.restaurantId, query);
-    return { data: items.map(toBill), meta: buildPageMeta(query.page, query.pageSize, total) };
+    return {
+      data: items.map((bill) => ({
+        ...toBill(bill),
+        ...(query.includePaymentMethod
+          ? { paymentMethod: bill.payments?.[0]?.paymentMethod ?? null }
+          : {}),
+      })),
+      meta: buildPageMeta(query.page, query.pageSize, total),
+    };
+  }
+
+  timeline(actor: Actor, query: BillTimelineQuery): Promise<BillTimeline> {
+    return this.repository.timeline(actor.restaurantId, query);
+  }
+
+  async tableTotals(actor: Actor, query: BillTotalsQuery): Promise<BillTableTotalsResponse> {
+    const { range, rows } = await this.repository.tableTotals(actor.restaurantId, query);
+    if (query.tableId && rows.length === 0) throw new NotFoundException('Table not found');
+    const sections: BillSectionTotals[] = [];
+    for (const row of rows) {
+      let section = sections.at(-1);
+      if (section?.id !== row.sectionId) {
+        section = {
+          id: row.sectionId,
+          name: row.sectionName,
+          sortOrder: row.sectionSortOrder,
+          totals: zeroTotals(),
+          tables: [],
+        };
+        sections.push(section);
+      }
+      const totals = rowTotals(row);
+      section.tables.push({
+        id: row.tableId,
+        tableNumber: row.tableNumber,
+        isActive: row.isActive,
+        capacity: row.capacity,
+        totals,
+      });
+      section.totals = addTotals(section.totals, totals);
+    }
+    return {
+      range: {
+        from: range.from,
+        to: range.to,
+        allTime: query.preset === undefined && query.from === undefined && query.to === undefined,
+      },
+      timezone: range.timezone,
+      currency: range.currency,
+      totals: sections.reduce((sum, section) => addTotals(sum, section.totals), zeroTotals()),
+      sections,
+    };
   }
 
   update(actor: Actor, billId: string, input: UpdateBillRequest): Promise<Bill> {
@@ -260,4 +318,35 @@ export class BillsService {
     if (bill.status !== 'OPEN') throw new ConflictException('Only open bills can be changed');
     return bill;
   }
+}
+
+function zeroTotals(): BillTotals {
+  return {
+    paidTotal: '0.00',
+    paidCount: 0,
+    pendingTotal: '0.00',
+    pendingCount: 0,
+    cancelledCount: 0,
+  };
+}
+
+function rowTotals(row: TableTotalsRow): BillTotals {
+  return {
+    paidTotal: row.paidTotal,
+    paidCount: row.paidCount,
+    pendingTotal: row.pendingTotal,
+    pendingCount: row.pendingCount,
+    cancelledCount: row.cancelledCount,
+  };
+}
+
+/** Sums totals with Decimal arithmetic so money never passes through binary floats. */
+function addTotals(left: BillTotals, right: BillTotals): BillTotals {
+  return {
+    paidTotal: new Prisma.Decimal(left.paidTotal).plus(right.paidTotal).toFixed(2),
+    paidCount: left.paidCount + right.paidCount,
+    pendingTotal: new Prisma.Decimal(left.pendingTotal).plus(right.pendingTotal).toFixed(2),
+    pendingCount: left.pendingCount + right.pendingCount,
+    cancelledCount: left.cancelledCount + right.cancelledCount,
+  };
 }

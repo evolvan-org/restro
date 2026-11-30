@@ -1,7 +1,6 @@
 import {
   type Bill,
   type BillCancellationReasonsResponse,
-  billStatusSchema,
   cancelBillRequestSchema,
   type PaymentMethod,
   type RecordPaymentRequest,
@@ -11,14 +10,6 @@ import {
 } from '@rms/api-contract';
 import { z } from 'zod';
 
-export const billingFiltersSchema = z.object({
-  status: z.union([z.literal(''), billStatusSchema]),
-  page: z.number().int().min(1),
-});
-export type BillingFilters = z.infer<typeof billingFiltersSchema>;
-export function billingFilterDefaults(): BillingFilters {
-  return { status: '', page: 1 };
-}
 export const discountFormSchema = z.object({
   type: z.enum(['AMOUNT', 'PERCENT']),
   value: z

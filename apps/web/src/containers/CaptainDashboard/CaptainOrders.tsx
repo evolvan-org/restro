@@ -12,15 +12,10 @@ import Link from 'next/link';
 import type { ReactElement } from 'react';
 
 import { getApiErrorMessage } from '@/lib/api-error';
+import { formatAmount } from '@/lib/format';
 
 import { FloorError, StateShell } from '../FloorBoard/FloorBoardStates';
-import {
-  describeOrderTime,
-  formatAmount,
-  getOrderStatus,
-  ORDER_TONE_CLASS,
-  summariseItems,
-} from './mappers';
+import { describeOrderTime, getOrderStatus, ORDER_TONE_CLASS, summariseItems } from './mappers';
 
 type CaptainOrdersProps = {
   view: CaptainOrderView;
