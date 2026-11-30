@@ -13,6 +13,7 @@ import type {
 } from '@rms/api-contract';
 
 import type { Actor } from '../common/auth/authenticated-request';
+import { assertOrderable } from '../common/database/menu-setup';
 import { sentQuantity, toOrder } from './orders.mapper';
 import { type LockedOrderContext, OrdersRepository } from './orders.repository';
 
@@ -32,6 +33,7 @@ export class OrderItemsService {
       const menuItem = await context.findMenuItem(input.menuItemId);
       if (!menuItem) throw new NotFoundException('Menu item not found');
       if (!menuItem.isAvailable) throw new BadRequestException('Menu item is unavailable');
+      assertOrderable(menuItem, menuItem.name);
       // An item with portions is always ordered as one of them, at that portion's price.
       let variant: { id: string; name: string; price: typeof menuItem.price } | null = null;
       if (menuItem.variants.length) {

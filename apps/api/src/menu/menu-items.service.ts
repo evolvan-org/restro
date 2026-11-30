@@ -16,6 +16,7 @@ import type {
   UpdateMenuItemPriceRequest,
   UpdateMenuItemRequest,
 } from '@rms/api-contract';
+import { menuSetupIssues } from '@rms/api-contract';
 import { buildPageMeta } from '@rms/shared';
 
 import type { Actor } from '../common/auth/authenticated-request';
@@ -215,6 +216,17 @@ function withVariantPrice<T extends { price?: number }>(
 
 export function toMenuItem(record: MenuItemRecord): MenuItem {
   const { recipeItems, variants, price, createdAt, updatedAt, recipeReviewedAt, ...rest } = record;
+  const recipe = recipeItems.map((row) => ({
+    stockItem: {
+      id: row.stockItem.id,
+      name: row.stockItem.name,
+      wasteBufferPct: row.stockItem.wasteBufferPct.toFixed(),
+      opened: row.stockItem.openedAt !== null,
+    },
+    quantity: row.quantity.toFixed(3),
+    unit: row.unit,
+    wasteBufferPct: row.wasteBufferPct?.toFixed() ?? null,
+  }));
   return {
     ...rest,
     price: price.toFixed(2),
@@ -224,11 +236,8 @@ export function toMenuItem(record: MenuItemRecord): MenuItem {
       portionFactor: variant.portionFactor.toFixed(3).replace(/\.?0+$/, ''),
     })),
     recipeReviewedAt: recipeReviewedAt?.toISOString() ?? null,
-    recipe: recipeItems.map((row) => ({
-      stockItem: row.stockItem,
-      quantity: row.quantity.toFixed(3),
-      unit: row.unit,
-    })),
+    recipe,
+    setupIssues: menuSetupIssues({ ...rest, recipeReviewedAt, recipe }),
     createdAt: createdAt.toISOString(),
     updatedAt: updatedAt.toISOString(),
   };
