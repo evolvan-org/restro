@@ -100,6 +100,15 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
     ],
   },
   {
+    label: 'Waste',
+    items: [
+      { permission: Permission.WASTE_LOG, label: 'Log waste with a photo' },
+      { permission: Permission.WASTE_READ, label: 'See the waste log and overview' },
+      { permission: Permission.WASTE_REVIEW, label: 'Acknowledge or dispute escalations' },
+      { permission: Permission.WASTE_SETTINGS, label: 'Edit waste policy and reasons' },
+    ],
+  },
+  {
     label: 'Team & roles',
     items: [
       { permission: Permission.USER_READ, label: 'View team' },

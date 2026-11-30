@@ -19,6 +19,9 @@ const SETTINGS_TAB_LABELS: Record<string, string> = {
   'tax-discounts': 'Tax & discounts',
   'cancellation-reasons': 'Cancellation reasons',
   'qr-ordering': 'QR ordering',
+  roles: 'Roles',
+  'waste-policy': 'Waste policy',
+  'waste-reasons': 'Waste reasons',
 };
 
 /**

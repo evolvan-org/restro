@@ -80,4 +80,19 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
       },
     ],
   },
+  {
+    label: 'WASTE',
+    items: [
+      {
+        label: 'Waste policy',
+        href: '/restaurant/settings/waste-policy',
+        permission: Permission.WASTE_SETTINGS,
+      },
+      {
+        label: 'Waste reasons',
+        href: '/restaurant/settings/waste-reasons',
+        permission: Permission.WASTE_SETTINGS,
+      },
+    ],
+  },
 ];

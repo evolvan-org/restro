@@ -10,6 +10,7 @@ import {
   QrCode,
   Receipt,
   Soup,
+  Trash2,
 } from 'lucide-react';
 
 export type NavItem = {
@@ -23,9 +24,12 @@ export type NavItem = {
   permission?: Permission;
   /**
    * A count badge: `missing-recipes` from the setup checklist (owners and managers);
-   * `qr-waiting` = guest QR orders awaiting the viewer's approval (live).
+   * `qr-waiting` = guest QR orders awaiting the viewer's approval (live);
+   * `waste-review` = waste entries waiting for the viewer's review.
    */
-  badge?: 'missing-recipes' | 'qr-waiting';
+  badge?: 'missing-recipes' | 'qr-waiting' | 'waste-review';
+  /** Shown when the role holds any of these (instead of a single `permission`). */
+  anyPermission?: readonly Permission[];
 };
 
 export type NavGroup = {
@@ -75,6 +79,13 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         icon: Receipt,
         href: '/billing',
         permission: Permission.BILL_READ,
+      },
+      {
+        label: 'Waste',
+        icon: Trash2,
+        href: '/waste',
+        anyPermission: [Permission.WASTE_LOG, Permission.WASTE_READ],
+        badge: 'waste-review',
       },
     ],
   },
