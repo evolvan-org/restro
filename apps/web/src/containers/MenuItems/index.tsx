@@ -1,6 +1,6 @@
 'use client';
 
-import type { MenuItem, ServingType } from '@rms/api-contract';
+import { MENU_SETUP_ISSUE_LABELS, type MenuItem, type ServingType } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 import { DEFAULT_PAGE_SIZE } from '@rms/shared';
 import {
@@ -278,9 +278,17 @@ export default function MenuItems(): ReactElement | null {
                           AI draft, not reviewed
                         </Badge>
                       )}
-                      {item.isActive && item.recipeRequired && item.recipe.length === 0 && (
-                        <Badge variant="outline" className="ml-2 border-amber-300 text-amber-800">
-                          Needs recipe
+                      {item.isActive && item.setupIssues.length > 0 && (
+                        <Badge
+                          variant="outline"
+                          className="ml-2 border-amber-300 text-amber-800"
+                          title={`Can't be ordered yet: ${item.setupIssues
+                            .map((issue) => MENU_SETUP_ISSUE_LABELS[issue].toLowerCase())
+                            .join('; ')}`}
+                        >
+                          {item.setupIssues.includes('RECIPE_MISSING')
+                            ? 'Needs recipe'
+                            : 'Needs setup'}
                         </Badge>
                       )}
                     </TableCell>

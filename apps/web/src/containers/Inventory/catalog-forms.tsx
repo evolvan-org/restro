@@ -44,6 +44,8 @@ function itemDefaults(item?: InventoryItem): DefaultValues<UpdateInventoryItem> 
     sku: item?.sku ?? '',
     baseUnit: item?.baseUnit ?? undefined,
     reorderLevel: item?.reorderLevel ?? '0',
+    wasteBufferPct: item ? Number(item.wasteBufferPct).toString() : '0',
+    unitVolumeMl: item?.unitVolumeMl ? Number(item.unitVolumeMl).toString() : null,
     isActive: item?.isActive ?? true,
   };
 }
@@ -55,6 +57,7 @@ export function ItemForm({ item, onClose }: Close & { item?: InventoryItem }): R
     defaultValues: itemDefaults(item),
   });
   const { errors } = form.formState;
+  const baseUnit = form.watch('baseUnit');
 
   return (
     <InventoryDialog
@@ -105,6 +108,16 @@ export function ItemForm({ item, onClose }: Close & { item?: InventoryItem }): R
           error={errors.reorderLevel?.message}
           {...form.register('reorderLevel')}
         />
+        <InventoryInput
+          label="Default prep buffer (%)"
+          inputMode="decimal"
+          error={errors.wasteBufferPct?.message}
+          {...form.register('wasteBufferPct')}
+        />
+        <p className="-mt-2 text-xs text-muted-foreground">
+          Normal trim and peeling for this ingredient. Recipe lines use it unless they set their
+          own, and waste inside it is logged as In buffer.
+        </p>
         {item && (
           <label className="flex min-h-9 items-center gap-2 text-sm">
             <input type="checkbox" {...form.register('isActive')} />
