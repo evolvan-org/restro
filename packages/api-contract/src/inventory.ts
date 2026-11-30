@@ -18,9 +18,20 @@ const reason = z.string().trim().min(1, 'Enter a reason').max(500);
 const notes = z.string().trim().max(500);
 const decimal = z.string();
 const dateOnly = dateOnlySchema;
+/** Prep-waste allowance in percent (REST-102), as a decimal string with up to 2 places. */
+export const wasteBufferPctSchema = z
+  .string()
+  .regex(/^\d{1,3}(?:\.\d{1,2})?$/, 'Enter a percentage with up to 2 decimal places')
+  .refine((value) => Number(value) <= 100, 'Buffer cannot be more than 100%');
 
 export const inventoryBaseUnitSchema = z.enum(['G', 'ML', 'UNIT']);
-export const inventoryMovementKindSchema = z.enum(['OPENING', 'ADJUSTMENT', 'RECEIPT', 'WASTE']);
+export const inventoryMovementKindSchema = z.enum([
+  'OPENING',
+  'ADJUSTMENT',
+  'RECEIPT',
+  'WASTE',
+  'SALE',
+]);
 export const inventoryItemFilterSchema = z.object({
   q: z.string().trim().max(150).optional(),
   status: z.enum(['ACTIVE', 'ARCHIVED', 'LOW_STOCK']).default('ACTIVE'),
@@ -42,6 +53,15 @@ const itemFields = {
   sku: z.string().trim().max(60),
   baseUnit: inventoryBaseUnitSchema,
   reorderLevel: quantity,
+  /** Default buffer for recipe lines using this ingredient; omitted keeps the stored value (0 new). */
+  wasteBufferPct: wasteBufferPctSchema.optional(),
+  /** Liquids (ml or unit base): ml in one bottle or can; null clears it, omitted keeps it. */
+  unitVolumeMl: z
+    .string()
+    .regex(/^\d{1,6}(?:\.\d{1,3})?$/, 'Enter the size in ml (up to 3 decimals)')
+    .refine((value) => Number(value) > 0, 'Size must be greater than zero')
+    .nullable()
+    .optional(),
 };
 export const createInventoryItemSchema = z.object(itemFields).strict();
 export const updateInventoryItemSchema = z
@@ -62,16 +82,23 @@ export const inventoryItemSchema = z.object({
   openedAt: timestamp.nullable(),
   isActive: z.boolean(),
   lowStock: z.boolean(),
+  wasteBufferPct: decimal,
+  /** ml in one unit for liquids; null when not set. */
+  unitVolumeMl: decimal.nullable(),
+  /** Stock went below zero or a waste entry was disputed; cleared by a stock adjustment. */
+  recountNeeded: z.boolean(),
 });
 export const inventoryItemsSchema = paginatedResponseSchema(inventoryItemSchema);
 
 export const INVENTORY_CSV_MAX_BYTES = 256 * 1024;
 export const INVENTORY_CSV_MAX_ROWS = 200;
-export const inventoryCsvItemSchema = createInventoryItemSchema.extend({
-  id: id.optional(),
-  sku: itemFields.sku.optional(),
-  baseUnit: itemFields.baseUnit.optional(),
-});
+export const inventoryCsvItemSchema = createInventoryItemSchema
+  .omit({ wasteBufferPct: true, unitVolumeMl: true })
+  .extend({
+    id: id.optional(),
+    sku: itemFields.sku.optional(),
+    baseUnit: itemFields.baseUnit.optional(),
+  });
 export const inventoryCsvImportResultSchema = z.object({
   created: z.number().int().nonnegative(),
   updated: z.number().int().nonnegative(),
