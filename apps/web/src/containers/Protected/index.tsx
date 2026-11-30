@@ -103,7 +103,9 @@ export default function ProtectedLayout({
         <AppHeader onMenuClick={() => setMobileNavOpen(true)} />
         <EmailVerificationBanner />
         <QrOrdersWatcher />
-        <main className={cn('flex-1', showCaptainNavigation && navigationStyles.contentWithBottomBar)}>
+        <main
+          className={cn('flex-1', showCaptainNavigation && navigationStyles.contentWithBottomBar)}
+        >
           {children}
         </main>
       </div>

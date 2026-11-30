@@ -168,10 +168,7 @@ export default function CaptainDashboard(): ReactElement {
         })}
       </nav>
 
-      <section
-        aria-label={activeLabel}
-        className="flex-1 px-4 pt-3 pb-4 md:px-8 md:pt-5 md:pb-8"
-      >
+      <section aria-label={activeLabel} className="flex-1 px-4 pt-3 pb-4 md:px-8 md:pt-5 md:pb-8">
         {renderPanel()}
       </section>
     </div>
