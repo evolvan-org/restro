@@ -86,6 +86,8 @@ enum NotificationType {
   QR_BILL_REQUESTED    @map("qr.bill.requested")
   QR_CALL_SERVER       @map("qr.call-server")
   QR_PAYMENT_REQUESTED @map("qr.payment.requested")
+  WASTE_NEEDS_REVIEW   @map("waste.needs-review")
+  WASTE_REVIEWED       @map("waste.reviewed")
 }
 
 enum NotificationEntity {
@@ -94,6 +96,7 @@ enum NotificationEntity {
   QR_ROUND    @map("qr-round")
   QR_SESSION  @map("qr-session")
   TABLE       @map("table")
+  WASTE_ENTRY @map("waste-entry")
 }
 
 /// Where a kitchen ticket came from: a staff-entered order or an approved guest QR round.
@@ -207,30 +210,34 @@ enum PaymentStatus {
 // ----------------------------------------------------------------------------
 
 model Restaurant {
-  id                    String           @id @default(uuid()) @db.Uuid
-  name                  String           @db.VarChar(255)
-  gstNumber             String?          @map("gst_number") @db.VarChar(50)
-  defaultGstRate        Decimal          @default(0) @map("default_gst_rate") @db.Decimal(5, 2)
-  maxDiscountPercent    Decimal          @default(20) @map("max_discount_percent") @db.Decimal(5, 2)
-  address               String?          @db.VarChar(500)
-  currency              String           @default("INR") @db.VarChar(10)
-  timezone              String           @default("Asia/Kolkata") @db.VarChar(100)
-  status                RestaurantStatus @default(ACTIVE)
+  id                     String           @id @default(uuid()) @db.Uuid
+  name                   String           @db.VarChar(255)
+  gstNumber              String?          @map("gst_number") @db.VarChar(50)
+  defaultGstRate         Decimal          @default(0) @map("default_gst_rate") @db.Decimal(5, 2)
+  maxDiscountPercent     Decimal          @default(20) @map("max_discount_percent") @db.Decimal(5, 2)
+  address                String?          @db.VarChar(500)
+  currency               String           @default("INR") @db.VarChar(10)
+  timezone               String           @default("Asia/Kolkata") @db.VarChar(100)
+  status                 RestaurantStatus @default(ACTIVE)
   /// Null while the owner's guided setup is pending; set once by `POST /onboarding/complete`.
-  onboardingCompletedAt DateTime?        @map("onboarding_completed_at") @db.Timestamptz(6)
+  onboardingCompletedAt  DateTime?        @map("onboarding_completed_at") @db.Timestamptz(6)
   /// Target food-cost band (percent of selling price); drives healthy / watch / poor margins.
-  targetFoodCostMin     Decimal          @default(30) @map("target_food_cost_min") @db.Decimal(5, 2)
-  targetFoodCostMax     Decimal          @default(35) @map("target_food_cost_max") @db.Decimal(5, 2)
+  targetFoodCostMin      Decimal          @default(30) @map("target_food_cost_min") @db.Decimal(5, 2)
+  targetFoodCostMax      Decimal          @default(35) @map("target_food_cost_max") @db.Decimal(5, 2)
   /// Master switch for guest QR ordering (REST-88). Off by default.
-  qrOrderingEnabled     Boolean          @default(false) @map("qr_ordering_enabled")
+  qrOrderingEnabled      Boolean          @default(false) @map("qr_ordering_enabled")
   /// Minutes a guest round may wait for its captain before managers are alerted (1–15).
-  qrEscalationMinutes   Int              @default(3) @map("qr_escalation_minutes")
+  qrEscalationMinutes    Int              @default(3) @map("qr_escalation_minutes")
   /// Phone number on the guest "Call restaurant" button.
-  guestPhone            String?          @map("guest_phone") @db.VarChar(30)
+  guestPhone             String?          @map("guest_phone") @db.VarChar(30)
   /// Guest app accent (#RRGGBB). Null uses the default; must give 4.5:1 with white text.
-  brandColor            String?          @map("brand_color") @db.VarChar(7)
-  createdAt             DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt             DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  brandColor             String?          @map("brand_color") @db.VarChar(7)
+  /// Waste policy (REST-102): waste beyond the recipe buffer, as % of the day's food cost.
+  wasteDailyThresholdPct Decimal          @default(2) @map("waste_daily_threshold_pct") @db.Decimal(5, 2)
+  /// One waste entry costing more than this (beyond buffer) is escalated straight away.
+  wasteSingleEntryLimit  Decimal          @default(500) @map("waste_single_entry_limit") @db.Decimal(12, 2)
+  createdAt              DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   users                   User[]
   userTokens              UserToken[]
@@ -265,6 +272,8 @@ model Restaurant {
   qrBillShares            QrBillShare[]
   qrAlerts                QrAlert[]
   pushSubscriptions       PushSubscription[]
+  wasteReasons            WasteReason[]
+  wasteEntries            WasteEntry[]
 
   @@map("restaurants")
 }
@@ -332,6 +341,8 @@ model User {
   qrSharesRecorded        QrBillShare[]            @relation("QrShareRecordedBy")
   qrAlertsResolved        QrAlert[]                @relation("QrAlertResolvedBy")
   pushSubscriptions       PushSubscription[]
+  wasteEntriesLogged      WasteEntry[]             @relation("WasteEntryLoggedBy")
+  wasteEntriesReviewed    WasteEntry[]             @relation("WasteEntryReviewedBy")
 
   @@index([restaurantId])
   @@index([roleId])
@@ -636,6 +647,7 @@ model MenuItem {
   variants     MenuItemVariant[]
   qrCartItems  QrCartItem[]
   qrRoundItems QrRoundItem[]
+  wasteEntries WasteEntry[]
 
   @@index([restaurantId])
   @@index([categoryId])
@@ -667,9 +679,10 @@ model MenuItemVariant {
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  restaurant Restaurant  @relation(fields: [restaurantId], references: [id])
-  menuItem   MenuItem    @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
-  orderItems OrderItem[]
+  restaurant   Restaurant   @relation(fields: [restaurantId], references: [id])
+  menuItem     MenuItem     @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  orderItems   OrderItem[]
+  wasteEntries WasteEntry[]
 
   @@unique([menuItemId, name])
   @@index([restaurantId])
@@ -687,21 +700,30 @@ enum Unit {
 
 /// Restaurant ingredient master shared by recipes and inventory.
 model StockItem {
-  id              String             @id @default(uuid()) @db.Uuid
-  restaurantId    String             @map("restaurant_id") @db.Uuid
-  name            String             @db.VarChar(150)
-  isActive        Boolean            @default(true) @map("is_active")
-  sku             String?            @db.VarChar(60)
-  baseUnit        InventoryBaseUnit? @map("base_unit")
-  reorderLevel    Decimal            @default(0) @map("reorder_level") @db.Decimal(12, 3)
-  currentStock    Decimal            @default(0) @map("current_stock") @db.Decimal(12, 3)
-  averageUnitCost Decimal?           @map("average_unit_cost") @db.Decimal(18, 8)
-  openedAt        DateTime?          @map("opened_at") @db.Timestamptz(6)
-  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id               String             @id @default(uuid()) @db.Uuid
+  restaurantId     String             @map("restaurant_id") @db.Uuid
+  name             String             @db.VarChar(150)
+  isActive         Boolean            @default(true) @map("is_active")
+  sku              String?            @db.VarChar(60)
+  baseUnit         InventoryBaseUnit? @map("base_unit")
+  reorderLevel     Decimal            @default(0) @map("reorder_level") @db.Decimal(12, 3)
+  currentStock     Decimal            @default(0) @map("current_stock") @db.Decimal(12, 3)
+  averageUnitCost  Decimal?           @map("average_unit_cost") @db.Decimal(18, 8)
+  openedAt         DateTime?          @map("opened_at") @db.Timestamptz(6)
+  /// Default prep-waste allowance for recipe lines using this ingredient (percent, 0–100).
+  wasteBufferPct   Decimal            @default(0) @map("waste_buffer_pct") @db.Decimal(5, 2)
+  /// Liquids: millilitres in one unit (a 330 ml bottle, a 750 ml spirit bottle). Lets waste be
+  /// logged in ml, L or units whatever the base unit; null = no conversion.
+  unitVolumeMl     Decimal?           @map("unit_volume_ml") @db.Decimal(12, 3)
+  /// Set when stock went below zero or a waste entry was disputed; cleared by a stock adjustment.
+  recountFlaggedAt DateTime?          @map("recount_flagged_at") @db.Timestamptz(6)
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   restaurant    Restaurant                   @relation(fields: [restaurantId], references: [id])
   recipeItems   RecipeItem[]
+  wasteEntries  WasteEntry[]
+  wasteLines    WasteEntryLine[]
   batches       StockBatch[]
   movements     StockMovement[]
   purchaseLines InventoryPurchaseOrderLine[]
@@ -712,14 +734,16 @@ model StockItem {
   @@map("stock_items")
 }
 
-/// One ingredient line of a menu item's recipe. Links the dish to stock; no stock is consumed here.
+/// One ingredient line of a menu item's recipe. Sales deduct it when the KOT starts preparing.
 model RecipeItem {
-  id          String   @id @default(uuid()) @db.Uuid
-  menuItemId  String   @map("menu_item_id") @db.Uuid
-  stockItemId String   @map("stock_item_id") @db.Uuid
-  quantity    Decimal  @db.Decimal(12, 3)
-  unit        Unit
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  id             String   @id @default(uuid()) @db.Uuid
+  menuItemId     String   @map("menu_item_id") @db.Uuid
+  stockItemId    String   @map("stock_item_id") @db.Uuid
+  quantity       Decimal  @db.Decimal(12, 3)
+  unit           Unit
+  /// Prep-waste allowance override (percent); null inherits `stock_items.waste_buffer_pct`.
+  wasteBufferPct Decimal? @map("waste_buffer_pct") @db.Decimal(5, 2)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   menuItem  MenuItem  @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
   stockItem StockItem @relation(fields: [stockItemId], references: [id])
@@ -745,6 +769,8 @@ enum StockMovementKind {
   ADJUSTMENT
   RECEIPT
   WASTE
+  /// Recipe consumption when a KOT starts preparing (REST-102).
+  SALE
 }
 
 enum InventoryPurchaseStatus {
@@ -778,28 +804,37 @@ model StockBatch {
 }
 
 model StockMovement {
-  id           String            @id @default(uuid()) @db.Uuid
-  restaurantId String            @map("restaurant_id") @db.Uuid
-  stockItemId  String            @map("stock_item_id") @db.Uuid
-  batchId      String?           @map("batch_id") @db.Uuid
-  receiptId    String?           @map("receipt_id") @db.Uuid
-  actorId      String            @map("actor_id") @db.Uuid
-  kind         StockMovementKind
-  quantity     Decimal           @db.Decimal(12, 3)
-  unitCost     Decimal?          @map("unit_cost") @db.Decimal(18, 8)
-  reason       String            @db.VarChar(500)
-  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  id             String            @id @default(uuid()) @db.Uuid
+  restaurantId   String            @map("restaurant_id") @db.Uuid
+  stockItemId    String            @map("stock_item_id") @db.Uuid
+  batchId        String?           @map("batch_id") @db.Uuid
+  receiptId      String?           @map("receipt_id") @db.Uuid
+  actorId        String            @map("actor_id") @db.Uuid
+  kind           StockMovementKind
+  quantity       Decimal           @db.Decimal(12, 3)
+  unitCost       Decimal?          @map("unit_cost") @db.Decimal(18, 8)
+  reason         String            @db.VarChar(500)
+  wasteEntryId   String?           @map("waste_entry_id") @db.Uuid
+  kotItemId      String?           @map("kot_item_id") @db.Uuid
+  /// SALE only: base quantity of prep waste this consumption allows (qty × buffer %).
+  bufferQuantity Decimal?          @map("buffer_quantity") @db.Decimal(12, 3)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
 
   restaurant Restaurant        @relation(fields: [restaurantId], references: [id])
   stockItem  StockItem         @relation(fields: [stockItemId], references: [id])
   batch      StockBatch?       @relation(fields: [batchId], references: [id])
   receipt    InventoryReceipt? @relation(fields: [receiptId], references: [id])
   actor      User              @relation(fields: [actorId], references: [id])
+  wasteEntry WasteEntry?       @relation(fields: [wasteEntryId], references: [id])
+  kotItem    KotItem?          @relation(fields: [kotItemId], references: [id])
 
   @@index([restaurantId, createdAt])
   @@index([restaurantId, stockItemId, createdAt])
+  @@index([restaurantId, kind, createdAt])
   @@index([batchId])
   @@index([receiptId])
+  @@index([wasteEntryId])
+  @@index([kotItemId])
   @@map("stock_movements")
 }
 
@@ -1043,16 +1078,19 @@ model Kot {
 }
 
 model KotItem {
-  id          String    @id @default(uuid()) @db.Uuid
-  kotId       String    @map("kot_id") @db.Uuid
-  orderItemId String    @map("order_item_id") @db.Uuid
-  quantity    Int
-  status      KotStatus @default(PENDING)
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id              String    @id @default(uuid()) @db.Uuid
+  kotId           String    @map("kot_id") @db.Uuid
+  orderItemId     String    @map("order_item_id") @db.Uuid
+  quantity        Int
+  status          KotStatus @default(PENDING)
+  /// Set once the recipe stock for this line was deducted (KOT left PENDING). Never twice.
+  stockDeductedAt DateTime? @map("stock_deducted_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  kot       Kot       @relation(fields: [kotId], references: [id], onDelete: Cascade)
-  orderItem OrderItem @relation(fields: [orderItemId], references: [id])
+  kot            Kot             @relation(fields: [kotId], references: [id], onDelete: Cascade)
+  orderItem      OrderItem       @relation(fields: [orderItemId], references: [id])
+  stockMovements StockMovement[]
 
   @@index([kotId])
   @@index([orderItemId])
@@ -1510,4 +1548,128 @@ model PushSubscription {
 
   @@index([restaurantId, userId])
   @@map("push_subscriptions")
+}
+
+// ----------------------------------------------------------------------------
+// Waste management (REST-102)
+// ----------------------------------------------------------------------------
+
+enum WasteEntryStatus {
+  LOGGED
+  IN_BUFFER
+  NEEDS_REVIEW
+  ACKNOWLEDGED
+  DISPUTED
+}
+
+/// Why an entry became NEEDS_REVIEW.
+enum WasteEscalation {
+  SINGLE_ENTRY
+  DAILY_THRESHOLD
+}
+
+enum WasteSubject {
+  DISH
+  INGREDIENT
+}
+
+/// Reasons staff pick when logging waste. Seeded per restaurant; renamable and switchable.
+model WasteReason {
+  id              String   @id @default(uuid()) @db.Uuid
+  restaurantId    String   @map("restaurant_id") @db.Uuid
+  name            String   @db.VarChar(80)
+  /// Waste with this reason is covered by the recipe buffer (logged In buffer up to the allowance).
+  coveredByBuffer Boolean  @default(false) @map("covered_by_buffer")
+  isSystem        Boolean  @default(false) @map("is_system")
+  isActive        Boolean  @default(true) @map("is_active")
+  sortOrder       Int      @default(0) @map("sort_order")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  restaurant Restaurant   @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  entries    WasteEntry[]
+
+  @@unique([restaurantId, name])
+  @@index([restaurantId])
+  @@map("waste_reasons")
+}
+
+/// One logged waste: a dish (expanded into its recipe) or a single ingredient, with one photo.
+model WasteEntry {
+  id            String           @id @default(uuid()) @db.Uuid
+  restaurantId  String           @map("restaurant_id") @db.Uuid
+  loggedById    String           @map("logged_by_id") @db.Uuid
+  reasonId      String           @map("reason_id") @db.Uuid
+  /// Snapshots so the log reads the same after a rename.
+  reasonName    String           @map("reason_name") @db.VarChar(80)
+  itemName      String           @map("item_name") @db.VarChar(255)
+  subject       WasteSubject
+  menuItemId    String?          @map("menu_item_id") @db.Uuid
+  variantId     String?          @map("variant_id") @db.Uuid
+  variantName   String?          @map("variant_name") @db.VarChar(50)
+  stockItemId   String?          @map("stock_item_id") @db.Uuid
+  /// Portions for a dish; for an ingredient, in `unit`.
+  quantity      Decimal          @db.Decimal(12, 3)
+  unit          Unit?
+  station       KotDestination?
+  /// Stock value removed (₹).
+  cost          Decimal          @db.Decimal(12, 2)
+  /// Part of `cost` beyond the recipe buffer; this is what limits and the daily % count.
+  countedCost   Decimal          @map("counted_cost") @db.Decimal(12, 2)
+  status        WasteEntryStatus
+  escalation    WasteEscalation?
+  note          String?          @db.VarChar(500)
+  photoMimeType String           @map("photo_mime_type") @db.VarChar(20)
+  /// Restaurant-local calendar day of the entry (daily threshold and overview).
+  localDay      DateTime         @map("local_day") @db.Date
+  reviewedById  String?          @map("reviewed_by_id") @db.Uuid
+  reviewedAt    DateTime?        @map("reviewed_at") @db.Timestamptz(6)
+  disputeReason String?          @map("dispute_reason") @db.VarChar(80)
+  reviewNote    String?          @map("review_note") @db.VarChar(500)
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  restaurant Restaurant       @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  loggedBy   User             @relation("WasteEntryLoggedBy", fields: [loggedById], references: [id])
+  reviewedBy User?            @relation("WasteEntryReviewedBy", fields: [reviewedById], references: [id])
+  reason     WasteReason      @relation(fields: [reasonId], references: [id])
+  menuItem   MenuItem?        @relation(fields: [menuItemId], references: [id])
+  variant    MenuItemVariant? @relation(fields: [variantId], references: [id])
+  stockItem  StockItem?       @relation(fields: [stockItemId], references: [id])
+  lines      WasteEntryLine[]
+  movements  StockMovement[]
+
+  @@index([restaurantId, localDay])
+  @@index([restaurantId, status, createdAt])
+  @@index([restaurantId, loggedById, createdAt])
+  @@index([reasonId])
+  @@index([menuItemId])
+  @@index([variantId])
+  @@index([stockItemId])
+  @@index([loggedById])
+  @@index([reviewedById])
+  @@map("waste_entries")
+}
+
+/// What one waste entry removed from one ingredient (a dish has one line per recipe ingredient).
+model WasteEntryLine {
+  id              String   @id @default(uuid()) @db.Uuid
+  entryId         String   @map("entry_id") @db.Uuid
+  stockItemId     String   @map("stock_item_id") @db.Uuid
+  /// In the ingredient's base unit (g, ml, unit).
+  quantity        Decimal  @db.Decimal(12, 3)
+  cost            Decimal  @db.Decimal(12, 2)
+  coveredQuantity Decimal  @default(0) @map("covered_quantity") @db.Decimal(12, 3)
+  coveredCost     Decimal  @default(0) @map("covered_cost") @db.Decimal(12, 2)
+  /// Batch numbers the quantity came from (FIFO), for the detail view.
+  batchNumbers    String[] @map("batch_numbers")
+  stockAfter      Decimal  @map("stock_after") @db.Decimal(12, 3)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  entry     WasteEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  stockItem StockItem  @relation(fields: [stockItemId], references: [id])
+
+  @@index([entryId])
+  @@index([stockItemId])
+  @@map("waste_entry_lines")
 }
