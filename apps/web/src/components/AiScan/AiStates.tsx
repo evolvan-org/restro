@@ -147,6 +147,9 @@ export function PartialReadBanner({
   const read = job.pages.length - failed.length;
   const list = (pages: typeof failed) => pages.map((page) => `Page ${page.page}`).join(', ');
   const retake = [...failed, ...doubtful].sort((a, b) => a.page - b.page);
+  // A page that isn't this kind of document needs a different message from an unreadable one.
+  const wrongKind = failed.filter((page) => page.status === 'not_document');
+  const unread = failed.filter((page) => page.status !== 'not_document');
   return (
     <Card as="section" className="flex flex-col gap-3 p-5">
       <div className="flex items-center gap-3" role="status">
@@ -159,10 +162,18 @@ export function PartialReadBanner({
             : `Check ${doubtful.length === 1 ? 'this page' : 'these pages'} carefully`}
         </h2>
       </div>
-      {failed.length > 0 && (
+      {unread.length > 0 && (
         <p className="text-[13.5px] text-muted-foreground">
-          {list(failed)} couldn&apos;t be read. Everything from the other pages is in your draft.
-          Retake {failed.length === 1 ? 'it' : 'them'} to fill the gap.
+          {list(unread)} couldn&apos;t be read. Everything from the other pages is in your draft.
+          Retake {unread.length === 1 ? 'it' : 'them'} to fill the gap.
+        </p>
+      )}
+      {wrongKind.length > 0 && (
+        <p className="text-[13.5px] text-muted-foreground">
+          {list(wrongKind)} {wrongKind.length === 1 ? "doesn't" : "don't"} look like{' '}
+          {job.kind === 'INVOICE_SCAN' ? 'an invoice' : 'a menu'}, so nothing was taken from{' '}
+          {wrongKind.length === 1 ? 'it' : 'them'}. If that&apos;s a mistake, retake it as a clear
+          photo of the {job.kind === 'INVOICE_SCAN' ? 'invoice' : 'menu'} page.
         </p>
       )}
       {doubtful.length > 0 && (
