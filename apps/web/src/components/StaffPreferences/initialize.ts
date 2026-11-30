@@ -16,7 +16,10 @@ export const initializeStaffPreferences = `
     render();
   };
   read();
-  media.addEventListener('change', render);
+  media.addEventListener('change', () => {
+    render();
+    window.dispatchEvent(new Event('restro:preferences'));
+  });
   addEventListener('storage', (event) => {
     if (event.key === null || event.key === 'restro-theme' || event.key === 'restro-locale') read();
   });

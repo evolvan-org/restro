@@ -1,5 +1,4 @@
-export const localeNames = { en: 'English', es: 'Español', fr: 'Français' } as const;
-export type StaffLocale = keyof typeof localeNames;
+export type StaffLocale = 'en' | 'es' | 'fr';
 
 const translations: Record<string, readonly [string, string]> = {
   Account: ['Cuenta', 'Compte'],
@@ -17,11 +16,9 @@ const translations: Record<string, readonly [string, string]> = {
   'Confirm payment': ['Confirmar pago', 'Confirmer le paiement'],
   'Mark as paid': ['Marcar como pagado', 'Marquer comme payé'],
   'Thermal printing': ['Impresión térmica', 'Impression thermique'],
-  Language: ['Idioma', 'Langue'],
   Light: ['Claro', 'Clair'],
   Dark: ['Oscuro', 'Sombre'],
-  System: ['Sistema', 'Système'],
-  Theme: ['Tema', 'Thème'],
+  'Dark mode': ['Modo oscuro', 'Mode sombre'],
   'Log out': ['Cerrar sesión', 'Se déconnecter'],
   MANAGE: ['GESTIÓN', 'GESTION'],
   'Menu categories': ['Categorías del menú', 'Catégories du menu'],

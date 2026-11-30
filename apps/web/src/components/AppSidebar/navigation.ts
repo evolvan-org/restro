@@ -96,16 +96,16 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         badge: 'missing-recipes',
       },
       {
-        label: 'Guest feedback',
-        icon: MessageSquare,
-        href: '/guest-feedback',
-        permission: Permission.QR_SETTINGS_WRITE,
-      },
-      {
         label: 'Inventory',
         icon: Box,
         href: '/inventory',
         permission: Permission.INVENTORY_MANAGE,
+      },
+      {
+        label: 'Guest feedback',
+        icon: MessageSquare,
+        href: '/guest-feedback',
+        permission: Permission.QR_SETTINGS_WRITE,
       },
     ],
   },
