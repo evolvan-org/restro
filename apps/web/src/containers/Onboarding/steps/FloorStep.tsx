@@ -51,13 +51,29 @@ function makeTables(
   prefix: string,
   count: number,
   seats: number,
-  from = 1,
+  from = 1n,
 ): OnboardingTableDraft[] {
   return Array.from({ length: count }, (_, index) => ({
     key: newKey(),
-    number: `${prefix}${from + index}`,
+    number: `${prefix}${from + BigInt(index)}`,
     capacity: String(seats),
   }));
+}
+
+function nextTableSuffix({ prefix, tables }: OnboardingSectionDraft): bigint {
+  const normalizedPrefix = prefix.trimStart().toLowerCase();
+  let highest = 0n;
+  for (const table of tables) {
+    const number = table.number.trim().toLowerCase();
+    if (!number.startsWith(normalizedPrefix)) continue;
+
+    const suffix = number.slice(normalizedPrefix.length);
+    if (!/^\d+$/.test(suffix)) continue;
+
+    const value = BigInt(suffix);
+    if (value > highest) highest = value;
+  }
+  return highest + 1n;
 }
 
 function sharedSeats(section: OnboardingSectionDraft): string {
@@ -146,7 +162,7 @@ export default function FloorStep(): ReactElement {
                 current.prefix,
                 count - current.tables.length,
                 seats,
-                current.tables.length + 1,
+                nextTableSuffix(current),
               ),
             ],
     }));
@@ -278,10 +294,30 @@ export default function FloorStep(): ReactElement {
                   id={`cnt-${section.key}`}
                   className="h-11"
                   type="number"
+                  inputMode="numeric"
                   min={0}
                   max={ONBOARDING_MAX_TABLES_PER_SECTION}
-                  value={section.tables.length}
-                  onChange={(event) => setCount(section, event.target.value)}
+                  value={section.tables.length || ''}
+                  onKeyDown={(event) => {
+                    if (
+                      event.key.length === 1 &&
+                      !event.ctrlKey &&
+                      !event.metaKey &&
+                      !/^\d$/.test(event.key)
+                    ) {
+                      event.preventDefault();
+                    }
+                  }}
+                  onPaste={(event) => {
+                    if (/\D/.test(event.clipboardData.getData('text'))) event.preventDefault();
+                  }}
+                  onDrop={(event) => {
+                    if (/\D/.test(event.dataTransfer.getData('text'))) event.preventDefault();
+                  }}
+                  onChange={(event) => {
+                    const { value, validity } = event.currentTarget;
+                    if (!validity.badInput && /^\d*$/.test(value)) setCount(section, value);
+                  }}
                 />
               </Field>
               <SeatsEachField
