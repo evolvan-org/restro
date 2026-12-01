@@ -8,6 +8,7 @@ import {
 } from '../common/database/inventory-lock';
 import { PrismaService } from '../common/database/prisma.service';
 import { InventoryWriteContext } from '../stock/inventory.repository';
+import { type SaleShare, saleShares } from '../stock/sale-reversal';
 
 const person = { select: { id: true, name: true } } as const;
 
@@ -73,6 +74,58 @@ export class WasteWriteContext {
     return this.tx.wasteReason.findFirst({ where: { id, restaurantId: this.restaurantId } });
   }
 
+  /** A void being logged as waste; locked when writing so two phones can't both resolve it. */
+  async voidForWaste(id: string, lock: boolean) {
+    if (lock) {
+      await this.tx
+        .$queryRaw`SELECT id FROM kot_item_voids WHERE id = ${id}::uuid AND restaurant_id = ${this.restaurantId}::uuid FOR UPDATE`;
+    }
+    return this.tx.kotItemVoid.findFirst({
+      where: { id, restaurantId: this.restaurantId },
+      select: {
+        id: true,
+        resolutionStatus: true,
+        quantity: true,
+        kotItemId: true,
+        kotItem: {
+          select: {
+            quantity: true,
+            nameSnapshot: true,
+            componentMenuItemId: true,
+            kot: { select: { kotNumber: true, destination: true } },
+          },
+        },
+        orderItem: {
+          select: {
+            menuItemId: true,
+            variantId: true,
+            variantName: true,
+            nameSnapshot: true,
+            menuItem: { select: { name: true } },
+          },
+        },
+      },
+    });
+  }
+
+  voidShares(kotItemId: string, voided: number, lineQuantity: number): Promise<SaleShare[]> {
+    return saleShares(this.tx, this.restaurantId, kotItemId, voided, lineQuantity);
+  }
+
+  /** First to confirm wins: false when a teammate resolved the void meanwhile. */
+  async markVoidWasted(id: string, wasteEntryId: string, userId: string): Promise<boolean> {
+    const { count } = await this.tx.kotItemVoid.updateMany({
+      where: { id, restaurantId: this.restaurantId, resolutionStatus: 'PENDING_RESOLUTION' },
+      data: {
+        resolutionStatus: 'LOGGED_AS_WASTE',
+        wasteEntryId,
+        resolvedByUserId: userId,
+        resolvedAt: new Date(),
+      },
+    });
+    return count > 0;
+  }
+
   dish(id: string): Promise<DishRecord | null> {
     return this.tx.menuItem.findFirst({
       where: { id, restaurantId: this.restaurantId },
@@ -110,12 +163,12 @@ export class WasteWriteContext {
     return readDayContext(this.tx, this.restaurantId);
   }
 
-  /** Cost of today's sales deductions. */
+  /** Cost of today's sales deductions, net of voided dishes given back or moved to waste. */
   async foodCost(day: DayContext): Promise<Prisma.Decimal> {
     const [row] = await this.tx.$queryRaw<{ total: Prisma.Decimal | null }[]>`
       SELECT SUM(-quantity * COALESCE(unit_cost, 0)) AS total
       FROM stock_movements
-      WHERE restaurant_id = ${this.restaurantId}::uuid AND kind = 'SALE'
+      WHERE restaurant_id = ${this.restaurantId}::uuid AND kind IN ('SALE', 'SALE_REVERSAL')
         AND created_at >= ${day.dayStart} AND created_at < ${day.dayEnd}`;
     return new Prisma.Decimal(row?.total ?? 0);
   }
@@ -128,13 +181,13 @@ export class WasteWriteContext {
     return new Prisma.Decimal(result._sum.countedCost ?? 0);
   }
 
-  /** Today's prep-waste allowance per ingredient, earned by sales. */
+  /** Today's prep-waste allowance per ingredient, earned by sales (reversals give theirs back). */
   async allowances(day: DayContext, stockItemIds: string[]): Promise<Map<string, Prisma.Decimal>> {
     const rows = await this.tx.stockMovement.groupBy({
       by: ['stockItemId'],
       where: {
         restaurantId: this.restaurantId,
-        kind: 'SALE',
+        kind: { in: ['SALE', 'SALE_REVERSAL'] },
         stockItemId: { in: stockItemIds },
         createdAt: { gte: day.dayStart, lt: day.dayEnd },
       },
@@ -442,7 +495,7 @@ export class WasteRepository {
       SELECT to_char(created_at AT TIME ZONE ${timezone}, 'YYYY-MM-DD') AS "day",
              SUM(-quantity * COALESCE(unit_cost, 0)) AS "total"
       FROM stock_movements
-      WHERE restaurant_id = ${restaurantId}::uuid AND kind = 'SALE' AND created_at >= ${from}
+      WHERE restaurant_id = ${restaurantId}::uuid AND kind IN ('SALE', 'SALE_REVERSAL') AND created_at >= ${from}
       GROUP BY 1`;
   }
 

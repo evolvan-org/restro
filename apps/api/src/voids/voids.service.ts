@@ -3,12 +3,14 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import {
   type CreateVoidReasonRequest,
   type ItemVoid,
   orderSelectionSnapshotSchema,
+  type ResolveVoidRequest,
   type UpdateVoidReasonRequest,
   type VoidOrderItemRequest,
   type VoidOrderRequest,
@@ -16,12 +18,14 @@ import {
   type VoidReason,
   type VoidReasonListQuery,
 } from '@rms/api-contract';
-import { Prisma, type VoidReasonScope } from '@rms/db';
+import { NotificationEntity, NotificationType, Prisma, type VoidReasonScope } from '@rms/db';
 import { Permission } from '@rms/permissions';
 
 import { billingSubtotal, calculateBill } from '../bills/billing-calc';
 import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
+import { errorDiagnostics } from '../common/logging/error-diagnostics';
+import { NotificationsService } from '../notifications/notifications.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import { sentQuantity, toOrder, voidReasonText } from '../orders/orders.mapper';
 import { OrdersRepository } from '../orders/orders.repository';
@@ -52,10 +56,13 @@ const ALLOCATION_MESSAGES: Record<VoidAllocationError['code'], string> = {
 
 @Injectable()
 export class VoidsService {
+  private readonly logger = new Logger(VoidsService.name);
+
   constructor(
     private readonly repository: VoidsRepository,
     private readonly orders: OrdersRepository,
     private readonly qrRealtime: QrRealtimePublisher,
+    private readonly notifications: NotificationsService,
   ) {}
 
   // --- Reasons -------------------------------------------------------------------------------
@@ -275,7 +282,47 @@ export class VoidsService {
       },
     );
     await this.afterCommit(actor.restaurantId, committed);
-    return this.response(actor, orderId, committed.voidIds);
+    const response = await this.response(actor, orderId, committed.voidIds);
+    await this.promptStations(
+      actor.restaurantId,
+      response.voids.filter((entry) => entry.resolutionStatus === 'PENDING_RESOLUTION'),
+    );
+    return response;
+  }
+
+  // --- Resolve a void after cooking (Flow C) -------------------------------------------------
+
+  async pending(actor: Actor, destination?: 'KITCHEN' | 'BAR'): Promise<ItemVoid[]> {
+    return (await this.repository.pendingVoids(actor.restaurantId, destination)).map(toItemVoid);
+  }
+
+  async detail(actor: Actor, voidId: string): Promise<ItemVoid> {
+    const record = await this.repository.findVoid(actor.restaurantId, voidId);
+    if (!record) throw new NotFoundException('Void not found');
+    return toItemVoid(record);
+  }
+
+  /** "Served to another table" or "Not cooked, put stock back". The first teammate wins. */
+  async resolve(actor: Actor, voidId: string, input: ResolveVoidRequest): Promise<ItemVoid> {
+    await this.repository.withResolution(actor.restaurantId, voidId, async (context) => {
+      if (!context.record) throw new NotFoundException('Void not found');
+      if (context.record.resolutionStatus !== 'PENDING_RESOLUTION') throw this.alreadyResolved();
+      if (input.action === 'RETURN_TO_STOCK') {
+        const kotNumber = context.record.kotItem?.kot.kotNumber ?? '';
+        await context.returnToStock(
+          await context.shares(),
+          actor.userId,
+          `Void put back · ${kotNumber}`.trim(),
+        );
+      }
+      const won = await context.resolve({
+        status: input.action === 'RETURN_TO_STOCK' ? 'RETURNED_TO_STOCK' : 'SERVED_ELSEWHERE',
+        resolvedByUserId: actor.userId,
+        resolutionNote: input.note || null,
+      });
+      if (!won) throw this.alreadyResolved();
+    });
+    return this.detail(actor, voidId);
   }
 
   // --- Helpers -------------------------------------------------------------------------------
@@ -370,6 +417,52 @@ export class VoidsService {
         tableId: committed.tableId,
       });
     }
+  }
+
+  /**
+   * Phone-only prompt for voids the kitchen had started: clocked-in station staff who can log waste,
+   * plus whoever started the ticket; if nobody fits, every station user who can log waste. Best
+   * effort after commit.
+   */
+  private async promptStations(restaurantId: string, voids: readonly ItemVoid[]): Promise<void> {
+    if (!voids.length) return;
+    try {
+      const [loggers, station] = await Promise.all([
+        this.notifications.usersWith(restaurantId, Permission.WASTE_LOG),
+        this.notifications.usersWith(restaurantId, Permission.KOT_UPDATE_STATUS),
+      ]);
+      const stationLoggers = loggers.filter((id) => station.includes(id));
+      for (const entry of voids) {
+        const { clockedIn, starters } = await this.repository.promptCandidates(
+          restaurantId,
+          entry.kotId ? [entry.kotId] : [],
+        );
+        let recipients = [
+          ...stationLoggers.filter((id) => clockedIn.includes(id)),
+          ...starters.filter((id) => loggers.includes(id)),
+        ];
+        if (!recipients.length) recipients = stationLoggers;
+        const title = `${entry.quantity} × ${entry.itemName} was voided`;
+        await this.notifications.deliver(
+          restaurantId,
+          recipients,
+          {
+            type: NotificationType.KOT_ITEM_VOIDED,
+            title,
+            body: `Table ${entry.tableNumber} · ${entry.kotNumber ?? ''} · ${entry.reason}. It was already being prepared: what happened to it?`,
+            entity: NotificationEntity.KOT_ITEM_VOID,
+            entityId: entry.id,
+          },
+          { url: `/waste/voids/${entry.id}`, tag: `void-${entry.id}` },
+        );
+      }
+    } catch (error) {
+      this.logger.warn('Void resolution prompt failed after commit', errorDiagnostics(error));
+    }
+  }
+
+  private alreadyResolved(): ConflictException {
+    return new ConflictException('A teammate already resolved this void');
   }
 
   private async response(

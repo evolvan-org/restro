@@ -26,6 +26,13 @@ import {
 import {
   type CreateVoidReasonRequest,
   createVoidReasonRequestSchema,
+  type ItemVoid,
+  itemVoidSchema,
+  type PendingVoidsQuery,
+  pendingVoidsQuerySchema,
+  pendingVoidsResponseSchema,
+  type ResolveVoidRequest,
+  resolveVoidRequestSchema,
   type UpdateVoidReasonRequest,
   updateVoidReasonRequestSchema,
   type VoidOrderItemRequest,
@@ -93,6 +100,55 @@ export class VoidsController {
     @Body(new ZodValidationPipe(voidOrderRequestSchema)) input: VoidOrderRequest,
   ): Promise<VoidOrderResponse> {
     return this.service.voidOrder(actor, orderId, input);
+  }
+
+  @Get('voids/pending')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.WASTE_LOG)
+  @ApiOperation({
+    summary: 'Voids after cooking still waiting for the station to say what happened',
+  })
+  @ApiZodQuery(pendingVoidsQuerySchema)
+  @ApiOkResponse({ schema: zodOpenApiSchema(pendingVoidsResponseSchema) })
+  pending(
+    @CurrentActor() actor: Actor,
+    @Query(new ZodValidationPipe(pendingVoidsQuerySchema)) query: PendingVoidsQuery,
+  ): Promise<ItemVoid[]> {
+    return this.service.pending(actor, query.destination);
+  }
+
+  @Get('voids/:voidId')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.WASTE_LOG)
+  @ApiOperation({ summary: 'One void, for the station resolution sheet' })
+  @ApiOkResponse({ schema: zodOpenApiSchema(itemVoidSchema) })
+  @ApiNotFoundResponse(apiError('Void not found'))
+  detail(
+    @CurrentActor() actor: Actor,
+    @Param('voidId', ParseUUIDPipe) voidId: string,
+  ): Promise<ItemVoid> {
+    return this.service.detail(actor, voidId);
+  }
+
+  @Post('voids/:voidId/resolve')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.WASTE_LOG)
+  @ApiOperation({
+    summary: 'Say what happened to a dish voided after cooking started',
+    description:
+      'SERVED_ELSEWHERE keeps the sale deduction; RETURN_TO_STOCK gives the stock back (SALE_REVERSAL). Logging as waste goes through POST /waste/entries with kotItemVoidId. The first teammate to confirm wins.',
+  })
+  @ApiBody({ schema: zodOpenApiSchema(resolveVoidRequestSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(itemVoidSchema) })
+  @ApiNotFoundResponse(apiError('Void not found'))
+  @ApiConflictResponse(apiError('A teammate already resolved this void'))
+  resolve(
+    @CurrentActor() actor: Actor,
+    @Param('voidId', ParseUUIDPipe) voidId: string,
+    @Body(new ZodValidationPipe(resolveVoidRequestSchema)) input: ResolveVoidRequest,
+  ): Promise<ItemVoid> {
+    return this.service.resolve(actor, voidId, input);
   }
 
   /**

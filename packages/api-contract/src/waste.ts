@@ -152,6 +152,11 @@ export const wasteEstimateRequestSchema = z
   .object({
     item: wasteItemSchema,
     reasonId: id,
+    /**
+     * Logging a dish voided after cooking started (REST-115): the cost comes from the sale that
+     * already deducted it, and no stock is deducted a second time.
+     */
+    kotItemVoidId: id.optional(),
   })
   .strict();
 

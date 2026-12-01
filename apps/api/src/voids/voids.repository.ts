@@ -1,9 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, type VoidReasonScope, type VoidResolutionStatus } from '@rms/db';
 
+import { lockRestaurantInventory } from '../common/database/inventory-lock';
 import { lockOrderLifecycle, lockRestaurantPayments } from '../common/database/order-lifecycle';
 import { PrismaService } from '../common/database/prisma.service';
 import { reconcileTableStatus } from '../common/database/table-lifecycle';
+import { InventoryWriteContext } from '../stock/inventory.repository';
+import { returnSaleToStock, type SaleShare, saleShares } from '../stock/sale-reversal';
 
 const voidOrderSelect = {
   id: true,
@@ -131,6 +134,24 @@ export type LockedVoidContext = {
   }) => Promise<void>;
   cancelReservation: (id: string, reason: string) => Promise<void>;
   reconcileTable: () => Promise<void>;
+};
+
+export type ResolutionContext = {
+  record: {
+    id: string;
+    resolutionStatus: VoidResolutionStatus;
+    quantity: number;
+    kotItemId: string | null;
+    kotItem: { quantity: number; kot: { kotNumber: string } } | null;
+  } | null;
+  shares: () => Promise<SaleShare[]>;
+  returnToStock: (shares: readonly SaleShare[], actorId: string, reason: string) => Promise<void>;
+  /** First to confirm wins: false when someone resolved it meanwhile. */
+  resolve: (data: {
+    status: Extract<VoidResolutionStatus, 'SERVED_ELSEWHERE' | 'RETURNED_TO_STOCK'>;
+    resolvedByUserId: string;
+    resolutionNote: string | null;
+  }) => Promise<boolean>;
 };
 
 @Injectable()
@@ -263,6 +284,98 @@ export class VoidsRepository {
       },
       { timeout: 15_000 },
     );
+  }
+
+  /** Under the inventory lock, so a resolution can't interleave with sales or waste writes. */
+  withResolution<T>(
+    restaurantId: string,
+    voidId: string,
+    run: (context: ResolutionContext) => Promise<T>,
+  ): Promise<T> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        await lockRestaurantInventory(tx, restaurantId);
+        await tx.$queryRaw`SELECT id FROM kot_item_voids WHERE id = ${voidId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
+        const record = await tx.kotItemVoid.findFirst({
+          where: { id: voidId, restaurantId },
+          select: {
+            id: true,
+            resolutionStatus: true,
+            quantity: true,
+            kotItemId: true,
+            kotItem: { select: { quantity: true, kot: { select: { kotNumber: true } } } },
+          },
+        });
+        return run({
+          record,
+          shares: () =>
+            record?.kotItemId && record.kotItem
+              ? saleShares(
+                  tx,
+                  restaurantId,
+                  record.kotItemId,
+                  record.quantity,
+                  record.kotItem.quantity,
+                )
+              : Promise.resolve([]),
+          returnToStock: (shares, actorId, reason) =>
+            returnSaleToStock(
+              new InventoryWriteContext(tx, restaurantId),
+              actorId,
+              shares,
+              record!.kotItemId!,
+              reason,
+            ),
+          resolve: async (data) => {
+            const { count } = await tx.kotItemVoid.updateMany({
+              where: { id: voidId, restaurantId, resolutionStatus: 'PENDING_RESOLUTION' },
+              data: {
+                resolutionStatus: data.status,
+                resolvedByUserId: data.resolvedByUserId,
+                resolutionNote: data.resolutionNote,
+                resolvedAt: new Date(),
+              },
+            });
+            return count > 0;
+          },
+        });
+      },
+      { timeout: 15_000 },
+    );
+  }
+
+  pendingVoids(restaurantId: string, destination?: 'KITCHEN' | 'BAR'): Promise<ItemVoidRecord[]> {
+    return this.prisma.kotItemVoid.findMany({
+      where: {
+        restaurantId,
+        resolutionStatus: 'PENDING_RESOLUTION',
+        ...(destination && { kot: { destination } }),
+      },
+      select: itemVoidSelect,
+      orderBy: [{ voidedAt: 'asc' }, { id: 'asc' }],
+      take: 50,
+    });
+  }
+
+  /** Who should hear about a void the kitchen had started: clocked-in staff and who started it. */
+  async promptCandidates(
+    restaurantId: string,
+    kotIds: readonly string[],
+  ): Promise<{ clockedIn: string[]; starters: string[] }> {
+    const [sessions, events] = await Promise.all([
+      this.prisma.attendanceSession.findMany({
+        where: { restaurantId, clockOutAt: null },
+        select: { userId: true },
+      }),
+      this.prisma.preparationEvent.findMany({
+        where: { restaurantId, kotId: { in: [...kotIds] }, action: 'STATUS', status: 'PREPARING' },
+        select: { recordedByUserId: true },
+      }),
+    ]);
+    return {
+      clockedIn: [...new Set(sessions.map((session) => session.userId))],
+      starters: [...new Set(events.map((event) => event.recordedByUserId))],
+    };
   }
 
   findVoids(restaurantId: string, ids: readonly string[]): Promise<ItemVoidRecord[]> {

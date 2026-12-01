@@ -3,6 +3,7 @@ import { Prisma } from '@rms/db';
 import { Permission } from '@rms/permissions';
 
 import type { Actor } from '../common/auth/authenticated-request';
+import type { NotificationsService } from '../notifications/notifications.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import type { OrdersRepository } from '../orders/orders.repository';
 import type { LockedVoidContext, VoidOrderRecord, VoidsRepository } from './voids.repository';
@@ -86,7 +87,11 @@ function setup(order: VoidOrderRecord) {
     findById: jest.fn().mockResolvedValue(null),
   } as unknown as OrdersRepository;
   const qr = { publish: jest.fn() } as unknown as QrRealtimePublisher;
-  return { service: new VoidsService(repository, orders, qr), context };
+  const notifications = {
+    usersWith: jest.fn().mockResolvedValue([]),
+    deliver: jest.fn(),
+  } as unknown as NotificationsService;
+  return { service: new VoidsService(repository, orders, qr, notifications), context };
 }
 
 describe('VoidsService.voidItem', () => {
@@ -205,5 +210,65 @@ describe('VoidsService.voidOrder', () => {
     expect(context.softDeleteOrder).toHaveBeenCalled();
     expect(context.cancelReservation).toHaveBeenCalledWith('res1', REASON.name);
     expect(context.reconcileTable).toHaveBeenCalled();
+  });
+});
+
+describe('VoidsService.resolve', () => {
+  function resolution(status: 'PENDING_RESOLUTION' | 'SERVED_ELSEWHERE', won = true) {
+    const context = {
+      record: {
+        id: 'v1',
+        resolutionStatus: status,
+        quantity: 1,
+        kotItemId: 'ki1',
+        kotItem: { quantity: 3, kot: { kotNumber: 'KOT-000104' } },
+      },
+      shares: jest.fn().mockResolvedValue([{ stockItemId: 'paneer' }]),
+      returnToStock: jest.fn(),
+      resolve: jest.fn().mockResolvedValue(won),
+    };
+    const repository = {
+      withResolution: jest.fn((_r: string, _v: string, run: (c: typeof context) => unknown) =>
+        run(context),
+      ),
+      findVoid: jest.fn().mockResolvedValue(null),
+    } as unknown as VoidsRepository;
+    const service = new VoidsService(
+      repository,
+      {} as OrdersRepository,
+      {} as QrRealtimePublisher,
+      {} as NotificationsService,
+    );
+    return { service, context };
+  }
+
+  it('puts the voided share back in stock', async () => {
+    const { service, context } = resolution('PENDING_RESOLUTION');
+    await service
+      .resolve(actor([Permission.WASTE_LOG]), 'v1', { action: 'RETURN_TO_STOCK' })
+      .catch(() => undefined); // the final read is mocked out
+    expect(context.returnToStock).toHaveBeenCalledWith(
+      [{ stockItemId: 'paneer' }],
+      'u-captain',
+      'Void put back · KOT-000104',
+    );
+    expect(context.resolve).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'RETURNED_TO_STOCK' }),
+    );
+  });
+
+  it('tells the second teammate it was already resolved', async () => {
+    const { service, context } = resolution('SERVED_ELSEWHERE');
+    await expect(
+      service.resolve(actor([Permission.WASTE_LOG]), 'v1', { action: 'SERVED_ELSEWHERE' }),
+    ).rejects.toThrow(ConflictException);
+    expect(context.resolve).not.toHaveBeenCalled();
+  });
+
+  it('loses a race cleanly when the conditional update finds it resolved', async () => {
+    const { service } = resolution('PENDING_RESOLUTION', false);
+    await expect(
+      service.resolve(actor([Permission.WASTE_LOG]), 'v1', { action: 'SERVED_ELSEWHERE' }),
+    ).rejects.toThrow(ConflictException);
   });
 });

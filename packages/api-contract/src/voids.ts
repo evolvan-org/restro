@@ -125,6 +125,10 @@ export const voidOrderResponseSchema = z
   .strict();
 export const voidOrderItemResponseSchema = voidOrderResponseSchema;
 
+/** Voids after cooking still waiting for a resolution, optionally for one station. */
+export const pendingVoidsQuerySchema = z.object({ destination: kotDestinationSchema.optional() });
+export const pendingVoidsResponseSchema = z.array(itemVoidSchema);
+
 /** Outcomes recorded directly. Logging as waste goes through the waste quick log. */
 export const resolveVoidRequestSchema = z
   .object({
@@ -143,4 +147,5 @@ export type VoidOrderItemRequest = z.infer<typeof voidOrderItemRequestSchema>;
 export type ItemVoid = z.infer<typeof itemVoidSchema>;
 export type VoidOrderResponse = z.infer<typeof voidOrderResponseSchema>;
 export type VoidOrderItemResponse = z.infer<typeof voidOrderItemResponseSchema>;
+export type PendingVoidsQuery = z.infer<typeof pendingVoidsQuerySchema>;
 export type ResolveVoidRequest = z.infer<typeof resolveVoidRequestSchema>;
