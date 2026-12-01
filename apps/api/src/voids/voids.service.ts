@@ -29,6 +29,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import { sentQuantity, toOrder, voidReasonText } from '../orders/orders.mapper';
 import { OrdersRepository } from '../orders/orders.repository';
+import { ThermalPrintingService } from '../thermal-printing/thermal-printing.service';
 import { allocateVoid, VoidAllocationError } from './void-allocation';
 import { toItemVoid } from './voids.mapper';
 import {
@@ -63,6 +64,7 @@ export class VoidsService {
     private readonly orders: OrdersRepository,
     private readonly qrRealtime: QrRealtimePublisher,
     private readonly notifications: NotificationsService,
+    private readonly printing: ThermalPrintingService,
   ) {}
 
   // --- Reasons -------------------------------------------------------------------------------
@@ -164,7 +166,9 @@ export class VoidsService {
       },
     );
     await this.afterCommit(actor.restaurantId, committed);
-    return this.response(actor, orderId, committed.voidIds);
+    const response = await this.response(actor, orderId, committed.voidIds);
+    this.printing.printVoidSlips(actor.restaurantId, response.voids);
+    return response;
   }
 
   // --- Void units of one line (Flow B) -------------------------------------------------------
@@ -283,6 +287,7 @@ export class VoidsService {
     );
     await this.afterCommit(actor.restaurantId, committed);
     const response = await this.response(actor, orderId, committed.voidIds);
+    this.printing.printVoidSlips(actor.restaurantId, response.voids);
     await this.promptStations(
       actor.restaurantId,
       response.voids.filter((entry) => entry.resolutionStatus === 'PENDING_RESOLUTION'),

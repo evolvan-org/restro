@@ -6,6 +6,7 @@ import type { Actor } from '../common/auth/authenticated-request';
 import type { NotificationsService } from '../notifications/notifications.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import type { OrdersRepository } from '../orders/orders.repository';
+import type { ThermalPrintingService } from '../thermal-printing/thermal-printing.service';
 import type { LockedVoidContext, VoidOrderRecord, VoidsRepository } from './voids.repository';
 import { VoidsService } from './voids.service';
 
@@ -91,7 +92,8 @@ function setup(order: VoidOrderRecord) {
     usersWith: jest.fn().mockResolvedValue([]),
     deliver: jest.fn(),
   } as unknown as NotificationsService;
-  return { service: new VoidsService(repository, orders, qr, notifications), context };
+  const printing = { printVoidSlips: jest.fn() } as unknown as ThermalPrintingService;
+  return { service: new VoidsService(repository, orders, qr, notifications, printing), context };
 }
 
 describe('VoidsService.voidItem', () => {
@@ -238,6 +240,7 @@ describe('VoidsService.resolve', () => {
       {} as OrdersRepository,
       {} as QrRealtimePublisher,
       {} as NotificationsService,
+      {} as ThermalPrintingService,
     );
     return { service, context };
   }
