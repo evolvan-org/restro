@@ -704,7 +704,6 @@ export class InventoryService {
     return totals;
   }
 
-
   async latestSupplierPrices(actor: Actor, query: SupplierPriceQuery): Promise<SupplierPrice[]> {
     const lines = await this.repository.latestSupplierPrices(
       actor.restaurantId,
