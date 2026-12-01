@@ -44,6 +44,11 @@ export const Permission = {
   /** Read a paper menu from photos (AI); results still need menu:write to save. */
   MENU_SCAN: 'menu:scan',
 
+  // Daily operating checks. Existing roles receive these only through explicit role configuration.
+  TASK_READ: 'task:read',
+  TASK_MANAGE: 'task:manage',
+  TASK_COMPLETE: 'task:complete',
+
   // Stock
   STOCK_READ: 'stock:read',
   INVENTORY_MANAGE: 'inventory:manage',

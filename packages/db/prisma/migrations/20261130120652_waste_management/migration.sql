@@ -36,11 +36,11 @@ ADD COLUMN     "waste_single_entry_limit" DECIMAL(12,2) NOT NULL DEFAULT 500;
 
 -- AlterTable
 ALTER TABLE "stock_items" ADD COLUMN     "recount_flagged_at" TIMESTAMPTZ(6),
+ADD COLUMN     "unit_volume_ml" DECIMAL(12,3),
 ADD COLUMN     "waste_buffer_pct" DECIMAL(5,2) NOT NULL DEFAULT 0;
 
 -- AlterTable
 ALTER TABLE "stock_movements" ADD COLUMN     "buffer_quantity" DECIMAL(12,3),
-ADD COLUMN     "kot_item_id" UUID,
 ADD COLUMN     "waste_entry_id" UUID;
 
 -- CreateTable
@@ -152,14 +152,8 @@ CREATE INDEX "stock_movements_restaurant_id_kind_created_at_idx" ON "stock_movem
 -- CreateIndex
 CREATE INDEX "stock_movements_waste_entry_id_idx" ON "stock_movements"("waste_entry_id");
 
--- CreateIndex
-CREATE INDEX "stock_movements_kot_item_id_idx" ON "stock_movements"("kot_item_id");
-
 -- AddForeignKey
 ALTER TABLE "stock_movements" ADD CONSTRAINT "stock_movements_waste_entry_id_fkey" FOREIGN KEY ("waste_entry_id") REFERENCES "waste_entries"("id") ON DELETE SET NULL ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "stock_movements" ADD CONSTRAINT "stock_movements_kot_item_id_fkey" FOREIGN KEY ("kot_item_id") REFERENCES "kot_items"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "waste_reasons" ADD CONSTRAINT "waste_reasons_restaurant_id_fkey" FOREIGN KEY ("restaurant_id") REFERENCES "restaurants"("id") ON DELETE CASCADE ON UPDATE CASCADE;

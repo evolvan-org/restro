@@ -141,7 +141,7 @@ export class WasteWriteContext {
       _sum: { bufferQuantity: true },
     });
     return new Map(
-      rows.map((row) => [row.stockItemId, new Prisma.Decimal(row._sum.bufferQuantity ?? 0)]),
+      rows.map((row) => [row.stockItemId, new Prisma.Decimal(row._sum?.bufferQuantity ?? 0)]),
     );
   }
 

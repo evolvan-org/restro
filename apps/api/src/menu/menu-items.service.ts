@@ -4,26 +4,30 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type {
-  CreateMenuItemRequest,
-  DietType,
-  MenuItem,
-  MenuItemListQuery,
-  MenuItemSearchQuery,
-  MenuItemSearchResponse,
-  UpdateMenuItemAvailabilityRequest,
-  UpdateMenuItemClassificationRequest,
-  UpdateMenuItemPriceRequest,
-  UpdateMenuItemRequest,
+import {
+  type CreateMenuItemRequest,
+  type DietType,
+  type MenuCustomizations,
+  menuCustomizationsSchema,
+  type MenuItem,
+  type MenuItemHistoryQuery,
+  type MenuItemHistoryResponse,
+  type MenuItemListQuery,
+  menuItemRevisionSchema,
+  type MenuItemSearchQuery,
+  type MenuItemSearchResponse,
+  type UpdateMenuItemAvailabilityRequest,
+  type UpdateMenuItemClassificationRequest,
+  type UpdateMenuItemPriceRequest,
+  type UpdateMenuItemRequest,
 } from '@rms/api-contract';
-import { menuSetupIssues } from '@rms/api-contract';
 import { buildPageMeta } from '@rms/shared';
 
 import type { Actor } from '../common/auth/authenticated-request';
+import { toMenuItem } from './menu-items.mapper';
 import {
   InactiveRecipeIngredientError,
   IncompatibleRecipeUnitError,
-  type MenuItemRecord,
   MenuItemsRepository,
 } from './menu-items.repository';
 
@@ -41,6 +45,31 @@ export class MenuItemsService {
       query.itemType,
     );
     return items.map(toMenuItem);
+  }
+
+  async configure(actor: Actor, id: string, config: MenuCustomizations): Promise<MenuItem> {
+    return this.repository.withLockedCustomizations(
+      actor.restaurantId,
+      id,
+      actor.userId,
+      async ({ current, findItem, save }) => {
+        if (!current?.isActive) throw new NotFoundException('Menu item not found');
+        const visit = async (itemId: string, path: ReadonlySet<string>): Promise<void> => {
+          if (path.has(itemId)) throw new BadRequestException('A combo cannot contain a cycle');
+          if (path.size >= 20) throw new BadRequestException('Combo nesting exceeds 20 levels');
+          const item = await findItem(itemId);
+          if (!item?.isActive) throw new NotFoundException('Combo component not found');
+          const next = new Set([...path, itemId]);
+          for (const component of menuCustomizationsSchema.parse(item.customizations).components) {
+            await visit(component.menuItemId, next);
+          }
+        };
+        for (const component of config.components) {
+          await visit(component.menuItemId, new Set([id]));
+        }
+        return toMenuItem(await save(config));
+      },
+    );
   }
 
   async search(actor: Actor, query: MenuItemSearchQuery): Promise<MenuItemSearchResponse> {
@@ -66,7 +95,13 @@ export class MenuItemsService {
 
     const { recipe, variants, ...fields } = input;
     const created = await this.repository
-      .create(restaurantId, withVegMarkers(withVariantPrice(fields, variants)), recipe, variants)
+      .create(
+        restaurantId,
+        withVegMarkers(withVariantPrice(fields, variants)),
+        recipe,
+        actor.userId,
+        variants,
+      )
       .catch(translateRecipeError);
     return toMenuItem(created);
   }
@@ -94,6 +129,7 @@ export class MenuItemsService {
         id,
         { ...withVegMarkers(withVariantPrice(fields, variants), existing), ...reviewed },
         recipe,
+        actor.userId,
         variants,
       )
       .catch(translateRecipeError);
@@ -120,9 +156,36 @@ export class MenuItemsService {
     id: string,
     input: UpdateMenuItemPriceRequest,
   ): Promise<MenuItem> {
-    const updated = await this.repository.updatePrice(actor.restaurantId, id, input.price);
+    const updated = await this.repository.updatePrice(
+      actor.restaurantId,
+      id,
+      input.price,
+      actor.userId,
+    );
     if (!updated) throw new NotFoundException('Menu item not found');
     return toMenuItem(updated);
+  }
+
+  async history(
+    actor: Actor,
+    id: string,
+    query: MenuItemHistoryQuery,
+  ): Promise<MenuItemHistoryResponse> {
+    if (!(await this.repository.findById(actor.restaurantId, id))) {
+      throw new NotFoundException('Menu item not found');
+    }
+    const { items, total } = await this.repository.history(
+      actor.restaurantId,
+      id,
+      (query.page - 1) * query.pageSize,
+      query.pageSize,
+    );
+    return {
+      data: items.map((record) =>
+        menuItemRevisionSchema.parse({ ...record, createdAt: record.createdAt.toISOString() }),
+      ),
+      meta: buildPageMeta(query.page, query.pageSize, total),
+    };
   }
 
   async updateClassification(
@@ -212,33 +275,4 @@ function withVariantPrice<T extends { price?: number }>(
 ): T {
   if (!variants?.length) return fields;
   return { ...fields, price: Math.max(...variants.map((variant) => Number(variant.price))) };
-}
-
-export function toMenuItem(record: MenuItemRecord): MenuItem {
-  const { recipeItems, variants, price, createdAt, updatedAt, recipeReviewedAt, ...rest } = record;
-  const recipe = recipeItems.map((row) => ({
-    stockItem: {
-      id: row.stockItem.id,
-      name: row.stockItem.name,
-      wasteBufferPct: row.stockItem.wasteBufferPct.toFixed(),
-      opened: row.stockItem.openedAt !== null,
-    },
-    quantity: row.quantity.toFixed(3),
-    unit: row.unit,
-    wasteBufferPct: row.wasteBufferPct?.toFixed() ?? null,
-  }));
-  return {
-    ...rest,
-    price: price.toFixed(2),
-    variants: variants.map((variant) => ({
-      ...variant,
-      price: variant.price.toFixed(2),
-      portionFactor: variant.portionFactor.toFixed(3).replace(/\.?0+$/, ''),
-    })),
-    recipeReviewedAt: recipeReviewedAt?.toISOString() ?? null,
-    recipe,
-    setupIssues: menuSetupIssues({ ...rest, recipeReviewedAt, recipe }),
-    createdAt: createdAt.toISOString(),
-    updatedAt: updatedAt.toISOString(),
-  };
 }

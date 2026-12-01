@@ -34,6 +34,8 @@ import type {
   OpeningInventoryStock,
   ReceiptChecksRequest,
   ReceiptChecksResponse,
+  SupplierPrice,
+  SupplierPriceQuery,
   UpdateInventoryItem,
   UpdateInventoryPurchaseStatus,
   UpdateInventorySupplier,
@@ -700,6 +702,31 @@ export class InventoryService {
       totals.set(line.id, quantity);
     }
     return totals;
+  }
+
+
+  async latestSupplierPrices(actor: Actor, query: SupplierPriceQuery): Promise<SupplierPrice[]> {
+    const lines = await this.repository.latestSupplierPrices(
+      actor.restaurantId,
+      query.supplierId,
+      query.stockItemIds,
+    );
+    return lines.flatMap((line) => {
+      const unit = line.unit ?? line.stockItem.baseUnit;
+      if (!unit) return [];
+      return [
+        {
+          stockItemId: line.stockItemId,
+          unitCost: line.unitCost.toFixed(),
+          unit,
+          packageSize:
+            line.packageQuantity && line.packageUnit
+              ? { quantity: line.packageQuantity.toFixed(), unit: line.packageUnit }
+              : null,
+          receivedAt: line.receipt.createdAt.toISOString(),
+        },
+      ];
+    });
   }
 
   private async requireItem(inventory: InventoryWriteContext, id: string): Promise<StockItem> {

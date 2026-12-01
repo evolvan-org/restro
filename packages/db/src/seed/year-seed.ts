@@ -45,9 +45,14 @@ export async function readCheckpoint(db: Tx): Promise<Checkpoint | undefined> {
   const [table] = await db.$queryRaw<{ present: boolean }[]>`
     SELECT to_regclass('rms_seed.restaurant_history') IS NOT NULL AS present`;
   if (!table?.present) return undefined;
+  // `prisma migrate reset` with `?schema=public` only drops `public`, leaving `rms_seed` intact.
+  // Treat the checkpoint as absent if its restaurant was wiped.
   const [row] = await db.$queryRaw<Checkpoint[]>`
-    SELECT restaurant_id::text AS "restaurantId", seed::float8 AS seed, anchor,
-      next_chunk AS "nextChunk", done FROM rms_seed.restaurant_history WHERE singleton`;
+    SELECT h.restaurant_id::text AS "restaurantId", h.seed::float8 AS seed, h.anchor,
+      h.next_chunk AS "nextChunk", h.done
+    FROM rms_seed.restaurant_history h
+    JOIN restaurants r ON r.id = h.restaurant_id
+    WHERE h.singleton`;
   return row;
 }
 
@@ -102,7 +107,7 @@ export async function runYearSeed(
     const { items: menu } = await seedMenu(tx, restaurantId, stock);
     if (!existing) {
       await tx.$executeRaw`CREATE SCHEMA IF NOT EXISTS rms_seed`;
-      await tx.$executeRaw`CREATE TABLE rms_seed.restaurant_history (
+      await tx.$executeRaw`CREATE TABLE IF NOT EXISTS rms_seed.restaurant_history (
         singleton boolean PRIMARY KEY CHECK (singleton),
         restaurant_id uuid NOT NULL,
         seed bigint NOT NULL,
@@ -110,6 +115,7 @@ export async function runYearSeed(
         next_chunk integer NOT NULL DEFAULT 0,
         done boolean NOT NULL DEFAULT false
       )`;
+      await tx.$executeRaw`DELETE FROM rms_seed.restaurant_history`;
       await tx.$executeRaw`INSERT INTO rms_seed.restaurant_history
         (singleton, restaurant_id, seed, anchor) VALUES (true, ${restaurantId}::uuid, ${BigInt(seed)}, ${anchor})`;
     }

@@ -16,10 +16,12 @@ import {
   ToggleRight,
 } from 'lucide-react';
 import Link from 'next/link';
-import { type ReactElement, useEffect } from 'react';
+import { type ReactElement, useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 
 import { DietMarker } from '@/components/AiScan/markers';
+import MenuCustomizationsDialog from '@/components/MenuCustomizationsDialog';
+import MenuItemHistoryDialog from '@/components/MenuItemHistoryDialog';
 import MenuItemPriceEditor from '@/components/MenuItemPriceEditor';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -69,6 +71,9 @@ export default function MenuItems(): ReactElement | null {
   const { can } = usePermissions();
   const canRead = can(Permission.MENU_READ);
   const canWrite = can(Permission.MENU_WRITE);
+  // Selected record identifies the history dialog opened by an explicit user interaction.
+  const [historyItem, setHistoryItem] = useState<MenuItem | null>(null);
+  const [customizationItem, setCustomizationItem] = useState<MenuItem | null>(null);
   const canScan = canWrite && can(Permission.MENU_SCAN);
   const canSeeMargins = can(Permission.REPORT_READ);
 
@@ -346,6 +351,26 @@ export default function MenuItems(): ReactElement | null {
                     {canWrite && (
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-1">
+                          {item.isActive && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              aria-label={`Configure choices for ${item.name}`}
+                              onClick={() => setCustomizationItem(item)}
+                            >
+                              Choices
+                            </Button>
+                          )}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            aria-label={`View history of ${item.name}`}
+                            onClick={() => setHistoryItem(item)}
+                          >
+                            History
+                          </Button>
                           <Button
                             type="button"
                             variant="ghost"
@@ -419,6 +444,15 @@ export default function MenuItems(): ReactElement | null {
             </Button>
           </div>
         </div>
+      )}
+      {canWrite && historyItem && (
+        <MenuItemHistoryDialog item={historyItem} onClose={() => setHistoryItem(null)} />
+      )}
+      {canWrite && customizationItem && (
+        <MenuCustomizationsDialog
+          item={customizationItem}
+          onClose={() => setCustomizationItem(null)}
+        />
       )}
     </main>
   );

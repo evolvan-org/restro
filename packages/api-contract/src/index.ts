@@ -21,8 +21,11 @@ export * from './menu-categories';
 export * from './stock-items';
 export * from './inventory';
 export * from './menu-items';
+export * from './menu-history';
+export * from './menu-customizations';
 export * from './serving-types';
 export * from './orders';
+export * from './order-selections';
 export * from './bills';
 export * from './bill-cancellation-reasons';
 export * from './bill-summary';
@@ -35,3 +38,11 @@ export * from './ingredient-matching';
 export * from './margins';
 export * from './qr-ordering';
 export * from './waste';
+export * from './qr-feedback';
+
+export * from './preparation';
+
+export * from './operating-tasks';
+
+export * from './authenticator';
+export * from './thermal-printing';

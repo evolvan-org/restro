@@ -20,25 +20,29 @@ export function effectiveBufferPct(
   return new Decimal(line.wasteBufferPct ?? stockItem.wasteBufferPct);
 }
 
+const recipeMenuSelect = {
+  recipeRequired: true,
+  recipeItems: {
+    where: { isActive: true },
+    select: {
+      quantity: true,
+      unit: true,
+      wasteBufferPct: true,
+      stockItem: { select: { id: true, wasteBufferPct: true, baseUnit: true } },
+    },
+  },
+} satisfies Prisma.MenuItemSelect;
+
 const kotItemSelect = {
   id: true,
   quantity: true,
+  componentMenuItemId: true,
+  componentMenuItem: { select: recipeMenuSelect },
   orderItem: {
     select: {
+      menuItemId: true,
       variant: { select: { portionFactor: true } },
-      menuItem: {
-        select: {
-          recipeRequired: true,
-          recipeItems: {
-            select: {
-              quantity: true,
-              unit: true,
-              wasteBufferPct: true,
-              stockItem: { select: { id: true, wasteBufferPct: true, baseUnit: true } },
-            },
-          },
-        },
-      },
+      menuItem: { select: recipeMenuSelect },
     },
   },
 } satisfies Prisma.KotItemSelect;
@@ -58,7 +62,12 @@ export class StockConsumptionService {
     kot: { id: string; kotNumber: string },
   ): Promise<void> {
     const lines = await tx.kotItem.findMany({
-      where: { kotId: kot.id, kot: { restaurantId }, stockDeductedAt: null },
+      where: {
+        kotId: kot.id,
+        kot: { restaurantId },
+        orderItem: { status: 'ACTIVE' },
+        stockDeductedAt: null,
+      },
       select: kotItemSelect,
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
@@ -67,8 +76,11 @@ export class StockConsumptionService {
     const inventory = new InventoryWriteContext(tx, restaurantId);
     const reason = `Sale · KOT ${kot.kotNumber}`;
     for (const line of lines) {
-      const { menuItem, variant } = line.orderItem;
-      const portions = new Decimal(line.quantity).mul(variant?.portionFactor ?? 1);
+      const menuItem = line.componentMenuItem ?? line.orderItem.menuItem;
+      const isComboComponent =
+        line.componentMenuItemId !== null && line.componentMenuItemId !== line.orderItem.menuItemId;
+      const portionFactor = isComboComponent ? 1 : (line.orderItem.variant?.portionFactor ?? 1);
+      const portions = new Decimal(line.quantity).mul(portionFactor);
       if (menuItem.recipeRequired) {
         for (const recipe of menuItem.recipeItems) {
           if (!recipe.stockItem.baseUnit) continue;

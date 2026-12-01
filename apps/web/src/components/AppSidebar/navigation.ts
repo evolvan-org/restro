@@ -6,6 +6,7 @@ import {
   LayoutDashboard,
   LayoutGrid,
   type LucideIcon,
+  MessageSquare,
   PieChart,
   QrCode,
   Receipt,
@@ -93,6 +94,12 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     label: 'MANAGE',
     items: [
       {
+        label: 'Operating checks',
+        icon: ClipboardList,
+        href: '/operating-tasks',
+        permission: Permission.TASK_READ,
+      },
+      {
         label: 'Menu items',
         icon: Soup,
         href: '/menu/items',
@@ -111,6 +118,12 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         icon: PieChart,
         href: '/margins',
         permission: Permission.REPORT_READ,
+      },
+      {
+        label: 'Guest feedback',
+        icon: MessageSquare,
+        href: '/guest-feedback',
+        permission: Permission.QR_SETTINGS_WRITE,
       },
     ],
   },
