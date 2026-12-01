@@ -543,6 +543,8 @@ export class OrdersRepository {
         const where: Prisma.OrderWhereInput = {
           restaurantId,
           ...(filters.status && { status: filters.status }),
+          // Voided orders are archived: listed only when cancelled orders are asked for.
+          ...(filters.status !== 'CANCELLED' && { deletedAt: null }),
           ...((context.fromStart || context.toEnd) && {
             openedAt: {
               ...(context.fromStart && { gte: context.fromStart }),

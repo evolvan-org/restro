@@ -1,0 +1,335 @@
+import { Injectable } from '@nestjs/common';
+import { Prisma, type VoidReasonScope, type VoidResolutionStatus } from '@rms/db';
+
+import { lockOrderLifecycle, lockRestaurantPayments } from '../common/database/order-lifecycle';
+import { PrismaService } from '../common/database/prisma.service';
+import { reconcileTableStatus } from '../common/database/table-lifecycle';
+
+const voidOrderSelect = {
+  id: true,
+  status: true,
+  deletedAt: true,
+  tableId: true,
+  reservationId: true,
+  reservation: { select: { id: true, status: true } },
+  table: { select: { tableNumber: true, captainUserId: true } },
+  bill: { select: { id: true, status: true, gstRate: true, discountAmount: true } },
+  kots: { select: { id: true, status: true, voidedAt: true } },
+  items: {
+    where: { status: 'ACTIVE' as const },
+    select: {
+      id: true,
+      quantity: true,
+      voidedQuantity: true,
+      sentQuantity: true,
+      unitPrice: true,
+      selectionSnapshot: true,
+      kotItems: {
+        select: {
+          id: true,
+          kotId: true,
+          status: true,
+          quantity: true,
+          voidedQuantity: true,
+          componentMenuItemId: true,
+          createdAt: true,
+        },
+      },
+    },
+    orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
+  },
+  qrSessions: {
+    where: { status: 'OPEN' as const },
+    select: { id: true, shares: { select: { id: true, status: true } } },
+  },
+} satisfies Prisma.OrderSelect;
+
+export const itemVoidSelect = {
+  id: true,
+  orderId: true,
+  orderItemId: true,
+  kotId: true,
+  kotItemId: true,
+  quantity: true,
+  kotStatusAtVoid: true,
+  reasonName: true,
+  note: true,
+  voidedAt: true,
+  resolutionStatus: true,
+  resolvedAt: true,
+  resolutionNote: true,
+  wasteEntryId: true,
+  voidedBy: { select: { id: true, name: true } },
+  resolvedBy: { select: { id: true, name: true } },
+  kot: { select: { kotNumber: true, destination: true } },
+  order: { select: { table: { select: { tableNumber: true } } } },
+  kotItem: { select: { nameSnapshot: true, componentMenuItemId: true } },
+  orderItem: {
+    select: {
+      menuItemId: true,
+      variantId: true,
+      variantName: true,
+      nameSnapshot: true,
+      menuItem: { select: { name: true } },
+    },
+  },
+} satisfies Prisma.KotItemVoidSelect;
+
+export type VoidOrderRecord = Prisma.OrderGetPayload<{ select: typeof voidOrderSelect }>;
+export type ItemVoidRecord = Prisma.KotItemVoidGetPayload<{ select: typeof itemVoidSelect }>;
+
+export type NewItemVoid = {
+  orderItemId: string;
+  kotId: string | null;
+  kotItemId: string | null;
+  quantity: number;
+  kotStatusAtVoid: Prisma.KotItemVoidUncheckedCreateInput['kotStatusAtVoid'];
+  resolutionStatus: VoidResolutionStatus;
+};
+
+export type LockedVoidContext = {
+  order: VoidOrderRecord | null;
+  reason: (
+    id: string,
+    scope: VoidReasonScope,
+  ) => Promise<{ id: string; name: string; requiresNote: boolean } | null>;
+  maxDiscountPercent: () => Promise<Prisma.Decimal>;
+  /** Lowers an unsent line's quantity, adds sent voided units and cancels a line with none left. */
+  updateLine: (
+    id: string,
+    change: { quantity?: number; voidedQuantity?: number; cancel: boolean },
+  ) => Promise<void>;
+  addKotItemVoided: (id: string, quantity: number) => Promise<void>;
+  /** Stamps `voided_at` on pending tickets whose every unit is now voided. */
+  retireEmptyTickets: (kotIds: readonly string[]) => Promise<void>;
+  createVoids: (
+    rows: readonly NewItemVoid[],
+    shared: {
+      reasonId: string;
+      reasonName: string;
+      note: string | null;
+      voidedByUserId: string;
+      orderCaptainUserId: string | null;
+      voidedAt: Date;
+    },
+  ) => Promise<string[]>;
+  updateBill: (
+    data: Pick<
+      Prisma.BillUncheckedUpdateInput,
+      'subtotal' | 'discountAmount' | 'gstAmount' | 'totalAmount' | 'status' | 'cancellationReason'
+    >,
+  ) => Promise<void>;
+  /** Unpaid QR split shares go stale when the bill changes; drops them and the split choice. */
+  clearUnpaidShares: (sessionIds: readonly string[]) => Promise<void>;
+  closeQrSessions: (sessionIds: readonly string[], closedAt: Date) => Promise<void>;
+  /** Open QR visits on the order's table that aren't linked to the order (guests who joined). */
+  tableQrSessionIds: () => Promise<string[]>;
+  softDeleteOrder: (data: {
+    voidedByUserId: string;
+    voidReason: string;
+    at: Date;
+  }) => Promise<void>;
+  cancelReservation: (id: string, reason: string) => Promise<void>;
+  reconcileTable: () => Promise<void>;
+};
+
+@Injectable()
+export class VoidsRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * Same lock order as settlement (payments, then reservation → table → order → bill), so a void
+   * can't race a payment, a ticket advancing (`withLockedKot` takes the order lock) or a bill edit.
+   */
+  withLockedOrder<T>(
+    restaurantId: string,
+    orderId: string,
+    run: (context: LockedVoidContext) => Promise<T>,
+  ): Promise<T> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        await lockRestaurantPayments(tx, restaurantId);
+        const locked = await lockOrderLifecycle(tx, restaurantId, orderId);
+        if (locked) {
+          await tx.$queryRaw`SELECT id FROM bills WHERE order_id = ${orderId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
+        }
+        const order = locked
+          ? await tx.order.findFirst({
+              where: { id: orderId, restaurantId },
+              select: voidOrderSelect,
+            })
+          : null;
+        return run({
+          order,
+          reason: (id, scope) =>
+            tx.voidReason.findFirst({
+              where: { id, restaurantId, scope, isActive: true },
+              select: { id: true, name: true, requiresNote: true },
+            }),
+          maxDiscountPercent: async () =>
+            (
+              await tx.restaurant.findUniqueOrThrow({
+                where: { id: restaurantId },
+                select: { maxDiscountPercent: true },
+              })
+            ).maxDiscountPercent,
+          updateLine: async (id, change) => {
+            await tx.orderItem.update({
+              where: { id, orderId, order: { restaurantId } },
+              data: {
+                ...(change.quantity !== undefined && { quantity: change.quantity }),
+                ...(change.voidedQuantity && {
+                  voidedQuantity: { increment: change.voidedQuantity },
+                }),
+                ...(change.cancel && { status: 'CANCELLED' }),
+              },
+            });
+          },
+          addKotItemVoided: async (id, quantity) => {
+            await tx.kotItem.update({
+              where: { id, kot: { restaurantId, orderId } },
+              data: { voidedQuantity: { increment: quantity } },
+            });
+          },
+          retireEmptyTickets: async (kotIds) => {
+            for (const kotId of new Set(kotIds)) {
+              const items = await tx.kotItem.findMany({
+                where: { kotId, kot: { restaurantId, orderId, status: 'PENDING' } },
+                select: { quantity: true, voidedQuantity: true },
+              });
+              if (items.length && items.every((item) => item.voidedQuantity >= item.quantity)) {
+                await tx.kot.update({
+                  where: { id: kotId, restaurantId },
+                  data: { voidedAt: new Date(), controlVersion: { increment: 1 } },
+                });
+              }
+            }
+          },
+          createVoids: async (rows, shared) => {
+            const ids: string[] = [];
+            for (const row of rows) {
+              const created = await tx.kotItemVoid.create({
+                data: { ...row, ...shared, restaurantId, orderId },
+                select: { id: true },
+              });
+              ids.push(created.id);
+            }
+            return ids;
+          },
+          updateBill: async (data) => {
+            await tx.bill.update({ where: { orderId, restaurantId }, data });
+          },
+          clearUnpaidShares: async (sessionIds) => {
+            if (!sessionIds.length) return;
+            await tx.qrBillShare.deleteMany({
+              where: { restaurantId, sessionId: { in: [...sessionIds] }, status: { not: 'PAID' } },
+            });
+            await tx.qrSession.updateMany({
+              where: { restaurantId, id: { in: [...sessionIds] } },
+              data: { splitMode: null },
+            });
+          },
+          closeQrSessions: async (sessionIds, closedAt) => {
+            if (!sessionIds.length) return;
+            await tx.qrSession.updateMany({
+              where: { restaurantId, id: { in: [...sessionIds] }, status: 'OPEN' },
+              data: { status: 'CLOSED', closedAt },
+            });
+          },
+          tableQrSessionIds: async () => {
+            if (!locked) return [];
+            const sessions = await tx.qrSession.findMany({
+              where: { restaurantId, tableId: locked.tableId, status: 'OPEN' },
+              select: { id: true },
+            });
+            return sessions.map((session) => session.id);
+          },
+          softDeleteOrder: async ({ voidedByUserId, voidReason, at }) => {
+            await tx.order.update({
+              where: { id: orderId, restaurantId },
+              data: { status: 'CANCELLED', deletedAt: at, voidedByUserId, voidReason },
+            });
+          },
+          cancelReservation: async (id, reason) => {
+            await tx.reservation.updateMany({
+              where: { id, restaurantId, status: 'SEATED' },
+              data: { status: 'CANCELLED', cancellationReason: reason, tableId: null },
+            });
+          },
+          reconcileTable: async () => {
+            if (locked) await reconcileTableStatus(tx, restaurantId, locked.tableId);
+          },
+        });
+      },
+      { timeout: 15_000 },
+    );
+  }
+
+  findVoids(restaurantId: string, ids: readonly string[]): Promise<ItemVoidRecord[]> {
+    return this.prisma.kotItemVoid.findMany({
+      where: { restaurantId, id: { in: [...ids] } },
+      select: itemVoidSelect,
+      orderBy: [{ voidedAt: 'asc' }, { id: 'asc' }],
+    });
+  }
+
+  findVoid(restaurantId: string, id: string): Promise<ItemVoidRecord | null> {
+    return this.prisma.kotItemVoid.findFirst({
+      where: { restaurantId, id },
+      select: itemVoidSelect,
+    });
+  }
+
+  reasons(restaurantId: string, query: { scope?: VoidReasonScope; activeOnly: boolean }) {
+    return this.prisma.voidReason.findMany({
+      where: {
+        restaurantId,
+        ...(query.scope && { scope: query.scope }),
+        ...(query.activeOnly && { isActive: true }),
+      },
+      select: voidReasonSelect,
+      orderBy: [{ scope: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }],
+    });
+  }
+
+  async createReason(
+    restaurantId: string,
+    data: { scope: VoidReasonScope; name: string; requiresNote: boolean; usuallyInnocent: boolean },
+  ) {
+    const last = await this.prisma.voidReason.aggregate({
+      where: { restaurantId, scope: data.scope },
+      _max: { sortOrder: true },
+    });
+    return this.prisma.voidReason.create({
+      data: { ...data, restaurantId, sortOrder: (last._max.sortOrder ?? -1) + 1 },
+      select: voidReasonSelect,
+    });
+  }
+
+  async updateReason(
+    restaurantId: string,
+    id: string,
+    data: { name?: string; requiresNote?: boolean; usuallyInnocent?: boolean; isActive?: boolean },
+  ) {
+    const { count } = await this.prisma.voidReason.updateMany({
+      where: { id, restaurantId },
+      data,
+    });
+    if (!count) return null;
+    return this.prisma.voidReason.findFirstOrThrow({
+      where: { id, restaurantId },
+      select: voidReasonSelect,
+    });
+  }
+}
+
+const voidReasonSelect = {
+  id: true,
+  scope: true,
+  name: true,
+  requiresNote: true,
+  usuallyInnocent: true,
+  isSystem: true,
+  isActive: true,
+  sortOrder: true,
+} satisfies Prisma.VoidReasonSelect;
