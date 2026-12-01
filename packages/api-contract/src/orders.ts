@@ -69,6 +69,8 @@ export const orderSchema = z
     updatedAt: z.string().datetime(),
     items: z.array(orderItemSchema),
     total: z.string().describe('Sum of ACTIVE lines as a decimal string with 2 fraction digits'),
+    /** GST rate and saved discount the bill uses (the restaurant default before a bill exists). */
+    billing: z.object({ gstRate: z.string(), discountAmount: z.string() }).strict().optional(),
   })
   .strict();
 

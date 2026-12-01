@@ -23,7 +23,7 @@ import {
 
 import { rupees } from './waste-ui';
 
-function Switch({
+export function Switch({
   checked,
   onChange,
   label,

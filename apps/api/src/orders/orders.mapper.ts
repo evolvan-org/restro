@@ -25,9 +25,14 @@ export function lineName(name: string, variantName: string | null | undefined): 
 }
 
 export function toOrder(record: OrderRecord): Order {
-  const { kots, ...order } = record;
+  const { kots, restaurant, bill, ...order } = record;
+  const openBill = bill && bill.status !== 'CANCELLED' ? bill : null;
   return {
     ...order,
+    billing: {
+      gstRate: (openBill?.gstRate ?? restaurant.defaultGstRate).toFixed(2),
+      discountAmount: (openBill?.discountAmount ?? 0).toFixed(2),
+    },
     readyToServe: kots.length > 0 && kots.every((ticket) => ticket.status === 'COMPLETED'),
     total: orderTotal(record.items),
     openedAt: record.openedAt.toISOString(),

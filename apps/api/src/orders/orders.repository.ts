@@ -33,6 +33,8 @@ const orderSelect = {
   createdAt: true,
   updatedAt: true,
   kots: { where: { voidedAt: null }, select: { status: true } },
+  restaurant: { select: { defaultGstRate: true } },
+  bill: { select: { status: true, gstRate: true, discountAmount: true } },
   items: {
     select: {
       id: true,

@@ -21,6 +21,8 @@ export type TilePermissions = {
   canReadBill: boolean;
   canAssignCaptain: boolean;
   canTransitionStatus: boolean;
+  /** REST-115: void a whole order while nothing is being prepared. */
+  canVoidOrder?: boolean;
 };
 
 type FloorSectionProps = {

@@ -24,6 +24,7 @@ export function qrNotificationHref(
   permissions: { canReadQrOrders: boolean; canManageQrOrders: boolean },
 ): string | null {
   if (notification.entity === 'waste-entry') return `/waste/entries/${notification.entityId}`;
+  if (notification.entity === 'kot-item-void') return `/waste/voids/${notification.entityId}`;
   if (notification.type === 'qr.order.escalated' || notification.type === 'qr.no-captain') {
     return permissions.canManageQrOrders ? '/qr-orders/alerts' : null;
   }

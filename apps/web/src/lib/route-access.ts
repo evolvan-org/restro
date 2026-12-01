@@ -27,6 +27,7 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { path: '/inventory/scan-invoice', permissions: [Permission.INVENTORY_SCAN_INVOICE] },
   { path: '/waste', permissions: [Permission.WASTE_LOG, Permission.WASTE_READ] },
   { path: '/waste/new', permissions: [Permission.WASTE_LOG] },
+  { path: '/waste/voids', permissions: [Permission.WASTE_LOG] },
   {
     path: '/waste/log',
     permissions: [Permission.WASTE_LOG, Permission.WASTE_READ, Permission.WASTE_REVIEW],
@@ -58,6 +59,7 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { path: '/restaurant/settings/tax-discounts', permissions: [Permission.SETTINGS_READ] },
   { path: '/restaurant/settings/cancellation-reasons', permissions: [Permission.SETTINGS_READ] },
   { path: '/restaurant/settings/qr-ordering', permissions: [Permission.SETTINGS_READ] },
+  { path: '/restaurant/settings/void-reasons', permissions: [Permission.SETTINGS_READ] },
   { path: '/restaurant/settings/waste-policy', permissions: [Permission.WASTE_SETTINGS] },
   { path: '/restaurant/settings/waste-reasons', permissions: [Permission.WASTE_SETTINGS] },
 ];

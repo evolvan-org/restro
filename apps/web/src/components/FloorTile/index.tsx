@@ -5,7 +5,7 @@ import { Tooltip } from '@base-ui/react/tooltip';
 import type { DraggableSyntheticListeners } from '@dnd-kit/core';
 import type { RestaurantTable } from '@rms/api-contract';
 import { cn } from 'cn';
-import { Calendar, Check, Clock, TriangleAlert, Users, X } from 'lucide-react';
+import { Calendar, Check, Clock, Trash2, TriangleAlert, Users, X } from 'lucide-react';
 import Link from 'next/link';
 import { type MouseEvent, type ReactElement, type ReactNode, useState } from 'react';
 import { toast } from 'sonner';
@@ -13,6 +13,7 @@ import { toast } from 'sonner';
 import TableCaptainAction from '@/components/TableCaptainAction';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
+import VoidOrderDialog from '@/components/VoidDialogs/VoidOrderDialog';
 import useMediaQuery from '@/hooks/useMediaQuery';
 import { firstNameOf, initialsOf } from '@/lib/qr';
 import { getReservation } from '@/services/api/requests/reservations';
@@ -150,6 +151,8 @@ type FloorTileProps = {
   canReadBill: boolean;
   canAssignCaptain: boolean;
   canTransitionStatus: boolean;
+  /** REST-115: offers "Void order" while the open order has nothing being prepared. */
+  canVoidOrder?: boolean;
   statuses: readonly { id: string; code: string; name: string }[];
   onWalkInClick: (table: RestaurantTable) => void;
   /** Optional size overrides (merged last); omitted by the floor board, which keeps its sizes. */
@@ -163,6 +166,7 @@ type FloorTileProps = {
 export default function FloorTile(props: FloorTileProps): ReactElement {
   const { table, colorClasses, nowMs, statuses } = props;
   const [open, setOpen] = useState(false);
+  const [voiding, setVoiding] = useState(false);
   const isPhone = useMediaQuery('(max-width: 767px)');
 
   const statusCode = table.currentStatus.code;
@@ -335,74 +339,92 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
       attention={attention}
       elapsed={elapsed}
       onClose={() => setOpen(false)}
+      onVoidOrder={() => {
+        setOpen(false);
+        setVoiding(true);
+      }}
     />
   );
+  const voidDialog =
+    voiding && table.openOrderId ? (
+      <VoidOrderDialog
+        orderId={table.openOrderId}
+        tableNumber={table.tableNumber}
+        onClose={() => setVoiding(false)}
+      />
+    ) : null;
 
   // Phone: the actions render in a bottom Sheet instead of an anchored popover.
   if (isPhone) {
     return (
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetTrigger aria-label={ariaLabel} className={tileClassName} style={tileStyle}>
-          {tileInner}
-        </SheetTrigger>
-        <SheetContent
-          side="bottom"
-          showCloseButton={false}
-          className="max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-t-2xl p-4"
-        >
-          {popoverBody}
-        </SheetContent>
-      </Sheet>
+      <>
+        <Sheet open={open} onOpenChange={setOpen}>
+          <SheetTrigger aria-label={ariaLabel} className={tileClassName} style={tileStyle}>
+            {tileInner}
+          </SheetTrigger>
+          <SheetContent
+            side="bottom"
+            showCloseButton={false}
+            className="max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-t-2xl p-4"
+          >
+            {popoverBody}
+          </SheetContent>
+        </Sheet>
+        {voidDialog}
+      </>
     );
   }
 
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Tooltip.Root>
-        <Popover.Trigger
-          render={<Tooltip.Trigger delay={300} closeOnClick />}
-          aria-label={ariaLabel}
-          className={tileClassName}
-          style={tileStyle}
-        >
-          {tileInner}
-        </Popover.Trigger>
-        <Tooltip.Portal>
-          <Tooltip.Positioner
-            className="z-50 hidden xl:block"
-            sideOffset={8}
+    <>
+      <Popover.Root open={open} onOpenChange={setOpen}>
+        <Tooltip.Root>
+          <Popover.Trigger
+            render={<Tooltip.Trigger delay={300} closeOnClick />}
+            aria-label={ariaLabel}
+            className={tileClassName}
+            style={tileStyle}
+          >
+            {tileInner}
+          </Popover.Trigger>
+          <Tooltip.Portal>
+            <Tooltip.Positioner
+              className="z-50 hidden xl:block"
+              sideOffset={8}
+              collisionPadding={12}
+              collisionAvoidance={{ side: 'flip', align: 'shift' }}
+            >
+              <Tooltip.Popup className="w-56 rounded-lg border bg-popover p-3 text-left text-sm text-popover-foreground shadow-lg">
+                <TileTooltip table={table} colorClasses={colorClasses} nowMs={nowMs} />
+              </Tooltip.Popup>
+            </Tooltip.Positioner>
+          </Tooltip.Portal>
+        </Tooltip.Root>
+        {/* Touch-only scrim; desktop (xl) relies on outside-press without dimming. */}
+        <Popover.Backdrop className="z-40 bg-black/20 xl:hidden" />
+        <Popover.Portal>
+          <Popover.Positioner
+            className="z-50"
+            sideOffset={12}
             collisionPadding={12}
             collisionAvoidance={{ side: 'flip', align: 'shift' }}
+            sticky
           >
-            <Tooltip.Popup className="w-56 rounded-lg border bg-popover p-3 text-left text-sm text-popover-foreground shadow-lg">
-              <TileTooltip table={table} colorClasses={colorClasses} nowMs={nowMs} />
-            </Tooltip.Popup>
-          </Tooltip.Positioner>
-        </Tooltip.Portal>
-      </Tooltip.Root>
-      {/* Touch-only scrim; desktop (xl) relies on outside-press without dimming. */}
-      <Popover.Backdrop className="z-40 bg-black/20 xl:hidden" />
-      <Popover.Portal>
-        <Popover.Positioner
-          className="z-50"
-          sideOffset={12}
-          collisionPadding={12}
-          collisionAvoidance={{ side: 'flip', align: 'shift' }}
-          sticky
-        >
-          <Popover.Popup className="relative w-[360px] rounded-xl border bg-popover text-sm text-popover-foreground shadow-xl focus:outline-none">
-            <Popover.Arrow className="size-3.5 data-[side=bottom]:-top-[7px] data-[side=top]:-bottom-[7px] data-[side=top]:rotate-180 data-[side=left]:-right-[7px] data-[side=left]:rotate-90 data-[side=right]:-left-[7px] data-[side=right]:-rotate-90">
-              <svg width="14" height="14" viewBox="0 0 14 14" className="fill-popover">
-                <path d="M0 7 L7 0 L14 7" className="stroke-border" strokeWidth="1" />
-              </svg>
-            </Popover.Arrow>
-            <div className="max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-[inherit] p-4">
-              {popoverBody}
-            </div>
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
-    </Popover.Root>
+            <Popover.Popup className="relative w-[360px] rounded-xl border bg-popover text-sm text-popover-foreground shadow-xl focus:outline-none">
+              <Popover.Arrow className="size-3.5 data-[side=bottom]:-top-[7px] data-[side=top]:-bottom-[7px] data-[side=top]:rotate-180 data-[side=left]:-right-[7px] data-[side=left]:rotate-90 data-[side=right]:-left-[7px] data-[side=right]:-rotate-90">
+                <svg width="14" height="14" viewBox="0 0 14 14" className="fill-popover">
+                  <path d="M0 7 L7 0 L14 7" className="stroke-border" strokeWidth="1" />
+                </svg>
+              </Popover.Arrow>
+              <div className="max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-[inherit] p-4">
+                {popoverBody}
+              </div>
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>
+      {voidDialog}
+    </>
   );
 }
 
@@ -450,6 +472,7 @@ type TablePopoverBodyProps = FloorTileProps & {
   attention: ReturnType<typeof getTableAttention>;
   elapsed: number;
   onClose: () => void;
+  onVoidOrder: () => void;
 };
 
 function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
@@ -632,6 +655,20 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
         <div className="space-y-2 py-3">
           {primary}
           {secondary.length > 0 && <div className="grid grid-cols-2 gap-2">{secondary}</div>}
+        </div>
+      )}
+
+      {/* REST-115: only while no line of the open order is being prepared. */}
+      {props.canVoidOrder && table.openOrderId && !table.openOrderStarted && (
+        <div className="py-2">
+          <Button
+            variant="ghost"
+            className="h-11 w-full justify-start gap-2.5 px-3 text-[15px] text-red-700 hover:bg-red-50 hover:text-red-800 dark:text-red-400 dark:hover:bg-red-950/40 xl:h-9"
+            onClick={props.onVoidOrder}
+          >
+            <Trash2 className="size-4" aria-hidden />
+            Void order
+          </Button>
         </div>
       )}
 

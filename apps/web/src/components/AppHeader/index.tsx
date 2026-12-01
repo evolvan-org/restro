@@ -23,6 +23,7 @@ const SETTINGS_TAB_LABELS: Record<string, string> = {
   printing: 'Thermal printing',
   'waste-policy': 'Waste policy',
   'waste-reasons': 'Waste reasons',
+  'void-reasons': 'Void reasons',
 };
 
 /**
