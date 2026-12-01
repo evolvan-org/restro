@@ -64,6 +64,10 @@ export const Permission = {
   ORDER_READ: 'order:read',
   ORDER_WRITE: 'order:write',
   ORDER_UPDATE: 'order:update',
+  /** Void a whole order before prep, and void unsent or still-pending items (with a reason). */
+  ORDER_VOID: 'order:void',
+  /** Void items the kitchen or bar has started (preparing, ready or served). */
+  ORDER_VOID_SENT: 'order:void-sent',
 
   // Kitchen order tickets
   KOT_READ: 'kot:read',
@@ -101,6 +105,7 @@ export const Permission = {
   WASTE_REVIEW: 'waste:review',
   /** Edit the waste policy, waste reasons and buffer percentages. */
   WASTE_SETTINGS: 'waste:settings',
+
 } as const;
 
 export type Permission = (typeof Permission)[keyof typeof Permission];
