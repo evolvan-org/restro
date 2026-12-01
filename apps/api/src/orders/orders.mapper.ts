@@ -38,6 +38,7 @@ export function toOrder(record: OrderRecord): Order {
       ({ menuItem, kotItems, nameSnapshot, itemTypeSnapshot, selectionSnapshot, ...item }) => ({
         ...item,
         sentQuantity: sentQuantity(kotItems, item.sentQuantity),
+        kitchen: kitchenStages(kotItems, selectionSnapshot),
         stockUsageIssues: [
           ...new Set(
             kotItems.flatMap(({ stockUsageIssue }) => (stockUsageIssue ? [stockUsageIssue] : [])),
@@ -132,6 +133,33 @@ export function toKotQueueItem(record: KotQueueRecord): KotQueueItem {
 /** Staff are shown to guests and on tickets by first name only ("Arjun"). */
 export function firstName(name: string): string {
   return name.trim().split(/\s+/)[0] ?? name;
+}
+
+const STAGES = ['PENDING', 'PREPARING', 'READY', 'COMPLETED'] as const;
+
+/**
+ * Active sent units of a line per kitchen stage. A combo is counted through its first component
+ * (all components are voided in step), divided by that component's per-unit quantity.
+ */
+export function kitchenStages(
+  kotItems: OrderRecord['items'][number]['kotItems'],
+  selectionSnapshot: Prisma.JsonValue,
+): Order['items'][number]['kitchen'] {
+  const selection =
+    selectionSnapshot == null ? null : orderSelectionSnapshotSchema.safeParse(selectionSnapshot);
+  const components = selection?.success ? selection.data.components : [];
+  const key = components[0]?.menuItemId ?? null;
+  const perUnit = components[0]?.quantity ?? 1;
+  const totals = new Map<string, number>();
+  for (const item of kotItems) {
+    if (key && item.componentMenuItemId !== key) continue;
+    const units = Math.floor((item.quantity - item.voidedQuantity) / perUnit);
+    if (units > 0) totals.set(item.status, (totals.get(item.status) ?? 0) + units);
+  }
+  return STAGES.flatMap((status) => {
+    const quantity = totals.get(status);
+    return quantity ? [{ status, quantity }] : [];
+  });
 }
 
 export function sentQuantity(kotItems: { quantity: number }[], recorded?: number | null): number {

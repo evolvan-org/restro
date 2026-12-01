@@ -107,6 +107,8 @@ export const restaurantTableSchema = z
     activeReservation: tableActiveReservationSchema.nullable(),
     billSummary: billSummarySchema.nullable(),
     openOrderId: z.string().uuid().nullable(),
+    /** The kitchen or bar has started a ticket of the open order, so it can't be voided whole. */
+    openOrderStarted: z.boolean().default(false),
     readyKotCount: z
       .number()
       .int()

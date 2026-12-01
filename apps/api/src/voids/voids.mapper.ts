@@ -23,7 +23,11 @@ export function toItemVoid(record: ItemVoidRecord): ItemVoid {
     quantity: record.quantity,
     kotStatusAtVoid: record.kotStatusAtVoid,
     reason: voidReasonText(record),
-    voidedBy: record.voidedBy,
+    voidedBy: {
+      id: record.voidedBy.id,
+      name: record.voidedBy.name,
+      role: record.voidedBy.role.name,
+    },
     voidedAt: record.voidedAt.toISOString(),
     resolutionStatus: record.resolutionStatus,
     resolvedBy: record.resolvedBy,

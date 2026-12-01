@@ -62,11 +62,11 @@ export const itemVoidSelect = {
   resolvedAt: true,
   resolutionNote: true,
   wasteEntryId: true,
-  voidedBy: { select: { id: true, name: true } },
+  voidedBy: { select: { id: true, name: true, role: { select: { name: true } } } },
   resolvedBy: { select: { id: true, name: true } },
   kot: { select: { kotNumber: true, destination: true } },
   order: { select: { table: { select: { tableNumber: true } } } },
-  kotItem: { select: { nameSnapshot: true, componentMenuItemId: true } },
+  kotItem: { select: { nameSnapshot: true, componentMenuItemId: true, quantity: true } },
   orderItem: {
     select: {
       menuItemId: true,
@@ -376,6 +376,37 @@ export class VoidsRepository {
       clockedIn: [...new Set(sessions.map((session) => session.userId))],
       starters: [...new Set(events.map((event) => event.recordedByUserId))],
     };
+  }
+
+  /** Ingredients a void's share of the sale holds, summed per ingredient (read only). */
+  async stockShare(
+    restaurantId: string,
+    kotItemId: string,
+    voided: number,
+    lineQuantity: number,
+  ): Promise<
+    { stockItemId: string; name: string; baseUnit: 'G' | 'ML' | 'UNIT' | null; quantity: string }[]
+  > {
+    const shares = await saleShares(this.prisma, restaurantId, kotItemId, voided, lineQuantity);
+    const totals = new Map<string, Prisma.Decimal>();
+    for (const share of shares) {
+      totals.set(
+        share.stockItemId,
+        (totals.get(share.stockItemId) ?? new Prisma.Decimal(0)).plus(share.quantity),
+      );
+    }
+    if (!totals.size) return [];
+    const items = await this.prisma.stockItem.findMany({
+      where: { restaurantId, id: { in: [...totals.keys()] } },
+      select: { id: true, name: true, baseUnit: true },
+      orderBy: { name: 'asc' },
+    });
+    return items.map((item) => ({
+      stockItemId: item.id,
+      name: item.name,
+      baseUnit: item.baseUnit,
+      quantity: totals.get(item.id)!.toFixed(),
+    }));
   }
 
   findVoids(restaurantId: string, ids: readonly string[]): Promise<ItemVoidRecord[]> {

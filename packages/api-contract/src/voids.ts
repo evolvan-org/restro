@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { inventoryBaseUnitSchema } from './inventory';
 import { kotDestinationSchema, orderSchema } from './orders';
 import { kotStatusSchema } from './preparation';
 
@@ -110,13 +111,29 @@ export const itemVoidSchema = z
     quantity: z.number().int().positive(),
     kotStatusAtVoid: kotStatusSchema.nullable(),
     reason: z.string().describe('Reason name, plus the text typed for "Other"'),
-    voidedBy: userRef,
+    voidedBy: userRef.extend({ role: z.string().nullable().default(null) }),
     voidedAt: timestamp,
     resolutionStatus: voidResolutionStatusSchema,
     resolvedBy: userRef.nullable(),
     resolvedAt: timestamp.nullable(),
     resolutionNote: z.string().nullable(),
     wasteEntryId: id.nullable(),
+    /**
+     * Detail view only: the ingredients this void's share of the sale holds, i.e. what "put stock
+     * back" returns or "log as waste" moves.
+     */
+    stock: z
+      .array(
+        z
+          .object({
+            stockItemId: id,
+            name: z.string(),
+            baseUnit: inventoryBaseUnitSchema.nullable(),
+            quantity: z.string().describe('Base quantity (g, ml or unit)'),
+          })
+          .strict(),
+      )
+      .optional(),
   })
   .strict();
 

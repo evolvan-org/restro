@@ -39,7 +39,16 @@ const orderSelect = {
       menuItemId: true,
       variantId: true,
       variantName: true,
-      kotItems: { select: { quantity: true, voidedQuantity: true, stockUsageIssue: true } },
+      kotItems: {
+        select: {
+          quantity: true,
+          voidedQuantity: true,
+          stockUsageIssue: true,
+          status: true,
+          componentMenuItemId: true,
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      },
       menuItem: { select: { name: true, itemType: true } },
       quantity: true,
       voidedQuantity: true,

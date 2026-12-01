@@ -512,6 +512,7 @@ function toRestaurantTable(record: TableRecord, actor: Actor): RestaurantTable {
       reservationAt: activeReservation.reservationAt.toISOString(),
     },
     openOrderId: currentOrder?.id ?? null,
+    openOrderStarted: Boolean(currentOrder?.kots.length),
     readyKotCount: activeOrders.reduce((count, order) => count + order._count.kots, 0),
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),

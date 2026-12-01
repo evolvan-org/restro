@@ -34,6 +34,10 @@ export const orderItemSchema = z
       .min(0)
       .default(0)
       .describe('Sent units voided (REST-115); active units = quantity - voidedQuantity'),
+    /** Active sent units per kitchen stage, for the void dialog and the line's status chip. */
+    kitchen: z
+      .array(z.object({ status: kotStatusSchema, quantity: z.number().int().positive() }).strict())
+      .default([]),
     lineTotal: z
       .string()
       .describe('Active units times snapshotted unit price, with 2 fraction digits'),

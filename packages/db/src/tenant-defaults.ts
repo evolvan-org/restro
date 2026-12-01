@@ -29,6 +29,8 @@ export const WASTE_REASONS = [
   { name: 'Expired / spoiled', coveredByBuffer: false },
   { name: 'Overcooked / burnt', coveredByBuffer: false },
   { name: 'Guest return', coveredByBuffer: false },
+  /** Pre-filled when a dish voided after cooking started is logged as waste (REST-115). */
+  { name: 'Order voided', coveredByBuffer: false },
 ] as const;
 
 /**

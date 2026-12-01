@@ -304,7 +304,16 @@ export class VoidsService {
   async detail(actor: Actor, voidId: string): Promise<ItemVoid> {
     const record = await this.repository.findVoid(actor.restaurantId, voidId);
     if (!record) throw new NotFoundException('Void not found');
-    return toItemVoid(record);
+    const stock =
+      record.kotItemId && record.kotItem
+        ? await this.repository.stockShare(
+            actor.restaurantId,
+            record.kotItemId,
+            record.quantity,
+            record.kotItem.quantity,
+          )
+        : [];
+    return { ...toItemVoid(record), stock };
   }
 
   /** "Served to another table" or "Not cooked, put stock back". The first teammate wins. */
