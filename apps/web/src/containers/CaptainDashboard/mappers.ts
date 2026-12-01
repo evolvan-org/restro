@@ -11,15 +11,6 @@ import {
   TURN_TARGET_MIN,
 } from '@/components/FloorTile/attention';
 
-export type CaptainTab = 'floor' | 'orders' | 'attention';
-
-/** `title` names the page in the header on phones, where the tabs move to the bottom nav. */
-export const CAPTAIN_TABS: readonly { value: CaptainTab; label: string; title: string }[] = [
-  { value: 'floor', label: 'Floor', title: 'My tables' },
-  { value: 'orders', label: 'Orders', title: 'My orders' },
-  { value: 'attention', label: 'Needs attention', title: 'Needs attention' },
-];
-
 export type OrderTone = 'neutral' | 'progress' | 'sent' | 'ready' | 'done';
 
 /** Status chip colours, shared by the captain dashboard and the Orders page. */

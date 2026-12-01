@@ -64,7 +64,9 @@ export default function CaptainDashboard(): ReactElement {
 
   const searchParams = useSearchParams();
   const tab = getCaptainDashboardTab(searchParams.get('tab'));
-  const activeLabel = CAPTAIN_TABS.find(({ value }) => value === tab)?.label;
+  const activeTab = CAPTAIN_TABS.find(({ value }) => value === tab);
+  const activeLabel = activeTab?.label;
+  const activeTitle = activeTab?.title;
   const [orderView, setOrderView] = useState<CaptainOrderView>('open');
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -145,19 +147,19 @@ export default function CaptainDashboard(): ReactElement {
   return (
     <div className="flex min-h-[calc(100svh-3.5rem)] flex-col bg-background">
       <AppHeaderSlot>
-        {/* Tablet and desktop: tabs in the app header. */}
-        <div role="tablist" aria-label="Captain dashboard" className="hidden h-full gap-1 md:flex">
+        {/* Desktop: tabs in the app header (links, so each tab has its own URL). */}
+        <nav
+          aria-label="Captain dashboard"
+          className={cn(navigationStyles.dashboardTabs, 'h-full gap-1')}
+        >
           {CAPTAIN_TABS.map(({ value, label }) => {
+            if (value === 'attention' && !canReadFloor) return null;
             const active = tab === value;
             return (
-              <button
+              <Link
                 key={value}
-                id={tabId(value)}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                aria-controls={panelId(value)}
-                onClick={() => setTab(value)}
+                href={getCaptainDashboardHref(value)}
+                aria-current={active ? 'page' : undefined}
                 className={cn(
                   // Shifted 1px down so the active underline sits on the header's bottom border.
                   'relative top-px flex h-full items-center gap-2 border-b-2 px-3.5 text-sm font-semibold transition-colors',
@@ -167,14 +169,14 @@ export default function CaptainDashboard(): ReactElement {
                 )}
               >
                 {label}
-                {badgeFor(value, 'tabs')}
-              </button>
+                {badgeFor(value)}
+              </Link>
             );
           })}
-        </div>
-        {/* Phones: the tabs live in the bottom nav, so the header names the current one. */}
-        <h1 className="truncate text-[15px] font-semibold md:hidden">
-          {CAPTAIN_TABS.find(({ value }) => value === tab)?.title}
+        </nav>
+        {/* Elsewhere the tabs live in the bottom nav, so the header names the current page. */}
+        <h1 className={cn(navigationStyles.dashboardTitle, 'truncate text-[15px] font-semibold')}>
+          {activeTitle}
         </h1>
       </AppHeaderSlot>
 

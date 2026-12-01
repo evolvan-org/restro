@@ -21,6 +21,7 @@ import { useProfile } from '@/services/api/requests/profile';
 import CaptainDashboard from '../CaptainDashboard';
 import FloorBoard from '../FloorBoard';
 import StationDashboard from '../StationDashboard';
+import DashboardAttention from './DashboardAttention';
 import ReportingPane from './ReportingPane';
 import Reports from './Reports';
 import SetupPrompts from './SetupPrompts';
