@@ -32,6 +32,7 @@ export const inventoryMovementKindSchema = z.enum([
   'WASTE',
   'USAGE',
   'SALE',
+  'SALE_REVERSAL',
 ]);
 export const inventoryItemFilterSchema = z.object({
   q: z.string().trim().max(150).optional(),

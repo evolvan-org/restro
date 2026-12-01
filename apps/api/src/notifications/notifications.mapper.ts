@@ -15,6 +15,7 @@ const notificationTypes = {
   [NotificationType.QR_PAYMENT_REQUESTED]: 'qr.payment.requested',
   [NotificationType.WASTE_NEEDS_REVIEW]: 'waste.needs-review',
   [NotificationType.WASTE_REVIEWED]: 'waste.reviewed',
+  [NotificationType.KOT_ITEM_VOIDED]: 'kot.item-voided',
 } satisfies Record<NotificationType, Notification['type']>;
 
 const notificationEntities = {
@@ -24,6 +25,7 @@ const notificationEntities = {
   [NotificationEntity.QR_SESSION]: 'qr-session',
   [NotificationEntity.TABLE]: 'table',
   [NotificationEntity.WASTE_ENTRY]: 'waste-entry',
+  [NotificationEntity.KOT_ITEM_VOID]: 'kot-item-void',
 } satisfies Record<NotificationEntity, Notification['entity']>;
 
 export function toNotification(record: NotificationRecord): Notification {

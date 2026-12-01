@@ -12,6 +12,7 @@ const CATEGORIES: Record<Notification['type'], string> = {
   'qr.payment.requested': 'Wants to pay',
   'waste.needs-review': 'Waste review',
   'waste.reviewed': 'Waste',
+  'kot.item-voided': 'Item voided',
 };
 
 /**

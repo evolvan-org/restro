@@ -30,3 +30,42 @@ export const WASTE_REASONS = [
   { name: 'Overcooked / burnt', coveredByBuffer: false },
   { name: 'Guest return', coveredByBuffer: false },
 ] as const;
+
+/**
+ * Void reasons seeded per restaurant (REST-115), per dialog. "Other" asks for text. Innocent
+ * reasons are listed by Loss Detective as explanations, not as suspicious voids.
+ */
+export const VOID_REASONS = [
+  { scope: 'ORDER', name: 'Guest left', requiresNote: false, usuallyInnocent: false, sortOrder: 0 },
+  {
+    scope: 'ORDER',
+    name: 'Entered by mistake',
+    requiresNote: false,
+    usuallyInnocent: true,
+    sortOrder: 1,
+  },
+  { scope: 'ORDER', name: 'Wrong table', requiresNote: false, usuallyInnocent: true, sortOrder: 2 },
+  { scope: 'ORDER', name: 'Other', requiresNote: true, usuallyInnocent: false, sortOrder: 3 },
+  {
+    scope: 'ITEM',
+    name: 'Guest changed mind',
+    requiresNote: false,
+    usuallyInnocent: false,
+    sortOrder: 0,
+  },
+  {
+    scope: 'ITEM',
+    name: 'Wrong item entered',
+    requiresNote: false,
+    usuallyInnocent: true,
+    sortOrder: 1,
+  },
+  {
+    scope: 'ITEM',
+    name: 'Taking too long',
+    requiresNote: false,
+    usuallyInnocent: false,
+    sortOrder: 2,
+  },
+  { scope: 'ITEM', name: 'Other', requiresNote: true, usuallyInnocent: false, sortOrder: 3 },
+] as const;

@@ -34,7 +34,12 @@ import { seedWasteLog } from './seed/waste';
 import { assertSafeSeedTarget } from './seed/support';
 import { parseSeedOptions } from './seed/year-config';
 import { assertLegacySeedAllowed, runYearSeed, withRestaurantSeedLock } from './seed/year-seed';
-import { BILL_CANCELLATION_REASONS, SYSTEM_TABLE_STATUSES, WASTE_REASONS } from './tenant-defaults';
+import {
+  BILL_CANCELLATION_REASONS,
+  SYSTEM_TABLE_STATUSES,
+  VOID_REASONS,
+  WASTE_REASONS,
+} from './tenant-defaults';
 
 // Matches apps/api BCRYPT_ROUNDS; kept local so @rms/db does not depend on the api app.
 const BCRYPT_ROUNDS = 10;
@@ -112,6 +117,10 @@ async function seedRestaurantProfile(
       sortOrder,
       isSystem: true,
     })),
+    skipDuplicates: true,
+  });
+  await tx.voidReason.createMany({
+    data: VOID_REASONS.map((reason) => ({ ...reason, restaurantId, isSystem: true })),
     skipDuplicates: true,
   });
   return { gstRate: updated.defaultGstRate, maxDiscountPercent: updated.maxDiscountPercent };
