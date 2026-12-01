@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import type { ReactElement } from 'react';
 
 import NotificationBell from '@/components/NotificationBell';
+import StaffPreferences, { useStaffLanguage } from '@/components/StaffPreferences';
 import { Button } from '@/components/ui/button';
 import { useLogout } from '@/store/hooks/auth';
 
@@ -12,6 +13,7 @@ export default function AppHeader({ onMenuClick }: { onMenuClick: () => void }):
   const router = useRouter();
   const pathname = usePathname();
   const logout = useLogout();
+  const t = useStaffLanguage();
 
   const handleLogout = (): void => {
     logout();
@@ -28,18 +30,19 @@ export default function AppHeader({ onMenuClick }: { onMenuClick: () => void }):
         size="icon-sm"
         className="md:hidden"
         onClick={onMenuClick}
-        aria-label="Open navigation"
+        aria-label={t('Open navigation')}
       >
         <Menu aria-hidden />
       </Button>
 
       <div className="flex-1" />
-      <nav aria-label="Account" className="flex items-center gap-1">
+      <nav aria-label={t('Account')} className="flex items-center gap-1">
+        <StaffPreferences />
         <NotificationBell />
         {!inSettings && (
-          <Button variant="ghost" size="sm" onClick={handleLogout}>
+          <Button variant="ghost" size="sm" onClick={handleLogout} aria-label={t('Log out')}>
             <LogOut aria-hidden />
-            <span className="hidden sm:inline">Log out</span>
+            <span className="hidden sm:inline">{t('Log out')}</span>
           </Button>
         )}
       </nav>

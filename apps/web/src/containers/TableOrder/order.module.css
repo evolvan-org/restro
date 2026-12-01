@@ -1,5 +1,7 @@
 .screen {
-  min-height: calc(100svh - 3.5rem);
+  display: flex;
+  height: 100%;
+  flex-direction: column;
   background: var(--background);
   color: var(--foreground);
   padding: 1rem;
@@ -8,6 +10,7 @@
 .toolbar {
   display: flex;
   min-height: 2rem;
+  flex-shrink: 0;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
@@ -17,9 +20,10 @@
 
 .workspace {
   display: grid;
-  height: calc(100svh - 8.5rem);
-  min-height: 32rem;
+  min-height: 0;
+  flex: 1;
   grid-template-columns: minmax(0, 1fr) 20rem;
+  grid-template-rows: minmax(0, 1fr);
   gap: 1.25rem;
 }
 
@@ -90,24 +94,15 @@
 
 @media (max-width: 1023px) {
   .screen {
-    display: flex;
-    height: calc(100dvh - 3.5rem);
-    min-height: 0;
-    flex-direction: column;
-    padding: 0.75rem 0.75rem calc(5rem + env(safe-area-inset-bottom));
+    padding: 0.75rem;
   }
 
   .toolbar {
-    flex-shrink: 0;
     margin-bottom: 0.75rem;
   }
 
   .workspace {
-    min-height: 0;
-    height: auto;
-    flex: 1;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
     gap: 0;
   }
 
@@ -144,15 +139,13 @@
   }
 
   .viewCart {
-    position: fixed;
-    z-index: 30;
-    inset-inline: 0.75rem;
-    bottom: calc(0.75rem + env(safe-area-inset-bottom));
     display: flex;
     height: 3.5rem;
+    flex-shrink: 0;
     align-items: center;
     justify-content: space-between;
     gap: 0.75rem;
+    margin-top: 0.75rem;
     border-radius: 1rem;
     background: var(--primary);
     padding-inline: 1rem;
@@ -166,5 +159,16 @@
   .backToMenu:focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
+  }
+}
+
+@media (max-width: 1023px) and (max-height: 480px) {
+  .screen {
+    height: auto;
+    min-height: 100%;
+  }
+
+  .workspace {
+    flex-basis: 20rem;
   }
 }

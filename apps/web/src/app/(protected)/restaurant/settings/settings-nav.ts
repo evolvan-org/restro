@@ -64,6 +64,11 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
     items: [
       { label: 'Tax & discounts', segment: 'tax-discounts', permission: Permission.SETTINGS_READ },
       {
+        label: 'Thermal printing',
+        segment: 'printing',
+        permission: Permission.SETTINGS_READ,
+      },
+      {
         label: 'Cancellation reasons',
         segment: 'cancellation-reasons',
         permission: Permission.SETTINGS_READ,

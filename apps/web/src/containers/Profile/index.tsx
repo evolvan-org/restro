@@ -23,6 +23,8 @@ import { formatRoleLabel } from '@/lib/utils';
 import { useChangePassword, useProfile, useUpdateProfile } from '@/services/api/requests/profile';
 import { useLogout } from '@/store/hooks/auth';
 
+import Authenticator from './Authenticator';
+
 export default function Profile({ security = false }: { security?: boolean }): ReactElement {
   const profile = useProfile();
   const logout = useLogout();
@@ -126,7 +128,9 @@ export default function Profile({ security = false }: { security?: boolean }): R
           {security ? 'Security' : 'Profile'}
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          {security ? 'Manage your account password.' : 'Manage your personal information.'}
+          {security
+            ? 'Manage your password and authenticator.'
+            : 'Manage your personal information.'}
         </p>
       </div>
 
@@ -309,6 +313,7 @@ export default function Profile({ security = false }: { security?: boolean }): R
           </CardContent>
         </Card>
       )}
+      {security && <Authenticator />}
     </section>
   );
 }
