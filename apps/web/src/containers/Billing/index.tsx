@@ -111,12 +111,7 @@ function BillingScreen(): ReactElement | null {
           </>
         )}
       </div>
-      <TableBillingDrawer
-        tableId={tableId}
-        range={range}
-        onClose={() => openTable(null)}
-        enabled={allowed}
-      />
+      <TableBillingDrawer tableId={tableId} onClose={() => openTable(null)} enabled={allowed} />
     </section>
   );
 }

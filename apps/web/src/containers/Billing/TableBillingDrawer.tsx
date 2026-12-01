@@ -3,7 +3,7 @@
 import type { BillTimeline } from '@rms/api-contract';
 import { ArrowLeft, ArrowRight, X } from 'lucide-react';
 import Link from 'next/link';
-import { type ReactElement, useState } from 'react';
+import type { ReactElement } from 'react';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -21,13 +21,14 @@ import BillingRangeBar, { formatRangeLabel } from './BillingRangeBar';
 import BillList from './BillList';
 import styles from './list.module.css';
 import { billStatusLabel } from './mappers';
+import { withBillingReturnTo } from './navigation';
 import QueryState from './QueryState';
 import {
-  type BillingRange,
   billingRangeQuery,
   countRangeDays,
   previousBillingPeriod,
   timelineQuery,
+  useBillingRange,
 } from './useBillingRange';
 
 const compactLabels = {
@@ -89,22 +90,24 @@ function TableRevenueChart({ timeline }: { timeline: BillTimeline }): ReactEleme
 
 type TableBillingDrawerProps = {
   tableId: string | null;
-  range: BillingRange;
   onClose: () => void;
   enabled: boolean;
 };
 
 function TableBillingContent({
   tableId,
-  initialRange,
   enabled,
 }: {
   tableId: string;
-  initialRange: BillingRange;
   enabled: boolean;
 }): ReactElement {
-  const [range, setRange] = useState(initialRange);
-  const [showBills, setShowBills] = useState(false);
+  const {
+    tableRange: range,
+    setTableRange,
+    showBills,
+    setShowBills,
+    billingHref,
+  } = useBillingRange();
   const query = billingRangeQuery(range);
   const totals = useBillTableTotals({ ...query, tableId }, enabled);
   const section = totals.data?.sections[0];
@@ -159,7 +162,7 @@ function TableBillingContent({
           <BillingRangeBar
             key={rangeKey}
             range={range}
-            onChange={setRange}
+            onChange={setTableRange}
             resolved={selected}
             labels={compactLabels}
             groupLabel="Range for this table"
@@ -191,7 +194,13 @@ function TableBillingContent({
               >
                 <ArrowLeft aria-hidden="true" /> Back to table summary
               </Button>
-              <BillList key={rangeKey} filters={filters} enabled={enabled} pageSize={12} />
+              <BillList
+                key={rangeKey}
+                filters={filters}
+                enabled={enabled}
+                pageSize={12}
+                billingHref={billingHref}
+              />
             </>
           ) : (
             <>
@@ -278,7 +287,7 @@ function TableBillingContent({
                           return (
                             <li key={bill.id} data-bill-status={bill.status}>
                               <Link
-                                href={`/billing/${bill.id}`}
+                                href={withBillingReturnTo(`/billing/${bill.id}`, billingHref)}
                                 aria-label={`View bill ${bill.billNumber}`}
                               >
                                 <span className={styles.drawerBillDot} aria-hidden="true" />
@@ -318,7 +327,6 @@ function TableBillingContent({
 
 export default function TableBillingDrawer({
   tableId,
-  range,
   onClose,
   enabled,
 }: TableBillingDrawerProps): ReactElement {
@@ -336,14 +344,7 @@ export default function TableBillingDrawer({
         >
           <X aria-hidden="true" />
         </SheetClose>
-        {tableId && (
-          <TableBillingContent
-            key={tableId}
-            tableId={tableId}
-            initialRange={range}
-            enabled={enabled}
-          />
-        )}
+        {tableId && <TableBillingContent key={tableId} tableId={tableId} enabled={enabled} />}
       </SheetContent>
     </Sheet>
   );

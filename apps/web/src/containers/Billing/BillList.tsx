@@ -11,6 +11,7 @@ import { useBills } from '@/services/api/requests/bills';
 
 import styles from './list.module.css';
 import { billStatusLabel } from './mappers';
+import { withBillingReturnTo } from './navigation';
 import QueryState from './QueryState';
 
 type BillStatus = NonNullable<BillListQuery['status']>;
@@ -19,11 +20,17 @@ type BillListProps = {
   /** Fixed filters (table, inclusive local dates); status and page are chosen here. */
   filters: Pick<BillListQuery, 'tableId' | 'from' | 'to'>;
   enabled: boolean;
+  billingHref: string;
   pageSize?: number;
 };
 
 /** Paged bill cards with status chips. Each card opens `/billing/[id]`. */
-export default function BillList({ filters, enabled, pageSize = 20 }: BillListProps): ReactElement {
+export default function BillList({
+  filters,
+  enabled,
+  billingHref,
+  pageSize = 20,
+}: BillListProps): ReactElement {
   const [status, setStatus] = useState<BillStatus | ''>('');
   const [page, setPage] = useState(1);
   const bills = useBills({ page, pageSize, ...filters, ...(status ? { status } : {}) }, enabled);
@@ -69,7 +76,7 @@ export default function BillList({ filters, enabled, pageSize = 20 }: BillListPr
                   key={bill.id}
                   className={styles.billCard}
                   data-status={bill.status}
-                  href={`/billing/${bill.id}`}
+                  href={withBillingReturnTo(`/billing/${bill.id}`, billingHref)}
                   aria-label={`View bill ${bill.billNumber}, table ${bill.table.tableNumber}`}
                 >
                   <div>
