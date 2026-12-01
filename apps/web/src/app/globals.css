@@ -116,6 +116,40 @@
   --radius-sm: calc(var(--radius) - 4px);
 }
 
+/*
+ * Marketing landing page (REST-100). Its colours are scoped CSS variables (`--rs-*`) set inline by
+ * `containers/Landing/tokens.ts`, so dark sections can swap them; these entries only expose them
+ * as utilities (`bg-rs-bg`, `text-rs-mfg`, `border-rs-border`, …).
+ */
+@theme inline {
+  --color-rs-c1: var(--rs-c1);
+  --color-rs-c2: var(--rs-c2);
+  --color-rs-c3: var(--rs-c3);
+  --color-rs-c4: var(--rs-c4);
+  --color-rs-c3d: var(--rs-c3d);
+  --color-rs-c3dfg: var(--rs-c3dfg);
+  --color-rs-bg: var(--rs-bg);
+  --color-rs-fg: var(--rs-fg);
+  --color-rs-card: var(--rs-card);
+  --color-rs-muted: var(--rs-muted);
+  --color-rs-mfg: var(--rs-mfg);
+  --color-rs-border: var(--rs-border);
+  --color-rs-primary: var(--rs-primary);
+  --color-rs-pfg: var(--rs-pfg);
+  --color-rs-n6: var(--rs-n6);
+  --color-rs-n4: var(--rs-n4);
+  --color-rs-n1: var(--rs-n1);
+  --color-rs-glass: var(--rs-glass);
+  --color-rs-od-fg: var(--rs-od-fg);
+  --color-rs-od-mfg: var(--rs-od-mfg);
+  --color-rs-od-soft: var(--rs-od-soft);
+}
+@theme {
+  --font-rs: Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-rs-deva: 'Noto Sans Devanagari', Inter, sans-serif;
+  --font-rs-paper: Georgia, 'Noto Sans Devanagari', serif;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
