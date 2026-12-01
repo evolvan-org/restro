@@ -245,6 +245,7 @@ model Restaurant {
   userTokens              UserToken[]
   roles                   Role[]
   roleAuditLogs           RoleAuditLog[]
+  tableStatusAuditLogs    TableStatusAuditLog[]
   diningSections          DiningSection[]
   tableStatuses           TableStatus[]
   tables                  RestaurantTable[]
@@ -356,6 +357,7 @@ model User {
   inventoryPurchaseOrders InventoryPurchaseOrder[]
   inventoryReceipts       InventoryReceipt[]
   roleAuditLogs           RoleAuditLog[]
+  tableStatusAuditLogs    TableStatusAuditLog[]
   kotsApproved            Kot[]                    @relation("KotApprovedBy")
   qrRoundsOwned           QrRound[]                @relation("QrRoundOwner")
   qrRoundsApproved        QrRound[]                @relation("QrRoundApprovedBy")
@@ -540,6 +542,8 @@ model TableStatus {
 
   restaurant Restaurant        @relation(fields: [restaurantId], references: [id])
   tables     RestaurantTable[]
+  fromStatusAuditLogs TableStatusAuditLog[] @relation("FromStatusAudit")
+  toStatusAuditLogs   TableStatusAuditLog[] @relation("ToStatusAudit")
 
   @@unique([restaurantId, code])
   @@index([restaurantId])
@@ -572,6 +576,7 @@ model RestaurantTable {
   orders        Order[]
   qrSessions    QrSession[]
   qrRounds      QrRound[]
+  statusAuditLogs TableStatusAuditLog[]
   qrAlerts      QrAlert[]
   qrFeedback    QrFeedback[]
 
@@ -584,6 +589,28 @@ model RestaurantTable {
   @@index([currentStatusId])
   @@index([captainUserId])
   @@map("restaurant_tables")
+}
+
+model TableStatusAuditLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  restaurantId String   @map("restaurant_id") @db.Uuid
+  tableId      String   @map("table_id") @db.Uuid
+  fromStatusId String   @map("from_status_id") @db.Uuid
+  toStatusId   String   @map("to_status_id") @db.Uuid
+  actorUserId  String?  @map("actor_user_id") @db.Uuid
+  isManual     Boolean  @default(true) @map("is_manual")
+  reason       String?  @db.VarChar(255)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  restaurant Restaurant      @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  table      RestaurantTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  fromStatus TableStatus     @relation("FromStatusAudit", fields: [fromStatusId], references: [id])
+  toStatus   TableStatus     @relation("ToStatusAudit", fields: [toStatusId], references: [id])
+  actorUser  User?           @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([restaurantId, tableId])
+  @@index([restaurantId, createdAt])
+  @@map("table_status_audit_logs")
 }
 
 // ----------------------------------------------------------------------------

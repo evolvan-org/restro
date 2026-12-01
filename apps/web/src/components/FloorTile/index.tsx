@@ -3,7 +3,11 @@
 import { Popover } from '@base-ui/react/popover';
 import { Tooltip } from '@base-ui/react/tooltip';
 import type { DraggableSyntheticListeners } from '@dnd-kit/core';
-import type { RestaurantTable } from '@rms/api-contract';
+import {
+  type RestaurantTable,
+  TABLE_STATUS_ACTIVE_ACTIVITY_CONFLICT,
+  tableStatusReasonSchema,
+} from '@rms/api-contract';
 import { cn } from 'cn';
 import { Calendar, Check, Clock, TriangleAlert, Users, X } from 'lucide-react';
 import Link from 'next/link';
@@ -12,8 +16,18 @@ import { toast } from 'sonner';
 
 import TableCaptainAction from '@/components/TableCaptainAction';
 import { Button, buttonVariants } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
+import { Textarea } from '@/components/ui/textarea';
 import useMediaQuery from '@/hooks/useMediaQuery';
+import { getApiErrorMessage } from '@/lib/api-error';
 import { firstNameOf, initialsOf } from '@/lib/qr';
 import { getReservation } from '@/services/api/requests/reservations';
 import { useTransitionTableStatus } from '@/services/api/requests/tables';
@@ -163,6 +177,7 @@ type FloorTileProps = {
 export default function FloorTile(props: FloorTileProps): ReactElement {
   const { table, colorClasses, nowMs, statuses } = props;
   const [open, setOpen] = useState(false);
+  const [statusChange, setStatusChange] = useState<StatusChange | null>(null);
   const isPhone = useMediaQuery('(max-width: 767px)');
 
   const statusCode = table.currentStatus.code;
@@ -335,74 +350,88 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
       attention={attention}
       elapsed={elapsed}
       onClose={() => setOpen(false)}
+      onRequestStatusChange={(change) => {
+        setOpen(false);
+        setStatusChange(change);
+      }}
     />
+  );
+
+  const statusDialog = statusChange && (
+    <TableStatusDialog table={table} change={statusChange} onClose={() => setStatusChange(null)} />
   );
 
   // Phone: the actions render in a bottom Sheet instead of an anchored popover.
   if (isPhone) {
     return (
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetTrigger aria-label={ariaLabel} className={tileClassName} style={tileStyle}>
-          {tileInner}
-        </SheetTrigger>
-        <SheetContent
-          side="bottom"
-          showCloseButton={false}
-          className="max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-t-2xl p-4"
-        >
-          {popoverBody}
-        </SheetContent>
-      </Sheet>
+      <>
+        <Sheet open={open} onOpenChange={setOpen}>
+          <SheetTrigger aria-label={ariaLabel} className={tileClassName} style={tileStyle}>
+            {tileInner}
+          </SheetTrigger>
+          <SheetContent
+            side="bottom"
+            showCloseButton={false}
+            className="max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-t-2xl p-4"
+          >
+            {popoverBody}
+          </SheetContent>
+        </Sheet>
+        {statusDialog}
+      </>
     );
   }
 
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Tooltip.Root>
-        <Popover.Trigger
-          render={<Tooltip.Trigger delay={300} closeOnClick />}
-          aria-label={ariaLabel}
-          className={tileClassName}
-          style={tileStyle}
-        >
-          {tileInner}
-        </Popover.Trigger>
-        <Tooltip.Portal>
-          <Tooltip.Positioner
-            className="z-50 hidden xl:block"
-            sideOffset={8}
+    <>
+      <Popover.Root open={open} onOpenChange={setOpen}>
+        <Tooltip.Root>
+          <Popover.Trigger
+            render={<Tooltip.Trigger delay={300} closeOnClick />}
+            aria-label={ariaLabel}
+            className={tileClassName}
+            style={tileStyle}
+          >
+            {tileInner}
+          </Popover.Trigger>
+          <Tooltip.Portal>
+            <Tooltip.Positioner
+              className="z-50 hidden xl:block"
+              sideOffset={8}
+              collisionPadding={12}
+              collisionAvoidance={{ side: 'flip', align: 'shift' }}
+            >
+              <Tooltip.Popup className="w-56 rounded-lg border bg-popover p-3 text-left text-sm text-popover-foreground shadow-lg">
+                <TileTooltip table={table} colorClasses={colorClasses} nowMs={nowMs} />
+              </Tooltip.Popup>
+            </Tooltip.Positioner>
+          </Tooltip.Portal>
+        </Tooltip.Root>
+        {/* Touch-only scrim; desktop (xl) relies on outside-press without dimming. */}
+        <Popover.Backdrop className="z-40 bg-black/20 xl:hidden" />
+        <Popover.Portal>
+          <Popover.Positioner
+            className="z-50"
+            sideOffset={12}
             collisionPadding={12}
             collisionAvoidance={{ side: 'flip', align: 'shift' }}
+            sticky
           >
-            <Tooltip.Popup className="w-56 rounded-lg border bg-popover p-3 text-left text-sm text-popover-foreground shadow-lg">
-              <TileTooltip table={table} colorClasses={colorClasses} nowMs={nowMs} />
-            </Tooltip.Popup>
-          </Tooltip.Positioner>
-        </Tooltip.Portal>
-      </Tooltip.Root>
-      {/* Touch-only scrim; desktop (xl) relies on outside-press without dimming. */}
-      <Popover.Backdrop className="z-40 bg-black/20 xl:hidden" />
-      <Popover.Portal>
-        <Popover.Positioner
-          className="z-50"
-          sideOffset={12}
-          collisionPadding={12}
-          collisionAvoidance={{ side: 'flip', align: 'shift' }}
-          sticky
-        >
-          <Popover.Popup className="relative w-[360px] rounded-xl border bg-popover text-sm text-popover-foreground shadow-xl focus:outline-none">
-            <Popover.Arrow className="size-3.5 data-[side=bottom]:-top-[7px] data-[side=top]:-bottom-[7px] data-[side=top]:rotate-180 data-[side=left]:-right-[7px] data-[side=left]:rotate-90 data-[side=right]:-left-[7px] data-[side=right]:-rotate-90">
-              <svg width="14" height="14" viewBox="0 0 14 14" className="fill-popover">
-                <path d="M0 7 L7 0 L14 7" className="stroke-border" strokeWidth="1" />
-              </svg>
-            </Popover.Arrow>
-            <div className="max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-[inherit] p-4">
-              {popoverBody}
-            </div>
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
-    </Popover.Root>
+            <Popover.Popup className="relative w-[360px] rounded-xl border bg-popover text-sm text-popover-foreground shadow-xl focus:outline-none">
+              <Popover.Arrow className="size-3.5 data-[side=bottom]:-top-[7px] data-[side=top]:-bottom-[7px] data-[side=top]:rotate-180 data-[side=left]:-right-[7px] data-[side=left]:rotate-90 data-[side=right]:-left-[7px] data-[side=right]:-rotate-90">
+                <svg width="14" height="14" viewBox="0 0 14 14" className="fill-popover">
+                  <path d="M0 7 L7 0 L14 7" className="stroke-border" strokeWidth="1" />
+                </svg>
+              </Popover.Arrow>
+              <div className="max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-[inherit] p-4">
+                {popoverBody}
+              </div>
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>
+      {statusDialog}
+    </>
   );
 }
 
@@ -446,10 +475,111 @@ function TileTooltip({
   );
 }
 
+type StatusChange = {
+  fromName: string;
+  toName: string;
+  toCode: string;
+  blocked: boolean;
+};
+
+function TableStatusDialog({
+  table,
+  change,
+  onClose,
+}: {
+  table: RestaurantTable;
+  change: StatusChange;
+  onClose: () => void;
+}): ReactElement {
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string>();
+  const transition = useTransitionTableStatus();
+  const parsed = tableStatusReasonSchema.safeParse(reason);
+  const validation = reason.length > 0 ? parsed.error?.issues[0]?.message : undefined;
+
+  function confirm(): void {
+    if (transition.isPending || change.blocked || !parsed.success) return;
+    setError(undefined);
+    transition.mutate(
+      { id: table.id, input: { statusCode: change.toCode, reason: parsed.data } },
+      {
+        onSuccess: onClose,
+        onError: (failure) =>
+          setError(getApiErrorMessage(failure, 'Unable to change the table status.')),
+      },
+    );
+  }
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !transition.isPending) onClose();
+      }}
+    >
+      <DialogContent showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle>Change Status: Table {table.tableNumber}</DialogTitle>
+          <DialogDescription>
+            {change.fromName} → {change.toName}
+          </DialogDescription>
+        </DialogHeader>
+        {change.blocked ? (
+          <p role="alert" className="text-destructive">
+            {TABLE_STATUS_ACTIVE_ACTIVITY_CONFLICT}
+          </p>
+        ) : (
+          <div className="space-y-2">
+            <label htmlFor="tile-status-reason" className="font-medium">
+              Reason for status change
+            </label>
+            <Textarea
+              id="tile-status-reason"
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              maxLength={255}
+              required
+              disabled={transition.isPending}
+              aria-invalid={Boolean(validation)}
+              aria-describedby="tile-status-reason-count tile-status-reason-error"
+            />
+            <p id="tile-status-reason-count" className="text-muted-foreground">
+              {reason.trim().length} / 255 characters (minimum 5)
+            </p>
+            <p id="tile-status-reason-error" className="text-destructive" hidden={!validation}>
+              {validation}
+            </p>
+            {error && (
+              <p role="alert" className="text-destructive">
+                {error}
+              </p>
+            )}
+          </div>
+        )}
+        <DialogFooter>
+          <Button type="button" variant="outline" disabled={transition.isPending} onClick={onClose}>
+            {change.blocked ? 'Close' : 'Cancel'}
+          </Button>
+          {!change.blocked && (
+            <Button
+              type="button"
+              disabled={!parsed.success || transition.isPending}
+              onClick={confirm}
+            >
+              Confirm &amp; Update
+            </Button>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 type TablePopoverBodyProps = FloorTileProps & {
   attention: ReturnType<typeof getTableAttention>;
   elapsed: number;
   onClose: () => void;
+  onRequestStatusChange: (change: StatusChange) => void;
 };
 
 function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
@@ -473,8 +603,20 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
   }
 
   function changeStatus(code: string): void {
-    if (code === statusCode) return;
-    void transitionStatus.mutateAsync({ id: table.id, input: { statusCode: code } });
+    if (isBusy || code === statusCode) return;
+    if (statusCode === 'OCCUPIED') {
+      const target = statuses.find((status) => status.code === code);
+      if (!target) return;
+      props.onRequestStatusChange({
+        fromName: table.currentStatus.name,
+        toName: target.name,
+        toCode: code,
+        blocked:
+          code === 'AVAILABLE' && Boolean(table.openOrderId || reservation?.status === 'SEATED'),
+      });
+      return;
+    }
+    transitionStatus.mutate({ id: table.id, input: { statusCode: code } });
   }
 
   // Status row (§1.4): a pill plus a state-specific timer / time and a muted since/until line.

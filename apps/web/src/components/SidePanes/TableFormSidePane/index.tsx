@@ -5,6 +5,8 @@ import {
   type CreateTableRequest,
   createTableRequestSchema,
   type RestaurantTable,
+  TABLE_STATUS_REASON_REQUIRED,
+  tableStatusReasonSchema,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 import { isAxiosError } from 'axios';
@@ -17,6 +19,7 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { Textarea } from '@/components/ui/textarea';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { getApiErrorMessage } from '@/lib/api-error';
 import {
@@ -41,6 +44,8 @@ export default function TableFormSidePane({
   onCancel,
 }: TableFormSidePaneProps): ReactElement {
   const [table, setTable] = useState(initialTable);
+  const [reason, setReason] = useState('');
+  const [reasonError, setReasonError] = useState<string>();
   const isEdit = table !== undefined;
   const options = useTableOptions(true);
   const { mutateAsync: createTable, isPending: isCreating } = useCreateTable();
@@ -67,9 +72,16 @@ export default function TableFormSidePane({
     },
   });
   const { errors, isDirty } = form.formState;
+  const selectedStatusId = form.watch('currentStatusId');
+  const requiresReason =
+    canChangeStatus &&
+    table?.currentStatus.code === 'OCCUPIED' &&
+    selectedStatusId !== table.currentStatus.id &&
+    options.data?.statuses.some((status) => status.id === selectedStatusId);
 
   const onSubmit = form.handleSubmit(async (values) => {
     let detailsSaved = false;
+    setReasonError(undefined);
     try {
       if (table) {
         const { currentStatusId, captainUserId, ...details } = values;
@@ -78,6 +90,11 @@ export default function TableFormSidePane({
         const target = options.data?.statuses.find((status) => status.id === currentStatusId);
         if (statusChanged && (!canChangeStatus || !target)) {
           form.setError('currentStatusId', { message: 'Select an active status.' });
+          return;
+        }
+        const parsedReason = tableStatusReasonSchema.safeParse(reason);
+        if (statusChanged && table.currentStatus.code === 'OCCUPIED' && !parsedReason.success) {
+          setReasonError(TABLE_STATUS_REASON_REQUIRED);
           return;
         }
         const configurationChanged =
@@ -92,10 +109,25 @@ export default function TableFormSidePane({
             input: captainChanged ? { ...details, captainUserId: captainUserId ?? null } : details,
           });
           currentStatus = updated.currentStatus;
+          setTable(updated);
           detailsSaved = true;
         }
         if (statusChanged && target && target.id !== currentStatus.id) {
-          await transitionStatus({ id: table.id, input: { statusCode: target.code } });
+          const needsReason = currentStatus.code === 'OCCUPIED';
+          if (needsReason && !parsedReason.success) {
+            setReasonError(TABLE_STATUS_REASON_REQUIRED);
+            form.setError('root', {
+              message: 'Table details saved. Enter a reason to change the status.',
+            });
+            return;
+          }
+          await transitionStatus({
+            id: table.id,
+            input: {
+              statusCode: target.code,
+              reason: needsReason ? parsedReason.data : undefined,
+            },
+          });
         }
       } else if (canConfigure) {
         await createTable({
@@ -232,6 +264,29 @@ export default function TableFormSidePane({
             )}
             <FieldError>{errors.currentStatusId?.message}</FieldError>
           </Field>
+
+          {requiresReason && (
+            <Field data-invalid={Boolean(reasonError)}>
+              <FieldLabel htmlFor="table-status-reason">Reason for status change</FieldLabel>
+              <Textarea
+                id="table-status-reason"
+                value={reason}
+                onChange={(event) => {
+                  setReason(event.target.value);
+                  setReasonError(undefined);
+                }}
+                required
+                maxLength={255}
+                disabled={isSaving}
+                aria-invalid={Boolean(reasonError)}
+                aria-describedby="table-status-reason-count table-status-reason-error"
+              />
+              <FieldDescription id="table-status-reason-count">
+                {reason.trim().length} / 255 characters (minimum 5)
+              </FieldDescription>
+              <FieldError id="table-status-reason-error">{reasonError}</FieldError>
+            </Field>
+          )}
 
           {canAssignCaptain && (
             <Field data-invalid={Boolean(errors.captainUserId)}>

@@ -501,16 +501,60 @@ export class TablesRepository {
   async updateStatus(
     restaurantId: string,
     tableId: string,
-    expectedCurrentStatusId: string,
-    targetStatusId: string,
-  ): Promise<TableRecord | null> {
-    const updated = await updateTableStatusIfCurrent(
-      this.prisma,
-      restaurantId,
-      tableId,
-      expectedCurrentStatusId,
-      targetStatusId,
-    );
-    return updated ? this.findById(restaurantId, tableId) : null;
+    input: {
+      fromStatusId: string;
+      toStatusId: string;
+      actorUserId: string;
+      reason?: string;
+      checkActiveActivity: boolean;
+    },
+  ): Promise<'updated' | 'missing' | 'stale' | 'active-activity'> {
+    return this.prisma.$transaction(async (tx) => {
+      // Order creation and reservation seating acquire the same table lock.
+      const [current] = await tx.$queryRaw<{ currentStatusId: string }[]>`
+        SELECT current_status_id AS "currentStatusId"
+        FROM restaurant_tables
+        WHERE id = ${tableId}::uuid AND restaurant_id = ${restaurantId}::uuid
+        FOR UPDATE
+      `;
+      if (!current) return 'missing';
+      if (current.currentStatusId !== input.fromStatusId) return 'stale';
+
+      if (input.checkActiveActivity) {
+        const [order, reservation] = await Promise.all([
+          tx.order.findFirst({
+            where: { restaurantId, tableId, status: { in: ['OPEN', 'SUBMITTED'] } },
+            select: { id: true },
+          }),
+          tx.reservation.findFirst({
+            where: { restaurantId, tableId, status: 'SEATED' },
+            select: { id: true },
+          }),
+        ]);
+        if (order || reservation) return 'active-activity';
+      }
+
+      const updated = await updateTableStatusIfCurrent(
+        tx,
+        restaurantId,
+        tableId,
+        input.fromStatusId,
+        input.toStatusId,
+      );
+      if (!updated) return 'stale';
+
+      await tx.tableStatusAuditLog.create({
+        data: {
+          restaurantId,
+          tableId,
+          fromStatusId: input.fromStatusId,
+          toStatusId: input.toStatusId,
+          actorUserId: input.actorUserId,
+          isManual: true,
+          reason: input.reason ?? null,
+        },
+      });
+      return 'updated';
+    });
   }
 }

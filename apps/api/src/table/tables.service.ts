@@ -21,6 +21,9 @@ import {
   type TableLifecycleStatusListResponse,
   type TableListQuery,
   type TableListResponse,
+  TABLE_STATUS_ACTIVE_ACTIVITY_CONFLICT,
+  TABLE_STATUS_REASON_REQUIRED,
+  tableStatusReasonSchema,
   type TableOptionsResponse,
   type TransitionTableStatusRequest,
   type TransitionTableStatusResponse,
@@ -312,25 +315,32 @@ export class TablesService implements OnApplicationBootstrap, OnApplicationShutd
       return toRestaurantTable(table, actor);
     }
 
-    const updated = await this.tablesRepository.updateStatus(
-      actor.restaurantId,
-      tableId,
-      table.currentStatus.id,
-      target.id,
-    );
-    if (!updated) {
-      const current = await this.tablesRepository.findById(actor.restaurantId, tableId);
-      if (!current) {
-        throw new NotFoundException('Table not found');
-      }
+    const fromOccupied = table.currentStatus.code === 'OCCUPIED';
+    const reason = input.reason?.trim();
+    if (fromOccupied && !tableStatusReasonSchema.safeParse(reason).success) {
+      throw new BadRequestException(TABLE_STATUS_REASON_REQUIRED);
+    }
+
+    const outcome = await this.tablesRepository.updateStatus(actor.restaurantId, tableId, {
+      fromStatusId: table.currentStatus.id,
+      toStatusId: target.id,
+      actorUserId: actor.userId,
+      reason,
+      checkActiveActivity: fromOccupied && target.code === 'AVAILABLE',
+    });
+    if (outcome === 'missing') throw new NotFoundException('Table not found');
+    if (outcome === 'stale') {
       throw new ConflictException('Table status changed; refresh and retry');
+    }
+    if (outcome === 'active-activity') {
+      throw new ConflictException(TABLE_STATUS_ACTIVE_ACTIVITY_CONFLICT);
     }
 
     // A cleaned table starts fresh: no QR visit may carry over to the next party.
     if (table.currentStatus.code === 'NEEDS_CLEANING' && input.statusCode === 'AVAILABLE') {
       await this.endQrVisits(actor.restaurantId, tableId);
     }
-    return toRestaurantTable(updated, actor);
+    return toRestaurantTable(await this.findInRestaurant(actor.restaurantId, tableId), actor);
   }
 
   private async endQrVisits(restaurantId: string, tableId: string): Promise<void> {

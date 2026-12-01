@@ -269,3 +269,112 @@ describe('TablesService.assignCaptains', () => {
     await expect(service.assignCaptains(manager, input)).rejects.toThrow(NotFoundException);
   });
 });
+
+describe('TablesService.transitionStatus', () => {
+  const caller = actor({});
+  const occupied = { id: 'occupied', code: 'OCCUPIED', name: 'Occupied' };
+  const available = { id: 'available', code: 'AVAILABLE', name: 'Available' };
+  const cleaning = { id: 'cleaning', code: 'NEEDS_CLEANING', name: 'Needs cleaning' };
+  const reserved = { id: 'reserved', code: 'RESERVED', name: 'Reserved' };
+  const table = {
+    id: 't1',
+    tableNumber: 'T1',
+    capacity: 4,
+    isActive: true,
+    section: { id: 'indoor', name: 'Indoor' },
+    captainUserId: null,
+    captain: null,
+    reservations: [],
+    orders: [],
+    statusChangedAt: new Date(),
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+
+  function setupTransition(from = occupied, to = available) {
+    const findById = jest
+      .fn()
+      .mockResolvedValueOnce({ ...table, currentStatus: from })
+      .mockResolvedValue({ ...table, currentStatus: to });
+    const updateStatus = jest.fn().mockResolvedValue('updated');
+    const closeOpenQrSessions = jest.fn().mockResolvedValue([]);
+    const repository = {
+      findById,
+      findLifecycleStatus: jest.fn().mockResolvedValue(to),
+      updateStatus,
+      closeOpenQrSessions,
+    } as unknown as TablesRepository;
+    const qrRealtime = { publish: jest.fn() } as unknown as QrRealtimePublisher;
+    return {
+      service: new TablesService(repository, qrRealtime),
+      updateStatus,
+      closeOpenQrSessions,
+    };
+  }
+
+  it('skips validation and auditing when the target is already current', async () => {
+    const { service, updateStatus } = setupTransition(occupied, occupied);
+    await expect(
+      service.transitionStatus(caller, 't1', { statusCode: 'OCCUPIED' }),
+    ).resolves.toMatchObject({ currentStatus: occupied });
+    expect(updateStatus).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, '   ', ' no ', 'x'.repeat(256)])(
+    'rejects an invalid reason (%s) before writing',
+    async (reason) => {
+      const { service, updateStatus } = setupTransition(occupied, reserved);
+      await expect(
+        service.transitionStatus(caller, 't1', { statusCode: 'RESERVED', reason }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(updateStatus).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([available, reserved, { id: 'custom', code: 'CUSTOM', name: 'Custom' }])(
+    'passes the actor and trimmed reason when moving to $code',
+    async (target) => {
+      const { service, updateStatus } = setupTransition(occupied, target);
+      await expect(
+        service.transitionStatus(caller, 't1', {
+          statusCode: target.code,
+          reason: '  Guests changed plans  ',
+        }),
+      ).resolves.toMatchObject({ currentStatus: target });
+      expect(updateStatus).toHaveBeenCalledWith('r1', 't1', {
+        fromStatusId: 'occupied',
+        toStatusId: target.id,
+        actorUserId: 'u1',
+        reason: 'Guests changed plans',
+        checkActiveActivity: target.code === 'AVAILABLE',
+      });
+    },
+  );
+
+  it.each([
+    [
+      'active-activity',
+      'Cannot mark table available while active orders or seated reservations exist. Settle or cancel active orders first.',
+    ],
+    ['stale', 'Table status changed; refresh and retry'],
+  ])('returns 409 for %s', async (outcome, message) => {
+    const { service, updateStatus } = setupTransition();
+    updateStatus.mockResolvedValue(outcome);
+    await expect(
+      service.transitionStatus(caller, 't1', { statusCode: 'AVAILABLE', reason: 'Guests left' }),
+    ).rejects.toMatchObject({ status: 409, message });
+  });
+
+  it('clears a cleaning table without a reason and closes QR visits', async () => {
+    const { service, updateStatus, closeOpenQrSessions } = setupTransition(cleaning);
+    await service.transitionStatus(caller, 't1', { statusCode: 'AVAILABLE' });
+    expect(updateStatus).toHaveBeenCalledWith('r1', 't1', {
+      fromStatusId: 'cleaning',
+      toStatusId: 'available',
+      actorUserId: 'u1',
+      reason: undefined,
+      checkActiveActivity: false,
+    });
+    expect(closeOpenQrSessions).toHaveBeenCalledWith('r1', 't1');
+  });
+});

@@ -326,9 +326,11 @@ export class TablesController {
     description: 'The table with its updated status',
     schema: zodOpenApiSchema(transitionTableStatusResponseSchema),
   })
-  @ApiBadRequestResponse(apiError('Invalid table id or status code'))
+  @ApiBadRequestResponse(apiError('Invalid table id, status code, or status change reason'))
   @ApiNotFoundResponse(apiError('The table or target status does not exist'))
-  @ApiConflictResponse(apiError('The table status changed concurrently; refresh and retry'))
+  @ApiConflictResponse(
+    apiError('Active activity prevents clearing the table, or its status changed concurrently'),
+  )
   transitionStatus(
     @CurrentActor() actor: Actor,
     @Param('id', ParseUUIDPipe) id: string,

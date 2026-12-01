@@ -86,9 +86,22 @@ export const tableLifecycleStatusSchema = z
 
 export const tableLifecycleStatusListResponseSchema = z.array(tableLifecycleStatusSchema);
 
+export const TABLE_STATUS_REASON_REQUIRED =
+  'A reason (5-255 characters) is required when manually changing status from OCCUPIED';
+
+export const TABLE_STATUS_ACTIVE_ACTIVITY_CONFLICT =
+  'Cannot mark table available while active orders or seated reservations exist. Settle or cancel active orders first.';
+
+export const tableStatusReasonSchema = z
+  .string()
+  .trim()
+  .min(5, 'Reason must be at least 5 characters')
+  .max(255, 'Reason cannot exceed 255 characters');
+
 export const transitionTableStatusRequestSchema = z
   .object({
     statusCode: tableLifecycleStatusCodeSchema,
+    reason: tableStatusReasonSchema.optional(),
   })
   .strict();
 
