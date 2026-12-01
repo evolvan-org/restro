@@ -92,8 +92,9 @@ export default function ProtectedLayout({
     pathname === '/dashboard' &&
     !can(Permission.TABLE_ASSIGN_CAPTAIN) &&
     can(Permission.TABLE_BE_CAPTAIN);
+  const tableOrder = /^\/orders\/tables\/[^/]+$/.test(pathname);
   return (
-    <div className="flex min-h-svh">
+    <div className={tableOrder ? 'flex h-dvh' : 'flex min-h-svh'}>
       <AppSidebar mobileOpen={mobileNavOpen} onMobileOpenChange={setMobileNavOpen} />
       <div className="flex min-w-0 flex-1 flex-col">
         <AppHeader onMenuClick={() => setMobileNavOpen(true)} />
@@ -103,7 +104,9 @@ export default function ProtectedLayout({
           className={
             captainDashboard
               ? 'flex-1'
-              : 'flex-1 pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0'
+              : `flex-1 pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0 ${
+                  tableOrder ? 'min-h-0 overflow-y-auto' : ''
+                }`
           }
         >
           {children}
