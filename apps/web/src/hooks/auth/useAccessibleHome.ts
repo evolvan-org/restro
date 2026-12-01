@@ -14,5 +14,5 @@ export default function useAccessibleHome(): string {
   const firstItem = NAV_ITEMS.find(
     (item) => item.href && (!item.permission || can(item.permission)),
   );
-  return firstItem?.href ?? '/profile';
+  return firstItem?.href ?? '/restaurant/settings/profile';
 }
