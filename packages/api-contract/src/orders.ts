@@ -7,6 +7,9 @@ import {
   paginationQuerySchema,
 } from './common';
 import { servingTypeSchema } from './serving-types';
+import { kotStatusSchema, preparationSchema } from './preparation';
+import { orderSelectionSnapshotSchema } from './order-selections';
+import { thermalTicketPrintStatusSchema } from './thermal-printing';
 
 export const orderStatusSchema = z.enum(['OPEN', 'SUBMITTED', 'COMPLETED', 'CANCELLED']);
 
@@ -28,7 +31,9 @@ export const orderItemSchema = z
     lineTotal: z.string().describe('Quantity times snapshotted unit price, with 2 fraction digits'),
     unitPrice: z.string().describe('Price snapshot as a decimal string with 2 fraction digits'),
     specialInstructions: z.string().nullable(),
+    selections: orderSelectionSnapshotSchema.nullable().optional(),
     status: z.enum(['ACTIVE', 'CANCELLED']),
+    stockUsageIssues: z.array(z.string()).optional(),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
   })
@@ -90,6 +95,11 @@ export const addOrderItemRequestSchema = z
     menuItemId: z.string().uuid(),
     /** Required when the item has portions; the line takes that portion's price. */
     variantId: z.string().uuid().optional(),
+    modifierIds: z
+      .array(z.string().uuid())
+      .max(400)
+      .refine((ids) => new Set(ids).size === ids.length, 'Select each option only once')
+      .optional(),
     quantity: z.number().int().min(1).max(2147483647),
     specialInstructions: z.string().max(255).optional(),
   })
@@ -126,7 +136,7 @@ export type UpdateOrderItemInstructionsRequest = z.infer<
 >;
 
 export const kotDestinationSchema = z.enum(['KITCHEN', 'BAR']);
-export const kotStatusSchema = z.enum(['PENDING', 'PREPARING', 'READY', 'COMPLETED']);
+export { kotStatusSchema } from './preparation';
 
 export const kotItemSchema = z
   .object({
@@ -137,6 +147,7 @@ export const kotItemSchema = z
     quantity: z.number().int().positive(),
     specialInstructions: z.string().nullable(),
     status: kotStatusSchema,
+    stockUsageIssue: z.string().nullable().optional(),
   })
   .strict();
 
@@ -147,6 +158,8 @@ export const kotSchema = z
     kotNumber: z.string().regex(/^KOT-\d{6,}$/),
     destination: kotDestinationSchema,
     status: kotStatusSchema,
+    preparation: preparationSchema.optional(),
+    printStatus: thermalTicketPrintStatusSchema.nullable().optional(),
     createdAt: z.string().datetime(),
     items: z.array(kotItemSchema),
   })

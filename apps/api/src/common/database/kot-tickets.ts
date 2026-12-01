@@ -4,7 +4,13 @@ type DatabaseClient = Prisma.TransactionClient;
 
 export type KotGroup = {
   destination: KotDestination;
-  items: { orderItemId: string; quantity: number }[];
+  items: {
+    orderItemId: string;
+    quantity: number;
+    componentMenuItemId?: string | null;
+    nameSnapshot?: string | null;
+    instructionsSnapshot?: string | null;
+  }[];
 };
 
 /**
@@ -33,29 +39,52 @@ export async function createKotTickets<TSelect extends Prisma.KotSelect>(
       AND kot_number ~ '^KOT-[0-9]+$'
   `;
   const firstNumber = Number(rows[0]?.currentNumber ?? 0n) + 1;
+  const autoPrinters = await tx.thermalPrinter.findMany({
+    where: {
+      restaurantId,
+      destination: { in: groups.map(({ destination }) => destination) },
+      autoPrint: true,
+    },
+    select: { destination: true },
+  });
+  const autoDestinations = new Set(autoPrinters.map(({ destination }) => destination));
+  const sentAt = new Date();
+  const status = 'PENDING';
   return Promise.all(
-    groups.map(
-      (group, index) =>
-        tx.kot.create({
-          data: {
-            restaurantId,
-            orderId,
-            createdByUserId,
-            kotNumber: `KOT-${String(firstNumber + index).padStart(6, '0')}`,
-            destination: group.destination,
-            status: 'PENDING',
-            ...(qr && {
-              source: 'QR' as const,
-              qrRoundId: qr.roundId,
-              approvedByUserId: qr.approvedByUserId,
-            }),
-            items: {
-              create: group.items.map((item) => ({ ...item, status: 'PENDING' as const })),
+    groups.map((group, index) => {
+      return tx.kot.create({
+        data: {
+          restaurantId,
+          orderId,
+          createdByUserId,
+          kotNumber: `KOT-${String(firstNumber + index).padStart(6, '0')}`,
+          destination: group.destination,
+          status,
+          printStatus: autoDestinations.has(group.destination) ? 'QUEUED' : null,
+          createdAt: sentAt,
+          ...(qr && {
+            source: 'QR' as const,
+            qrRoundId: qr.roundId,
+            approvedByUserId: qr.approvedByUserId,
+          }),
+          items: {
+            create: group.items.map((item) => ({ ...item, status })),
+          },
+          preparationEvents: {
+            create: {
+              restaurantId,
+              recordedByUserId: createdByUserId,
+              action: 'SENT',
+              status,
+              version: 0,
+              isPriority: false,
+              createdAt: sentAt,
             },
           },
-          select,
-        }) as unknown as Promise<Prisma.KotGetPayload<{ select: TSelect }>>,
-    ),
+        },
+        select,
+      }) as unknown as Promise<Prisma.KotGetPayload<{ select: TSelect }>>;
+    }),
   );
 }
 

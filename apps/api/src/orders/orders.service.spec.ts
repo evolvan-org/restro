@@ -6,6 +6,7 @@ import { Permission } from '@rms/permissions';
 import type { Actor } from '../common/auth/authenticated-request';
 import type { NotificationsService } from '../notifications/notifications.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
+import type { ThermalPrintingService } from '../thermal-printing/thermal-printing.service';
 import type { CaptainOrderRecord, OrderListRecord, OrdersRepository } from './orders.repository';
 import { OrdersService } from './orders.service';
 
@@ -37,6 +38,7 @@ function setup(result: unknown) {
     repository,
     {} as NotificationsService,
     { publish: jest.fn() } as unknown as QrRealtimePublisher,
+    { scheduleAutomatic: jest.fn() } as unknown as ThermalPrintingService,
   );
   return { service, findCaptainOrders };
 }
@@ -116,6 +118,7 @@ describe('OrdersService.list', () => {
       { findOrderList } as unknown as OrdersRepository,
       {} as NotificationsService,
       { publish: jest.fn() } as unknown as QrRealtimePublisher,
+      { scheduleAutomatic: jest.fn() } as unknown as ThermalPrintingService,
     );
     return { service, findOrderList };
   }
@@ -229,6 +232,7 @@ describe('OrdersService.updateKotStatus · QR tickets (REST-88)', () => {
       repository,
       { ticketReady: jest.fn() } as unknown as NotificationsService,
       { publish } as unknown as QrRealtimePublisher,
+      { scheduleAutomatic: jest.fn() } as unknown as ThermalPrintingService,
     );
     return { service, publish };
   }
