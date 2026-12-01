@@ -17,5 +17,5 @@ export default function useAccessibleHome(): string {
       (!item.permission || can(item.permission)) &&
       (!item.anyPermission || item.anyPermission.some((permission) => can(permission))),
   );
-  return firstItem?.href ?? '/profile';
+  return firstItem?.href ?? '/restaurant/settings/profile';
 }
