@@ -16,10 +16,9 @@ import {
   lockRestaurantInventory,
 } from '../common/database/inventory-lock';
 import { createKotTickets } from '../common/database/kot-tickets';
+import { menuSetupSelect } from '../common/database/menu-setup';
 import { PrismaService } from '../common/database/prisma.service';
 import { setTableLifecycleStatus } from '../common/database/table-lifecycle';
-import { recordTicketStockUsage } from '../stock/ticket-stock-usage';
-import { recipeObservationSelect } from './order-selections';
 
 const orderSelect = {
   id: true,
@@ -164,11 +163,29 @@ export type KotRecord = Prisma.KotGetPayload<{ select: typeof kotSelect }>;
 export type KotQueueRecord = Prisma.KotGetPayload<{ select: typeof kotQueueSelect }>;
 
 const orderingMenuSelect = {
-  ...recipeObservationSelect,
+  id: true,
   name: true,
   price: true,
   itemType: true,
   isAvailable: true,
+  ...menuSetupSelect,
+  recipeItems: {
+    where: { isActive: true },
+    select: {
+      quantity: true,
+      unit: true,
+      stockItem: {
+        select: {
+          id: true,
+          name: true,
+          baseUnit: true,
+          averageUnitCost: true,
+          openedAt: true,
+        },
+      },
+    },
+    orderBy: { stockItemId: 'asc' },
+  },
   customizations: true,
   variants: {
     where: { isActive: true },
@@ -274,6 +291,8 @@ export type PreparationChange = Partial<
 
 export type LockedKotContext = {
   kot: KotQueueRecord | null;
+  /** The locking transaction, for writers that must commit with the status (sales deduction). */
+  tx: Prisma.TransactionClient;
   /** Writes the KOT and every one of its items in this transaction; completedAt is stamped on COMPLETED. */
   setStatus: (status: KotStatus) => Promise<KotQueueRecord>;
   setPreparation: (
@@ -586,11 +605,11 @@ export class OrdersRepository {
     id: string,
     action: (context: LockedKotContext) => Promise<T>,
     recordedByUserId: string,
-    completing = false,
+    lockingInventory = false,
   ): Promise<T> {
     return this.prisma.$transaction(
       async (tx) => {
-        if (completing) await lockRestaurantInventory(tx, restaurantId);
+        if (lockingInventory) await lockRestaurantInventory(tx, restaurantId);
         const candidate = await tx.kot.findFirst({
           where: { id, restaurantId },
           select: { orderId: true },
@@ -639,6 +658,7 @@ export class OrdersRepository {
         };
         return action({
           kot: ticket,
+          tx,
           setPreparation: async (action, change, reason) => {
             await baseline();
             const updated = await tx.kot.update({
@@ -651,15 +671,6 @@ export class OrdersRepository {
           },
           setStatus: async (status) => {
             await baseline();
-            if (status === 'COMPLETED' && ticket?.status === 'READY') {
-              await recordTicketStockUsage(
-                tx,
-                restaurantId,
-                ticket.id,
-                ticket.kotNumber,
-                recordedByUserId,
-              );
-            }
             await tx.kot.update({
               where: { id, restaurantId },
               data: {
@@ -702,7 +713,7 @@ export class OrdersRepository {
           },
         });
       },
-      completing ? { timeout: INVENTORY_LOCK_WAITER_TIMEOUT_MS } : undefined,
+      lockingInventory ? { timeout: INVENTORY_LOCK_WAITER_TIMEOUT_MS } : undefined,
     );
   }
 

@@ -30,6 +30,9 @@ export function toInventoryItem(row: StockItem): InventoryItem {
     openedAt: row.openedAt?.toISOString() ?? null,
     isActive: row.isActive,
     lowStock: row.isActive && row.openedAt !== null && row.currentStock.lte(row.reorderLevel),
+    wasteBufferPct: row.wasteBufferPct.toFixed(),
+    unitVolumeMl: row.unitVolumeMl?.toFixed() ?? null,
+    recountNeeded: row.currentStock.isNegative() || row.recountFlaggedAt !== null,
   };
 }
 

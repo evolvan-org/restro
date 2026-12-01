@@ -10,14 +10,6 @@ import {
   TURN_TARGET_MIN,
 } from '@/components/FloorTile/attention';
 
-export type CaptainTab = 'floor' | 'orders' | 'attention';
-
-export const CAPTAIN_TABS: readonly { value: CaptainTab; label: string }[] = [
-  { value: 'floor', label: 'Floor' },
-  { value: 'orders', label: 'Orders' },
-  { value: 'attention', label: 'Needs attention' },
-];
-
 export type OrderTone = 'neutral' | 'progress' | 'sent' | 'ready' | 'done';
 
 /** Status chip colours, shared by the captain dashboard and the Orders page. */

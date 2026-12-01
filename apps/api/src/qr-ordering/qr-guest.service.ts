@@ -30,6 +30,7 @@ import {
 import { Prisma } from '@rms/db';
 import { formatRupees, readableBrandColor } from '@rms/shared';
 
+import { isOrderable } from '../common/database/menu-setup';
 import { RateLimitService } from '../common/rate-limit/rate-limit.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import {
@@ -130,7 +131,8 @@ export class QrGuestService {
           description: item.description,
           price: item.price.toFixed(2),
           isVeg: item.isVeg,
-          available: item.isAvailable,
+          // A dish that isn't set up yet (REST-102) shows as unavailable to guests.
+          available: item.isAvailable && isOrderable(item),
           servingType: item.itemType,
         })),
       })),
@@ -179,7 +181,8 @@ export class QrGuestService {
     const { restaurantId, sessionId, guestId } = context.guest;
     const menuItem = await this.repository.findAvailableMenuItem(restaurantId, input.menuItemId);
     if (!menuItem) throw new NotFoundException('This dish is no longer on the menu');
-    if (!menuItem.isAvailable) throw new ConflictException('This dish is sold out today');
+    if (!menuItem.isAvailable || !isOrderable(menuItem))
+      throw new ConflictException('This dish is sold out today');
     const instructions = input.specialInstructions?.trim() || null;
 
     await this.repository.withLockedSession(restaurantId, sessionId, async (tx, session) => {
@@ -265,7 +268,8 @@ export class QrGuestService {
         const cart = await this.repository.findCartForSubmit(tx, restaurantId, sessionId);
         if (cart.length === 0) throw new BadRequestException('Your order is empty');
         const unavailable = cart.find(
-          (line) => !line.menuItem.isActive || !line.menuItem.isAvailable,
+          (line) =>
+            !line.menuItem.isActive || !line.menuItem.isAvailable || !isOrderable(line.menuItem),
         );
         if (unavailable) {
           throw new ConflictException(

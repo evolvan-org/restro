@@ -12,7 +12,10 @@ export default function useAccessibleHome(): string {
   const { can } = usePermissions();
   if (can(Permission.DASHBOARD_READ)) return '/dashboard';
   const firstItem = NAV_ITEMS.find(
-    (item) => item.href && (!item.permission || can(item.permission)),
+    (item) =>
+      item.href &&
+      (!item.permission || can(item.permission)) &&
+      (!item.anyPermission || item.anyPermission.some((permission) => can(permission))),
   );
-  return firstItem?.href ?? '/profile';
+  return firstItem?.href ?? '/restaurant/settings/profile';
 }

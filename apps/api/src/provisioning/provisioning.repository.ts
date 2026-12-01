@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { BILL_CANCELLATION_REASONS, Prisma, SYSTEM_TABLE_STATUSES } from '@rms/db';
+import { BILL_CANCELLATION_REASONS, Prisma, SYSTEM_TABLE_STATUSES, WASTE_REASONS } from '@rms/db';
 import { ALL_ROLES, Role, ROLE_DESCRIPTIONS, ROLE_PERMISSIONS } from '@rms/permissions';
 
 import { PrismaService } from '../common/database/prisma.service';
@@ -95,6 +95,14 @@ export class ProvisioningRepository {
           ...reason,
           restaurantId: restaurant.id,
           sortOrder,
+        })),
+      });
+      await tx.wasteReason.createMany({
+        data: WASTE_REASONS.map((reason, sortOrder) => ({
+          ...reason,
+          restaurantId: restaurant.id,
+          sortOrder,
+          isSystem: true,
         })),
       });
       await tx.onboardingDraft.create({ data: { restaurantId: restaurant.id } });

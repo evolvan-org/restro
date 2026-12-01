@@ -20,12 +20,11 @@ import { useStaffLanguage } from '@/components/StaffPreferences';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import usePermissions from '@/hooks/auth/usePermissions';
-import { formatRoleLabel } from '@/lib/utils';
 import { useNotifications } from '@/services/api/requests/notifications';
 import { useSetupChecklist } from '@/services/api/requests/onboarding';
-import { useProfile } from '@/services/api/requests/profile';
 import { useQrSummary } from '@/services/api/requests/qr-orders';
 import { useRestaurantLogo } from '@/services/api/requests/restaurant-settings';
+import { useWasteReviewCount } from '@/services/api/requests/waste';
 
 import { NAV_GROUPS, type NavItem } from './navigation';
 
@@ -48,15 +47,6 @@ function writeStoredCollapsed(value: boolean): void {
   } catch {
     // Storage can be unavailable (private mode); the toggle still works for this session.
   }
-}
-
-/** Computes initials from a display name, e.g. "Bharat V." -> "BV". */
-function getInitials(name?: string): string {
-  if (!name) return 'U';
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'U';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
 /** A nav item is active on its own route and any nested route beneath it. */
@@ -147,12 +137,15 @@ function SidebarNav({
   const missingRecipes =
     useSetupChecklist(can(Permission.MENU_WRITE)).data?.missingRecipeCount ?? 0;
   const qrWaiting = useQrSummary(can(Permission.QR_ORDER_READ), false).data?.myWaitingCount ?? 0;
+  const wasteReview = useWasteReviewCount(can(Permission.WASTE_REVIEW));
 
   const visibleGroups = NAV_GROUPS.map((group) => ({
     ...group,
     items: group.items.filter(
       (item): item is NavItem & { href: string } =>
-        Boolean(item.href) && (!item.permission || can(item.permission)),
+        Boolean(item.href) &&
+        (!item.permission || can(item.permission)) &&
+        (!item.anyPermission || item.anyPermission.some((permission) => can(permission))),
     ),
   })).filter((group) => group.items.length > 0);
 
@@ -181,7 +174,10 @@ function SidebarNav({
                     ? missingRecipes
                     : badge === 'qr-waiting'
                       ? qrWaiting
-                      : (attention[href] ?? 0);
+                      : badge === 'waste-review'
+                        ? wasteReview
+                        : (attention[href] ?? 0);
+                const badgeColor = badge === 'waste-review' ? '#b45309' : 'var(--qs-es)';
                 const active =
                   isActiveRoute(pathname, href) ||
                   Boolean(activePaths?.some((path) => isActiveRoute(pathname, path)));
@@ -205,7 +201,7 @@ function SidebarNav({
                       {count > 0 && collapsed && (
                         <span
                           className="absolute -top-1.5 -right-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[11px] font-bold text-white"
-                          style={{ background: 'var(--qs-es)' }}
+                          style={{ background: badgeColor }}
                           aria-hidden
                         >
                           {count}
@@ -216,14 +212,17 @@ function SidebarNav({
                       {t(label)}
                       {count > 0 && (
                         <span className="sr-only">
-                          , {t('Needs attention')}: {count}
+                          ,{' '}
+                          {badge === 'waste-review'
+                            ? `${count} to review`
+                            : `${t('Needs attention')}: ${count}`}
                         </span>
                       )}
                     </span>
                     {count > 0 && !collapsed && (
                       <span
                         className="ml-auto flex h-[22px] min-w-[22px] items-center justify-center rounded-full px-2 text-[11px] font-semibold text-white"
-                        style={{ background: 'var(--qs-es)' }}
+                        style={{ background: badgeColor }}
                         aria-hidden
                       >
                         {count}
@@ -291,7 +290,7 @@ function StationDisplayLinks({ collapsed }: { collapsed?: boolean }): ReactEleme
 }
 
 /**
- * Sidebar footer carrying restaurant settings and the user profile summary.
+ * Sidebar footer with station displays and Settings.
  */
 function SidebarFooter({
   collapsed,
@@ -301,85 +300,43 @@ function SidebarFooter({
   onNavigate?: () => void;
 }): ReactElement {
   const pathname = usePathname();
-  const { data: profile } = useProfile();
-  const { can } = usePermissions();
-
+  const active = isActiveRoute(pathname, '/restaurant/settings');
   const t = useStaffLanguage();
   const support = process.env.NEXT_PUBLIC_SUPPORT_URL?.trim();
   const supportHref = support && /^(https:\/\/|mailto:)/i.test(support) ? support : undefined;
-  const canManageRestaurant = can(Permission.SETTINGS_READ);
-  const isSettingsActive = isActiveRoute(pathname, '/restaurant/settings');
-  const roleLabel = profile?.role ? formatRoleLabel(profile.role) : '';
-  const initials = getInitials(profile?.name);
 
   return (
     <div className="flex shrink-0 flex-col gap-1.5 border-t border-sidebar-border p-3">
       <StationDisplayLinks collapsed={collapsed} />
-      {canManageRestaurant && (
-        <Link
-          href="/restaurant/settings"
-          onClick={onNavigate}
-          aria-current={isSettingsActive ? 'page' : undefined}
-          title={collapsed ? t('Restaurant settings') : undefined}
-          className={cn(
-            'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-sidebar-ring/50',
-            collapsed && 'justify-center px-0',
-            isSettingsActive
-              ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
-              : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-          )}
-        >
-          <Settings className="size-5 shrink-0" aria-hidden />
-          <span className={cn('truncate', collapsed && 'sr-only')}>{t('Restaurant settings')}</span>
-        </Link>
-      )}
-
-      {
-        <a
-          href={supportHref ?? '/support'}
-          target={supportHref ? '_blank' : undefined}
-          rel={supportHref ? 'noopener noreferrer' : undefined}
-          onClick={onNavigate}
-          title={collapsed ? t('Contact support') : undefined}
-          className={cn(
-            'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-sidebar-foreground/70 outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-sidebar-ring/50',
-            collapsed && 'justify-center px-0',
-          )}
-        >
-          <LifeBuoy className="size-5 shrink-0" aria-hidden />
-          <span className={cn('truncate', collapsed && 'sr-only')}>{t('Contact support')}</span>
-        </a>
-      }
-
-      <Link
-        href="/profile"
+      <a
+        href={supportHref ?? '/support'}
+        target={supportHref ? '_blank' : undefined}
+        rel={supportHref ? 'noopener noreferrer' : undefined}
         onClick={onNavigate}
-        title={
-          collapsed
-            ? `${profile?.name ?? 'Profile'}${roleLabel ? ` (${roleLabel})` : ''}`
-            : undefined
-        }
+        title={collapsed ? t('Contact support') : undefined}
         className={cn(
-          'flex items-center gap-3 rounded-md px-2 py-1.5 outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-sidebar-ring/50',
+          'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-sidebar-foreground/70 outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-sidebar-ring/50',
           collapsed && 'justify-center px-0',
         )}
       >
-        <span
-          className="flex size-8 shrink-0 select-none items-center justify-center rounded-full bg-sidebar-accent text-xs font-semibold text-sidebar-foreground"
-          aria-hidden
-        >
-          {initials}
-        </span>
-        {!collapsed && (
-          <div className="flex min-w-0 flex-col">
-            <span className="truncate text-sm font-semibold text-sidebar-foreground">
-              {profile?.name ?? 'User'}
-            </span>
-            {roleLabel && (
-              <span className="truncate text-xs text-sidebar-foreground/60">{roleLabel}</span>
-            )}
-          </div>
+        <LifeBuoy className="size-5 shrink-0" aria-hidden />
+        <span className={cn('truncate', collapsed && 'sr-only')}>{t('Contact support')}</span>
+      </a>
+      <Link
+        href="/restaurant/settings"
+        onClick={onNavigate}
+        aria-current={active ? 'page' : undefined}
+        title={collapsed ? 'Settings' : undefined}
+        className={cn(
+          'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-sidebar-ring/50',
+          collapsed && 'justify-center px-0',
+          active
+            ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
+            : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
         )}
+      >
+        <Settings className="size-5 shrink-0" aria-hidden />
+        <span className={cn('truncate', collapsed && 'sr-only')}>Settings</span>
       </Link>
     </div>
   );

@@ -209,7 +209,7 @@ export default function Roles(): ReactElement | null {
       </div>
 
       {hasChanges && canWrite && (
-        <div className="fixed inset-x-0 bottom-0 z-30 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-background px-6 py-3 md:left-60">
+        <div className="fixed inset-x-0 bottom-[var(--mobile-bottom-bar-height,0px)] z-30 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-background px-6 py-3 md:left-60">
           <p className="flex items-center gap-2 text-sm">
             <span className="size-2 rounded-full bg-orange-500" aria-hidden />
             <strong>

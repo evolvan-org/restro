@@ -1,6 +1,6 @@
 'use client';
 
-import type { MenuItem } from '@rms/api-contract';
+import { MENU_SETUP_ISSUE_LABELS, type MenuItem } from '@rms/api-contract';
 import { cn } from 'cn';
 import type { ReactElement } from 'react';
 
@@ -16,6 +16,9 @@ type Props = {
 
 /** Browse and search share the same card and the existing add-item dialog. */
 export default function OrderingMenuItem({ item, onAdd, isAdding }: Props): ReactElement {
+  // REST-102: a dish whose recipe or stock isn't set up can't be ordered yet.
+  const needsSetup = item.setupIssues.length > 0;
+  const orderable = item.isAvailable && !needsSetup;
   async function handleAdd(): Promise<void> {
     if (!onAdd) return;
     try {
@@ -30,14 +33,22 @@ export default function OrderingMenuItem({ item, onAdd, isAdding }: Props): Reac
       <span className="flex items-center gap-2">
         <span
           aria-hidden
-          className={cn(
-            'size-2.5 rounded-full',
-            item.isAvailable ? 'bg-emerald-400' : 'bg-zinc-500',
-          )}
+          className={cn('size-2.5 rounded-full', orderable ? 'bg-emerald-400' : 'bg-zinc-500')}
         />
         <span className="sr-only">{item.itemType}</span>
         {item.dietType && <DietMarker diet={item.dietType} showLabel={false} />}
-        {!item.isAvailable && <span className="text-xs text-muted-foreground">Unavailable</span>}
+        {!item.isAvailable ? (
+          <span className="text-xs text-muted-foreground">Unavailable</span>
+        ) : (
+          needsSetup && (
+            <span
+              className="text-xs text-amber-800"
+              title={item.setupIssues.map((issue) => MENU_SETUP_ISSUE_LABELS[issue]).join(' · ')}
+            >
+              Needs setup
+            </span>
+          )
+        )}
       </span>
       <span className="block text-sm leading-tight font-medium break-words lg:my-3 lg:leading-snug">
         {item.name}
@@ -51,7 +62,7 @@ export default function OrderingMenuItem({ item, onAdd, isAdding }: Props): Reac
   );
   const cardClassName = cn(
     'flex h-full min-h-24 w-full flex-col gap-2 rounded-2xl border p-3 text-left shadow-sm transition-colors lg:min-h-32 lg:gap-0 lg:rounded-[1.75rem] lg:p-4 lg:shadow-none',
-    !item.isAvailable && 'opacity-50',
+    !orderable && 'opacity-50',
   );
 
   return (
@@ -63,7 +74,7 @@ export default function OrderingMenuItem({ item, onAdd, isAdding }: Props): Reac
             cardClassName,
             'enabled:cursor-pointer enabled:hover:border-primary/60 enabled:hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed',
           )}
-          disabled={!item.isAvailable || isAdding}
+          disabled={!orderable || isAdding}
           onClick={handleAdd}
           aria-label={`Add ${item.name} to order`}
         >

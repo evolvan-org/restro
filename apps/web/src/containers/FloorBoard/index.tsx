@@ -24,7 +24,6 @@ import { useForm, useWatch } from 'react-hook-form';
 
 import { buildStatusColorMap, type TileAssignState } from '@/components/FloorTile';
 import { getTableAttention } from '@/components/FloorTile/attention';
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useDebouncedValue from '@/hooks/useDebouncedValue';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -110,7 +109,6 @@ export default function FloorBoard(): ReactElement | null {
   const search = useWatch({ control, name: 'search' });
   const noCaptain = useWatch({ control, name: 'noCaptain' });
   const debouncedSearch = useDebouncedValue(search, SEARCH_DEBOUNCE_MS);
-  const [railOpen, setRailOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -401,8 +399,6 @@ export default function FloorBoard(): ReactElement | null {
               onClearSearch={clearSearch}
               onSeatWalkIn={onSeatWalkIn}
               canReserve={permissions.canReserve}
-              attentionCount={attention.length}
-              onOpenAttention={() => setRailOpen(true)}
               canAssignCaptains={canAssignCaptains}
               assignMode={assignMode}
               onToggleAssignMode={toggleAssignMode}
@@ -499,16 +495,6 @@ export default function FloorBoard(): ReactElement | null {
             rail
           )}
         </aside>
-
-        {/* Smaller screens: the rail remains reachable even when no table needs attention. */}
-        <Sheet open={railOpen} onOpenChange={setRailOpen}>
-          <SheetContent side="right" className="w-[320px] overflow-y-auto p-4">
-            <SheetHeader className="px-0">
-              <SheetTitle>Floor activity</SheetTitle>
-            </SheetHeader>
-            {rail}
-          </SheetContent>
-        </Sheet>
 
         {isDragging && (
           // Fades the page while dragging so only the captains list (the drop zone) stands out.
