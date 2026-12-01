@@ -66,7 +66,11 @@ export default function StationDisplay({
   const canAdvance = can(Permission.KOT_UPDATE_STATUS);
 
   return (
-    <div className="kds min-h-[calc(100svh-var(--mobile-bottom-bar-height,0px))]" data-theme={theme} style={{ colorScheme: theme }}>
+    <div
+      className="kds min-h-[calc(100svh-var(--mobile-bottom-bar-height,0px))]"
+      data-theme={theme}
+      style={{ colorScheme: theme }}
+    >
       <TopBar
         station={station}
         offline={offline}
