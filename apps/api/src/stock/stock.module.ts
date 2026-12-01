@@ -6,6 +6,7 @@ import { DatabaseModule } from '../common/database/database.module';
 import { InventoryController } from './inventory.controller';
 import { InventoryRepository } from './inventory.repository';
 import { InventoryService } from './inventory.service';
+import { StockConsumptionService } from './stock-consumption.service';
 import { StockItemsController } from './stock-items.controller';
 import { StockItemsRepository } from './stock-items.repository';
 import { StockItemsService } from './stock-items.service';
@@ -13,7 +14,13 @@ import { StockItemsService } from './stock-items.service';
 @Module({
   imports: [DatabaseModule, AuthorizationModule, AiModule],
   controllers: [StockItemsController, InventoryController],
-  providers: [StockItemsService, StockItemsRepository, InventoryService, InventoryRepository],
-  exports: [StockItemsRepository, InventoryService],
+  providers: [
+    StockItemsService,
+    StockItemsRepository,
+    InventoryService,
+    InventoryRepository,
+    StockConsumptionService,
+  ],
+  exports: [StockItemsRepository, InventoryService, StockConsumptionService],
 })
 export class StockModule {}

@@ -1,0 +1,15 @@
+export const CAPTAIN_TABS = [
+  { value: 'floor', label: 'Floor' },
+  { value: 'orders', label: 'Orders' },
+  { value: 'attention', label: 'Needs attention' },
+] as const;
+
+export type CaptainTab = (typeof CAPTAIN_TABS)[number]['value'];
+
+export function getCaptainDashboardTab(value: string | null): CaptainTab {
+  return CAPTAIN_TABS.find((tab) => tab.value === value)?.value ?? 'floor';
+}
+
+export function getCaptainDashboardHref(tab: CaptainTab): string {
+  return tab === 'floor' ? '/dashboard' : `/dashboard?tab=${tab}`;
+}

@@ -446,8 +446,6 @@ export default function FloorBoard(): ReactElement | null {
               onClearSearch={clearSearch}
               onSeatWalkIn={onSeatWalkIn}
               canReserve={permissions.canReserve}
-              attentionCount={attention.length}
-              onOpenAttention={() => setRailOpen(true)}
               canAssignCaptains={canAssignCaptains}
               assignMode={assignMode}
               onToggleAssignMode={toggleAssignMode}

@@ -1,4 +1,4 @@
-import { menuCustomizationsSchema, type MenuItem } from '@rms/api-contract';
+import { menuCustomizationsSchema, type MenuItem, menuSetupIssues } from '@rms/api-contract';
 
 import type { MenuItemRecord } from './menu-items.repository';
 
@@ -14,6 +14,17 @@ export function toMenuItem(record: MenuItemRecord): MenuItem {
     updatedAt,
     ...rest
   } = record;
+  const recipe = recipeItems.map((row) => ({
+    stockItem: {
+      id: row.stockItem.id,
+      name: row.stockItem.name,
+      wasteBufferPct: row.stockItem.wasteBufferPct.toFixed(),
+      opened: row.stockItem.openedAt !== null,
+    },
+    quantity: row.quantity.toFixed(3),
+    unit: row.unit,
+    wasteBufferPct: row.wasteBufferPct?.toFixed() ?? null,
+  }));
   return {
     ...rest,
     price: price.toFixed(2),
@@ -24,11 +35,9 @@ export function toMenuItem(record: MenuItemRecord): MenuItem {
       portionFactor: variant.portionFactor.toString(),
     })),
     recipeReviewedAt: recipeReviewedAt?.toISOString() ?? null,
-    recipe: recipeItems.map((row) => ({
-      stockItem: row.stockItem,
-      quantity: row.quantity.toFixed(3),
-      unit: row.unit,
-    })),
+    recipe,
+    // REST-102: why the dish can't be ordered yet (empty when it can).
+    setupIssues: menuSetupIssues({ ...rest, recipeReviewedAt, recipe }),
     createdAt: createdAt.toISOString(),
     updatedAt: updatedAt.toISOString(),
   };

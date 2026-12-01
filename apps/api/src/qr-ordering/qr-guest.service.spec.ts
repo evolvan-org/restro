@@ -13,6 +13,14 @@ import type { QrGuestRepository, QrTableContext } from './qr-guest.repository';
 import { hashGuestSecret, QrGuestService } from './qr-guest.service';
 import type { QrNotifier } from './qr-notifier.service';
 
+/** A dish that can be ordered (REST-102): reviewed recipe whose ingredients have opening stock. */
+const SET_UP = {
+  recipeRequired: true,
+  recipeSource: 'MANUAL' as const,
+  recipeReviewedAt: null,
+  recipeItems: [{ stockItem: { openedAt: new Date('2026-11-01T00:00:00Z') } }],
+};
+
 const TOKEN = 'a'.repeat(64);
 const SECRET = 's'.repeat(43);
 
@@ -73,6 +81,7 @@ function setup(context: QrTableContext = table()) {
           isActive: true,
           name: 'Paneer Tikka',
           restaurantId: 'r1',
+          ...SET_UP,
         },
       },
     ]),
@@ -285,6 +294,7 @@ describe('QrGuestService.submitRound', () => {
           isActive: true,
           name: 'Hara Bhara Kebab',
           restaurantId: 'r1',
+          ...SET_UP,
         },
       },
     ]);
@@ -299,6 +309,34 @@ describe('QrGuestService.submitRound', () => {
         idempotencyKey: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
       }),
     ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('refuses a dish that is not set up yet (REST-102)', async () => {
+    const { service, repository } = setup();
+    repository.findCartForSubmit.mockResolvedValue([
+      {
+        id: 'c1',
+        menuItemId: 'm1',
+        quantity: 1,
+        specialInstructions: null,
+        addedByGuestId: 'g1',
+        menuItem: {
+          price: new Prisma.Decimal('240'),
+          isAvailable: true,
+          isActive: true,
+          name: 'Chef Special',
+          restaurantId: 'r1',
+          ...SET_UP,
+          recipeSource: 'AI_DRAFT' as const,
+        },
+      },
+    ]);
+    await expect(
+      service.submitRound(TOKEN, SECRET, {
+        idempotencyKey: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
+      }),
+    ).rejects.toThrow('Chef Special is sold out today');
+    expect(repository.createRound).not.toHaveBeenCalled();
   });
 });
 

@@ -8,7 +8,7 @@ import { createPortal } from 'react-dom';
 
 import NotificationBell from '@/components/NotificationBell';
 import StaffPreferences, { useStaffLanguage } from '@/components/StaffPreferences';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { useLogout } from '@/store/hooks/auth';
 
 const SETTINGS_TAB_LABELS: Record<string, string> = {
@@ -21,7 +21,10 @@ const SETTINGS_TAB_LABELS: Record<string, string> = {
   'tax-discounts': 'Tax & discounts',
   'cancellation-reasons': 'Cancellation reasons',
   'qr-ordering': 'QR ordering',
+  roles: 'Roles',
   printing: 'Thermal printing',
+  'waste-policy': 'Waste policy',
+  'waste-reasons': 'Waste reasons',
 };
 
 const PAGE_TITLE_SLOT_ID = 'app-header-title-slot';
@@ -43,7 +46,6 @@ export function AppHeaderSlot({ children }: { children: ReactNode }): ReactEleme
  */
 export default function AppHeader({ onMenuClick }: { onMenuClick: () => void }): ReactElement {
   const router = useRouter();
-  const pathname = usePathname();
   const logout = useLogout();
   const t = useStaffLanguage();
 
@@ -51,13 +53,6 @@ export default function AppHeader({ onMenuClick }: { onMenuClick: () => void }):
     logout();
     router.replace('/auth/login');
   };
-
-  const isRestaurantSettings = pathname.startsWith('/restaurant/settings');
-  const settingsSegment = isRestaurantSettings
-    ? pathname.replace('/restaurant/settings', '').replace(/^\//, '').split('/')[0]
-    : '';
-  const currentSettingsTab =
-    (settingsSegment ? SETTINGS_TAB_LABELS[settingsSegment] : undefined) ?? 'General';
 
   return (
     <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-4 sm:px-6">
@@ -90,18 +85,15 @@ export default function AppHeader({ onMenuClick }: { onMenuClick: () => void }):
       <nav aria-label={t('Account')} className="flex items-center gap-1">
         <StaffPreferences />
         <NotificationBell />
-        {!isRestaurantSettings && (
-          <>
-            <Link href="/profile" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
-              <User aria-hidden />
-              <span className="hidden sm:inline">{t('Profile')}</span>
-            </Link>
-            <Button variant="ghost" size="sm" onClick={handleLogout}>
-              <LogOut aria-hidden />
-              <span className="hidden sm:inline">{t('Log out')}</span>
-            </Button>
-          </>
-        )}
+        <Button
+          variant="destructive-ghost"
+          size="sm"
+          onClick={handleLogout}
+          aria-label={t('Log out')}
+        >
+          <LogOut aria-hidden />
+          <span className="hidden sm:inline">{t('Log out')}</span>
+        </Button>
       </nav>
     </header>
   );

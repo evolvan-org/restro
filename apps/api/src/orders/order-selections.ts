@@ -10,6 +10,7 @@ import {
 } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 
+import { assertOrderable } from '../common/database/menu-setup';
 import type { NewOrderLine, OrderingMenuRecord } from './orders.repository';
 
 const MAX_QUANTITY = 2147483647;
@@ -133,6 +134,7 @@ export async function buildOrderLine(
         await expand(child.menuItemId, multiplyQuantity(quantity, child.quantity), next);
       }
     } else {
+      assertOrderable(component, component.name);
       multiplyQuantity(quantity, input.quantity);
       components.push({
         menuItemId: component.id,

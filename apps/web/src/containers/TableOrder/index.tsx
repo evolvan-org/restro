@@ -174,7 +174,7 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
   const tableNumber = order?.table.tableNumber ?? table.data?.tableNumber;
 
   return (
-    <main className={styles.screen}>
+    <section className={styles.screen}>
       <div className={styles.toolbar}>
         <Link
           href="/dashboard"
@@ -325,7 +325,7 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
                   </div>
                   <div className={styles.cartItems}>
                     {activeItems.length === 0 && (
-                      <div className="flex h-full min-h-52 flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground">
+                      <div className="flex min-h-full flex-col items-center justify-center gap-3 py-3 text-center text-sm text-muted-foreground">
                         <ShoppingCart className="size-8 opacity-50" aria-hidden />
                         <p>Cart is empty</p>
                         <p className="max-w-52 text-xs">
@@ -542,6 +542,6 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
           />
         )}
       </Sheet>
-    </main>
+    </section>
   );
 }

@@ -96,6 +96,7 @@ export default function MenuItemFormSidePane({
                   stockItemId: row.stockItem.id,
                   quantity: row.quantity,
                   unit: row.unit,
+                  wasteBufferPct: row.wasteBufferPct,
                 }))
               : [{ ...EMPTY_ROW }],
         }
@@ -148,7 +149,14 @@ export default function MenuItemFormSidePane({
     value: stock.id,
     label: stock.name,
   }));
-  const pickedIds = new Set(form.watch('recipe').map((row) => row.stockItemId));
+  const defaultBuffer = new Map(
+    (stockItems.data ?? []).map((stock) => [stock.id, stock.wasteBufferPct]),
+  );
+  const unopened = new Set(
+    (stockItems.data ?? []).filter((stock) => !stock.opened).map((stock) => stock.id),
+  );
+  const rows = form.watch('recipe');
+  const pickedIds = new Set(rows.map((row) => row.stockItemId));
   const recipeRequired = form.watch('recipeRequired');
   const recipeError = errors.recipe?.root?.message ?? errors.recipe?.message;
 
@@ -394,7 +402,10 @@ export default function MenuItemFormSidePane({
                 Add ingredient
               </Button>
             </div>
-            <FieldDescription>Ingredients come from the stock list only.</FieldDescription>
+            <FieldDescription>
+              Ingredients come from the stock list only. Buffer % is the prep waste each line allows
+              (blank uses the ingredient&apos;s default); waste inside it is logged as In buffer.
+            </FieldDescription>
 
             {recipe.fields.map((field, index) => {
               const rowErrors = errors.recipe?.[index];
@@ -417,7 +428,7 @@ export default function MenuItemFormSidePane({
                       />
                     )}
                   />
-                  <div className="grid grid-cols-[1fr_6rem_auto] items-start gap-2">
+                  <div className="grid grid-cols-[1fr_5rem_5.5rem_auto] items-start gap-2">
                     <Input
                       aria-label={`Quantity ${index + 1}`}
                       inputMode="decimal"
@@ -436,6 +447,27 @@ export default function MenuItemFormSidePane({
                         </option>
                       ))}
                     </NativeSelect>
+                    <label className="relative block">
+                      <span className="sr-only">Buffer percent {index + 1}</span>
+                      <Input
+                        inputMode="decimal"
+                        autoComplete="off"
+                        className="pr-6"
+                        placeholder={Number(
+                          defaultBuffer.get(rows[index]?.stockItemId ?? '') ?? 0,
+                        ).toString()}
+                        aria-invalid={Boolean(rowErrors?.wasteBufferPct)}
+                        {...form.register(`recipe.${index}.wasteBufferPct`, {
+                          setValueAs: (value: string | null | undefined) =>
+                            value === '' || value === undefined || value === null
+                              ? null
+                              : String(value),
+                        })}
+                      />
+                      <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-xs text-muted-foreground">
+                        %
+                      </span>
+                    </label>
                     <Button
                       type="button"
                       variant="ghost"
@@ -447,10 +479,18 @@ export default function MenuItemFormSidePane({
                       <Trash2 aria-hidden />
                     </Button>
                   </div>
+                  <BufferHint
+                    quantity={rows[index]?.quantity ?? ''}
+                    unit={rows[index]?.unit ?? 'G'}
+                    override={rows[index]?.wasteBufferPct ?? null}
+                    fallback={defaultBuffer.get(rows[index]?.stockItemId ?? '') ?? null}
+                    unopened={unopened.has(rows[index]?.stockItemId ?? '')}
+                  />
                   <FieldError>
                     {rowErrors?.stockItemId?.message ??
                       rowErrors?.quantity?.message ??
-                      rowErrors?.unit?.message}
+                      rowErrors?.unit?.message ??
+                      rowErrors?.wasteBufferPct?.message}
                   </FieldError>
                 </div>
               );
@@ -469,5 +509,40 @@ export default function MenuItemFormSidePane({
         </Button>
       </SheetFooter>
     </>
+  );
+}
+
+const UNIT_SHORT: Record<Unit, string> = { G: 'g', KG: 'kg', ML: 'ml', L: 'l', UNIT: 'unit' };
+
+/** "Buffer 5% (default) · allows 9 g per portion" under a recipe line (REST-102). */
+function BufferHint({
+  quantity,
+  unit,
+  override,
+  fallback,
+  unopened,
+}: {
+  quantity: string;
+  unit: Unit;
+  override: string | null;
+  fallback: string | null;
+  unopened: boolean;
+}): ReactElement | null {
+  const percent = Number(override ?? fallback ?? 0);
+  const amount = Number(quantity);
+  const allowance = Number.isFinite(amount) && amount > 0 ? (amount * percent) / 100 : null;
+  return (
+    <p className="text-xs text-muted-foreground">
+      Buffer {percent}% {override === null ? '(default)' : '(edited)'}
+      {allowance !== null &&
+        percent > 0 &&
+        ` · allows ${Number(allowance.toFixed(3))} ${UNIT_SHORT[unit]} per portion`}
+      {unopened && (
+        <span className="block text-amber-800">
+          No opening stock yet: this dish can&apos;t be ordered until it&apos;s recorded in
+          Inventory.
+        </span>
+      )}
+    </p>
   );
 }

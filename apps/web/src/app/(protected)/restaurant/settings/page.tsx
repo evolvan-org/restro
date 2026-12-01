@@ -1,6 +1,7 @@
-import { redirect } from 'next/navigation';
+import type { ReactElement } from 'react';
 
-/** Default restaurant settings tab is General. */
-export default function SettingsIndexPage(): never {
-  redirect('/restaurant/settings/general');
+import Profile from '@/containers/Profile';
+
+export default function SettingsIndexPage(): ReactElement {
+  return <Profile />;
 }

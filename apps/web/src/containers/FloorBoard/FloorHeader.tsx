@@ -16,8 +16,6 @@ type FloorHeaderProps = {
   onClearSearch: () => void;
   onSeatWalkIn: () => void;
   canReserve: boolean;
-  attentionCount: number;
-  onOpenAttention: () => void;
   canAssignCaptains: boolean;
   assignMode: boolean;
   onToggleAssignMode: () => void;

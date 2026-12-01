@@ -109,7 +109,7 @@ export default function CaptainAttention({
     return (
       <StateShell
         icon={<CircleCheck className="size-6" aria-hidden />}
-        title="All your tables are on track"
+        title="All tables are on track"
         description="Long-seated tables, overdue cleaning, arriving guests and food ready to serve show up here."
       />
     );

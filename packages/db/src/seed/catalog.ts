@@ -94,6 +94,8 @@ export type StockSeed = {
   opening: number;
   /** Opening cost per base unit (INR). */
   unitCost: string;
+  /** Liquids: ml in one unit (bottle / can), so waste can be logged in ml, L or units. */
+  unitVolumeMl?: number;
   supplier: SupplierKey;
 };
 
@@ -597,6 +599,7 @@ export const STOCK_ITEMS: readonly StockSeed[] = [
     reorderLevel: 48,
     opening: 120,
     unitCost: '12',
+    unitVolumeMl: 1000,
     supplier: 'bar',
   },
   {
@@ -606,6 +609,7 @@ export const STOCK_ITEMS: readonly StockSeed[] = [
     reorderLevel: 3000,
     opening: 7500,
     unitCost: '1.6',
+    unitVolumeMl: 750,
     supplier: 'bar',
   },
   {
@@ -615,6 +619,7 @@ export const STOCK_ITEMS: readonly StockSeed[] = [
     reorderLevel: 3000,
     opening: 6000,
     unitCost: '1.1',
+    unitVolumeMl: 750,
     supplier: 'bar',
   },
   {
@@ -624,6 +629,7 @@ export const STOCK_ITEMS: readonly StockSeed[] = [
     reorderLevel: 4000,
     opening: 9000,
     unitCost: '2.6',
+    unitVolumeMl: 750,
     supplier: 'bar',
   },
   {
@@ -633,6 +639,7 @@ export const STOCK_ITEMS: readonly StockSeed[] = [
     reorderLevel: 3000,
     opening: 2250,
     unitCost: '2.2',
+    unitVolumeMl: 750,
     supplier: 'bar',
   },
   {
@@ -642,6 +649,7 @@ export const STOCK_ITEMS: readonly StockSeed[] = [
     reorderLevel: 750,
     opening: 1500,
     unitCost: '1.5',
+    unitVolumeMl: 750,
     supplier: 'bar',
   },
   {
@@ -651,6 +659,7 @@ export const STOCK_ITEMS: readonly StockSeed[] = [
     reorderLevel: 48,
     opening: 96,
     unitCost: '95',
+    unitVolumeMl: 330,
     supplier: 'bar',
   },
   {
@@ -660,6 +669,7 @@ export const STOCK_ITEMS: readonly StockSeed[] = [
     reorderLevel: 4500,
     opening: 9000,
     unitCost: '1.2',
+    unitVolumeMl: 750,
     supplier: 'bar',
   },
   {
@@ -669,6 +679,7 @@ export const STOCK_ITEMS: readonly StockSeed[] = [
     reorderLevel: 48,
     opening: 120,
     unitCost: '20',
+    unitVolumeMl: 300,
     supplier: 'bar',
   },
   {
@@ -678,6 +689,7 @@ export const STOCK_ITEMS: readonly StockSeed[] = [
     reorderLevel: 48,
     opening: 96,
     unitCost: '25',
+    unitVolumeMl: 300,
     supplier: 'bar',
   },
   {
@@ -687,6 +699,7 @@ export const STOCK_ITEMS: readonly StockSeed[] = [
     reorderLevel: 24,
     opening: 48,
     unitCost: '45',
+    unitVolumeMl: 200,
     supplier: 'bar',
   },
   {

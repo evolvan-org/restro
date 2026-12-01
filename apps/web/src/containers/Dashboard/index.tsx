@@ -1,7 +1,8 @@
 'use client';
 
 import { Permission } from '@rms/permissions';
-import type { ReactElement } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { type ReactElement, Suspense } from 'react';
 
 import { AppHeaderSlot } from '@/components/AppHeader';
 import { useStaffLanguage } from '@/components/StaffPreferences';
@@ -14,6 +15,7 @@ import {
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import usePersistedState from '@/hooks/usePersistedState';
+import { getCaptainDashboardTab } from '@/lib/captain-navigation';
 import { useProfile } from '@/services/api/requests/profile';
 
 import CaptainDashboard from '../CaptainDashboard';
@@ -38,10 +40,18 @@ function DashboardContent({ storageKey }: { storageKey: string }): ReactElement 
   const [storedView, setView, isViewRestored] = usePersistedState(storageKey, 'live', VIEW_VALUES);
   const { can } = usePermissions();
   const t = useStaffLanguage();
+  const searchParams = useSearchParams();
   const canReport = can(Permission.REPORT_READ);
   // Roles without report access only ever see the live floor, whatever view was stored.
   const view: DashboardView = canReport ? storedView : 'live';
   const isLive = view === 'live';
+
+  if (
+    can(Permission.FLOOR_READ) &&
+    getCaptainDashboardTab(searchParams.get('tab')) === 'attention'
+  ) {
+    return <DashboardAttention />;
+  }
 
   return (
     <div className="flex min-h-[calc(100svh-3.5rem)] flex-col">
@@ -103,6 +113,8 @@ export default function Dashboard(): ReactElement | null {
   if (!can(Permission.FLOOR_READ) && can(Permission.KOT_READ)) return <StationDashboard />;
 
   return (
-    <DashboardContent key={profile.email} storageKey={`${VIEW_STORAGE_KEY}:${profile.email}`} />
+    <Suspense fallback={null}>
+      <DashboardContent key={profile.email} storageKey={`${VIEW_STORAGE_KEY}:${profile.email}`} />
+    </Suspense>
   );
 }
