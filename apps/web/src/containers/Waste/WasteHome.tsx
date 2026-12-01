@@ -22,18 +22,17 @@ import EntrySheet from './EntrySheet';
 import { LogWasteButton } from './PhotoSourceMenu';
 import { quantityLabel, rupees, WasteMeter, WastePhoto, WasteStatusBadge } from './waste-ui';
 
-/** Overview · Log · Review tabs for people who can see everyone's waste. */
+/**
+ * Overview · Log · Review for people who see everyone's waste; Today · Log for staff, whose
+ * "Today" is their own home (meter and today's logs).
+ */
 export function WasteTabs(): ReactElement {
   const pathname = usePathname();
   const { can } = usePermissions();
   const reviewCount = useWasteReviewCount(can(Permission.WASTE_REVIEW));
   const tabs = [
-    { href: '/waste', label: 'Overview', show: can(Permission.WASTE_READ) },
-    {
-      href: '/waste/log',
-      label: 'Log',
-      show: can(Permission.WASTE_READ) || can(Permission.WASTE_REVIEW),
-    },
+    { href: '/waste', label: can(Permission.WASTE_READ) ? 'Overview' : 'Today', show: true },
+    { href: '/waste/log', label: 'Log', show: true },
     {
       href: '/waste/review',
       label: reviewCount ? `Review · ${reviewCount}` : 'Review',

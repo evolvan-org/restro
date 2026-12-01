@@ -62,7 +62,12 @@ const PAGE_SIZE = 25;
 
 /** Waste log: table with a detail drawer on desktop, photo cards on tablet (toggle). */
 export default function WasteLog(): ReactElement | null {
-  const allowed = usePermissionGuard([Permission.WASTE_READ, Permission.WASTE_REVIEW]);
+  // Staff with only waste:log see their own entries here (the API scopes the list to them).
+  const allowed = usePermissionGuard([
+    Permission.WASTE_LOG,
+    Permission.WASTE_READ,
+    Permission.WASTE_REVIEW,
+  ]);
   const { can } = usePermissions();
   const wide = useMediaQuery('(min-width: 1100px)');
   const [view, setView] = useState<'table' | 'cards' | null>(null);
@@ -103,7 +108,13 @@ export default function WasteLog(): ReactElement | null {
 
   return (
     <div className="mx-auto w-full max-w-7xl space-y-5 px-4 py-6 sm:px-6">
-      <WasteHeader subtitle="All entries with their photos" />
+      <WasteHeader
+        subtitle={
+          can(Permission.WASTE_READ) || can(Permission.WASTE_REVIEW)
+            ? 'All entries with their photos'
+            : 'Your entries with their photos'
+        }
+      />
       <WasteTabs />
       <div className="flex flex-wrap items-center gap-2">
         <label className="relative min-w-52 flex-1">

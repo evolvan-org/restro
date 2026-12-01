@@ -27,7 +27,10 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { path: '/inventory/scan-invoice', permissions: [Permission.INVENTORY_SCAN_INVOICE] },
   { path: '/waste', permissions: [Permission.WASTE_LOG, Permission.WASTE_READ] },
   { path: '/waste/new', permissions: [Permission.WASTE_LOG] },
-  { path: '/waste/log', permissions: [Permission.WASTE_READ, Permission.WASTE_REVIEW] },
+  {
+    path: '/waste/log',
+    permissions: [Permission.WASTE_LOG, Permission.WASTE_READ, Permission.WASTE_REVIEW],
+  },
   { path: '/waste/review', permissions: [Permission.WASTE_REVIEW] },
   { path: '/kitchen', permissions: [Permission.KOT_READ] },
   { path: '/bar', permissions: [Permission.KOT_READ] },
