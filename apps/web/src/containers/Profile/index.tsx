@@ -10,7 +10,6 @@ import {
   updateProfileRequestSchema,
 } from '@rms/api-contract';
 import { ShieldCheck } from 'lucide-react';
-import { useRouter } from 'next/navigation';
 import { type ReactElement, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 
@@ -21,14 +20,11 @@ import { Input } from '@/components/ui/input';
 import useShowApiError from '@/hooks/api/useShowApiError';
 import { formatRoleLabel } from '@/lib/utils';
 import { useChangePassword, useProfile, useUpdateProfile } from '@/services/api/requests/profile';
-import { useLogout } from '@/store/hooks/auth';
 
 import Authenticator from './Authenticator';
 
 export default function Profile({ security = false }: { security?: boolean }): ReactElement {
   const profile = useProfile();
-  const logout = useLogout();
-  const router = useRouter();
   const {
     mutateAsync: updateProfile,
     isPending: isUpdatingProfile,
@@ -135,124 +131,102 @@ export default function Profile({ security = false }: { security?: boolean }): R
       </div>
 
       {!security && (
-        <>
-          <Card>
-            <CardHeader>
-              <CardTitle>Personal information</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <form onSubmit={submitProfile} noValidate>
-                <FieldGroup>
-                  <div className="flex items-center gap-3">
-                    <span
-                      className="flex size-12 items-center justify-center rounded-full bg-muted text-lg font-semibold"
+        <Card>
+          <CardHeader>
+            <CardTitle>Personal information</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={submitProfile} noValidate>
+              <FieldGroup>
+                <div className="flex items-center gap-3">
+                  <span
+                    className="flex size-12 items-center justify-center rounded-full bg-muted text-lg font-semibold"
+                    aria-hidden
+                  >
+                    {Array.from(profile.data.name.trim())[0]?.toUpperCase()}
+                  </span>
+                </div>
+                <Field data-invalid={Boolean(profileForm.formState.errors.name)}>
+                  <FieldLabel htmlFor="profile-name">Name</FieldLabel>
+                  <Input
+                    id="profile-name"
+                    autoComplete="name"
+                    aria-invalid={Boolean(profileForm.formState.errors.name)}
+                    {...profileForm.register('name')}
+                  />
+                  <FieldError>{profileForm.formState.errors.name?.message}</FieldError>
+                </Field>
+
+                <Field data-invalid={Boolean(profileForm.formState.errors.phone)}>
+                  <FieldLabel htmlFor="profile-phone">Phone number</FieldLabel>
+                  <Input
+                    id="profile-phone"
+                    type="tel"
+                    autoComplete="tel"
+                    placeholder="+91 98765 43210"
+                    aria-invalid={Boolean(profileForm.formState.errors.phone)}
+                    {...profileForm.register('phone')}
+                  />
+                  <FieldError>{profileForm.formState.errors.phone?.message}</FieldError>
+                </Field>
+
+                <Field>
+                  <FieldLabel htmlFor="profile-email">Email address</FieldLabel>
+                  <Input
+                    id="profile-email"
+                    type="email"
+                    value={profile.data.email}
+                    disabled
+                    readOnly
+                  />
+                </Field>
+
+                <Field>
+                  <FieldLabel htmlFor="profile-role">Assigned role</FieldLabel>
+                  <div className="relative">
+                    <ShieldCheck
+                      className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
                       aria-hidden
-                    >
-                      {Array.from(profile.data.name.trim())[0]?.toUpperCase()}
-                    </span>
-                  </div>
-                  <Field data-invalid={Boolean(profileForm.formState.errors.name)}>
-                    <FieldLabel htmlFor="profile-name">Name</FieldLabel>
-                    <Input
-                      id="profile-name"
-                      autoComplete="name"
-                      aria-invalid={Boolean(profileForm.formState.errors.name)}
-                      {...profileForm.register('name')}
                     />
-                    <FieldError>{profileForm.formState.errors.name?.message}</FieldError>
-                  </Field>
-
-                  <Field data-invalid={Boolean(profileForm.formState.errors.phone)}>
-                    <FieldLabel htmlFor="profile-phone">Phone number</FieldLabel>
                     <Input
-                      id="profile-phone"
-                      type="tel"
-                      autoComplete="tel"
-                      placeholder="+91 98765 43210"
-                      aria-invalid={Boolean(profileForm.formState.errors.phone)}
-                      {...profileForm.register('phone')}
-                    />
-                    <FieldError>{profileForm.formState.errors.phone?.message}</FieldError>
-                  </Field>
-
-                  <Field>
-                    <FieldLabel htmlFor="profile-email">Email address</FieldLabel>
-                    <Input
-                      id="profile-email"
-                      type="email"
-                      value={profile.data.email}
+                      id="profile-role"
+                      className="pl-8"
+                      value={formatRoleLabel(profile.data.role)}
                       disabled
                       readOnly
                     />
-                  </Field>
-
-                  <Field>
-                    <FieldLabel htmlFor="profile-role">Assigned role</FieldLabel>
-                    <div className="relative">
-                      <ShieldCheck
-                        className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-                        aria-hidden
-                      />
-                      <Input
-                        id="profile-role"
-                        className="pl-8"
-                        value={formatRoleLabel(profile.data.role)}
-                        disabled
-                        readOnly
-                      />
-                    </div>
-                    <FieldDescription>
-                      Your role can only be changed by an administrator.
-                    </FieldDescription>
-                  </Field>
-
-                  {isProfileUpdated && (
-                    <p
-                      role="status"
-                      className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800"
-                    >
-                      Profile updated successfully.
-                    </p>
-                  )}
-
-                  <div className="flex justify-end gap-2 pt-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={!isProfileDirty || isUpdatingProfile}
-                      onClick={() => profileForm.reset()}
-                    >
-                      Cancel
-                    </Button>
-                    <Button type="submit" disabled={!isProfileDirty || isUpdatingProfile}>
-                      {isUpdatingProfile ? 'Saving…' : 'Save changes'}
-                    </Button>
                   </div>
-                </FieldGroup>
-              </form>
-            </CardContent>
-          </Card>
+                  <FieldDescription>
+                    Your role can only be changed by an administrator.
+                  </FieldDescription>
+                </Field>
 
-          <Card className="gap-4">
-            <CardHeader className="gap-0">
-              <CardTitle className="font-semibold">Sign out</CardTitle>
-              <CardDescription>End this session on this device.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Button
-                type="button"
-                variant="outline"
-                className="h-10 self-start px-4 font-semibold"
-                onClick={() => {
-                  logout();
-                  router.replace('/auth/login');
-                }}
-              >
-                Sign out
-              </Button>
-            </CardContent>
-          </Card>
-        </>
+                {isProfileUpdated && (
+                  <p
+                    role="status"
+                    className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800"
+                  >
+                    Profile updated successfully.
+                  </p>
+                )}
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={!isProfileDirty || isUpdatingProfile}
+                    onClick={() => profileForm.reset()}
+                  >
+                    Cancel
+                  </Button>
+                  <Button type="submit" disabled={!isProfileDirty || isUpdatingProfile}>
+                    {isUpdatingProfile ? 'Saving…' : 'Save changes'}
+                  </Button>
+                </div>
+              </FieldGroup>
+            </form>
+          </CardContent>
+        </Card>
       )}
 
       {security && (
