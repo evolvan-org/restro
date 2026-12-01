@@ -96,9 +96,10 @@ export default function ProtectedLayout({
     can(Permission.TABLE_BE_CAPTAIN) &&
     can(Permission.DASHBOARD_READ) &&
     isCaptainNavigationPath(pathname);
+  const tableOrder = /^\/orders\/tables\/[^/]+$/.test(pathname);
 
   return (
-    <div className={cn('flex min-h-svh', navigationStyles.shell)}>
+    <div className={cn('flex', tableOrder ? 'h-dvh' : 'min-h-svh', navigationStyles.shell)}>
       <AppSidebar mobileOpen={mobileNavOpen} onMobileOpenChange={setMobileNavOpen} />
       <div className="flex min-w-0 flex-1 flex-col">
         <AppHeader onMenuClick={() => setMobileNavOpen(true)} />
@@ -107,6 +108,7 @@ export default function ProtectedLayout({
         <main
           className={cn(
             'flex-1',
+            tableOrder && 'min-h-0 overflow-y-auto',
             showCaptainNavigation
               ? navigationStyles.contentWithBottomBar
               : 'pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0',
