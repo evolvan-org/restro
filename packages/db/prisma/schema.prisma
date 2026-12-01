@@ -1181,6 +1181,8 @@ model Kot {
   targetSeconds     Int?               @map("target_seconds")
   preparationEvents PreparationEvent[]
   completedAt       DateTime?          @map("completed_at") @db.Timestamptz(6)
+  /// Set when every unit of a still-pending ticket was voided (REST-115): it leaves the station queue.
+  voidedAt          DateTime?          @map("voided_at") @db.Timestamptz(6)
   createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
 

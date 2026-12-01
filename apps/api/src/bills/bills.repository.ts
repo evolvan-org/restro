@@ -25,6 +25,7 @@ const orderSelect = {
     select: {
       id: true,
       quantity: true,
+      voidedQuantity: true,
       sentQuantity: true,
       nameSnapshot: true,
       kotItems: { select: { quantity: true } },

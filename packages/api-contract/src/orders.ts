@@ -28,7 +28,15 @@ export const orderItemSchema = z
       .int()
       .min(0)
       .describe('Units already on a KOT; the remainder (quantity - sentQuantity) is unsent'),
-    lineTotal: z.string().describe('Quantity times snapshotted unit price, with 2 fraction digits'),
+    voidedQuantity: z
+      .number()
+      .int()
+      .min(0)
+      .default(0)
+      .describe('Sent units voided (REST-115); active units = quantity - voidedQuantity'),
+    lineTotal: z
+      .string()
+      .describe('Active units times snapshotted unit price, with 2 fraction digits'),
     unitPrice: z.string().describe('Price snapshot as a decimal string with 2 fraction digits'),
     specialInstructions: z.string().nullable(),
     selections: orderSelectionSnapshotSchema.nullable().optional(),
@@ -148,6 +156,10 @@ export const kotItemSchema = z
     specialInstructions: z.string().nullable(),
     status: kotStatusSchema,
     stockUsageIssue: z.string().nullable().optional(),
+    /** Units voided after sending (REST-115): shown struck through with a VOIDED badge. */
+    voidedQuantity: z.number().int().min(0).default(0),
+    /** Reason of the latest void on this line, for the station screen. */
+    voidReason: z.string().nullable().default(null),
   })
   .strict();
 

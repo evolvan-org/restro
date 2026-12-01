@@ -185,6 +185,7 @@ describe('QrStaffService payments', () => {
         {
           id: 'oi1',
           quantity: 1,
+          voidedQuantity: 0,
           unitPrice: new Prisma.Decimal(380),
           menuItem: { name: 'Dish' },
           qrRoundItems: [],

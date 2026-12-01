@@ -158,7 +158,11 @@ export function computeSessionBill(
   defaultGstRate: Prisma.Decimal,
 ): BillComputation {
   const order = session.order;
-  const items = order?.items ?? [];
+  // Units voided after sending are not charged (REST-115).
+  const items = (order?.items ?? []).map((item) => ({
+    ...item,
+    quantity: item.quantity - item.voidedQuantity,
+  }));
   const bill = order?.bill;
   const totals = computeTotals({
     subtotal: lineSubtotal(items),

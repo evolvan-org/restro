@@ -32,16 +32,17 @@ const orderSelect = {
   completedAt: true,
   createdAt: true,
   updatedAt: true,
-  kots: { select: { status: true } },
+  kots: { where: { voidedAt: null }, select: { status: true } },
   items: {
     select: {
       id: true,
       menuItemId: true,
       variantId: true,
       variantName: true,
-      kotItems: { select: { quantity: true, stockUsageIssue: true } },
+      kotItems: { select: { quantity: true, voidedQuantity: true, stockUsageIssue: true } },
       menuItem: { select: { name: true, itemType: true } },
       quantity: true,
+      voidedQuantity: true,
       unitPrice: true,
       nameSnapshot: true,
       itemTypeSnapshot: true,
@@ -62,6 +63,7 @@ const kotSelect = {
   kotNumber: true,
   destination: true,
   status: true,
+  voidedAt: true,
   printStatus: true,
   printAttemptAt: true,
   controlVersion: true,
@@ -81,6 +83,13 @@ const kotSelect = {
       instructionsSnapshot: true,
       stockUsageIssue: true,
       status: true,
+      voidedQuantity: true,
+      voids: {
+        where: { kotItemId: { not: null } },
+        select: { reasonName: true, note: true },
+        orderBy: [{ voidedAt: 'desc' }, { id: 'desc' }],
+        take: 1,
+      },
       orderItem: {
         select: {
           menuItemId: true,
@@ -121,10 +130,11 @@ const captainOrderSelect = {
   completedAt: true,
   table: { select: { id: true, tableNumber: true } },
   bill: { select: { billNumber: true, status: true, totalAmount: true } },
-  kots: { select: { status: true } },
+  kots: { where: { voidedAt: null }, select: { status: true } },
   items: {
     select: {
       quantity: true,
+      voidedQuantity: true,
       unitPrice: true,
       status: true,
       nameSnapshot: true,
@@ -238,6 +248,7 @@ export type LockedOrderContext = {
     id: string;
     status: OrderRecord['items'][number]['status'];
     quantity: number;
+    voidedQuantity: number;
     sentQuantity: number | null;
     selectionSnapshot: Prisma.JsonValue;
     kotItems: { quantity: number }[];
@@ -339,6 +350,7 @@ export class OrdersRepository {
                 id: true,
                 status: true,
                 quantity: true,
+                voidedQuantity: true,
                 sentQuantity: true,
                 selectionSnapshot: true,
                 kotItems: { select: { quantity: true } },
@@ -569,7 +581,7 @@ export class OrdersRepository {
     statuses: readonly KotStatus[],
   ): Promise<KotQueueRecord[]> {
     return this.prisma.kot.findMany({
-      where: { restaurantId, destination, status: { in: [...statuses] } },
+      where: { restaurantId, destination, status: { in: [...statuses] }, voidedAt: null },
       select: kotQueueSelect,
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
@@ -583,6 +595,7 @@ export class OrdersRepository {
       restaurantId,
       destination: query.destination,
       status: { in: [...query.status] },
+      voidedAt: null,
     };
     const [items, total] = await this.prisma.$transaction(
       [
