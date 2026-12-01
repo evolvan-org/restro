@@ -172,7 +172,7 @@ export default function QrBillView({ sessionId }: { sessionId: string }): ReactE
             )}
           </div>
 
-          <div className="sticky bottom-0 mt-6 flex flex-col border-t bg-background px-4 pt-3 pb-4">
+          <div className="sticky bottom-[var(--mobile-bottom-bar-height,0px)] mt-6 flex flex-col border-t bg-background px-4 pt-3 pb-4">
             {readyToClose && (
               <Button
                 className="min-h-14 w-full text-base"

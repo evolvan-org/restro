@@ -254,7 +254,7 @@ export function CaptainDock({
   return (
     <div
       className={cn(
-        'sticky bottom-0 border-t bg-background/95 px-4 py-3 backdrop-blur lg:hidden',
+        'sticky bottom-[var(--mobile-bottom-bar-height,0px)] border-t bg-background/95 px-4 py-3 backdrop-blur lg:hidden',
         raised ? 'z-50 bg-background' : 'z-30',
       )}
     >

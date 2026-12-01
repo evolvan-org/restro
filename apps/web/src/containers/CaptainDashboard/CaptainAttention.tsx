@@ -84,7 +84,7 @@ function EventAction({
   }
 }
 
-/** Attention events for the captain's own tables, each with the action it calls for. */
+/** Attention events for the tables visible to the signed-in user. */
 export default function CaptainAttention({
   events,
   permissions,
@@ -96,7 +96,7 @@ export default function CaptainAttention({
     return (
       <StateShell
         icon={<CircleCheck className="size-6" aria-hidden />}
-        title="All your tables are on track"
+        title="All tables are on track"
         description="Long-seated tables, overdue cleaning, arriving guests and food ready to serve show up here."
       />
     );

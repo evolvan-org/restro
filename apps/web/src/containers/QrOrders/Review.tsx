@@ -356,7 +356,7 @@ function ReviewBody({ detail, now }: { detail: QrRoundDetail; now: number }): Re
       </div>
 
       {actionable && (
-        <div className="sticky bottom-0 z-20 border-t bg-background px-4 pt-3 pb-4 lg:px-6 lg:py-3.5">
+        <div className="sticky bottom-[var(--mobile-bottom-bar-height,0px)] z-20 border-t bg-background px-4 pt-3 pb-4 lg:px-6 lg:py-3.5">
           <div className="mx-auto flex max-w-3xl flex-col gap-2.5 lg:flex-row-reverse">
             <Button
               className="min-h-14 w-full text-base lg:flex-1"
