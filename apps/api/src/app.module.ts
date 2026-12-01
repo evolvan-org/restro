@@ -21,6 +21,7 @@ import { StockModule } from './stock/stock.module';
 import { TableModule } from './table/table.module';
 import { ThermalPrintingModule } from './thermal-printing/thermal-printing.module';
 import { UsersModule } from './users/users.module';
+import { WasteModule } from './waste/waste.module';
 
 @Module({
   imports: [
@@ -45,6 +46,7 @@ import { UsersModule } from './users/users.module';
     BillsModule,
     ThermalPrintingModule,
     StockModule,
+    WasteModule,
     ReservationsModule,
     OnboardingModule,
     AiModule,

@@ -72,11 +72,14 @@ services:
       AI_MODEL_INVOICE_FALLBACK: ${AI_MODEL_INVOICE_FALLBACK:-gemini-3.5-flash}
       AI_MODEL_RECIPES_FALLBACK: ${AI_MODEL_RECIPES_FALLBACK:-gemini-3.1-flash-lite}
       AI_UPLOAD_DIR: /app/data/ai-uploads
+      # Waste proof photos (REST-102), kept with their entries.
+      WASTE_PHOTO_DIR: /app/data/waste-photos
       AI_DAILY_MENU_SCANS: ${AI_DAILY_MENU_SCANS:-10}
       AI_DAILY_INVOICE_SCANS: ${AI_DAILY_INVOICE_SCANS:-20}
       WEB_ORIGIN: http://localhost:3001
     volumes:
       - ai-uploads:/app/data/ai-uploads
+      - waste-photos:/app/data/waste-photos
     ports:
       - '3000:3000'
     healthcheck:
@@ -125,3 +128,4 @@ services:
 volumes:
   pgdata:
   ai-uploads:
+  waste-photos:

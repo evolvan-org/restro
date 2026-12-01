@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { paginatedResponseSchema, paginationQuerySchema } from './common';
 import { menuCustomizationsSchema } from './menu-customizations';
 import { servingTypeSchema } from './serving-types';
+import { wasteBufferPctSchema } from './inventory';
 import { stockItemSchema, unitSchema } from './stock-items';
 
 const menuItemNameSchema = z
@@ -64,6 +65,8 @@ export const recipeRowSchema = z
     stockItemId: z.string({ required_error: 'Ingredient is required' }).uuid('Pick an ingredient'),
     quantity: recipeQuantitySchema,
     unit: unitSchema,
+    /** Buffer override for this line; null or absent inherits the ingredient's default. */
+    wasteBufferPct: wasteBufferPctSchema.nullable().optional(),
   })
   .strict();
 
@@ -133,8 +136,43 @@ export const recipeItemSchema = z
     stockItem: stockItemSchema,
     quantity: z.string(),
     unit: unitSchema,
+    /** Line override; null inherits `stockItem.wasteBufferPct`. */
+    wasteBufferPct: z.string().nullable(),
   })
   .strict();
+
+/**
+ * Why a dish can't be ordered yet (REST-102): an AI-drafted recipe nobody reviewed, a required
+ * recipe that is missing, or an ingredient without opening stock.
+ */
+export const MENU_SETUP_ISSUES = [
+  'RECIPE_UNREVIEWED',
+  'RECIPE_MISSING',
+  'INGREDIENT_NOT_STOCKED',
+] as const;
+export const menuSetupIssueSchema = z.enum(MENU_SETUP_ISSUES);
+export type MenuSetupIssue = z.infer<typeof menuSetupIssueSchema>;
+export const MENU_SETUP_ISSUE_LABELS: Record<MenuSetupIssue, string> = {
+  RECIPE_UNREVIEWED: 'Review the AI-drafted recipe',
+  RECIPE_MISSING: 'Add a recipe',
+  INGREDIENT_NOT_STOCKED: 'Record opening stock for every ingredient',
+};
+
+/** Shared by the API (ordering guard) and the web (Needs setup badge). */
+export function menuSetupIssues(item: {
+  recipeRequired: boolean;
+  recipeSource: 'MANUAL' | 'AI_DRAFT';
+  recipeReviewedAt: string | Date | null;
+  recipe: readonly { stockItem: { opened: boolean } }[];
+}): MenuSetupIssue[] {
+  if (!item.recipeRequired) return [];
+  const issues: MenuSetupIssue[] = [];
+  if (item.recipe.length === 0) issues.push('RECIPE_MISSING');
+  if (item.recipeSource === 'AI_DRAFT' && item.recipeReviewedAt === null)
+    issues.push('RECIPE_UNREVIEWED');
+  if (item.recipe.some((line) => !line.stockItem.opened)) issues.push('INGREDIENT_NOT_STOCKED');
+  return issues;
+}
 
 export const menuItemSchema = z
   .object({
@@ -157,6 +195,8 @@ export const menuItemSchema = z
     recipeSource: recipeSourceSchema,
     /** Null for an AI-drafted recipe nobody has reviewed yet. */
     recipeReviewedAt: z.string().datetime().nullable(),
+    /** Empty when the dish can be ordered; see `menuSetupIssues`. */
+    setupIssues: z.array(menuSetupIssueSchema),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
   })

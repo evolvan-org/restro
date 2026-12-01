@@ -3,6 +3,7 @@ import { PrismaClient, type Prisma } from '@prisma/client';
 import { seedInventoryActivity, seedStockItems, seedSuppliers } from './inventory';
 import { seedMenu } from './menu';
 import { seedServiceHistory, type SeedTable, type SeedUser } from './service-history';
+import { seedWasteLog } from './waste';
 import type { Tx } from './support';
 import { DEFAULT_SEED, type YearOptions, yearChunks } from './year-config';
 import { analyzeYearSeed, validateYearSeed } from './year-validation';
@@ -44,9 +45,14 @@ export async function readCheckpoint(db: Tx): Promise<Checkpoint | undefined> {
   const [table] = await db.$queryRaw<{ present: boolean }[]>`
     SELECT to_regclass('rms_seed.restaurant_history') IS NOT NULL AS present`;
   if (!table?.present) return undefined;
+  // `prisma migrate reset` with `?schema=public` only drops `public`, leaving `rms_seed` intact.
+  // Treat the checkpoint as absent if its restaurant was wiped.
   const [row] = await db.$queryRaw<Checkpoint[]>`
-    SELECT restaurant_id::text AS "restaurantId", seed::float8 AS seed, anchor,
-      next_chunk AS "nextChunk", done FROM rms_seed.restaurant_history WHERE singleton`;
+    SELECT h.restaurant_id::text AS "restaurantId", h.seed::float8 AS seed, h.anchor,
+      h.next_chunk AS "nextChunk", h.done
+    FROM rms_seed.restaurant_history h
+    JOIN restaurants r ON r.id = h.restaurant_id
+    WHERE h.singleton`;
   return row;
 }
 
@@ -81,6 +87,7 @@ export async function runYearSeed(
   const chunks = yearChunks(anchor);
   if (existing?.done) {
     console.log('12-month restaurant seed already complete.');
+    await addWasteLog(prisma, existing.restaurantId, new Date(), transactionOptions);
     await analyzeYearSeed(prisma);
     console.table(await validateYearSeed(prisma, existing.restaurantId, anchor));
     return;
@@ -100,7 +107,7 @@ export async function runYearSeed(
     const { items: menu } = await seedMenu(tx, restaurantId, stock);
     if (!existing) {
       await tx.$executeRaw`CREATE SCHEMA IF NOT EXISTS rms_seed`;
-      await tx.$executeRaw`CREATE TABLE rms_seed.restaurant_history (
+      await tx.$executeRaw`CREATE TABLE IF NOT EXISTS rms_seed.restaurant_history (
         singleton boolean PRIMARY KEY CHECK (singleton),
         restaurant_id uuid NOT NULL,
         seed bigint NOT NULL,
@@ -108,6 +115,7 @@ export async function runYearSeed(
         next_chunk integer NOT NULL DEFAULT 0,
         done boolean NOT NULL DEFAULT false
       )`;
+      await tx.$executeRaw`DELETE FROM rms_seed.restaurant_history`;
       await tx.$executeRaw`INSERT INTO rms_seed.restaurant_history
         (singleton, restaurant_id, seed, anchor) VALUES (true, ${restaurantId}::uuid, ${BigInt(seed)}, ${anchor})`;
     }
@@ -141,7 +149,11 @@ export async function runYearSeed(
         tables: await helpers.loadTables(tx, restaurantId),
         year: { ...chunk, seed, now: anchor },
       });
-      if (chunk.live) await validateYearSeed(tx, restaurantId, anchor);
+      if (chunk.live) {
+        const waste = await seedWasteLog(tx, { restaurantId, users, now: anchor });
+        if (!waste.skipped) console.log(`    waste: ${waste.entries} entries logged with photos`);
+        await validateYearSeed(tx, restaurantId, anchor);
+      }
       const updated = await tx.$executeRaw`
         UPDATE rms_seed.restaurant_history SET next_chunk = ${index + 1}, done = ${chunk.live}
         WHERE singleton AND next_chunk = ${index}`;
@@ -156,4 +168,26 @@ export async function runYearSeed(
   console.log(
     `Seeded 12 months for "${restaurantId}" in ${((Date.now() - startedAt) / 1000).toFixed(1)}s`,
   );
+}
+
+/** Adds the demo waste log to a restaurant seeded before REST-102 (no-op once it has one). */
+async function addWasteLog(
+  prisma: PrismaClient,
+  restaurantId: string,
+  now: Date,
+  transactionOptions: { timeout: number; maxWait: number },
+): Promise<void> {
+  const users = await prisma.user.findMany({
+    where: { restaurantId },
+    select: { id: true, role: { select: { name: true } } },
+  });
+  const summary = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'inventory:' + restaurantId}, 0))`;
+    return seedWasteLog(tx, {
+      restaurantId,
+      users: users.map((user) => ({ id: user.id, role: user.role.name as SeedUser['role'] })),
+      now,
+    });
+  }, transactionOptions);
+  if (!summary.skipped) console.log(`  Added ${summary.entries} waste entries with photos.`);
 }

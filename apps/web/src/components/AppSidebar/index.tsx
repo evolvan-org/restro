@@ -24,6 +24,7 @@ import { useNotifications } from '@/services/api/requests/notifications';
 import { useSetupChecklist } from '@/services/api/requests/onboarding';
 import { useQrSummary } from '@/services/api/requests/qr-orders';
 import { useRestaurantLogo } from '@/services/api/requests/restaurant-settings';
+import { useWasteReviewCount } from '@/services/api/requests/waste';
 
 import { NAV_GROUPS, type NavItem } from './navigation';
 
@@ -136,12 +137,15 @@ function SidebarNav({
   const missingRecipes =
     useSetupChecklist(can(Permission.MENU_WRITE)).data?.missingRecipeCount ?? 0;
   const qrWaiting = useQrSummary(can(Permission.QR_ORDER_READ), false).data?.myWaitingCount ?? 0;
+  const wasteReview = useWasteReviewCount(can(Permission.WASTE_REVIEW));
 
   const visibleGroups = NAV_GROUPS.map((group) => ({
     ...group,
     items: group.items.filter(
       (item): item is NavItem & { href: string } =>
-        Boolean(item.href) && (!item.permission || can(item.permission)),
+        Boolean(item.href) &&
+        (!item.permission || can(item.permission)) &&
+        (!item.anyPermission || item.anyPermission.some((permission) => can(permission))),
     ),
   })).filter((group) => group.items.length > 0);
 
@@ -170,7 +174,10 @@ function SidebarNav({
                     ? missingRecipes
                     : badge === 'qr-waiting'
                       ? qrWaiting
-                      : (attention[href] ?? 0);
+                      : badge === 'waste-review'
+                        ? wasteReview
+                        : (attention[href] ?? 0);
+                const badgeColor = badge === 'waste-review' ? '#b45309' : 'var(--qs-es)';
                 const active =
                   isActiveRoute(pathname, href) ||
                   Boolean(activePaths?.some((path) => isActiveRoute(pathname, path)));
@@ -194,7 +201,7 @@ function SidebarNav({
                       {count > 0 && collapsed && (
                         <span
                           className="absolute -top-1.5 -right-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[11px] font-bold text-white"
-                          style={{ background: 'var(--qs-es)' }}
+                          style={{ background: badgeColor }}
                           aria-hidden
                         >
                           {count}
@@ -205,14 +212,17 @@ function SidebarNav({
                       {t(label)}
                       {count > 0 && (
                         <span className="sr-only">
-                          , {t('Needs attention')}: {count}
+                          ,{' '}
+                          {badge === 'waste-review'
+                            ? `${count} to review`
+                            : `${t('Needs attention')}: ${count}`}
                         </span>
                       )}
                     </span>
                     {count > 0 && !collapsed && (
                       <span
                         className="ml-auto flex h-[22px] min-w-[22px] items-center justify-center rounded-full px-2 text-[11px] font-semibold text-white"
-                        style={{ background: 'var(--qs-es)' }}
+                        style={{ background: badgeColor }}
                         aria-hidden
                       >
                         {count}

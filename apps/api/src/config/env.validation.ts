@@ -46,6 +46,8 @@ export const envSchema = z.object({
   AI_MODEL_INVOICE_FALLBACK: z.string().min(1).default('gemini-3.5-flash'),
   AI_MODEL_RECIPES_FALLBACK: z.string().min(1).default('gemini-3.1-flash-lite'),
   AI_UPLOAD_DIR: z.string().min(1).default('./data/ai-uploads'),
+  /** Waste proof photos (REST-102), kept with their entries. */
+  WASTE_PHOTO_DIR: z.string().min(1).default('./data/waste-photos'),
   AI_IMAGE_TTL_HOURS: z.coerce.number().int().positive().default(72),
   AI_DAILY_MENU_SCANS: z.coerce.number().int().nonnegative().default(10),
   AI_DAILY_INVOICE_SCANS: z.coerce.number().int().nonnegative().default(20),

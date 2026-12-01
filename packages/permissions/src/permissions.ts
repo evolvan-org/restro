@@ -91,6 +91,16 @@ export const Permission = {
   QR_ORDER_MANAGE: 'qr-order:manage',
   /** QR ordering settings, the UPI QR image, table cards and token rotation. */
   QR_SETTINGS_WRITE: 'qr-settings:write',
+
+  // Waste management
+  /** Log waste with one photo; without `waste:read` a user sees only their own entries. */
+  WASTE_LOG: 'waste:log',
+  /** See every waste entry, the log and the overview. */
+  WASTE_READ: 'waste:read',
+  /** Acknowledge or dispute escalated entries. Holders receive the escalations. */
+  WASTE_REVIEW: 'waste:review',
+  /** Edit the waste policy, waste reasons and buffer percentages. */
+  WASTE_SETTINGS: 'waste:settings',
 } as const;
 
 export type Permission = (typeof Permission)[keyof typeof Permission];

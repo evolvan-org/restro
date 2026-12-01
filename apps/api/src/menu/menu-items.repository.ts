@@ -54,7 +54,8 @@ const menuItemSelect = {
     select: {
       quantity: true,
       unit: true,
-      stockItem: { select: { id: true, name: true } },
+      wasteBufferPct: true,
+      stockItem: { select: { id: true, name: true, wasteBufferPct: true, openedAt: true } },
     },
     orderBy: { createdAt: 'asc' },
   },

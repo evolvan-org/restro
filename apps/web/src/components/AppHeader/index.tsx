@@ -9,6 +9,27 @@ import StaffPreferences, { useStaffLanguage } from '@/components/StaffPreference
 import { Button } from '@/components/ui/button';
 import { useLogout } from '@/store/hooks/auth';
 
+const SETTINGS_TAB_LABELS: Record<string, string> = {
+  general: 'General',
+  team: 'Team',
+  'dining-sections': 'Dining sections',
+  tables: 'Tables',
+  'table-statuses': 'Table statuses',
+  'menu-categories': 'Menu categories',
+  'tax-discounts': 'Tax & discounts',
+  'cancellation-reasons': 'Cancellation reasons',
+  'qr-ordering': 'QR ordering',
+  roles: 'Roles',
+  printing: 'Thermal printing',
+  'waste-policy': 'Waste policy',
+  'waste-reasons': 'Waste reasons',
+};
+
+/**
+ * Top bar of the app shell. Primary navigation lives in the sidebar; the header carries the mobile
+ * menu trigger, a page-title slot, and account actions (profile, log out). Log out removes the token
+ * and returns to the login page.
+ */
 export default function AppHeader({ onMenuClick }: { onMenuClick: () => void }): ReactElement {
   const router = useRouter();
   const logout = useLogout();
