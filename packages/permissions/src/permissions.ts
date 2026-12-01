@@ -54,6 +54,8 @@ export const Permission = {
   INVENTORY_MANAGE: 'inventory:manage',
   /** Read a supplier invoice from photos (AI) into a purchase receipt. */
   INVENTORY_SCAN_INVOICE: 'inventory:scan-invoice',
+  /** Run physical stock counts (blind by default) and apply them to stock. */
+  STOCK_COUNT_WRITE: 'stock-count:write',
 
   // Reservations
   RESERVATION_READ: 'reservation:read',
@@ -106,6 +108,11 @@ export const Permission = {
   /** Edit the waste policy, waste reasons and buffer percentages. */
   WASTE_SETTINGS: 'waste:settings',
 
+  // Loss Detective (case files name staff, so these stay with owners and managers)
+  /** See variance reports, case files, evidence and live flags. */
+  LOSS_READ: 'loss:read',
+  /** Change case status, assignee, notes and actions; edit Loss Detective settings. Receives alerts. */
+  LOSS_MANAGE: 'loss:manage',
 } as const;
 
 export type Permission = (typeof Permission)[keyof typeof Permission];

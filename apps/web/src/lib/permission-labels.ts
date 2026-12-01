@@ -107,6 +107,7 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
       { permission: Permission.STOCK_READ, label: 'View stock' },
       { permission: Permission.INVENTORY_MANAGE, label: 'Manage inventory' },
       { permission: Permission.INVENTORY_SCAN_INVOICE, label: 'Scan supplier invoices (AI)' },
+      { permission: Permission.STOCK_COUNT_WRITE, label: 'Run stock counts' },
     ],
   },
   {
@@ -116,6 +117,13 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
       { permission: Permission.WASTE_READ, label: 'See the waste log and overview' },
       { permission: Permission.WASTE_REVIEW, label: 'Acknowledge or dispute escalations' },
       { permission: Permission.WASTE_SETTINGS, label: 'Edit waste policy and reasons' },
+    ],
+  },
+  {
+    label: 'Loss Detective',
+    items: [
+      { permission: Permission.LOSS_READ, label: 'See variance reports and case files' },
+      { permission: Permission.LOSS_MANAGE, label: 'Manage cases and receive loss alerts' },
     ],
   },
   {
