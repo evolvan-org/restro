@@ -6,6 +6,7 @@ import { cn } from 'cn';
 import { LayoutGrid, type LucideIcon, ReceiptText, TriangleAlert } from 'lucide-react';
 import { type ReactElement, useEffect, useState } from 'react';
 
+import { AppHeaderSlot } from '@/components/AppHeader';
 import { buildStatusColorMap } from '@/components/FloorTile';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { useCaptainOrders } from '@/services/api/requests/orders';
@@ -143,36 +144,39 @@ export default function CaptainDashboard(): ReactElement {
 
   return (
     <div className="flex min-h-[calc(100svh-3.5rem)] flex-col bg-background">
-      {/* Tablet and desktop: tabs at the top of the content area. */}
-      <div
-        role="tablist"
-        aria-label="Captain dashboard"
-        className="hidden gap-1 border-b px-8 md:flex"
-      >
-        {CAPTAIN_TABS.map(({ value, label }) => {
-          const active = tab === value;
-          return (
-            <button
-              key={value}
-              id={tabId(value)}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              aria-controls={panelId(value)}
-              onClick={() => setTab(value)}
-              className={cn(
-                '-mb-px flex h-[52px] items-center gap-2 border-b-[3px] px-[18px] text-[15px] font-semibold transition-colors',
-                active
-                  ? 'border-neutral-900 text-foreground dark:border-neutral-100'
-                  : 'border-transparent text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {label}
-              {badgeFor(value, 'tabs')}
-            </button>
-          );
-        })}
-      </div>
+      <AppHeaderSlot>
+        {/* Tablet and desktop: tabs in the app header. */}
+        <div role="tablist" aria-label="Captain dashboard" className="hidden h-full gap-1 md:flex">
+          {CAPTAIN_TABS.map(({ value, label }) => {
+            const active = tab === value;
+            return (
+              <button
+                key={value}
+                id={tabId(value)}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                aria-controls={panelId(value)}
+                onClick={() => setTab(value)}
+                className={cn(
+                  // Shifted 1px down so the active underline sits on the header's bottom border.
+                  'relative top-px flex h-full items-center gap-2 border-b-2 px-3.5 text-sm font-semibold transition-colors',
+                  active
+                    ? 'border-neutral-900 text-foreground dark:border-neutral-100'
+                    : 'border-transparent text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {label}
+                {badgeFor(value, 'tabs')}
+              </button>
+            );
+          })}
+        </div>
+        {/* Phones: the tabs live in the bottom nav, so the header names the current one. */}
+        <h1 className="truncate text-[15px] font-semibold md:hidden">
+          {CAPTAIN_TABS.find(({ value }) => value === tab)?.title}
+        </h1>
+      </AppHeaderSlot>
 
       <div
         role="tabpanel"

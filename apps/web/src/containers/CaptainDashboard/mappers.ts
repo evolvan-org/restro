@@ -4,6 +4,7 @@ import { formatClockTime, formatElapsed } from '@/components/FloorTile';
 import {
   type AttentionLevel,
   CLEANING_TARGET_MIN,
+  compareUrgency,
   elapsedMinutes,
   getTableAttention,
   minutesUntil,
@@ -12,10 +13,11 @@ import {
 
 export type CaptainTab = 'floor' | 'orders' | 'attention';
 
-export const CAPTAIN_TABS: readonly { value: CaptainTab; label: string }[] = [
-  { value: 'floor', label: 'Floor' },
-  { value: 'orders', label: 'Orders' },
-  { value: 'attention', label: 'Needs attention' },
+/** `title` names the page in the header on phones, where the tabs move to the bottom nav. */
+export const CAPTAIN_TABS: readonly { value: CaptainTab; label: string; title: string }[] = [
+  { value: 'floor', label: 'Floor', title: 'My tables' },
+  { value: 'orders', label: 'Orders', title: 'My orders' },
+  { value: 'attention', label: 'Needs attention', title: 'Needs attention' },
 ];
 
 export type OrderTone = 'neutral' | 'progress' | 'sent' | 'ready' | 'done';
@@ -80,9 +82,18 @@ export type CaptainEvent = {
   detail: string;
 };
 
+/** Filter options for the captain's Needs attention tab, in the order they are shown. */
+export const CAPTAIN_EVENT_FILTERS: readonly { value: CaptainEventKind; label: string }[] = [
+  { value: 'ready-to-serve', label: 'Ready to serve' },
+  { value: 'long-seated', label: 'Seated too long' },
+  { value: 'cleaning-overdue', label: 'Cleaning' },
+  { value: 'arriving-soon', label: 'Arriving' },
+];
+
 /**
- * Needs-attention events for the captain's tables: the floor board's attention rules plus tables
- * with tickets ready to serve. The tables come from the API already scoped to this captain.
+ * Needs-attention events for the captain's tables, most urgent first: the floor board's attention
+ * rules plus tables with tickets ready to serve. The tables come from the API already scoped to
+ * this captain.
  */
 export function buildCaptainEvents(
   tables: readonly RestaurantTable[],
@@ -129,5 +140,7 @@ export function buildCaptainEvents(
       });
     }
   }
-  return events;
+  return events.sort((a, b) =>
+    compareUrgency({ table: a.table, level: a.kind }, { table: b.table, level: b.kind }),
+  );
 }

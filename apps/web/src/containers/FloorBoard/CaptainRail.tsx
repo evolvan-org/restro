@@ -216,8 +216,8 @@ export function CaptainRail({ attentionCount, activity, ...list }: CaptainRailPr
   // the chosen tab comes back after the drop.
   const view: RailView = list.assignment.dragCount > 0 ? 'captains' : chosenView;
   return (
-    // Sticky so the drop zone stays on screen on a long, scrolled floor.
-    <div className="sticky top-4 max-h-[calc(100dvh-2rem)] space-y-4 overflow-y-auto">
+    // Fills the sticky rail, so the drop zone stays on screen on a long, scrolled floor.
+    <div className="flex min-h-0 flex-1 flex-col gap-4 pt-4">
       <SegmentedControl<RailView>
         idBase={idBase}
         aria-label="Rail view"
@@ -227,14 +227,21 @@ export function CaptainRail({ attentionCount, activity, ...list }: CaptainRailPr
         ]}
         value={view}
         onChange={setView}
-        className="flex w-full [&>button]:flex-1 [&>button]:justify-center"
+        className="mx-4 flex [&>button]:flex-1 [&>button]:justify-center"
       />
       <div
         role="tabpanel"
         id={segmentedPanelId(idBase, view)}
         aria-labelledby={segmentedTabId(idBase, view)}
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto border-t"
       >
-        {view === 'captains' ? <CaptainList {...list} /> : activity}
+        {view === 'captains' ? (
+          <div className="p-4">
+            <CaptainList {...list} />
+          </div>
+        ) : (
+          activity
+        )}
       </div>
     </div>
   );

@@ -320,6 +320,7 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
           table.captain ? `captain ${table.captain.name}` : 'no captain'
         }${assign.conflict ? ', not assigned because it was just changed' : ''}`}
         className={tileClassName}
+        data-table-id={table.id}
         ref={assign.drag?.setNodeRef}
         {...assign.drag?.listeners}
         onClick={assign.onToggle}
@@ -342,7 +343,12 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
   if (isPhone) {
     return (
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetTrigger aria-label={ariaLabel} className={tileClassName} style={tileStyle}>
+        <SheetTrigger
+          aria-label={ariaLabel}
+          className={tileClassName}
+          style={tileStyle}
+          data-table-id={table.id}
+        >
           {tileInner}
         </SheetTrigger>
         <SheetContent
@@ -364,6 +370,7 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
           aria-label={ariaLabel}
           className={tileClassName}
           style={tileStyle}
+          data-table-id={table.id}
         >
           {tileInner}
         </Popover.Trigger>
