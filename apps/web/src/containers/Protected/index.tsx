@@ -1,21 +1,18 @@
 'use client';
 
-import { Permission } from '@rms/permissions';
 import { cn } from 'cn';
 import { usePathname, useRouter } from 'next/navigation';
 import { type ReactElement, type ReactNode, Suspense, useEffect, useState } from 'react';
 
 import AppHeader from '@/components/AppHeader';
 import AppSidebar from '@/components/AppSidebar';
-import MobileNavigation from '@/components/AppSidebar/MobileNavigation';
-import CaptainBottomNavigation from '@/components/CaptainBottomNavigation';
-import navigationStyles from '@/components/CaptainBottomNavigation/navigation.module.css';
 import EmailVerificationBanner from '@/components/EmailVerificationBanner';
+import MobileBottomNavigation from '@/components/MobileBottomNavigation';
+import navigationStyles from '@/components/MobileBottomNavigation/navigation.module.css';
 import QrOrdersWatcher from '@/components/QrOrdersWatcher';
 import useAccessibleHome from '@/hooks/auth/useAccessibleHome';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useAppLayout from '@/hooks/useAppLayout';
-import { isCaptainNavigationPath } from '@/lib/captain-navigation';
 import { getRoutePermissions } from '@/lib/route-access';
 import { useProfile } from '@/services/api/requests/profile';
 import { useAccessToken } from '@/store/hooks/auth';
@@ -26,8 +23,7 @@ import { useAccessToken } from '@/store/hooks/auth';
  * (the axios interceptor clears the token) and a refresh after logout, since the persisted
  * auth state is restored before rendering.
  *
- * `useAppLayout` decides whether the route gets the full app shell (sidebar + header) or renders
- * bare (e.g. `/forbidden`). The decision lives in that hook, not here — see its `BARE_ROUTES`.
+ * `useAppLayout` selects the regular shell, station display chrome, or a bare account flow.
  */
 export default function ProtectedLayout({
   children,
@@ -39,7 +35,7 @@ export default function ProtectedLayout({
   const accessToken = useAccessToken();
   const { variant } = useAppLayout();
   const profile = useProfile();
-  const { can, canAny } = usePermissions();
+  const { canAny } = usePermissions();
   const home = useAccessibleHome();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
@@ -92,37 +88,36 @@ export default function ProtectedLayout({
     return null;
   }
 
-  const showCaptainNavigation =
-    can(Permission.TABLE_BE_CAPTAIN) &&
-    can(Permission.DASHBOARD_READ) &&
-    isCaptainNavigationPath(pathname);
   const tableOrder = /^\/orders\/tables\/[^/]+$/.test(pathname);
 
   return (
     <div className={cn('flex', tableOrder ? 'h-dvh' : 'min-h-svh', navigationStyles.shell)}>
-      <AppSidebar mobileOpen={mobileNavOpen} onMobileOpenChange={setMobileNavOpen} />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <AppHeader onMenuClick={() => setMobileNavOpen(true)} />
-        <EmailVerificationBanner />
-        <QrOrdersWatcher />
-        <main
-          className={cn(
-            'flex-1',
-            tableOrder && 'min-h-0 overflow-y-auto',
-            showCaptainNavigation
-              ? navigationStyles.contentWithBottomBar
-              : 'pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0',
-          )}
-        >
+      {variant === 'station' ? (
+        <div className={cn('min-w-0 flex-1', navigationStyles.contentWithBottomBar)}>
           {children}
-        </main>
-        {!showCaptainNavigation && <MobileNavigation onMore={() => setMobileNavOpen(true)} />}
-      </div>
-      {showCaptainNavigation && (
-        <Suspense fallback={null}>
-          <CaptainBottomNavigation pathname={pathname} />
-        </Suspense>
+        </div>
+      ) : (
+        <>
+          <AppSidebar mobileOpen={mobileNavOpen} onMobileOpenChange={setMobileNavOpen} />
+          <div className="flex min-w-0 flex-1 flex-col">
+            <AppHeader onMenuClick={() => setMobileNavOpen(true)} />
+            <EmailVerificationBanner />
+            <QrOrdersWatcher />
+            <main
+              className={cn(
+                'flex-1',
+                tableOrder && 'min-h-0 overflow-y-auto',
+                navigationStyles.contentWithBottomBar,
+              )}
+            >
+              {children}
+            </main>
+          </div>
+        </>
       )}
+      <Suspense fallback={null}>
+        <MobileBottomNavigation />
+      </Suspense>
     </div>
   );
 }

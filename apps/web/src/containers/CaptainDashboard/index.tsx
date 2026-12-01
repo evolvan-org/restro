@@ -7,8 +7,8 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { type ReactElement, useEffect, useState } from 'react';
 
-import navigationStyles from '@/components/CaptainBottomNavigation/navigation.module.css';
 import { buildStatusColorMap } from '@/components/FloorTile';
+import navigationStyles from '@/components/MobileBottomNavigation/navigation.module.css';
 import usePermissions from '@/hooks/auth/usePermissions';
 import {
   CAPTAIN_TABS,
@@ -148,6 +148,7 @@ export default function CaptainDashboard(): ReactElement {
         className={cn(navigationStyles.dashboardTabs, 'gap-1 border-b px-8')}
       >
         {CAPTAIN_TABS.map(({ value, label }) => {
+          if (value === 'attention' && !canReadFloor) return null;
           const active = tab === value;
           return (
             <Link

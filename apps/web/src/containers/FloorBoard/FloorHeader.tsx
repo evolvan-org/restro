@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from 'cn';
-import { Check, Plus, Search, TriangleAlert, Users, X } from 'lucide-react';
+import { Check, Plus, Search, Users, X } from 'lucide-react';
 import type { ReactElement } from 'react';
 import type { UseFormRegisterReturn } from 'react-hook-form';
 
@@ -16,8 +16,6 @@ type FloorHeaderProps = {
   onClearSearch: () => void;
   onSeatWalkIn: () => void;
   canReserve: boolean;
-  attentionCount: number;
-  onOpenAttention: () => void;
   canAssignCaptains: boolean;
   assignMode: boolean;
   onToggleAssignMode: () => void;
@@ -45,15 +43,6 @@ export default function FloorHeader(props: FloorHeaderProps): ReactElement {
           {props.isReconnecting ? 'Reconnecting' : 'Live'} · {props.updatedLabel}
         </p>
       </div>
-
-      <Button
-        variant="outline"
-        className="h-11 gap-1.5 border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 lg:hidden dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
-        onClick={props.onOpenAttention}
-      >
-        <TriangleAlert className="size-4" aria-hidden />
-        {props.attentionCount > 0 ? `${props.attentionCount} need attention` : 'Floor activity'}
-      </Button>
 
       <div className="relative w-full sm:w-64">
         <Search

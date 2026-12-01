@@ -357,7 +357,7 @@
     position: fixed;
     z-index: 30;
     inset-inline: auto var(--billing-gutter);
-    bottom: calc(0.75rem + env(safe-area-inset-bottom));
+    bottom: calc(0.75rem + max(var(--mobile-bottom-bar-height, 0px), env(safe-area-inset-bottom)));
     display: flex;
     width: 100cqw;
     min-height: 4.5rem;
