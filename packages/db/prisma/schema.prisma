@@ -313,6 +313,7 @@ model Restaurant {
   kotItemVoids            KotItemVoid[]
   billEvents              BillEvent[]
   servicePeriods          ServicePeriod[]
+  stockCounts             StockCount[]
 
   @@map("restaurants")
 }
@@ -397,6 +398,10 @@ model User {
   itemVoidsCaptained      KotItemVoid[]            @relation("KotItemVoidCaptain")
   itemVoidsResolved       KotItemVoid[]            @relation("KotItemVoidResolvedBy")
   billEvents              BillEvent[]
+  stockCountsStarted      StockCount[]             @relation("StockCountStartedBy")
+  stockCountsSubmitted    StockCount[]             @relation("StockCountSubmittedBy")
+  stockCountsApplied      StockCount[]             @relation("StockCountAppliedBy")
+  stockCountLines         StockCountLine[]
 
   menuItemRevisions      MenuItemRevision[]
   operatingTasksAssigned OperatingTask[]      @relation("TaskAssignee")
@@ -817,10 +822,17 @@ model StockItem {
   unitVolumeMl     Decimal?           @map("unit_volume_ml") @db.Decimal(12, 3)
   /// Set when stock went below zero or a waste entry was disputed; cleared by a stock adjustment.
   recountFlaggedAt DateTime?          @map("recount_flagged_at") @db.Timestamptz(6)
+  /// Where it is kept ("Walk-in", "Dry store"); the count sheet groups by it.
+  storageArea      String?            @map("storage_area") @db.VarChar(60)
+  /// Loss Detective tolerance override (percent); null uses the restaurant's.
+  lossTolerancePct Decimal?           @map("loss_tolerance_pct") @db.Decimal(5, 2)
+  /// Daily spot count asked for until this local date (a Loss Detective case action).
+  spotCountUntil   DateTime?          @map("spot_count_until") @db.Date
   createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   restaurant    Restaurant                   @relation(fields: [restaurantId], references: [id])
+  countLines    StockCountLine[]
   recipeItems   RecipeItem[]
   wasteEntries  WasteEntry[]
   wasteLines    WasteEntryLine[]
@@ -2422,4 +2434,69 @@ model ServicePeriod {
   @@unique([restaurantId, name])
   @@index([restaurantId])
   @@map("service_periods")
+}
+
+enum StockCountStatus {
+  DRAFT
+  SUBMITTED
+  CANCELLED
+}
+
+/// A physical stock count (REST-94). Submitting snapshots the system quantity for analysis only;
+/// "Apply counts to stock" later posts ADJUSTMENT movements. At most one DRAFT per restaurant
+/// (partial unique index, hand-written migration).
+model StockCount {
+  id                String           @id @default(uuid()) @db.Uuid
+  restaurantId      String           @map("restaurant_id") @db.Uuid
+  /// Shown as CS-0031.
+  number            Int
+  status            StockCountStatus @default(DRAFT)
+  /// Counters don't see the expected quantity until it is submitted.
+  blind             Boolean          @default(true)
+  /// Limited to these ingredients (spot count); empty = full count.
+  stockItemIds      String[]         @default([]) @map("stock_item_ids") @db.Uuid
+  note              String           @default("") @db.VarChar(500)
+  startedByUserId   String           @map("started_by_user_id") @db.Uuid
+  submittedByUserId String?          @map("submitted_by_user_id") @db.Uuid
+  submittedAt       DateTime?        @map("submitted_at") @db.Timestamptz(6)
+  appliedByUserId   String?          @map("applied_by_user_id") @db.Uuid
+  appliedAt         DateTime?        @map("applied_at") @db.Timestamptz(6)
+  cancelledAt       DateTime?        @map("cancelled_at") @db.Timestamptz(6)
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  restaurant  Restaurant       @relation(fields: [restaurantId], references: [id])
+  startedBy   User             @relation("StockCountStartedBy", fields: [startedByUserId], references: [id])
+  submittedBy User?            @relation("StockCountSubmittedBy", fields: [submittedByUserId], references: [id])
+  appliedBy   User?            @relation("StockCountAppliedBy", fields: [appliedByUserId], references: [id])
+  lines       StockCountLine[]
+
+  @@unique([restaurantId, number])
+  @@index([restaurantId, status])
+  @@map("stock_counts")
+}
+
+/// One counted ingredient. The last write wins; `systemQuantity` is snapshotted at submit.
+model StockCountLine {
+  id              String   @id @default(uuid()) @db.Uuid
+  countId         String   @map("count_id") @db.Uuid
+  stockItemId     String   @map("stock_item_id") @db.Uuid
+  /// Base units (g, ml, unit).
+  countedQuantity Decimal  @map("counted_quantity") @db.Decimal(12, 3)
+  enteredQuantity Decimal  @map("entered_quantity") @db.Decimal(12, 3)
+  enteredUnit     Unit     @map("entered_unit")
+  countedByUserId String   @map("counted_by_user_id") @db.Uuid
+  countedAt       DateTime @map("counted_at") @db.Timestamptz(6)
+  systemQuantity  Decimal? @map("system_quantity") @db.Decimal(12, 3)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  count     StockCount @relation(fields: [countId], references: [id], onDelete: Cascade)
+  stockItem StockItem  @relation(fields: [stockItemId], references: [id])
+  countedBy User       @relation(fields: [countedByUserId], references: [id])
+
+  @@unique([countId, stockItemId])
+  @@index([stockItemId, countedAt])
+  @@index([countedByUserId])
+  @@map("stock_count_lines")
 }
