@@ -14,9 +14,16 @@ import { useBillInvoice } from '@/services/api/requests/bills';
 import layout from './billing.module.css';
 import styles from './invoice.module.css';
 import LineItems from './LineItems';
+import { withBillingReturnTo } from './navigation';
 import QueryState from './QueryState';
 
-export default function Invoice({ id }: { id: string }): ReactElement | null {
+export default function Invoice({
+  id,
+  returnTo,
+}: {
+  id: string;
+  returnTo?: string;
+}): ReactElement | null {
   const allowed = usePermissionGuard([Permission.BILL_READ]);
   const query = useBillInvoice(id, allowed);
   if (!allowed) return null;
@@ -26,7 +33,7 @@ export default function Invoice({ id }: { id: string }): ReactElement | null {
     <div className={`${layout.screen} ${styles.screen}`}>
       <div className={styles.content}>
         <div className={styles.controls}>
-          <Link href={`/billing/${id}`} className={layout.backLink}>
+          <Link href={withBillingReturnTo(`/billing/${id}`, returnTo)} className={layout.backLink}>
             <ArrowLeft className="size-4" aria-hidden /> Back to bill
           </Link>
           <Button

@@ -29,11 +29,22 @@ import {
   billCancellationReasonsResponseSchema,
   type BillInvoice,
   billInvoiceSchema,
+  billListParamsSchema,
   type BillListQuery,
   billListQuerySchema,
   type BillListResponse,
   billListResponseSchema,
   billSchema,
+  type BillTableTotalsResponse,
+  billTableTotalsResponseSchema,
+  type BillTimeline,
+  billTimelineParamsSchema,
+  type BillTimelineQuery,
+  billTimelineQuerySchema,
+  billTimelineSchema,
+  billTotalsParamsSchema,
+  type BillTotalsQuery,
+  billTotalsQuerySchema,
   type CancelBillRequest,
   cancelBillRequestSchema,
   type GenerateBillRequest,
@@ -98,14 +109,46 @@ export class BillsController {
 
   @Get('bills')
   @Header('Cache-Control', 'no-store')
-  @ApiOperation({ summary: 'List restaurant bills, optionally filtered by status' })
-  @ApiZodQuery(billListQuerySchema)
+  @ApiOperation({
+    summary: 'List restaurant bills, optionally filtered by status, table and local date range',
+  })
+  @ApiZodQuery(billListParamsSchema)
   @ApiOkResponse({ schema: zodOpenApiSchema(billListResponseSchema) })
   list(
     @CurrentActor() actor: Actor,
     @Query(new ZodValidationPipe(billListQuerySchema)) query: BillListQuery,
   ): Promise<BillListResponse> {
     return this.bills.list(actor, query);
+  }
+
+  // Declared before `bills/:id` so the literal segment is not captured as an id.
+  @Get('bills/table-totals')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary:
+      'PAID and pending (OPEN) bill totals per table, section and restaurant for a local date range; omit both dates for all time',
+  })
+  @ApiZodQuery(billTotalsParamsSchema)
+  @ApiOkResponse({ schema: zodOpenApiSchema(billTableTotalsResponseSchema) })
+  tableTotals(
+    @CurrentActor() actor: Actor,
+    @Query(new ZodValidationPipe(billTotalsQuerySchema)) query: BillTotalsQuery,
+  ): Promise<BillTableTotalsResponse> {
+    return this.bills.tableTotals(actor, query);
+  }
+
+  @Get('bills/timeline')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary: 'Paid revenue by restaurant-local period within an inclusive date range',
+  })
+  @ApiZodQuery(billTimelineParamsSchema)
+  @ApiOkResponse({ schema: zodOpenApiSchema(billTimelineSchema) })
+  timeline(
+    @CurrentActor() actor: Actor,
+    @Query(new ZodValidationPipe(billTimelineQuerySchema)) query: BillTimelineQuery,
+  ): Promise<BillTimeline> {
+    return this.bills.timeline(actor, query);
   }
 
   @Get('bills/cancellation-reasons')
