@@ -277,7 +277,7 @@ export function Tile({
         // Fixed-width card for the hero and desktop board. Fluid cards fill their grid cell below
         // 640px and never get a fixed width there, so narrow phones can't make them overlap.
         fluid
-          ? 'w-[112px] min-w-0 max-[640px]:w-full max-[640px]:min-h-[112px] max-[640px]:px-3 max-[640px]:py-3'
+          ? 'w-[112px] min-w-0 max-[640px]:w-full max-[640px]:min-h-[92px] max-[640px]:px-2.5 max-[640px]:py-2'
           : 'w-[112px] max-[380px]:w-[104px]',
         ring,
       )}

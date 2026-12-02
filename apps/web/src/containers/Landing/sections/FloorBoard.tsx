@@ -142,8 +142,14 @@ export default function FloorBoard() {
             </div>
             <div className="flex flex-wrap">
               <div className="flex min-w-0 flex-[999_1_520px] flex-wrap content-start gap-3.5 px-7 pb-7 pt-3 max-[640px]:grid max-[640px]:grid-cols-[repeat(2,minmax(0,1fr))] max-[640px]:gap-2 max-[640px]:px-4 max-[640px]:pb-5">
-                {BOARD.map((t) => (
-                  <BoardTileView key={t.no} t={t} />
+                {BOARD.map((t, i) => (
+                  // The last row (two tiles in the 2-column mobile grid) is hidden on phones only.
+                  <div
+                    key={t.no}
+                    className={cx('contents', i >= BOARD.length - 2 && 'max-[640px]:hidden')}
+                  >
+                    <BoardTileView t={t} />
+                  </div>
                 ))}
               </div>
               <aside className="flex max-w-[330px] flex-[1_1_280px] flex-col gap-3 border-l border-rs-border p-5 max-[900px]:hidden">
