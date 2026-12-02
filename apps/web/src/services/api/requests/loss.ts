@@ -1,6 +1,8 @@
 import {
   type AddLossCaseNoteRequest,
   addLossCaseNoteRequestSchema,
+  type AnalyseLossAnalysisResponse,
+  analyseLossAnalysisResponseSchema,
   type AssignLossCaseRequest,
   assignLossCaseRequestSchema,
   type CreateServicePeriodRequest,
@@ -184,7 +186,10 @@ export function useLossAnalysis(
     queryFn: async ({ signal }) =>
       lossAnalysisDetailSchema.parse((await api.get(`/loss/analyses/${id}`, { signal })).data),
     enabled: enabled && Boolean(id),
-    refetchInterval: (query) => (query.state.data?.status === 'ANALYSING' ? 2500 : false),
+    refetchInterval: (query) =>
+      query.state.data?.status === 'ANALYSING' || query.state.data?.summaryStatus === 'PENDING'
+        ? 2500
+        : false,
     refetchIntervalInBackground: false,
   });
 }
@@ -357,12 +362,58 @@ export function useLossCaseAction(): UseMutationResult<
   );
 }
 
+export function useAnalyseLossAnalysis(): UseMutationResult<
+  AnalyseLossAnalysisResponse,
+  Error,
+  { id: string }
+> {
+  const queryClient = useQueryClient();
+  const showApiError = useShowApiError('Could not analyse this count.');
+  return useMutation<AnalyseLossAnalysisResponse, Error, { id: string }>({
+    mutationFn: async ({ id }) =>
+      analyseLossAnalysisResponseSchema.parse(
+        (await api.post(`/loss/analyses/${id}/analyze`)).data,
+      ),
+    onError: showApiError,
+    onSuccess: async ({ queued, analysis }) => {
+      toast.success(
+        queued
+          ? `Analysed: ${queued} critical ingredient${queued === 1 ? '' : 's'} sent for case files`
+          : 'Analysed: no critical ingredients',
+      );
+      queryClient.setQueryData([LOSS_QUERY_KEY, 'analysis', analysis.id], analysis);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: [LOSS_QUERY_KEY, 'analyses'] }),
+        queryClient.invalidateQueries({ queryKey: [LOSS_QUERY_KEY, 'cases'] }),
+      ]);
+    },
+  });
+}
+
 export function useRetryLossNarrative(): UseMutationResult<LossCaseDetail, Error, { id: string }> {
   return useCaseMutation(
     async ({ id }) => (await api.post(`/loss/cases/${id}/retry-narrative`)).data,
     'Could not retry the AI summary.',
     'Retrying AI summary…',
   );
+}
+
+export function useRetryLossAnalysisSummary(): UseMutationResult<
+  LossAnalysisDetail,
+  Error,
+  { id: string }
+> {
+  const queryClient = useQueryClient();
+  const showApiError = useShowApiError('Could not retry the combined AI summary.');
+  return useMutation<LossAnalysisDetail, Error, { id: string }>({
+    mutationFn: async ({ id }) =>
+      lossAnalysisDetailSchema.parse((await api.post(`/loss/analyses/${id}/retry-summary`)).data),
+    onError: showApiError,
+    onSuccess: (analysis) => {
+      toast.success('Retrying combined AI summary…');
+      queryClient.setQueryData([LOSS_QUERY_KEY, 'analysis', analysis.id], analysis);
+    },
+  });
 }
 
 export function useRecordLossCaseExport(): UseMutationResult<

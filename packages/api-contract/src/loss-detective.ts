@@ -74,12 +74,19 @@ export const lossAnalysisSummarySchema = z
     countLabel: z.string(),
     status: lossAnalysisStatusSchema,
     computedAt: timestamp,
+    /** When a manager pressed Analyze (cases + AI summaries); null until then. */
+    analysedAt: timestamp.nullable(),
     countedItems: z.number().int(),
     activeItems: z.number().int(),
     totalLoss: decimal,
     statuses: z.record(lossVarianceStatusSchema, z.number().int()),
   })
   .strict();
+
+export const analyseLossAnalysisResponseSchema = z
+  .object({ queued: z.number().int(), analysis: z.lazy(() => lossAnalysisDetailSchema) })
+  .strict();
+export type AnalyseLossAnalysisResponse = z.infer<typeof analyseLossAnalysisResponseSchema>;
 
 export const lossAnalysisListQuerySchema = paginationQuerySchema.strict();
 export const lossAnalysisListResponseSchema = paginatedResponseSchema(lossAnalysisSummarySchema);
@@ -110,9 +117,33 @@ export const lossVarianceRowSchema = z
   })
   .strict();
 
+export const lossCriticalCaseSummarySchema = z
+  .object({
+    id,
+    number: z.number().int(),
+    stockItemName: z.string(),
+    status: lossCaseStatusSchema,
+    lossAmount: decimal.nullable(),
+    narrativeStatus: lossNarrativeStatusSchema,
+    headline: z.string().nullable(),
+  })
+  .strict();
+
 export const lossAnalysisDetailSchema = lossAnalysisSummarySchema
   .extend({
     countedBy: z.string().nullable(),
+    /** Waste in this count's windows still awaiting review; Analyse is blocked while any exist. */
+    pendingWaste: z.array(
+      z
+        .object({
+          id,
+          itemName: z.string(),
+          reasonName: z.string(),
+          /** Restaurant-local day, YYYY-MM-DD. */
+          localDay: z.string(),
+        })
+        .strict(),
+    ),
     kpis: z
       .object({
         totalLoss: decimal,
@@ -135,6 +166,9 @@ export const lossAnalysisDetailSchema = lossAnalysisSummarySchema
         })
         .strict(),
     ),
+    summaryStatus: lossNarrativeStatusSchema.nullable(),
+    summary: z.string().nullable(),
+    criticalCases: z.array(lossCriticalCaseSummarySchema),
     topCase: z
       .object({
         id,
@@ -403,6 +437,7 @@ export type LossAnalysisSummary = z.infer<typeof lossAnalysisSummarySchema>;
 export type LossAnalysisListQuery = z.infer<typeof lossAnalysisListQuerySchema>;
 export type LossAnalysisListResponse = z.infer<typeof lossAnalysisListResponseSchema>;
 export type LossVarianceRow = z.infer<typeof lossVarianceRowSchema>;
+export type LossCriticalCaseSummary = z.infer<typeof lossCriticalCaseSummarySchema>;
 export type LossAnalysisDetail = z.infer<typeof lossAnalysisDetailSchema>;
 export type LossIngredientDetail = z.infer<typeof lossIngredientDetailSchema>;
 export type LossCaseSummary = z.infer<typeof lossCaseSummarySchema>;

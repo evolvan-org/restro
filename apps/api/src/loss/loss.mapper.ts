@@ -3,6 +3,7 @@ import {
   type LossCaseActionsState,
   type LossCaseEvent,
   type LossCaseSummary,
+  type LossCriticalCaseSummary,
   type LossVarianceRow,
   stockCountLabel,
 } from '@rms/api-contract';
@@ -27,6 +28,7 @@ export function toLossAnalysisSummary(row: AnalysisRecord): LossAnalysisSummary 
     countLabel: stockCountLabel(row.count.number),
     status: row.status,
     computedAt: row.computedAt.toISOString(),
+    analysedAt: row.analysedAt?.toISOString() ?? null,
     countedItems: row.countedItems,
     activeItems: row.activeItems,
     totalLoss: row.totalLoss.toFixed(2),
@@ -69,6 +71,18 @@ export function caseHeadline(
   if (row.narrativeStatus !== 'READY') return null;
   const headline = asObject(row.narrative).headline;
   return typeof headline === 'string' ? headline : null;
+}
+
+export function toLossCriticalCaseSummary(row: CaseRecord): LossCriticalCaseSummary {
+  return {
+    id: row.id,
+    number: row.number,
+    stockItemName: row.stockItem.name,
+    status: row.status,
+    lossAmount: row.variance.lossAmount?.toFixed(2) ?? null,
+    narrativeStatus: row.narrativeStatus,
+    headline: caseHeadline(row),
+  };
 }
 
 export function toLossCaseSummary(row: CaseRecord): LossCaseSummary {

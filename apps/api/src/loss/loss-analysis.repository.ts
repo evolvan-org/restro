@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { type LossVarianceStatus, Prisma } from '@rms/db';
 
+import { PrismaService } from '../common/database/prisma.service';
 import type { VarianceResult, VarianceSale } from './engine/variance';
 
 /** A counted line with what the engine needs about its ingredient and its previous count. */
@@ -41,8 +42,45 @@ function windows(restaurantId: string, countId: string): Prisma.Sql {
     WHERE l."count_id" = ${countId}::uuid`;
 }
 
+export type PendingWasteEntry = {
+  id: string;
+  itemName: string;
+  reasonName: string;
+  localDay: string;
+};
+
+/**
+ * Waste still waiting for a manager's review (NEEDS_REVIEW) inside a count's windows. Analyse is
+ * blocked until these are acknowledged or disputed.
+ */
+export function pendingWasteEntries(
+  db: Prisma.TransactionClient,
+  restaurantId: string,
+  countId: string,
+): Promise<PendingWasteEntry[]> {
+  return db.$queryRaw<PendingWasteEntry[]>`
+    WITH w AS (${windows(restaurantId, countId)})
+    SELECT DISTINCT we."id", we."item_name" AS "itemName", we."reason_name" AS "reasonName",
+           we."local_day"::text AS "localDay"
+    FROM w
+    JOIN "stock_movements" m
+      ON m."restaurant_id" = ${restaurantId}::uuid
+     AND m."stock_item_id" = w."stock_item_id"
+     AND m."kind" = 'WASTE'
+     AND m."created_at" > w.window_start
+     AND m."created_at" <= w.window_end
+    JOIN "waste_entries" we ON we."id" = m."waste_entry_id" AND we."status" = 'NEEDS_REVIEW'
+    ORDER BY "localDay", "itemName"`;
+}
+
 @Injectable()
 export class LossAnalysisRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  transaction<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    return this.prisma.$transaction(work);
+  }
+
   context(db: Prisma.TransactionClient, restaurantId: string): LossAnalysisContext {
     return new LossAnalysisContext(db, restaurantId);
   }
@@ -120,7 +158,10 @@ export class LossAnalysisContext {
     });
   }
 
-  /** Receipts in and waste out (both positive) in each line's window. */
+  /**
+   * Receipts in and waste out (both positive) in each line's window. Waste logged as DISPUTED is
+   * left out: the manager has rejected it, so it does not explain the gap (it stays in the log).
+   */
   async windowTotals(countId: string): Promise<Map<string, WindowTotals>> {
     const rows = await this.db.$queryRaw<
       { line_id: string; received: Prisma.Decimal; waste: Prisma.Decimal }[]
@@ -128,7 +169,9 @@ export class LossAnalysisContext {
       WITH w AS (${windows(this.restaurantId, countId)})
       SELECT w.line_id,
              COALESCE(SUM(m."quantity") FILTER (WHERE m."kind" = 'RECEIPT'), 0)::numeric(14, 3) AS received,
-             COALESCE(-SUM(m."quantity") FILTER (WHERE m."kind" = 'WASTE'), 0)::numeric(14, 3) AS waste
+             COALESCE(-SUM(m."quantity") FILTER (
+               WHERE m."kind" = 'WASTE' AND (we."status" IS NULL OR we."status" <> 'DISPUTED')
+             ), 0)::numeric(14, 3) AS waste
       FROM w
       LEFT JOIN "stock_movements" m
         ON m."restaurant_id" = ${this.restaurantId}::uuid
@@ -136,6 +179,7 @@ export class LossAnalysisContext {
        AND m."kind" IN ('RECEIPT', 'WASTE')
        AND m."created_at" > w.window_start
        AND m."created_at" <= w.window_end
+      LEFT JOIN "waste_entries" we ON we."id" = m."waste_entry_id"
       GROUP BY w.line_id`;
     return new Map(
       rows.map((row) => [

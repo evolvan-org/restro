@@ -1,10 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { LossVarianceStatus, Prisma } from '@rms/db';
 
 import { AiJobRunner } from '../ai/jobs/ai-job-runner';
 import { ZERO } from '../stock/stock-ledger';
 import { computeVariance, totalLoss } from './engine/variance';
-import { LossAnalysisRepository } from './loss-analysis.repository';
+import { LossAnalysisRepository, pendingWasteEntries } from './loss-analysis.repository';
 import type { LossCaseJobInput } from './loss-case.handler';
 
 export type CountAnalysis = {
@@ -54,6 +54,55 @@ export class LossAnalysisService {
     });
     await tx.lossAnalysis.update({ where: { id: analysisId }, data: { status: 'ANALYSING' } });
     return critical.length;
+  }
+
+  /**
+   * Analyze (manager): opens a case + AI summary job per critical ingredient. Once per count;
+   * again only if a count line changed after the last run.
+   */
+  /**
+   * Returns the analysis to show: recomputing replaces the row, so its id can change.
+   */
+  async analyse(
+    restaurantId: string,
+    userId: string,
+    analysisId: string,
+  ): Promise<{ queued: number; analysisId: string }> {
+    const result = await this.repository.transaction(async (tx) => {
+      const analysis = await tx.lossAnalysis.findFirst({
+        where: { id: analysisId, restaurantId },
+        select: { id: true, countId: true, analysedAt: true },
+      });
+      if (!analysis) throw new NotFoundException('Analysis not found');
+      const pending = await pendingWasteEntries(tx, restaurantId, analysis.countId);
+      if (pending.length) {
+        throw new ConflictException(
+          `${pending.length} waste ${pending.length === 1 ? 'entry needs' : 'entries need'} review before analysis`,
+        );
+      }
+      if (analysis.analysedAt) {
+        const changed = await tx.stockCountLine.count({
+          where: { countId: analysis.countId, updatedAt: { gt: analysis.analysedAt } },
+        });
+        if (!changed) {
+          throw new ConflictException('Already analysed; the count has not changed since');
+        }
+      }
+      // Always recomputed, so waste disputed after submit is left out of the stored numbers.
+      await this.analyseCount(tx, restaurantId, analysis.countId);
+      const latest = await tx.lossAnalysis.findUniqueOrThrow({
+        where: { countId: analysis.countId },
+        select: { id: true },
+      });
+      await tx.lossAnalysis.update({
+        where: { id: latest.id },
+        data: { analysedAt: new Date(), analysedByUserId: userId },
+      });
+      const queued = await this.queueCases(tx, restaurantId, userId, latest.id);
+      return { queued, analysisId: latest.id };
+    });
+    if (result.queued) this.startQueued();
+    return result;
   }
 
   /** Starts queued case jobs now rather than at the runner's next poll. */

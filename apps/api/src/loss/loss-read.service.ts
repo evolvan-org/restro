@@ -24,6 +24,7 @@ import {
   toLossCaseActions,
   toLossCaseEvent,
   toLossCaseSummary,
+  toLossCriticalCaseSummary,
   toLossVarianceRow,
 } from './loss.mapper';
 import { LossCasesRepository } from './loss-cases.repository';
@@ -57,15 +58,24 @@ export class LossReadService {
   async analysis(actor: Actor, id: string): Promise<LossAnalysisDetail> {
     const analysis = await this.read.analysis(actor.restaurantId, id);
     if (!analysis) throw new NotFoundException('Analysis not found');
-    const [variances, trend, topCase] = await Promise.all([
+    const [variances, trend, criticalCaseRows, pendingWaste] = await Promise.all([
       this.read.variances(analysis.id),
       this.read.trend(actor.restaurantId, analysis.computedAt),
-      this.read.topCase(analysis.id),
+      this.read.criticalCases(analysis.id),
+      this.read.pendingWaste(actor.restaurantId, analysis.countId),
     ]);
     const count = (status: string) => variances.filter((v) => v.status === status).length;
+    const criticalCases = criticalCaseRows.map(toLossCriticalCaseSummary);
+    const top = criticalCaseRows[0] ?? null;
     return {
       ...toLossAnalysisSummary(analysis),
       countedBy: analysis.count.submittedBy?.name ?? null,
+      pendingWaste: pendingWaste.map((entry) => ({
+        id: entry.id,
+        itemName: entry.itemName,
+        reasonName: entry.reasonName,
+        localDay: entry.localDay,
+      })),
       kpis: {
         totalLoss: analysis.totalLoss.toFixed(2),
         critical: count('CRITICAL'),
@@ -83,14 +93,17 @@ export class LossReadService {
         computedAt: row.computedAt.toISOString(),
         totalLoss: row.totalLoss.toFixed(2),
       })),
-      topCase: topCase
+      summaryStatus: analysis.summaryStatus ?? null,
+      summary: analysis.summaryStatus === 'READY' ? analysis.summary : null,
+      criticalCases,
+      topCase: top
         ? {
-            id: topCase.id,
-            number: topCase.number,
-            stockItemName: topCase.stockItem.name,
-            lossAmount: topCase.variance.lossAmount?.toFixed(2) ?? null,
-            narrativeStatus: topCase.narrativeStatus,
-            headline: caseHeadline(topCase),
+            id: top.id,
+            number: top.number,
+            stockItemName: top.stockItem.name,
+            lossAmount: top.variance.lossAmount?.toFixed(2) ?? null,
+            narrativeStatus: top.narrativeStatus,
+            headline: caseHeadline(top),
           }
         : null,
     };

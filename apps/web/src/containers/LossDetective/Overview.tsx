@@ -38,10 +38,12 @@ import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { getApiErrorMessage } from '@/lib/api-error';
 import {
+  useAnalyseLossAnalysis,
   useLossAnalyses,
   useLossAnalysis,
   useLossCases,
   useLossFlags,
+  useRetryLossAnalysisSummary,
 } from '@/services/api/requests/loss';
 
 import FlagsTab from './FlagsTab';
@@ -238,6 +240,7 @@ export default function LossDetectiveOverview(): ReactElement | null {
           onJumpLatest={() => latestId && selectWindow(latestId)}
           onSelectWindow={selectWindow}
           canCount={can(Permission.STOCK_COUNT_WRITE)}
+          canAnalyse={can(Permission.LOSS_MANAGE)}
           howOpen={howOpen}
           onToggleHow={() => setHowOpen((v) => !v)}
         />
@@ -256,6 +259,7 @@ function OverviewContent({
   onJumpLatest,
   onSelectWindow,
   canCount,
+  canAnalyse,
   howOpen,
   onToggleHow,
 }: {
@@ -268,6 +272,7 @@ function OverviewContent({
   onJumpLatest: () => void;
   onSelectWindow: (id: string) => void;
   canCount: boolean;
+  canAnalyse: boolean;
   howOpen: boolean;
   onToggleHow: () => void;
 }): ReactElement {
@@ -365,6 +370,8 @@ function OverviewContent({
           </Button>
         </div>
       )}
+
+      {!analysis.analysedAt && <AnalyseBanner analysis={analysis} canAnalyse={canAnalyse} />}
 
       {analysis.status === 'ANALYSING' && (
         <div className="flex items-center gap-2.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-3 text-sm dark:border-indigo-900/60 dark:bg-indigo-950/30">
@@ -487,9 +494,86 @@ function KpiCard({
   );
 }
 
-function AiHeadlineCard({ analysis }: { analysis: LossAnalysisDetail }): ReactElement {
-  const top = analysis.topCase;
-  if (!top) {
+function AnalyseBanner({
+  analysis,
+  canAnalyse,
+}: {
+  analysis: LossAnalysisDetail;
+  canAnalyse: boolean;
+}): ReactElement {
+  const analyse = useAnalyseLossAnalysis();
+  const pending = analysis.pendingWaste;
+  const blocked = pending.length > 0;
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-3 text-sm dark:border-indigo-900/60 dark:bg-indigo-950/30">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-start gap-2.5">
+          <Sparkles
+            className="mt-0.5 size-4 shrink-0 text-indigo-600 dark:text-indigo-400"
+            aria-hidden
+          />
+          <div>
+            <p className="font-medium">
+              {blocked
+                ? `Waste needs review before ${analysis.countLabel} can be analysed`
+                : `Ready to analyse ${analysis.countLabel}`}
+            </p>
+            <p className="text-muted-foreground">
+              {blocked
+                ? 'Analyse waits until every waste entry in this count is acknowledged or disputed. Disputed waste is left out of the numbers.'
+                : 'The variances above are final. Analyse opens case files and writes AI summaries for the critical ingredients.'}
+            </p>
+          </div>
+        </div>
+        {canAnalyse ? (
+          <Button
+            type="button"
+            size="sm"
+            disabled={analyse.isPending || blocked}
+            onClick={() => analyse.mutate({ id: analysis.id })}
+          >
+            {analyse.isPending && <Loader2 className="size-4 animate-spin" aria-hidden />}
+            Analyse
+          </Button>
+        ) : (
+          <span className="text-xs text-muted-foreground">A manager can run the analysis.</span>
+        )}
+      </div>
+      {blocked && (
+        <div className="rounded-lg border border-indigo-200 bg-background/70 px-3 py-2 dark:border-indigo-900/60">
+          <ul className="divide-y text-sm">
+            {pending.map((entry) => (
+              <li
+                key={entry.id}
+                className="flex flex-wrap items-center justify-between gap-2 py-1.5"
+              >
+                <span>
+                  <span className="font-medium">{entry.itemName}</span>
+                  <span className="text-muted-foreground"> · {entry.reasonName}</span>
+                </span>
+                <span className="text-xs text-muted-foreground tabular-nums">{entry.localDay}</span>
+              </li>
+            ))}
+          </ul>
+          <Link
+            href="/waste/review"
+            className="mt-2 inline-block text-xs font-medium text-indigo-700 underline-offset-4 hover:underline dark:text-indigo-300"
+          >
+            Review waste
+          </Link>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function AiHeadlineCard({ analysis }: { analysis: LossAnalysisDetail }): ReactElement {
+  const { can } = usePermissions();
+  const canManage = can(Permission.LOSS_MANAGE);
+  const retrySummary = useRetryLossAnalysisSummary();
+  const cases = analysis.criticalCases;
+
+  if (cases.length === 0) {
     return (
       <section className="flex h-full flex-col justify-between rounded-xl border bg-card p-4">
         <div className="flex items-center gap-2 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
@@ -505,35 +589,83 @@ function AiHeadlineCard({ analysis }: { analysis: LossAnalysisDetail }): ReactEl
     );
   }
 
+  const anyCasePending = cases.some((c) => c.narrativeStatus === 'PENDING');
+  const anyCaseFailed = cases.some((c) => c.narrativeStatus === 'FAILED');
+
   return (
     <section className="flex h-full flex-col justify-between gap-3 rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-4 dark:border-indigo-900/60 dark:bg-indigo-950/20">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-800 dark:text-indigo-300">
           <Sparkles className="size-3.5" aria-hidden />
-          {lossCaseLabel(top.number)} · {top.stockItemName}
-          {top.lossAmount && ` (${rupees(top.lossAmount)})`}
+          AI investigation summary · {cases.length} critical case{cases.length === 1 ? '' : 's'}
         </span>
         <span className="rounded-full border border-indigo-200 bg-background px-2 py-0.5 text-[11px] font-medium text-muted-foreground dark:border-indigo-900">
           AI explanation · verified against findings
         </span>
       </div>
 
-      <p className="text-sm leading-relaxed font-medium">
-        {top.narrativeStatus === 'READY' && top.headline
-          ? top.headline
-          : top.narrativeStatus === 'PENDING'
-            ? 'AI summary is being written…'
-            : 'AI summary failed · Open the case file to retry.'}
-      </p>
+      {/* Count-level combined summary */}
+      {analysis.summaryStatus === 'READY' && analysis.summary ? (
+        <p className="text-sm leading-relaxed font-medium">{analysis.summary}</p>
+      ) : analysis.summaryStatus === 'PENDING' ? (
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="size-3.5 animate-spin" aria-hidden />
+          Writing combined summary across critical cases…
+        </p>
+      ) : analysis.summaryStatus === 'FAILED' ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2">
+          <span className="text-sm text-destructive">Combined AI summary failed.</span>
+          {canManage && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={retrySummary.isPending}
+              onClick={() => retrySummary.mutate({ id: analysis.id })}
+            >
+              {retrySummary.isPending ? 'Retrying…' : 'Retry summary'}
+            </Button>
+          )}
+        </div>
+      ) : anyCasePending ? (
+        <p className="text-sm text-muted-foreground">
+          Waiting for all critical case summaries to finish…
+        </p>
+      ) : anyCaseFailed ? (
+        <p className="text-sm text-muted-foreground">
+          Combined summary unavailable while one or more case summaries failed.
+        </p>
+      ) : null}
 
-      <div>
-        <Link
-          href={`/inventory/loss/cases/${top.id}`}
-          className={buttonVariants({ size: 'sm', variant: 'outline' })}
-        >
-          Open case file
-        </Link>
-      </div>
+      {/* Every CRITICAL case for the count */}
+      <ul className="divide-y divide-indigo-200/60 rounded-lg border border-indigo-200/70 bg-background/80 dark:divide-indigo-900/50 dark:border-indigo-900/50">
+        {cases.map((c) => (
+          <li key={c.id}>
+            <Link
+              href={`/inventory/loss/cases/${c.id}`}
+              className="flex flex-col gap-1 px-3 py-2.5 transition-colors hover:bg-indigo-50/60 dark:hover:bg-indigo-950/30"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold text-indigo-800 dark:text-indigo-300">
+                    {lossCaseLabel(c.number)} · {c.stockItemName}
+                  </span>
+                  <CaseStatusBadge status={c.status} />
+                </div>
+                {c.lossAmount && (
+                  <span className="text-xs font-semibold tabular-nums">{rupees(c.lossAmount)}</span>
+                )}
+              </div>
+              <p className="line-clamp-1 text-xs text-muted-foreground">
+                {c.narrativeStatus === 'READY' && c.headline
+                  ? c.headline
+                  : c.narrativeStatus === 'PENDING'
+                    ? 'AI summary is being written…'
+                    : 'AI summary failed · Open the case file to retry.'}
+              </p>
+            </Link>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

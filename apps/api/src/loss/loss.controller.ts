@@ -26,6 +26,8 @@ import {
 import {
   type AddLossCaseNoteRequest,
   addLossCaseNoteRequestSchema,
+  type AnalyseLossAnalysisResponse,
+  analyseLossAnalysisResponseSchema,
   type AssignLossCaseRequest,
   assignLossCaseRequestSchema,
   type ExportLossCaseRequest,
@@ -70,6 +72,7 @@ import { PermissionsGuard } from '../common/auth/permissions.guard';
 import { RequirePermissions } from '../common/auth/require-permissions.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { apiError, ApiZodQuery, zodOpenApiSchema } from '../common/swagger/zod-openapi';
+import { LossAnalysisService } from './loss-analysis.service';
 import { LossCasesService } from './loss-cases.service';
 import { LossDrawerService } from './loss-drawer.service';
 import { LossFlagService } from './loss-flag.service';
@@ -89,6 +92,7 @@ export class LossController {
     private readonly cases: LossCasesService,
     private readonly drawer: LossDrawerService,
     private readonly flags: LossFlagService,
+    private readonly analysisService: LossAnalysisService,
   ) {}
 
   @Get('analyses')
@@ -113,6 +117,45 @@ export class LossController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<LossAnalysisDetail> {
     return this.read.analysis(actor, id);
+  }
+
+  @Post('analyses/:id/analyze')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.LOSS_MANAGE)
+  @ApiOperation({
+    summary:
+      'Analyze a submitted count: open cases and write AI summaries for critical ingredients',
+  })
+  @ApiOkResponse({ schema: zodOpenApiSchema(analyseLossAnalysisResponseSchema) })
+  @ApiConflictResponse(apiError('Already analysed, and the count has not changed since'))
+  async analyse(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<AnalyseLossAnalysisResponse> {
+    const { queued, analysisId } = await this.analysisService.analyse(
+      actor.restaurantId,
+      actor.userId,
+      id,
+    );
+    return { queued, analysis: await this.read.analysis(actor, analysisId) };
+  }
+
+  @Post('analyses/:id/retry-summary')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.LOSS_MANAGE)
+  @ApiOperation({ summary: 'Re-queue the combined AI summary for a failed analysis summary' })
+  @ApiOkResponse({ schema: zodOpenApiSchema(lossAnalysisDetailSchema) })
+  @ApiNotFoundResponse(apiError('Analysis not found'))
+  @ApiConflictResponse(
+    apiError('The combined AI summary is already ready, being written, or cases are not ready'),
+  )
+  retrySummary(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<LossAnalysisDetail> {
+    return this.cases.retrySummary(actor, id);
   }
 
   @Get('analyses/:id/ingredients/:stockItemId')

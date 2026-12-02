@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { type LossCaseStatus, Prisma } from '@rms/db';
 
 import { PrismaService } from '../common/database/prisma.service';
+import { pendingWasteEntries,type PendingWasteEntry } from './loss-analysis.repository';
 
 const person = { select: { id: true, name: true } } as const;
 
@@ -38,6 +39,10 @@ export type CaseEvidenceRecord = Prisma.LossCaseEvidenceGetPayload<object>;
 @Injectable()
 export class LossReadRepository {
   constructor(private readonly prisma: PrismaService) {}
+
+  pendingWaste(restaurantId: string, countId: string): Promise<PendingWasteEntry[]> {
+    return pendingWasteEntries(this.prisma, restaurantId, countId);
+  }
 
   analyses(
     restaurantId: string,
@@ -85,6 +90,14 @@ export class LossReadRepository {
       include: analysisInclude,
       orderBy: { computedAt: 'desc' },
       take: 6,
+    });
+  }
+
+  criticalCases(analysisId: string): Promise<CaseRecord[]> {
+    return this.prisma.lossCase.findMany({
+      where: { analysisId },
+      include: caseInclude,
+      orderBy: [{ variance: { lossAmount: { sort: 'desc', nulls: 'last' } } }, { number: 'asc' }],
     });
   }
 
