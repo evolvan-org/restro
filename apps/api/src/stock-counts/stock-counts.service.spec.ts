@@ -8,6 +8,7 @@ import { Prisma } from '@rms/db';
 import { Permission } from '@rms/permissions';
 
 import type { Actor } from '../common/auth/authenticated-request';
+import type { LossAnalysisService } from '../loss/loss-analysis.service';
 import type { InventoryService } from '../stock/inventory.service';
 import { toStockCountSheet } from './stock-counts.mapper';
 import type {
@@ -125,8 +126,13 @@ function setup(
       fn(context, tx),
   } as unknown as StockCountsRepository;
   const inventory = { applyCountInTransaction: jest.fn() };
-  const service = new StockCountsService(repository, inventory as unknown as InventoryService);
-  return { service, context, inventory, tx };
+  const loss = { analyseCount: jest.fn() };
+  const service = new StockCountsService(
+    repository,
+    inventory as unknown as InventoryService,
+    loss as unknown as LossAnalysisService,
+  );
+  return { service, context, inventory, loss, tx };
 }
 
 describe('StockCountsService', () => {
@@ -206,7 +212,11 @@ describe('StockCountsService', () => {
 
   describe('submit', () => {
     it('snapshots stock as it was when each line was counted', async () => {
-      const { service, context } = setup(countRecord({ _count: { lines: 1 } }), [item()], [line()]);
+      const { service, context, loss, tx } = setup(
+        countRecord({ _count: { lines: 1 } }),
+        [item()],
+        [line()],
+      );
       // 400 g were sold after the count: today's 7000 g was 7400 g when counted.
       context.movementsSinceCounted.mockResolvedValue([{ lineId: 'l1', since: D(-400) }]);
       await service.submit(actor(), 'c1');
@@ -216,6 +226,7 @@ describe('StockCountsService', () => {
         'DRAFT',
         expect.objectContaining({ status: 'SUBMITTED', submittedByUserId: MANAGER.id }),
       );
+      expect(loss.analyseCount).toHaveBeenCalledWith(tx, 'r1', 'c1');
     });
 
     it('needs at least one counted ingredient', async () => {

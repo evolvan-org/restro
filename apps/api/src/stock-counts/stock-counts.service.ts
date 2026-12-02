@@ -20,6 +20,7 @@ import { buildPageMeta } from '@rms/shared';
 
 import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
+import { LossAnalysisService } from '../loss/loss-analysis.service';
 import { InventoryService } from '../stock/inventory.service';
 import { wasteBaseQuantity } from '../waste/waste.service';
 import { toStockCountSheet, toStockCountSummary } from './stock-counts.mapper';
@@ -39,6 +40,7 @@ export class StockCountsService {
   constructor(
     private readonly repository: StockCountsRepository,
     private readonly inventory: InventoryService,
+    private readonly loss: LossAnalysisService,
   ) {}
 
   async list(actor: Actor, query: StockCountListQuery): Promise<StockCountListResponse> {
@@ -124,11 +126,11 @@ export class StockCountsService {
   }
 
   /**
-   * Snapshots each line's system quantity as of its own count time and closes the count. Stock is
-   * not touched; the variance analysis reads these snapshots.
+   * Snapshots each line's system quantity as of its own count time, closes the count and stores
+   * the Loss Detective variance analysis in the same transaction. Stock is not touched.
    */
   submit(actor: Actor, id: string): Promise<StockCountSheet> {
-    return this.repository.withWrite(actor.restaurantId, async (counts) => {
+    return this.repository.withWrite(actor.restaurantId, async (counts, tx) => {
       const count = await this.requireDraft(counts, id);
       if (count._count.lines === 0) {
         throw new BadRequestException('Count at least one ingredient before submitting');
@@ -155,6 +157,7 @@ export class StockCountsService {
         submittedAt: new Date(),
       });
       if (!moved) throw new ConflictException('This count is no longer open');
+      await this.loss.analyseCount(tx, actor.restaurantId, id);
       return this.buildSheet(counts, await this.require(counts, id));
     });
   }
