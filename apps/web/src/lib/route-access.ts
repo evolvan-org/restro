@@ -46,6 +46,7 @@ export const ROUTE_RULES: readonly RouteRule[] = [
       Permission.USER_READ,
       Permission.ROLE_READ,
       Permission.WASTE_SETTINGS,
+      Permission.LOSS_READ,
     ],
   },
   { path: '/restaurant/settings/general', permissions: [Permission.SETTINGS_READ] },
@@ -60,6 +61,7 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { path: '/restaurant/settings/cancellation-reasons', permissions: [Permission.SETTINGS_READ] },
   { path: '/restaurant/settings/qr-ordering', permissions: [Permission.SETTINGS_READ] },
   { path: '/restaurant/settings/void-reasons', permissions: [Permission.SETTINGS_READ] },
+  { path: '/restaurant/settings/loss-detective', permissions: [Permission.LOSS_READ] },
   { path: '/restaurant/settings/waste-policy', permissions: [Permission.WASTE_SETTINGS] },
   { path: '/restaurant/settings/waste-reasons', permissions: [Permission.WASTE_SETTINGS] },
 ];

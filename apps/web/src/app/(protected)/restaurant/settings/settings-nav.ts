@@ -91,4 +91,10 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
       },
     ],
   },
+  {
+    label: 'Loss Detective',
+    items: [
+      { label: 'Loss Detective', segment: 'loss-detective', permission: Permission.LOSS_READ },
+    ],
+  },
 ];

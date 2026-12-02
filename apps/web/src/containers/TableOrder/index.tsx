@@ -16,6 +16,7 @@ import OrderItemEditors, { type OrderItemEditorsHandle } from '@/components/Orde
 import SendOrderDialog from '@/components/SendOrderDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Sheet, SheetClose, SheetPortal, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { KitchenChip } from '@/components/VoidDialogs/KitchenChip';
@@ -121,6 +122,7 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
   const {
     register,
     handleSubmit,
+    watch,
     formState: { errors },
   } = useForm<OpenOrderFormValues>({
     resolver: zodResolver(openOrderFormSchema),
@@ -292,6 +294,32 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
                     <Button type="button" variant="link" onClick={() => reservations.refetch()}>
                       Retry reservations
                     </Button>
+                  </p>
+                )}
+              </div>
+              <div className="space-y-2">
+                <label htmlFor="order-guests" className="text-sm font-medium">
+                  Guests
+                </label>
+                <Input
+                  id="order-guests"
+                  inputMode="numeric"
+                  maxLength={2}
+                  className="max-w-32"
+                  disabled={isOpening}
+                  aria-invalid={Boolean(errors.guestCount)}
+                  placeholder={String(
+                    reservations.data?.find((entry) => entry.id === watch('reservationId'))
+                      ?.partySize ?? '',
+                  )}
+                  {...register('guestCount')}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Leave blank to use the reservation&apos;s party size.
+                </p>
+                {errors.guestCount && (
+                  <p role="alert" className="text-sm text-destructive">
+                    {errors.guestCount.message}
                   </p>
                 )}
               </div>

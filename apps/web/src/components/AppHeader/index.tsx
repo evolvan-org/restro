@@ -24,6 +24,7 @@ const SETTINGS_TAB_LABELS: Record<string, string> = {
   'waste-policy': 'Waste policy',
   'waste-reasons': 'Waste reasons',
   'void-reasons': 'Void reasons',
+  'loss-detective': 'Loss Detective',
 };
 
 /**
