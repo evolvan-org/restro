@@ -24,6 +24,7 @@ export default function Landing() {
   return (
     <MotionProvider>
       <div
+        data-landing
         className="min-h-screen overflow-clip bg-rs-bg font-rs text-rs-fg antialiased [font-feature-settings:'cv11']"
         style={LIGHT}
       >

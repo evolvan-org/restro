@@ -65,7 +65,7 @@ export const DARK = {
   '--rs-glass': mixSrgbClear(c1, 62),
 } as CSSProperties;
 
-/** A dark card on a light section (Loss Detective, "Why is food cost up?"). */
+/** A dark card on a light section ("Why is food cost up?"). */
 export const DARK_CARD = {
   '--rs-border': mixSrgbClear(c2, 12),
   '--rs-mfg': mixOk(c2, 64, c1),

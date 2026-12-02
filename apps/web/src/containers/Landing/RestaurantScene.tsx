@@ -862,7 +862,25 @@ function Scene({ reduce }: { reduce: boolean }) {
   );
 }
 
-export default function RestaurantScene({ active }: { active: boolean }) {
+/** Calls `onReady` once, after the first frame has been drawn, so the stage fades in on pixels. */
+function FirstFrame({ onReady }: { onReady: () => void }) {
+  const done = useRef(false);
+  useFrame(() => {
+    if (done.current) return;
+    done.current = true;
+    // useFrame runs before that frame renders; wait one more browser frame so it is on screen.
+    requestAnimationFrame(onReady);
+  });
+  return null;
+}
+
+export default function RestaurantScene({
+  active,
+  onReady,
+}: {
+  active: boolean;
+  onReady?: () => void;
+}) {
   const reduce = useReducedMotion() ?? false;
 
   // `legacy` switches three's colour management off globally; restore it when the hero unmounts.
@@ -886,6 +904,7 @@ export default function RestaurantScene({ active }: { active: boolean }) {
       fallback={null}
     >
       <Scene reduce={reduce} />
+      {onReady && <FirstFrame onReady={onReady} />}
     </Canvas>
   );
 }

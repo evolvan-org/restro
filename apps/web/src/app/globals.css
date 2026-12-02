@@ -144,6 +144,20 @@
   --color-rs-od-mfg: var(--rs-od-mfg);
   --color-rs-od-soft: var(--rs-od-soft);
 }
+/*
+ * The landing page shows no scrollbars (the page's own, or any inside it), but still scrolls by
+ * wheel, touch, keyboard and trackpad. Scoped with :has so the app's scrollbars are untouched.
+ * `scrollbar-width` covers Firefox and Chrome 121+; the pseudo-element covers Safari.
+ */
+html:has([data-landing]),
+[data-landing] * {
+  scrollbar-width: none;
+}
+html:has([data-landing])::-webkit-scrollbar,
+[data-landing] *::-webkit-scrollbar {
+  display: none;
+}
+
 @theme {
   --font-rs: Inter, ui-sans-serif, system-ui, sans-serif;
   --font-rs-deva: 'Noto Sans Devanagari', Inter, sans-serif;

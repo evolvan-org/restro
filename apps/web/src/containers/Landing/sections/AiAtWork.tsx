@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 
 import Icon from '../Icon';
 import { loop, Reveal } from '../motion';
-import { BG, DARK_CARD } from '../tokens';
+import { BG } from '../tokens';
 import { btn, CARD_SHADOW, cx, Pill, SectionHead, Spark, WRAP } from '../ui';
 
 /** One pass of the menu scan; every scan animation shares this 10 s cycle. */
@@ -89,24 +89,17 @@ function BxHead({
   icon,
   tag,
   title,
-  dark,
   children,
 }: {
   icon: 'camera' | 'search' | 'trash';
   tag: string;
   title: ReactNode;
-  dark?: boolean;
   children: ReactNode;
 }) {
   return (
     <div className="flex flex-col gap-3 px-[30px] pt-[30px] max-[640px]:px-[22px]">
       <span className="inline-flex items-center gap-2.5 text-[13px] font-semibold text-rs-mfg">
-        <Spark
-          size={24}
-          radius={7}
-          icon={icon}
-          className={dark ? 'bg-rs-c3d text-rs-c3dfg' : undefined}
-        />
+        <Spark size={24} radius={7} icon={icon} />
         {tag}
       </span>
       <h3 className="m-0 text-[clamp(24px,2.4vw,32px)] font-bold leading-[1.1] tracking-[-.035em]">
@@ -256,7 +249,7 @@ const EVIDENCE: readonly { n: string; ok?: boolean; body: ReactNode; link: strin
     body: (
       <>
         6.0 opening + 26.0 received − 0.4 waste − 7.0 closing ={' '}
-        <strong className="font-semibold text-rs-od-fg">24.6 kg used</strong>
+        <strong className="font-semibold text-rs-fg">24.6 kg used</strong>
       </>
     ),
     link: 'Count sheet',
@@ -265,7 +258,7 @@ const EVIDENCE: readonly { n: string; ok?: boolean; body: ReactNode; link: strin
     n: '2',
     body: (
       <>
-        Sales justify only <strong className="font-semibold text-rs-od-fg">21.4 kg</strong>
+        Sales justify only <strong className="font-semibold text-rs-fg">21.4 kg</strong>
       </>
     ),
     link: 'Bills × recipes',
@@ -276,7 +269,7 @@ const EVIDENCE: readonly { n: string; ok?: boolean; body: ReactNode; link: strin
     body: (
       <>
         Receipts match purchase orders.{' '}
-        <strong className="font-semibold text-rs-od-fg">Not the supplier.</strong>
+        <strong className="font-semibold text-rs-fg">Not the supplier.</strong>
       </>
     ),
     link: 'Ruled out',
@@ -285,7 +278,7 @@ const EVIDENCE: readonly { n: string; ok?: boolean; body: ReactNode; link: strin
     n: '4',
     body: (
       <>
-        <strong className="font-semibold text-rs-od-fg">6 voids after cooking started</strong>, one
+        <strong className="font-semibold text-rs-fg">6 voids after cooking started</strong>, one
         captain, Tue and Fri evening
       </>
     ),
@@ -351,82 +344,73 @@ export default function AiAtWork() {
           </Reveal>
 
           {/* ---- Loss Detective ---- */}
-          <Reveal
-            as="article"
-            className={cx(
-              BX,
-              'col-span-6 border-rs-c1 bg-rs-c1 text-rs-c2 max-[900px]:col-span-12',
-            )}
-          >
-            <div style={DARK_CARD} className="flex flex-1 flex-col">
-              <BxHead
-                dark
-                icon="search"
-                tag="AI Loss Detective"
-                title={
-                  <>
-                    Stock gone missing?
-                    <br />
-                    Get the case file.
-                  </>
-                }
-              >
-                Restro compares what your recipes say you used with what is on the shelf, then lines
-                up voids, bills, receipts and shifts into evidence you can check record by record.
-              </BxHead>
-              <div className="flex flex-1 flex-col gap-[18px] px-[30px] pb-[30px] pt-[26px] max-[640px]:px-[22px]">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-rs-mfg">
-                  <Pill tone="amber">Case LD-0142 · Open</Pill>
-                  <span>Count window 18–25 Nov · Owner and manager only</span>
-                </div>
-                <div className="flex items-center gap-[18px] max-[640px]:flex-wrap max-[640px]:gap-2.5">
-                  <div className="flex-none text-[clamp(44px,5vw,64px)] font-extrabold leading-[.9] tracking-[-.05em] tabular-nums">
-                    3.2 kg
-                  </div>
-                  <div>
-                    <b className="block text-[17px] font-semibold">Paneer short this week</b>
-                    <span className="mt-1 block text-[13px] text-rs-mfg">
-                      High confidence · ≈ ₹4,800 a month
-                    </span>
-                  </div>
-                </div>
-                <p className="m-0 flex items-start gap-3 rounded-[14px] border border-rs-border bg-rs-card p-4 text-[14.5px] leading-[1.55] text-rs-od-soft">
-                  <Spark size={24} radius={7} iconSize={12} className="bg-rs-c3d text-rs-c3dfg" />
-                  <span>
-                    71% of the gap lines up with Tuesday and Friday evening shifts, where 6 paneer
-                    items were voided after cooking started, all with the same reason. For your
-                    review.
-                  </span>
-                </p>
-                <ol className="m-0 flex list-none flex-col p-0">
-                  {EVIDENCE.map((e) => (
-                    <li
-                      key={e.n}
-                      className="grid grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-3 border-t border-rs-border py-[11px] text-[13.5px] leading-[1.45] text-rs-od-soft max-[640px]:grid-cols-[24px_minmax(0,1fr)]"
-                    >
-                      <b
-                        className={cx(
-                          'grid size-[22px] place-items-center rounded-full text-[11px] font-bold',
-                          e.ok ? 'bg-[rgba(74,222,128,.2)] text-[#86efac]' : 'bg-rs-n1',
-                        )}
-                      >
-                        {e.ok ? <Icon name="check" size={12} /> : e.n}
-                      </b>
-                      <span>{e.body}</span>
-                      <a
-                        href="#ai-live"
-                        className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-full border border-rs-border px-2.5 text-xs text-rs-od-soft transition-colors hover:bg-rs-n1 max-[640px]:col-start-2 max-[640px]:justify-self-start"
-                      >
-                        {e.link}
-                      </a>
-                    </li>
-                  ))}
-                </ol>
-                <p className="m-0 mt-auto flex items-center gap-2 text-xs text-rs-mfg">
-                  <Icon name="shield" size={13} />
-                  Figures computed from your records · Narrative written by AI
-                </p>
+          <Reveal as="article" className={cx(BX, 'col-span-6 max-[900px]:col-span-12')}>
+            <BxHead
+              icon="search"
+              tag="AI Loss Detective"
+              title={
+                <>
+                  Stock gone missing?
+                  <br />
+                  Get the case file.
+                </>
+              }
+            >
+              Restro compares what your recipes say you used with what is on the shelf, then lines
+              up voids, bills, receipts and shifts into evidence you can check record by record.
+            </BxHead>
+            <div className="flex flex-1 flex-col gap-[18px] px-[30px] pb-[30px] pt-[26px] max-[640px]:px-[22px]">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-rs-mfg">
+                <Pill tone="amber">Case LD-0142 · Open</Pill>
+                <span>Count window 18–25 Nov · Owner and manager only</span>
               </div>
+              <div className="flex items-center gap-[18px] max-[640px]:flex-wrap max-[640px]:gap-2.5">
+                <div className="flex-none text-[clamp(44px,5vw,64px)] font-extrabold leading-[.9] tracking-[-.05em] tabular-nums">
+                  3.2 kg
+                </div>
+                <div>
+                  <b className="block text-[17px] font-semibold">Paneer short this week</b>
+                  <span className="mt-1 block text-[13px] text-rs-mfg">
+                    High confidence · ≈ ₹4,800 a month
+                  </span>
+                </div>
+              </div>
+              <p className="m-0 flex items-start gap-3 rounded-[14px] border border-rs-border bg-rs-muted p-4 text-[14.5px] leading-[1.55] text-rs-fg">
+                <Spark size={24} radius={7} iconSize={12} className="bg-rs-c3d text-rs-c3dfg" />
+                <span>
+                  71% of the gap lines up with Tuesday and Friday evening shifts, where 6 paneer
+                  items were voided after cooking started, all with the same reason. For your
+                  review.
+                </span>
+              </p>
+              <ol className="m-0 flex list-none flex-col p-0">
+                {EVIDENCE.map((e) => (
+                  <li
+                    key={e.n}
+                    className="grid grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-3 border-t border-rs-border py-[11px] text-[13.5px] leading-[1.45] text-rs-n6 max-[640px]:grid-cols-[24px_minmax(0,1fr)]"
+                  >
+                    <b
+                      className={cx(
+                        'grid size-[22px] place-items-center rounded-full text-[11px] font-bold',
+                        e.ok ? 'bg-[#dcfce7] text-[#15803d]' : 'bg-rs-n1',
+                      )}
+                    >
+                      {e.ok ? <Icon name="check" size={12} /> : e.n}
+                    </b>
+                    <span>{e.body}</span>
+                    <a
+                      href="#ai-live"
+                      className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-full border border-rs-border px-2.5 text-xs text-rs-n6 transition-colors hover:bg-rs-n1 max-[640px]:col-start-2 max-[640px]:justify-self-start"
+                    >
+                      {e.link}
+                    </a>
+                  </li>
+                ))}
+              </ol>
+              <p className="m-0 mt-auto flex items-center gap-2 text-xs text-rs-mfg">
+                <Icon name="shield" size={13} />
+                Figures computed from your records · Narrative written by AI
+              </p>
             </div>
           </Reveal>
 

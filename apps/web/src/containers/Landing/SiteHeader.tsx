@@ -74,16 +74,6 @@ export default function SiteHeader() {
         <a className={btn('primary')} href={`mailto:${CONTACT_EMAIL}`}>
           Talk to us
         </a>
-        <button
-          type="button"
-          className={cx(btn('outlineClear'), 'hidden size-11 px-0 max-[820px]:inline-flex')}
-          aria-label={open ? 'Close menu' : 'Open menu'}
-          aria-expanded={open}
-          aria-controls="rs-mobile-nav"
-          onClick={() => setOpen((v) => !v)}
-        >
-          <Icon name={open ? 'close' : 'menu'} size={20} />
-        </button>
       </div>
       <AnimatePresence>
         {open && (
