@@ -2,7 +2,7 @@
 
 import type { InventoryItem } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
-import { Receipt } from 'lucide-react';
+import { ClipboardCheck, Receipt } from 'lucide-react';
 import Link from 'next/link';
 import { type ReactElement, useState } from 'react';
 
@@ -41,12 +41,20 @@ export default function Inventory(): ReactElement | null {
     <div className="mx-auto w-full max-w-7xl space-y-5 px-4 py-6 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-heading text-2xl font-semibold tracking-tight">Inventory</h1>
-        {can(Permission.INVENTORY_SCAN_INVOICE) && (
-          <Link href="/inventory/scan-invoice" className={buttonVariants({ variant: 'outline' })}>
-            <Receipt aria-hidden />
-            Scan invoice
-          </Link>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {can(Permission.STOCK_COUNT_WRITE) && (
+            <Link href="/inventory/stock-count" className={buttonVariants({ variant: 'outline' })}>
+              <ClipboardCheck aria-hidden />
+              Stock count
+            </Link>
+          )}
+          {can(Permission.INVENTORY_SCAN_INVOICE) && (
+            <Link href="/inventory/scan-invoice" className={buttonVariants({ variant: 'outline' })}>
+              <Receipt aria-hidden />
+              Scan invoice
+            </Link>
+          )}
+        </div>
       </div>
       <nav
         aria-label="Inventory views"
