@@ -230,8 +230,9 @@ describe('StockCountsService', () => {
         'DRAFT',
         expect.objectContaining({ status: 'SUBMITTED', submittedByUserId: MANAGER.id }),
       );
+      // Variances only: cases and AI summaries wait for Analyze.
       expect(loss.analyseCount).toHaveBeenCalledWith(tx, 'r1', 'c1');
-      expect(loss.queueCases).toHaveBeenCalledWith(tx, 'r1', MANAGER.id, 'a1');
+      expect(loss.queueCases).not.toHaveBeenCalled();
       expect(loss.startQueued).not.toHaveBeenCalled();
     });
 

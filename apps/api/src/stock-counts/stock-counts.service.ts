@@ -130,44 +130,37 @@ export class StockCountsService {
    * the Loss Detective variance analysis in the same transaction. Stock is not touched.
    */
   async submit(actor: Actor, id: string): Promise<StockCountSheet> {
-    const { sheet, queued } = await this.repository.withWrite(
-      actor.restaurantId,
-      async (counts, tx) => {
-        const count = await this.requireDraft(counts, id);
-        if (count._count.lines === 0) {
-          throw new BadRequestException('Count at least one ingredient before submitting');
-        }
-        const lines = await counts.lines(id);
-        const items = new Map(
-          (await counts.itemsByIds(lines.map((line) => line.stockItemId))).map((item) => [
-            item.id,
-            item,
-          ]),
-        );
-        const since = new Map(
-          (await counts.movementsSinceCounted(id)).map((row) => [row.lineId, row.since]),
-        );
-        for (const line of lines) {
-          const item = items.get(line.stockItemId);
-          if (!item) continue;
-          const moved = new Prisma.Decimal(since.get(line.id) ?? 0);
-          await counts.setSystemQuantity(line.id, item.currentStock.minus(moved));
-        }
-        const moved = await counts.transition(id, 'DRAFT', {
-          status: 'SUBMITTED',
-          submittedByUserId: actor.userId,
-          submittedAt: new Date(),
-        });
-        if (!moved) throw new ConflictException('This count is no longer open');
-        const analysis = await this.loss.analyseCount(tx, actor.restaurantId, id);
-        return {
-          queued: await this.loss.queueCases(tx, actor.restaurantId, actor.userId, analysis.id),
-          sheet: await this.buildSheet(counts, await this.require(counts, id)),
-        };
-      },
-    );
-    if (queued) this.loss.startQueued();
-    return sheet;
+    return this.repository.withWrite(actor.restaurantId, async (counts, tx) => {
+      const count = await this.requireDraft(counts, id);
+      if (count._count.lines === 0) {
+        throw new BadRequestException('Count at least one ingredient before submitting');
+      }
+      const lines = await counts.lines(id);
+      const items = new Map(
+        (await counts.itemsByIds(lines.map((line) => line.stockItemId))).map((item) => [
+          item.id,
+          item,
+        ]),
+      );
+      const since = new Map(
+        (await counts.movementsSinceCounted(id)).map((row) => [row.lineId, row.since]),
+      );
+      for (const line of lines) {
+        const item = items.get(line.stockItemId);
+        if (!item) continue;
+        const moved = new Prisma.Decimal(since.get(line.id) ?? 0);
+        await counts.setSystemQuantity(line.id, item.currentStock.minus(moved));
+      }
+      const moved = await counts.transition(id, 'DRAFT', {
+        status: 'SUBMITTED',
+        submittedByUserId: actor.userId,
+        submittedAt: new Date(),
+      });
+      if (!moved) throw new ConflictException('This count is no longer open');
+      // Variances only; cases and AI summaries wait for Analyze on the Loss Detective page.
+      await this.loss.analyseCount(tx, actor.restaurantId, id);
+      return this.buildSheet(counts, await this.require(counts, id));
+    });
   }
 
   /**
