@@ -3,6 +3,7 @@
 import './guest.css';
 
 import type { QrChangedEvent, QrMenuItem, QrSessionResponse } from '@rms/api-contract';
+import { useQueryClient } from '@tanstack/react-query';
 import { BellRing, PartyPopper } from 'lucide-react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -18,6 +19,7 @@ import {
   clearGuest,
   errorStatus,
   guestErrorMessage,
+  guestKeys,
   useAddToCart,
   useCallServer,
   useGuestSecret,
@@ -199,6 +201,7 @@ function OrderingApp({
 }): ReactElement {
   const secret = useGuestSecret(token);
   const router = useRouter();
+  const queryClient = useQueryClient();
   const pathname = usePathname();
   const params = useSearchParams();
   const online = useOnline();
@@ -261,8 +264,12 @@ function OrderingApp({
   // A rotated card, a closed visit or a cleared device all lead back to the name/phone screen.
   const status = errorStatus(session.error);
   useEffect(() => {
-    if (status === 401 || status === 410) clearGuest(token);
-  }, [status, token]);
+    if (status === 401 || status === 410) {
+      clearGuest(token);
+      // Drop ?v=bill / ?v=order left over from the ended visit.
+      if (params.get('v')) router.replace(pathname, { scroll: true });
+    }
+  }, [status, token, params, pathname, router]);
 
   const requested = params.get('v') as View | null;
   const hasRounds = (session.data?.rounds.length ?? 0) > 0;
@@ -300,7 +307,18 @@ function OrderingApp({
 
   if (data.status === 'CLOSED' && bill) {
     return (
-      <PaidView token={token} bill={bill} restaurantName={brand.name} tableNumber={tableNumber} />
+      <PaidView
+        token={token}
+        bill={bill}
+        restaurantName={brand.name}
+        tableNumber={tableNumber}
+        onStartNew={() => {
+          clearGuest(token);
+          queryClient.removeQueries({ queryKey: guestKeys.session(token) });
+          void queryClient.invalidateQueries({ queryKey: guestKeys.resolve(token) });
+          router.replace(pathname, { scroll: true });
+        }}
+      />
     );
   }
 
