@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { AuthorizationModule } from '../common/auth/authorization.module';
 import { DatabaseModule } from '../common/database/database.module';
+import { LossModule } from '../loss/loss.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { OrdersModule } from '../orders/orders.module';
 import { ThermalPrintingModule } from '../thermal-printing/thermal-printing.module';
@@ -17,6 +18,7 @@ import { VoidsService } from './voids.service';
     NotificationsModule,
     OrdersModule,
     ThermalPrintingModule,
+    LossModule,
   ],
   controllers: [VoidsController, VoidReasonsController],
   providers: [VoidsService, VoidsRepository],

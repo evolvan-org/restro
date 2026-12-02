@@ -3,6 +3,7 @@ import { Prisma } from '@rms/db';
 import { Permission } from '@rms/permissions';
 
 import type { Actor } from '../common/auth/authenticated-request';
+import type { LossFlagService } from '../loss/loss-flag.service';
 import type { NotificationsService } from '../notifications/notifications.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import type { OrdersRepository } from '../orders/orders.repository';
@@ -93,7 +94,12 @@ function setup(order: VoidOrderRecord) {
     deliver: jest.fn(),
   } as unknown as NotificationsService;
   const printing = { printVoidSlips: jest.fn() } as unknown as ThermalPrintingService;
-  return { service: new VoidsService(repository, orders, qr, notifications, printing), context };
+  const flags = { onVoid: jest.fn() } as unknown as LossFlagService;
+  return {
+    service: new VoidsService(repository, orders, qr, notifications, printing, flags),
+    context,
+    flags,
+  };
 }
 
 describe('VoidsService.voidItem', () => {
@@ -242,6 +248,7 @@ describe('VoidsService.resolve', () => {
       {} as QrRealtimePublisher,
       {} as NotificationsService,
       {} as ThermalPrintingService,
+      {} as LossFlagService,
     );
     return { service, context };
   }

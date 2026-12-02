@@ -323,6 +323,7 @@ model Restaurant {
   lossAnalyses            LossAnalysis[]
   lossCases               LossCase[]
   lossVariances           LossVariance[]
+  lossFlags               LossFlag[]
 
   @@map("restaurants")
 }
@@ -413,6 +414,7 @@ model User {
   stockCountLines         StockCountLine[]
   assignedLossCases       LossCase[]               @relation("LossCaseAssignee")
   lossCaseEvents          LossCaseEvent[]          @relation("LossCaseEventActor")
+  lossFlagsSeen           LossFlag[]               @relation("LossFlagSeenBy")
 
   menuItemRevisions      MenuItemRevision[]
   operatingTasksAssigned OperatingTask[]      @relation("TaskAssignee")
@@ -2691,6 +2693,7 @@ model LossCase {
   assignee     User?              @relation("LossCaseAssignee", fields: [assigneeId], references: [id])
   evidence     LossCaseEvidence[]
   events       LossCaseEvent[]
+  flags        LossFlag[]
 
   @@unique([restaurantId, number])
   @@index([restaurantId, status, createdAt])
@@ -2734,4 +2737,48 @@ model LossCaseEvent {
   @@index([caseId, createdAt])
   @@index([actorId])
   @@map("loss_case_events")
+}
+
+enum LossFlagKind {
+  VOID_AFTER_COOKING
+  REPEATED_VOIDS
+  BILL_CANCELLED_AFTER_COOKING
+  LARGE_DISCOUNT
+}
+
+enum LossFlagStatus {
+  NEW
+  SEEN
+  DISMISSED
+}
+
+/// Real-time alert raised after a void after cooking, repeated voids, cancelled cooked bill or large discount.
+model LossFlag {
+  id                String         @id @default(uuid()) @db.Uuid
+  restaurantId      String         @map("restaurant_id") @db.Uuid
+  kind              LossFlagKind
+  title             String         @db.VarChar(255)
+  summary           String
+  subjectUserIds    String[]       @default([]) @map("subject_user_ids") @db.Uuid
+  occurredAt        DateTime       @map("occurred_at") @db.Timestamptz(6)
+  localDay          DateTime       @map("local_day") @db.Date
+  servicePeriodName String?        @map("service_period_name") @db.VarChar(80)
+  /// [{ type: 'kot' | 'bill' | 'count' | 'receipt' | 'waste' | 'void', id, label }]
+  records           Json           @default("[]")
+  dedupeKey         String         @map("dedupe_key") @db.VarChar(255)
+  status            LossFlagStatus @default(NEW)
+  caseId            String?        @map("case_id") @db.Uuid
+  seenByUserId      String?        @map("seen_by_user_id") @db.Uuid
+  seenAt            DateTime?      @map("seen_at") @db.Timestamptz(6)
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
+  case       LossCase?  @relation(fields: [caseId], references: [id], onDelete: SetNull)
+  seenBy     User?      @relation("LossFlagSeenBy", fields: [seenByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([restaurantId, dedupeKey])
+  @@index([restaurantId, status, occurredAt])
+  @@index([caseId])
+  @@map("loss_flags")
 }

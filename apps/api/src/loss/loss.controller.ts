@@ -48,10 +48,18 @@ import {
   lossEvidenceSchema,
   type LossEvidenceType,
   lossEvidenceTypeSchema,
+  type LossFlag,
+  type LossFlagListQuery,
+  lossFlagListQuerySchema,
+  type LossFlagListResponse,
+  lossFlagListResponseSchema,
+  lossFlagSchema,
   type LossIngredientDetail,
   lossIngredientDetailSchema,
   type UpdateLossCaseStatusRequest,
   updateLossCaseStatusRequestSchema,
+  type UpdateLossFlagStatusRequest,
+  updateLossFlagStatusRequestSchema,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 
@@ -64,6 +72,7 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { apiError, ApiZodQuery, zodOpenApiSchema } from '../common/swagger/zod-openapi';
 import { LossCasesService } from './loss-cases.service';
 import { LossDrawerService } from './loss-drawer.service';
+import { LossFlagService } from './loss-flag.service';
 import { LossReadService } from './loss-read.service';
 
 /** Loss Detective (REST-94): `loss:read` reads everything, `loss:manage` changes cases. */
@@ -79,6 +88,7 @@ export class LossController {
     private readonly read: LossReadService,
     private readonly cases: LossCasesService,
     private readonly drawer: LossDrawerService,
+    private readonly flags: LossFlagService,
   ) {}
 
   @Get('analyses')
@@ -255,5 +265,33 @@ export class LossController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<LossEvidence> {
     return this.drawer.evidence(actor, type, id);
+  }
+
+  @Get('flags')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Live Loss Detective flags, newest first' })
+  @ApiZodQuery(lossFlagListQuerySchema)
+  @ApiOkResponse({ schema: zodOpenApiSchema(lossFlagListResponseSchema) })
+  flagsList(
+    @CurrentActor() actor: Actor,
+    @Query(new ZodValidationPipe(lossFlagListQuerySchema)) query: LossFlagListQuery,
+  ): Promise<LossFlagListResponse> {
+    return this.flags.list(actor, query);
+  }
+
+  @Patch('flags/:id')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.LOSS_MANAGE)
+  @ApiOperation({ summary: 'Mark a live flag as SEEN or DISMISSED' })
+  @ApiBody({ schema: zodOpenApiSchema(updateLossFlagStatusRequestSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(lossFlagSchema) })
+  @ApiNotFoundResponse(apiError('Flag not found'))
+  updateFlagStatus(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(updateLossFlagStatusRequestSchema))
+    input: UpdateLossFlagStatusRequest,
+  ): Promise<LossFlag> {
+    return this.flags.updateStatus(actor, id, input);
   }
 }

@@ -25,6 +25,7 @@ import { billingSubtotal, calculateBill } from '../bills/billing-calc';
 import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
 import { errorDiagnostics } from '../common/logging/error-diagnostics';
+import { LossFlagService } from '../loss/loss-flag.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import { sentQuantity, toOrder, voidReasonText } from '../orders/orders.mapper';
@@ -65,6 +66,7 @@ export class VoidsService {
     private readonly qrRealtime: QrRealtimePublisher,
     private readonly notifications: NotificationsService,
     private readonly printing: ThermalPrintingService,
+    private readonly flags: LossFlagService,
   ) {}
 
   // --- Reasons -------------------------------------------------------------------------------
@@ -169,6 +171,7 @@ export class VoidsService {
       },
     );
     await this.afterCommit(actor.restaurantId, committed);
+    await this.flags.onVoid(actor.restaurantId, committed.voidIds);
     const response = await this.response(actor, orderId, committed.voidIds);
     this.printing.printVoidSlips(actor.restaurantId, response.voids);
     return response;
@@ -300,6 +303,7 @@ export class VoidsService {
       },
     );
     await this.afterCommit(actor.restaurantId, committed);
+    await this.flags.onVoid(actor.restaurantId, committed.voidIds);
     const response = await this.response(actor, orderId, committed.voidIds);
     this.printing.printVoidSlips(actor.restaurantId, response.voids);
     await this.promptStations(

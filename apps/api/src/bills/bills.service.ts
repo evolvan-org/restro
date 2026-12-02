@@ -25,6 +25,7 @@ import { buildPageMeta } from '@rms/shared';
 
 import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
+import { LossFlagService } from '../loss/loss-flag.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import { billingSubtotal, calculateBill, financialYear, roundMoney } from './billing-calc';
 import { toBill, toPayment } from './bills.mapper';
@@ -42,6 +43,7 @@ export class BillsService {
   constructor(
     private readonly repository: BillsRepository,
     private readonly qrRealtime: QrRealtimePublisher,
+    private readonly flags: LossFlagService,
   ) {}
 
   cancellationReasons(actor: Actor): Promise<BillCancellationReasonsResponse> {
@@ -106,51 +108,66 @@ export class BillsService {
     return { data: items.map(toBill), meta: buildPageMeta(query.page, query.pageSize, total) };
   }
 
-  update(actor: Actor, billId: string, input: UpdateBillRequest): Promise<Bill> {
+  async update(actor: Actor, billId: string, input: UpdateBillRequest): Promise<Bill> {
     if (input.discount && !actorCan(actor, Permission.BILL_DISCOUNT))
       throw new ForbiddenException('Missing bill discount permission');
-    return this.repository.withLockedOrder(actor.restaurantId, { billId }, async (context) => {
-      const bill = this.requireOpen(context.bill);
-      const restaurant = await context.restaurant();
-      const amounts = calculateBill({
-        subtotal: input.resyncItems ? billingSubtotal(bill.order.items) : bill.subtotal,
-        gstRate: bill.gstRate,
-        savedDiscount: bill.discountAmount,
-        maxDiscountPercent: restaurant.maxDiscountPercent,
-        discount: input.discount,
-      });
-      const updated = await context.update(amounts);
-      if (!amounts.discountAmount.equals(bill.discountAmount)) {
-        await context.addEvent({
-          kind: 'DISCOUNT_CHANGED',
-          actorId: actor.userId,
-          reason: input.discountReason || null,
-          data: {
-            subtotal: amounts.subtotal.toFixed(2),
-            discountBefore: bill.discountAmount.toFixed(2),
-            discountAfter: amounts.discountAmount.toFixed(2),
-          },
+    const { bill, discountChanged } = await this.repository.withLockedOrder(
+      actor.restaurantId,
+      { billId },
+      async (context) => {
+        const current = this.requireOpen(context.bill);
+        const restaurant = await context.restaurant();
+        const amounts = calculateBill({
+          subtotal: input.resyncItems ? billingSubtotal(current.order.items) : current.subtotal,
+          gstRate: current.gstRate,
+          savedDiscount: current.discountAmount,
+          maxDiscountPercent: restaurant.maxDiscountPercent,
+          discount: input.discount,
         });
-      }
-      return toBill(updated);
-    });
+        const updated = await context.update(amounts);
+        const changed = !amounts.discountAmount.equals(current.discountAmount);
+        if (changed) {
+          await context.addEvent({
+            kind: 'DISCOUNT_CHANGED',
+            actorId: actor.userId,
+            reason: input.discountReason || null,
+            data: {
+              subtotal: amounts.subtotal.toFixed(2),
+              discountBefore: current.discountAmount.toFixed(2),
+              discountAfter: amounts.discountAmount.toFixed(2),
+            },
+          });
+        }
+        return { bill: toBill(updated), discountChanged: changed };
+      },
+    );
+    if (discountChanged) {
+      await this.flags.onDiscount(actor.restaurantId, bill.id, actor.userId);
+    }
+    return bill;
   }
 
-  cancel(actor: Actor, billId: string, input: CancelBillRequest): Promise<Bill> {
-    return this.repository.withLockedOrder(actor.restaurantId, { billId }, async (context) => {
-      const bill = this.requireOpen(context.bill);
-      const cancelled = await context.update({
-        status: 'CANCELLED',
-        cancellationReason: input.reason || null,
-      });
-      await context.addEvent({
-        kind: 'CANCELLED',
-        actorId: actor.userId,
-        reason: input.reason || null,
-        data: { totalAmount: bill.totalAmount.toFixed(2) },
-      });
-      return toBill(cancelled);
-    });
+  async cancel(actor: Actor, billId: string, input: CancelBillRequest): Promise<Bill> {
+    const cancelled = await this.repository.withLockedOrder(
+      actor.restaurantId,
+      { billId },
+      async (context) => {
+        const bill = this.requireOpen(context.bill);
+        const updated = await context.update({
+          status: 'CANCELLED',
+          cancellationReason: input.reason || null,
+        });
+        await context.addEvent({
+          kind: 'CANCELLED',
+          actorId: actor.userId,
+          reason: input.reason || null,
+          data: { totalAmount: bill.totalAmount.toFixed(2) },
+        });
+        return toBill(updated);
+      },
+    );
+    await this.flags.onBillCancelled(actor.restaurantId, cancelled.id, actor.userId);
+    return cancelled;
   }
 
   async recordPayment(

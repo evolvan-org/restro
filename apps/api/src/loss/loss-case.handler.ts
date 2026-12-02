@@ -23,6 +23,7 @@ import { type CaseFindings, runDetection } from './engine/detection';
 import { validateNarrative } from './engine/narrative-validator';
 import { LossCasesRepository } from './loss-cases.repository';
 import { LossEvidenceRepository } from './loss-evidence.repository';
+import { LossFlagService } from './loss-flag.service';
 
 export type LossCaseJobInput = { varianceId: string };
 
@@ -47,6 +48,7 @@ export class LossCaseHandler implements AiJobHandler {
     private readonly evidence: LossEvidenceRepository,
     private readonly cases: LossCasesRepository,
     private readonly notifications: NotificationsService,
+    private readonly flags: LossFlagService,
     @Inject(AI_PROVIDER) private readonly provider: AiProvider,
     config: ConfigService,
   ) {
@@ -135,6 +137,11 @@ export class LossCaseHandler implements AiJobHandler {
       findings,
       confidence: findings.confidence,
     });
+    await this.flags.linkCaseEvidence(
+      restaurantId,
+      created.id,
+      findings.steps.flatMap((step) => step.records),
+    );
     return {
       id: created.id,
       number: created.number,

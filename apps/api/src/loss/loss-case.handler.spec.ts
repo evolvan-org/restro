@@ -10,6 +10,7 @@ import type { CaseEvidence } from './engine/detection';
 import { LossCaseHandler } from './loss-case.handler';
 import type { LossCasesRepository } from './loss-cases.repository';
 import type { LossEvidenceRepository } from './loss-evidence.repository';
+import type { LossFlagService } from './loss-flag.service';
 
 const D = (value: string | number) => new Prisma.Decimal(value);
 const ravi = { id: 'u-ravi', name: 'Ravi' };
@@ -88,6 +89,9 @@ function setup(provider: AiProvider, existingCase: Record<string, unknown> | nul
     usersWith: jest.fn().mockResolvedValue(['u-owner', 'u-manager', 'u-ravi']),
     deliver: jest.fn().mockResolvedValue(undefined),
   };
+  const flags = {
+    linkCaseEvidence: jest.fn().mockResolvedValue(undefined),
+  };
   const config = {
     get: jest.fn((key: string) =>
       key === 'AI_MODEL_LOSS' ? 'gemini-3.8-flash' : 'gemini-3.5-flash',
@@ -97,6 +101,7 @@ function setup(provider: AiProvider, existingCase: Record<string, unknown> | nul
     evidence as unknown as LossEvidenceRepository,
     cases as unknown as LossCasesRepository,
     notifications as unknown as NotificationsService,
+    flags as unknown as LossFlagService,
     provider,
     config as unknown as ConfigService,
   );

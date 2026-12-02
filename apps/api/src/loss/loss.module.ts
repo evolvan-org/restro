@@ -14,6 +14,8 @@ import { LossCasesService } from './loss-cases.service';
 import { LossDrawerRepository } from './loss-drawer.repository';
 import { LossDrawerService } from './loss-drawer.service';
 import { LossEvidenceRepository } from './loss-evidence.repository';
+import { LossFlagService } from './loss-flag.service';
+import { LossFlagsRepository } from './loss-flags.repository';
 import { LossReadRepository } from './loss-read.repository';
 import { LossReadService } from './loss-read.service';
 import { LossSettingsController } from './loss-settings.controller';
@@ -37,8 +39,10 @@ import { LossSettingsService } from './loss-settings.service';
     LossCasesService,
     LossDrawerRepository,
     LossDrawerService,
+    LossFlagsRepository,
+    LossFlagService,
   ],
-  exports: [LossSettingsService, LossAnalysisService],
+  exports: [LossSettingsService, LossAnalysisService, LossFlagService],
 })
 export class LossModule implements OnModuleInit {
   constructor(

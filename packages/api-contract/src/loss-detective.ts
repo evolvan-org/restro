@@ -43,6 +43,13 @@ export const LOSS_CASE_EVENT_KINDS = [
   'NARRATIVE_FAILED',
 ] as const;
 export const LOSS_EVIDENCE_TYPES = ['kot', 'bill', 'count', 'receipt', 'waste', 'void'] as const;
+export const LOSS_FLAG_KINDS = [
+  'VOID_AFTER_COOKING',
+  'REPEATED_VOIDS',
+  'BILL_CANCELLED_AFTER_COOKING',
+  'LARGE_DISCOUNT',
+] as const;
+export const LOSS_FLAG_STATUSES = ['NEW', 'SEEN', 'DISMISSED'] as const;
 
 export const lossAnalysisStatusSchema = z.enum(LOSS_ANALYSIS_STATUSES);
 export const lossVarianceStatusSchema = z.enum(LOSS_VARIANCE_STATUSES);
@@ -51,6 +58,8 @@ export const lossCaseConfidenceSchema = z.enum(LOSS_CASE_CONFIDENCES);
 export const lossNarrativeStatusSchema = z.enum(LOSS_NARRATIVE_STATUSES);
 export const lossCaseEventKindSchema = z.enum(LOSS_CASE_EVENT_KINDS);
 export const lossEvidenceTypeSchema = z.enum(LOSS_EVIDENCE_TYPES);
+export const lossFlagKindSchema = z.enum(LOSS_FLAG_KINDS);
+export const lossFlagStatusSchema = z.enum(LOSS_FLAG_STATUSES);
 
 export const lossRecordRefSchema = z
   .object({ type: lossEvidenceTypeSchema, id, label: z.string() })
@@ -348,6 +357,41 @@ export const lossEvidenceSchema = z
   })
   .strict();
 
+// ---- Live flags -----------------------------------------------------------------
+
+export const lossFlagSchema = z
+  .object({
+    id,
+    kind: lossFlagKindSchema,
+    title: z.string(),
+    summary: z.string(),
+    subjectUsers: z.array(person),
+    occurredAt: timestamp,
+    localDay: z.string(),
+    servicePeriodName: z.string().nullable(),
+    records: z.array(lossRecordRefSchema),
+    status: lossFlagStatusSchema,
+    caseId: id.nullable(),
+    caseNumber: z.number().int().nullable(),
+    seenAt: timestamp.nullable(),
+    createdAt: timestamp,
+  })
+  .strict();
+
+export const lossFlagListQuerySchema = paginationQuerySchema
+  .extend({ status: lossFlagStatusSchema.optional() })
+  .strict();
+
+export const lossFlagListResponseSchema = paginatedResponseSchema(lossFlagSchema).extend({
+  newCount: z.number().int().nonnegative(),
+});
+
+export const updateLossFlagStatusRequestSchema = z
+  .object({
+    status: z.enum(['SEEN', 'DISMISSED']),
+  })
+  .strict();
+
 export type LossAnalysisStatus = z.infer<typeof lossAnalysisStatusSchema>;
 export type LossVarianceStatus = z.infer<typeof lossVarianceStatusSchema>;
 export type LossCaseStatus = z.infer<typeof lossCaseStatusSchema>;
@@ -375,3 +419,9 @@ export type AddLossCaseNoteRequest = z.infer<typeof addLossCaseNoteRequestSchema
 export type LossCaseActionRequest = z.infer<typeof lossCaseActionRequestSchema>;
 export type ExportLossCaseRequest = z.infer<typeof exportLossCaseRequestSchema>;
 export type LossEvidence = z.infer<typeof lossEvidenceSchema>;
+export type LossFlagKind = z.infer<typeof lossFlagKindSchema>;
+export type LossFlagStatus = z.infer<typeof lossFlagStatusSchema>;
+export type LossFlag = z.infer<typeof lossFlagSchema>;
+export type LossFlagListQuery = z.infer<typeof lossFlagListQuerySchema>;
+export type LossFlagListResponse = z.infer<typeof lossFlagListResponseSchema>;
+export type UpdateLossFlagStatusRequest = z.infer<typeof updateLossFlagStatusRequestSchema>;
