@@ -55,28 +55,43 @@ import {
   toDiscountRequest,
   toPaymentRequest,
 } from './mappers';
+import { withBillingReturnTo } from './navigation';
 import QueryState from './QueryState';
 
-export default function BillDetails({ id }: { id: string }): ReactElement | null {
+export default function BillDetails({
+  id,
+  returnTo,
+}: {
+  id: string;
+  returnTo?: string;
+}): ReactElement | null {
   const allowed = usePermissionGuard([Permission.BILL_READ]);
   const bill = useBill(id, allowed);
   if (!allowed) return null;
+  const data = bill.isError ? undefined : bill.data;
+  const backHref = returnTo ?? (data ? `/orders/tables/${data.table.id}` : undefined);
   return (
     <section className={`${styles.screen} ${styles.detailScreen}`}>
       <div className={styles.content}>
-        {bill.data && !bill.isError && (
-          <Link href={`/orders/tables/${bill.data.table.id}`} className={styles.backLink}>
-            <ArrowLeft className="size-4" aria-hidden /> Back to order menu
+        {backHref && (
+          <Link href={backHref} className={styles.backLink}>
+            <ArrowLeft className="size-4" aria-hidden />
+            {returnTo ? 'Back to table billing' : 'Back to order menu'}
           </Link>
         )}
         <QueryState pending={bill.isPending} error={bill.error} retry={() => void bill.refetch()} />
-        {bill.data && !bill.isError && <BillContent bill={bill.data} />}
+        {data && (
+          <BillContent
+            bill={data}
+            invoiceHref={withBillingReturnTo(`/billing/${data.id}/invoice`, returnTo)}
+          />
+        )}
       </div>
     </section>
   );
 }
 
-function BillContent({ bill }: { bill: Bill }): ReactElement {
+function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string }): ReactElement {
   const { can } = usePermissions();
   const t = useStaffLanguage();
   const { mutateAsync: updateBill, isPending: updating } = useUpdateBill();
@@ -199,10 +214,7 @@ function BillContent({ bill }: { bill: Bill }): ReactElement {
               </dd>
             </dl>
             {bill.status !== 'CANCELLED' && (
-              <Link
-                href={`/billing/${bill.id}/invoice`}
-                className={`${buttonVariants()} ${styles.summaryAction}`}
-              >
+              <Link href={invoiceHref} className={`${buttonVariants()} ${styles.summaryAction}`}>
                 <FileText aria-hidden /> View / print invoice
               </Link>
             )}
@@ -546,10 +558,7 @@ function BillContent({ bill }: { bill: Bill }): ReactElement {
               {bill.currency} {bill.totalAmount}
             </p>
           </div>
-          <Link
-            href={`/billing/${bill.id}/invoice`}
-            className={`${buttonVariants()} ${styles.touchButton}`}
-          >
+          <Link href={invoiceHref} className={`${buttonVariants()} ${styles.touchButton}`}>
             <FileText aria-hidden /> View invoice
           </Link>
         </div>
