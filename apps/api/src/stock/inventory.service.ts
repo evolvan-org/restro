@@ -389,6 +389,50 @@ export class InventoryService {
     });
   }
 
+  /**
+   * "Apply counts to stock" (REST-94): moves each counted ingredient by `delta` (counted minus the
+   * system quantity when it was counted, so later sales still count) inside the caller's
+   * transaction, with the same ADJUSTMENT movements and recount clearing as a manual adjustment.
+   * A count is the truth on the shelf, so a removal may take the balance below zero.
+   */
+  async applyCountInTransaction(
+    tx: Prisma.TransactionClient,
+    restaurantId: string,
+    actorId: string,
+    rows: readonly { stockItemId: string; delta: Prisma.Decimal }[],
+    reason: string,
+  ): Promise<void> {
+    await lockRestaurantInventory(tx, restaurantId);
+    const inventory = new InventoryWriteContext(tx, restaurantId);
+    for (const row of rows) {
+      const item = await this.requireReadyItem(inventory, row.stockItemId);
+      const delta = new Decimal(row.delta);
+      let updated = item;
+      if (delta.gt(0)) {
+        if (item.averageUnitCost === null) {
+          throw new ConflictException(
+            `“${item.name}” has no average cost yet; adjust it in Inventory with a unit cost`,
+          );
+        }
+        updated = await addStock(inventory, actorId, item, {
+          quantity: delta,
+          unitCost: item.averageUnitCost,
+          kind: 'ADJUSTMENT',
+          reason,
+          batchNumber: `CNT-${randomUUID()}`,
+        });
+      } else if (delta.lt(0)) {
+        ({ item: updated } = await removeStock(inventory, actorId, item, {
+          quantity: delta.abs(),
+          reason,
+          kind: 'ADJUSTMENT',
+          allowNegative: true,
+        }));
+      }
+      await this.clearRecount(inventory, updated);
+    }
+  }
+
   /** A counted adjustment settles a "Recount needed" flag (a disputed waste entry sets it). */
   private async clearRecount(
     inventory: InventoryWriteContext,

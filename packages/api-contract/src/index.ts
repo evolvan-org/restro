@@ -40,6 +40,7 @@ export * from './qr-ordering';
 export * from './waste';
 export * from './voids';
 export * from './loss';
+export * from './stock-counts';
 export * from './qr-feedback';
 
 export * from './preparation';

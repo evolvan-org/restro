@@ -19,6 +19,7 @@ import { RestaurantModule } from './restaurant/restaurant.module';
 import { RolesModule } from './roles/roles.module';
 import { StatusModule } from './status/status.module';
 import { StockModule } from './stock/stock.module';
+import { StockCountsModule } from './stock-counts/stock-counts.module';
 import { TableModule } from './table/table.module';
 import { ThermalPrintingModule } from './thermal-printing/thermal-printing.module';
 import { UsersModule } from './users/users.module';
@@ -51,6 +52,7 @@ import { WasteModule } from './waste/waste.module';
     WasteModule,
     VoidsModule,
     LossModule,
+    StockCountsModule,
     ReservationsModule,
     OnboardingModule,
     AiModule,
