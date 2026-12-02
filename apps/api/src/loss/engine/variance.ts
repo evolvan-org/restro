@@ -87,6 +87,24 @@ export type VarianceResult = {
 
 const q3 = (value: D): D => value.toDecimalPlaces(3, Decimal.ROUND_HALF_UP);
 
+export const isCookedVoid = (entry: Pick<VarianceVoid, 'kotStatusAtVoid'>): boolean =>
+  entry.kotStatusAtVoid !== null && COOKED.has(entry.kotStatusAtVoid);
+
+/**
+ * Usage per cooked unit of a KOT line. Units voided while the ticket was pending were never
+ * deducted, so the sale is spread over the units actually cooked. Null when nothing was cooked.
+ */
+export function usagePerUnit(
+  sale: Pick<VarianceSale, 'kotItemId' | 'kotQuantity' | 'quantity' | 'voids'>,
+): { perUnit: D; cooked: number } | null {
+  const pendingVoided = sale.voids
+    .filter((v) => v.kotStatusAtVoid === 'PENDING')
+    .reduce((sum, v) => sum + v.quantity, 0);
+  const cooked = sale.kotItemId === null ? 1 : sale.kotQuantity - pendingVoided;
+  if (cooked <= 0 || sale.quantity.lte(0)) return null;
+  return { perUnit: sale.quantity.div(cooked), cooked };
+}
+
 type SalesSplit = {
   theoretical: D;
   outcomes: Record<keyof VoidOutcomes, D>;
@@ -104,16 +122,13 @@ export function splitSales(sales: readonly VarianceSale[]): SalesSplit {
   let theoretical: D = ZERO;
 
   for (const sale of sales) {
-    const pendingVoided = sale.voids
-      .filter((v) => v.kotStatusAtVoid === 'PENDING')
-      .reduce((sum, v) => sum + v.quantity, 0);
-    const cooked = sale.kotItemId === null ? 1 : sale.kotQuantity - pendingVoided;
-    if (cooked <= 0 || sale.quantity.lte(0)) continue;
-    const perUnit = sale.quantity.div(cooked);
+    const usage = usagePerUnit(sale);
+    if (!usage) continue;
+    const { perUnit, cooked } = usage;
 
     let voidedAfter = 0;
     for (const entry of sale.voids) {
-      if (!entry.kotStatusAtVoid || !COOKED.has(entry.kotStatusAtVoid)) continue;
+      if (!isCookedVoid(entry)) continue;
       const units = Math.min(entry.quantity, cooked - voidedAfter);
       if (units <= 0) continue;
       voidedAfter += units;
