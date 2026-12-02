@@ -7,6 +7,7 @@ import {
 import {
   type AssignLossCaseRequest,
   type ExportLossCaseRequest,
+  type LossAnalysisDetail,
   type LossCaseActionRequest,
   type LossCaseActionsState,
   type LossCaseDetail,
@@ -187,6 +188,28 @@ export class LossCasesService {
     });
     this.runner.kick();
     return this.read.caseFile(actor, id, false);
+  }
+
+  /** Re-queues a LOSS_COUNT_SUMMARY job to retry combined summary generation. */
+  async retrySummary(actor: Actor, analysisId: string): Promise<LossAnalysisDetail> {
+    const context = await this.cases.countSummaryContext(actor.restaurantId, analysisId);
+    if (!context) throw new NotFoundException('Analysis not found');
+    if (context.analysis.summaryStatus === 'READY') {
+      throw new ConflictException('The combined AI summary is already ready');
+    }
+    if (context.analysis.summaryStatus === 'PENDING') {
+      throw new ConflictException('The combined AI summary is already being written');
+    }
+    if (context.cases.length === 0 || context.cases.some((c) => c.narrativeStatus !== 'READY')) {
+      throw new ConflictException('All critical case summaries must be ready first');
+    }
+    await this.cases.requeueCountSummary({
+      restaurantId: actor.restaurantId,
+      userId: actor.userId,
+      analysisId,
+    });
+    this.runner.kick();
+    return this.read.analysis(actor, analysisId);
   }
 
   private async require(actor: Actor, id: string) {

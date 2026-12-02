@@ -413,6 +413,7 @@ model User {
   stockCountsApplied      StockCount[]             @relation("StockCountAppliedBy")
   stockCountLines         StockCountLine[]
   assignedLossCases       LossCase[]               @relation("LossCaseAssignee")
+  analysedLossAnalyses    LossAnalysis[]           @relation("LossAnalysisAnalysedBy")
   lossCaseEvents          LossCaseEvent[]          @relation("LossCaseEventActor")
   lossFlagsSeen           LossFlag[]               @relation("LossFlagSeenBy")
 
@@ -1378,6 +1379,8 @@ enum AiJobKind {
   RECIPE_DRAFT
   /// Loss Detective: detection checks + narrative for one critical ingredient (REST-94).
   LOSS_CASE
+  /// Loss Detective: combined count-level summary across all critical cases (REST-94).
+  LOSS_COUNT_SUMMARY
 }
 
 enum AiJobStatus {
@@ -2527,7 +2530,7 @@ model StockCountLine {
 // ----------------------------------------------------------------------------
 
 enum LossAnalysisStatus {
-  /// Variances stored; no case work queued or needed.
+  /// Variances stored on submit. Cases and AI summaries wait for a manager to press Analyze.
   CALCULATED
   /// Case jobs are running for critical ingredients.
   ANALYSING
@@ -2550,22 +2553,30 @@ enum LossVarianceStatus {
 
 /// One per submitted stock count: the variance run and its coverage.
 model LossAnalysis {
-  id           String             @id @default(uuid()) @db.Uuid
-  restaurantId String             @map("restaurant_id") @db.Uuid
-  countId      String             @unique @map("count_id") @db.Uuid
-  status       LossAnalysisStatus @default(CALCULATED)
-  countedItems Int                @map("counted_items")
-  activeItems  Int                @map("active_items")
+  id               String             @id @default(uuid()) @db.Uuid
+  restaurantId     String             @map("restaurant_id") @db.Uuid
+  countId          String             @unique @map("count_id") @db.Uuid
+  status           LossAnalysisStatus @default(CALCULATED)
+  countedItems     Int                @map("counted_items")
+  activeItems      Int                @map("active_items")
   /// Σ shortage × cost over ingredients that were short (costed ones only).
-  totalLoss    Decimal            @map("total_loss") @db.Decimal(14, 2)
-  computedAt   DateTime           @map("computed_at") @db.Timestamptz(6)
+  totalLoss        Decimal            @map("total_loss") @db.Decimal(14, 2)
+  computedAt       DateTime           @map("computed_at") @db.Timestamptz(6)
   /// Record counts the run read (sale movements, KOT lines, receipts, waste, voids).
-  sourceStats  Json               @map("source_stats")
-  createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  sourceStats      Json               @map("source_stats")
+  /// When a manager pressed Analyze (cases + AI summaries); null until then.
+  analysedAt       DateTime?            @map("analysed_at") @db.Timestamptz(6)
+  analysedByUserId String?              @map("analysed_by_user_id") @db.Uuid
+  /// Combined count-level AI summary across all critical cases (null until queued).
+  summaryStatus    LossNarrativeStatus? @map("summary_status")
+  summary          String?
+  summaryAiJobId   String?              @map("summary_ai_job_id") @db.Uuid
+  createdAt        DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   restaurant Restaurant     @relation(fields: [restaurantId], references: [id])
   count      StockCount     @relation(fields: [countId], references: [id])
+  analysedBy User?          @relation("LossAnalysisAnalysedBy", fields: [analysedByUserId], references: [id])
   variances  LossVariance[]
   cases      LossCase[]
 

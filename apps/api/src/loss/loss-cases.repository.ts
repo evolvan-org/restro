@@ -188,6 +188,120 @@ export class LossCasesRepository {
     });
   }
 
+  /**
+   * Queues one `LOSS_COUNT_SUMMARY` job once every critical variance has a case and every case's
+   * narrative is `READY`. Atomic on `summaryStatus: null` so concurrent case completions only
+   * queue it once.
+   */
+  async maybeQueueCountSummary(analysisId: string, fallbackUserId: string): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const [critical, cases, analysis] = await Promise.all([
+        tx.lossVariance.count({ where: { analysisId, status: 'CRITICAL' } }),
+        tx.lossCase.findMany({ where: { analysisId }, select: { narrativeStatus: true } }),
+        tx.lossAnalysis.findUnique({
+          where: { id: analysisId },
+          select: { restaurantId: true, analysedByUserId: true, summaryStatus: true },
+        }),
+      ]);
+      if (
+        !analysis ||
+        critical === 0 ||
+        cases.length < critical ||
+        cases.some((c) => c.narrativeStatus !== 'READY') ||
+        analysis.summaryStatus !== null
+      ) {
+        return false;
+      }
+      const claimed = await tx.lossAnalysis.updateMany({
+        where: { id: analysisId, summaryStatus: null },
+        data: { summaryStatus: 'PENDING' },
+      });
+      if (claimed.count === 0) return false;
+      const job = await tx.aiJob.create({
+        data: {
+          restaurantId: analysis.restaurantId,
+          createdByUserId: analysis.analysedByUserId ?? fallbackUserId,
+          kind: 'LOSS_COUNT_SUMMARY',
+          context: 'POST_ONBOARDING',
+          input: { analysisId },
+          pagesTotal: 1,
+        },
+        select: { id: true },
+      });
+      await tx.lossAnalysis.update({
+        where: { id: analysisId },
+        data: { summaryAiJobId: job.id },
+      });
+      return true;
+    });
+  }
+
+  async countSummaryContext(restaurantId: string, analysisId: string) {
+    const [analysis, cases] = await Promise.all([
+      this.prisma.lossAnalysis.findFirst({
+        where: { id: analysisId, restaurantId },
+        select: {
+          id: true,
+          summaryStatus: true,
+          count: { select: { number: true } },
+        },
+      }),
+      this.prisma.lossCase.findMany({
+        where: { analysisId, restaurantId },
+        select: {
+          id: true,
+          number: true,
+          narrativeStatus: true,
+          narrative: true,
+          findings: true,
+          stockItem: { select: { name: true } },
+          variance: { select: { lossAmount: true } },
+        },
+        orderBy: [{ variance: { lossAmount: { sort: 'desc', nulls: 'last' } } }, { number: 'asc' }],
+      }),
+    ]);
+    return analysis ? { analysis, cases } : null;
+  }
+
+  async saveCountSummary(analysisId: string, summary: string): Promise<void> {
+    await this.prisma.lossAnalysis.update({
+      where: { id: analysisId },
+      data: { summaryStatus: 'READY', summary },
+    });
+  }
+
+  async failCountSummary(analysisId: string): Promise<void> {
+    await this.prisma.lossAnalysis.update({
+      where: { id: analysisId },
+      data: { summaryStatus: 'FAILED' },
+    });
+  }
+
+  async requeueCountSummary(input: {
+    restaurantId: string;
+    userId: string;
+    analysisId: string;
+  }): Promise<string> {
+    return this.prisma.$transaction(async (tx) => {
+      const job = await tx.aiJob.create({
+        data: {
+          restaurantId: input.restaurantId,
+          createdByUserId: input.userId,
+          kind: 'LOSS_COUNT_SUMMARY',
+          context: 'POST_ONBOARDING',
+          input: { analysisId: input.analysisId },
+          pagesTotal: 1,
+        },
+        select: { id: true },
+      });
+      await tx.lossAnalysis.update({
+        where: { id: input.analysisId },
+        data: { summaryStatus: 'PENDING', summaryAiJobId: job.id },
+      });
+      return job.id;
+    });
+  }
+
   // ---- Review and actions ----------------------------------------------------------
 
   async recordView(caseId: string, actorId: string): Promise<void> {

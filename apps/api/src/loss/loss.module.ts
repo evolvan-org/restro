@@ -11,6 +11,7 @@ import { LossAnalysisService } from './loss-analysis.service';
 import { LossCaseHandler } from './loss-case.handler';
 import { LossCasesRepository } from './loss-cases.repository';
 import { LossCasesService } from './loss-cases.service';
+import { LossCountSummaryHandler } from './loss-count-summary.handler';
 import { LossDrawerRepository } from './loss-drawer.repository';
 import { LossDrawerService } from './loss-drawer.service';
 import { LossEvidenceRepository } from './loss-evidence.repository';
@@ -34,6 +35,7 @@ import { LossSettingsService } from './loss-settings.service';
     LossEvidenceRepository,
     LossCasesRepository,
     LossCaseHandler,
+    LossCountSummaryHandler,
     LossReadRepository,
     LossReadService,
     LossCasesService,
@@ -48,9 +50,10 @@ export class LossModule implements OnModuleInit {
   constructor(
     private readonly runner: AiJobRunner,
     private readonly caseHandler: LossCaseHandler,
+    private readonly countSummaryHandler: LossCountSummaryHandler,
   ) {}
 
   onModuleInit(): void {
-    this.runner.register([this.caseHandler]);
+    this.runner.register([this.caseHandler, this.countSummaryHandler]);
   }
 }

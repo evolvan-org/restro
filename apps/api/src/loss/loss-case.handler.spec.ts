@@ -2,7 +2,7 @@ import type { ConfigService } from '@nestjs/config';
 import { NotificationEntity, NotificationType, Prisma } from '@rms/db';
 import { Permission } from '@rms/permissions';
 
-import type { JobRunContext } from '../ai/jobs/ai-job-runner';
+import type { AiJobRunner, JobRunContext } from '../ai/jobs/ai-job-runner';
 import type { AiProvider } from '../ai/provider/ai-provider';
 import { FakeProvider } from '../ai/provider/fake.provider';
 import type { NotificationsService } from '../notifications/notifications.service';
@@ -84,7 +84,9 @@ function setup(provider: AiProvider, existingCase: Record<string, unknown> | nul
     failNarrative: jest.fn().mockResolvedValue(undefined),
     settleAnalysis: jest.fn().mockResolvedValue(undefined),
     failAnalysis: jest.fn().mockResolvedValue(undefined),
+    maybeQueueCountSummary: jest.fn().mockResolvedValue(false),
   };
+  const runner = { kick: jest.fn() };
   const notifications = {
     usersWith: jest.fn().mockResolvedValue(['u-owner', 'u-manager', 'u-ravi']),
     deliver: jest.fn().mockResolvedValue(undefined),
@@ -102,6 +104,7 @@ function setup(provider: AiProvider, existingCase: Record<string, unknown> | nul
     cases as unknown as LossCasesRepository,
     notifications as unknown as NotificationsService,
     flags as unknown as LossFlagService,
+    runner as unknown as AiJobRunner,
     provider,
     config as unknown as ConfigService,
   );
@@ -130,7 +133,7 @@ function setup(provider: AiProvider, existingCase: Record<string, unknown> | nul
     recordUsage,
   } as unknown as JobRunContext;
 
-  return { handler, context, cases, notifications, recordUsage };
+  return { handler, context, cases, notifications, runner, recordUsage };
 }
 
 describe('LossCaseHandler', () => {
@@ -275,5 +278,16 @@ describe('LossCaseHandler', () => {
     expect(outcome).toEqual({ status: 'SUCCEEDED', errorCode: null });
     expect(cases.createCase).not.toHaveBeenCalled();
     expect(cases.saveNarrative).toHaveBeenCalledWith('case1', expect.any(Object));
+  });
+
+  it('kicks the runner when the last ready case queues the count summary', async () => {
+    const { handler, context, cases, runner } = setup(new FakeProvider('ok', 0));
+    cases.maybeQueueCountSummary.mockResolvedValue(true);
+
+    const outcome = await handler.run(context);
+
+    expect(outcome).toEqual({ status: 'SUCCEEDED', errorCode: null });
+    expect(cases.maybeQueueCountSummary).toHaveBeenCalledWith('a1', 'u-owner');
+    expect(runner.kick).toHaveBeenCalledTimes(1);
   });
 });

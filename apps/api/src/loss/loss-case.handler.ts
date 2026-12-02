@@ -4,7 +4,7 @@ import { type AiJobErrorCode, lossCaseLabel, type LossNarrative } from '@rms/api
 import { NotificationEntity, NotificationType } from '@rms/db';
 import { Permission } from '@rms/permissions';
 
-import type { AiJobHandler, JobOutcome, JobRunContext } from '../ai/jobs/ai-job-runner';
+import { type AiJobHandler, AiJobRunner, type JobOutcome, type JobRunContext } from '../ai/jobs/ai-job-runner';
 import {
   LOSS_NARRATIVE_SCHEMA,
   LOSS_NARRATIVE_SYSTEM,
@@ -49,6 +49,7 @@ export class LossCaseHandler implements AiJobHandler {
     private readonly cases: LossCasesRepository,
     private readonly notifications: NotificationsService,
     private readonly flags: LossFlagService,
+    private readonly runner: AiJobRunner,
     @Inject(AI_PROVIDER) private readonly provider: AiProvider,
     config: ConfigService,
   ) {
@@ -67,6 +68,9 @@ export class LossCaseHandler implements AiJobHandler {
       const target = await this.ensureCase(job.restaurantId, job.id, input.varianceId, variance);
       if (!target || target.alreadyReady) {
         await this.cases.settleAnalysis(variance.analysisId);
+        if (await this.cases.maybeQueueCountSummary(variance.analysisId, job.createdByUserId)) {
+          this.runner.kick();
+        }
         return { status: 'SUCCEEDED', errorCode: null };
       }
 
@@ -82,6 +86,9 @@ export class LossCaseHandler implements AiJobHandler {
           outcome.narrative.headline,
         );
         await this.cases.settleAnalysis(variance.analysisId);
+        if (await this.cases.maybeQueueCountSummary(variance.analysisId, job.createdByUserId)) {
+          this.runner.kick();
+        }
         return { status: 'SUCCEEDED', errorCode: null };
       }
 

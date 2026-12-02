@@ -287,8 +287,8 @@ export class AiJobsService {
     const allowed =
       job.createdByUserId === actor.userId ||
       actor.isOwner ||
-      (job.kind === 'LOSS_CASE'
-        ? false // Loss Detective jobs are read through their case, never as a scan.
+      (job.kind === 'LOSS_CASE' || job.kind === 'LOSS_COUNT_SUMMARY'
+        ? false // Loss Detective jobs are read through their case/analysis, never as a scan.
         : job.kind === 'RECIPE_DRAFT'
           ? actorCan(actor, Permission.MENU_WRITE)
           : actorCan(actor, SCAN_PERMISSION[job.kind]));

@@ -47,8 +47,16 @@ function setup(current = state()) {
     recountDraft: jest.fn().mockResolvedValue({ countId: 'count9', created: true }),
     setSpotCountUntil: jest.fn(),
     requeueNarrative: jest.fn().mockResolvedValue('job9'),
+    countSummaryContext: jest.fn().mockResolvedValue({
+      analysis: { id: 'a1', summaryStatus: 'FAILED', count: { number: 31 } },
+      cases: [{ id: 'case1', narrativeStatus: 'READY' }],
+    }),
+    requeueCountSummary: jest.fn().mockResolvedValue('job10'),
   };
-  const read = { caseFile: jest.fn().mockResolvedValue({ id: 'case1' }) };
+  const read = {
+    caseFile: jest.fn().mockResolvedValue({ id: 'case1' }),
+    analysis: jest.fn().mockResolvedValue({ id: 'a1' }),
+  };
   const notifications = {
     usersWith: jest.fn().mockResolvedValue(['u-owner', 'u-manager']),
     deliver: jest.fn(),
@@ -167,5 +175,41 @@ describe('LossCasesService', () => {
     await expect(
       setup(state({ narrativeStatus: 'PENDING' })).service.retryNarrative(actor, 'case1'),
     ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('re-queues the combined count summary when FAILED and all cases are READY', async () => {
+    const { service, cases, read, runner } = setup();
+
+    await service.retrySummary(actor, 'a1');
+
+    expect(cases.requeueCountSummary).toHaveBeenCalledWith({
+      restaurantId: 'r1',
+      userId: 'u-owner',
+      analysisId: 'a1',
+    });
+    expect(runner.kick).toHaveBeenCalledTimes(1);
+    expect(read.analysis).toHaveBeenCalledWith(actor, 'a1');
+  });
+
+  it('refuses count summary retry when already READY, PENDING, or a case is not READY', async () => {
+    const { service, cases } = setup();
+
+    cases.countSummaryContext.mockResolvedValueOnce({
+      analysis: { id: 'a1', summaryStatus: 'READY', count: { number: 31 } },
+      cases: [{ id: 'case1', narrativeStatus: 'READY' }],
+    });
+    await expect(service.retrySummary(actor, 'a1')).rejects.toBeInstanceOf(ConflictException);
+
+    cases.countSummaryContext.mockResolvedValueOnce({
+      analysis: { id: 'a1', summaryStatus: 'PENDING', count: { number: 31 } },
+      cases: [{ id: 'case1', narrativeStatus: 'READY' }],
+    });
+    await expect(service.retrySummary(actor, 'a1')).rejects.toBeInstanceOf(ConflictException);
+
+    cases.countSummaryContext.mockResolvedValueOnce({
+      analysis: { id: 'a1', summaryStatus: 'FAILED', count: { number: 31 } },
+      cases: [{ id: 'case1', narrativeStatus: 'FAILED' }],
+    });
+    await expect(service.retrySummary(actor, 'a1')).rejects.toBeInstanceOf(ConflictException);
   });
 });
