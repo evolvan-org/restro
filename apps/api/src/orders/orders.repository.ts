@@ -26,6 +26,7 @@ const orderSelect = {
   table: { select: { id: true, tableNumber: true } },
   reservationId: true,
   createdByUserId: true,
+  guestCount: true,
   status: true,
   notes: true,
   openedAt: true,
@@ -240,13 +241,14 @@ export type NewKotLine = {
 type NewOrder = {
   createdByUserId: string;
   reservationId: string | null;
+  guestCount: number | null;
   status: 'OPEN';
   openedAt: Date;
 };
 
 export type OrderOpeningContext = {
   table: { id: string; isActive: boolean; currentStatus: { code: string } } | null;
-  reservation: { id: string; tableId: string | null; status: string } | null;
+  reservation: { id: string; tableId: string | null; status: string; partySize: number } | null;
   existingOrder: OrderRecord | null;
   create: (details: NewOrder) => Promise<OrderRecord>;
   seatAndOccupy: () => Promise<void>;
@@ -793,7 +795,7 @@ export class OrdersRepository {
       });
       const reservation = await tx.reservation.findFirst({
         where: { id: reservationId, restaurantId },
-        select: { id: true, tableId: true, status: true },
+        select: { id: true, tableId: true, status: true, partySize: true },
       });
       const existingOrder = await tx.order.findFirst({
         where: {

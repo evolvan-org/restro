@@ -58,6 +58,7 @@ export const orderSchema = z
     table: z.object({ id: z.string().uuid(), tableNumber: z.string() }).strict(),
     reservationId: z.string().uuid().nullable(),
     createdByUserId: z.string().uuid(),
+    guestCount: z.number().int().positive().nullable().default(null),
     status: orderStatusSchema,
     readyToServe: z
       .boolean()
@@ -78,6 +79,8 @@ export const createOrderRequestSchema = z
   .object({
     tableId: z.string().uuid('Table id must be a UUID'),
     reservationId: z.string().uuid('Select an active reservation'),
+    /** Covers; defaults to the reservation's party size (REST-94 bill-per-cover checks). */
+    guestCount: z.number().int().min(1, 'At least 1 guest').max(99).optional(),
   })
   .strict();
 

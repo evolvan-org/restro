@@ -89,6 +89,7 @@ export class OrdersService {
         const created = await create({
           createdByUserId: actor.userId,
           reservationId: input.reservationId,
+          guestCount: input.guestCount ?? reservation.partySize,
           status: 'OPEN',
           openedAt: new Date(),
         });
