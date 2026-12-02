@@ -271,7 +271,7 @@ describe('TablesService.assignCaptains', () => {
 });
 
 describe('TablesService.transitionStatus', () => {
-  const caller = actor({});
+  const caller = actor({ permissions: [Permission.TABLE_UPDATE_STATUS] });
   const occupied = { id: 'occupied', code: 'OCCUPIED', name: 'Occupied' };
   const available = { id: 'available', code: 'AVAILABLE', name: 'Available' };
   const cleaning = { id: 'cleaning', code: 'NEEDS_CLEANING', name: 'Needs cleaning' };
@@ -291,11 +291,11 @@ describe('TablesService.transitionStatus', () => {
     updatedAt: new Date(),
   };
 
-  function setupTransition(from = occupied, to = available) {
+  function setupTransition(from = occupied, to = available, captainUserId: string | null = null) {
     const findById = jest
       .fn()
-      .mockResolvedValueOnce({ ...table, currentStatus: from })
-      .mockResolvedValue({ ...table, currentStatus: to });
+      .mockResolvedValueOnce({ ...table, captainUserId, currentStatus: from })
+      .mockResolvedValue({ ...table, captainUserId, currentStatus: to });
     const updateStatus = jest.fn().mockResolvedValue('updated');
     const closeOpenQrSessions = jest.fn().mockResolvedValue([]);
     const repository = {
@@ -312,18 +312,55 @@ describe('TablesService.transitionStatus', () => {
     };
   }
 
-  it('skips validation and auditing when the target is already current', async () => {
+  const captain = actor({
+    permissions: [Permission.TABLE_UPDATE_STATUS, Permission.TABLE_BE_CAPTAIN],
+  });
+  const request = { statusCode: 'AVAILABLE', reason: 'Guests left' };
+
+  it.each([null, 'other-captain'])(
+    'rejects a captain outside their assignment (%s)',
+    async (assignee) => {
+      const { service, updateStatus } = setupTransition(occupied, available, assignee);
+      await expect(service.transitionStatus(captain, 't1', request)).rejects.toMatchObject({
+        status: 403,
+      });
+      expect(updateStatus).not.toHaveBeenCalled();
+    },
+  );
+
+  it('allows the assigned captain and checks the assignment again when writing', async () => {
+    const { service, updateStatus } = setupTransition(occupied, available, captain.userId);
+    await expect(service.transitionStatus(captain, 't1', request)).resolves.toMatchObject({
+      canUpdateStatus: true,
+      currentStatus: available,
+    });
+    expect(updateStatus).toHaveBeenCalledWith(
+      'r1',
+      't1',
+      expect.objectContaining({ captainUserId: captain.userId }),
+    );
+  });
+
+  it('rejects a captain whose assignment changed before the write', async () => {
+    const { service, updateStatus } = setupTransition(occupied, available, captain.userId);
+    updateStatus.mockResolvedValue('forbidden');
+    await expect(service.transitionStatus(captain, 't1', request)).rejects.toMatchObject({
+      status: 403,
+    });
+  });
+
+  it('skips auditing when the target is already current', async () => {
     const { service, updateStatus } = setupTransition(occupied, occupied);
     await expect(
-      service.transitionStatus(caller, 't1', { statusCode: 'OCCUPIED' }),
+      service.transitionStatus(caller, 't1', { statusCode: 'OCCUPIED', reason: 'Guests arrived' }),
     ).resolves.toMatchObject({ currentStatus: occupied });
     expect(updateStatus).not.toHaveBeenCalled();
   });
 
-  it.each([undefined, '   ', ' no ', 'x'.repeat(256)])(
+  it.each(['   ', ' no ', 'x'.repeat(256)])(
     'rejects an invalid reason (%s) before writing',
     async (reason) => {
-      const { service, updateStatus } = setupTransition(occupied, reserved);
+      const { service, updateStatus } = setupTransition(available, reserved);
       await expect(
         service.transitionStatus(caller, 't1', { statusCode: 'RESERVED', reason }),
       ).rejects.toBeInstanceOf(BadRequestException);
@@ -346,34 +383,29 @@ describe('TablesService.transitionStatus', () => {
         toStatusId: target.id,
         actorUserId: 'u1',
         reason: 'Guests changed plans',
-        checkActiveActivity: target.code === 'AVAILABLE',
       });
     },
   );
 
-  it.each([
-    [
-      'active-activity',
-      'Cannot mark table available while active orders or seated reservations exist. Settle or cancel active orders first.',
-    ],
-    ['stale', 'Table status changed; refresh and retry'],
-  ])('returns 409 for %s', async (outcome, message) => {
+  it('returns 409 when the status changes concurrently', async () => {
     const { service, updateStatus } = setupTransition();
-    updateStatus.mockResolvedValue(outcome);
+    updateStatus.mockResolvedValue('stale');
     await expect(
       service.transitionStatus(caller, 't1', { statusCode: 'AVAILABLE', reason: 'Guests left' }),
-    ).rejects.toMatchObject({ status: 409, message });
+    ).rejects.toMatchObject({ status: 409, message: 'Table status changed; refresh and retry' });
   });
 
-  it('clears a cleaning table without a reason and closes QR visits', async () => {
+  it('audits the reason for clearing a cleaning table and closes QR visits', async () => {
     const { service, updateStatus, closeOpenQrSessions } = setupTransition(cleaning);
-    await service.transitionStatus(caller, 't1', { statusCode: 'AVAILABLE' });
+    await service.transitionStatus(caller, 't1', {
+      statusCode: 'AVAILABLE',
+      reason: 'Cleaning complete',
+    });
     expect(updateStatus).toHaveBeenCalledWith('r1', 't1', {
       fromStatusId: 'cleaning',
       toStatusId: 'available',
       actorUserId: 'u1',
-      reason: undefined,
-      checkActiveActivity: false,
+      reason: 'Cleaning complete',
     });
     expect(closeOpenQrSessions).toHaveBeenCalledWith('r1', 't1');
   });

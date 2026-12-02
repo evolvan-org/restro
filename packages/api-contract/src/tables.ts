@@ -87,10 +87,7 @@ export const tableLifecycleStatusSchema = z
 export const tableLifecycleStatusListResponseSchema = z.array(tableLifecycleStatusSchema);
 
 export const TABLE_STATUS_REASON_REQUIRED =
-  'A reason (5-255 characters) is required when manually changing status from OCCUPIED';
-
-export const TABLE_STATUS_ACTIVE_ACTIVITY_CONFLICT =
-  'Cannot mark table available while active orders or seated reservations exist. Settle or cancel active orders first.';
+  'A reason (5-255 characters) is required for manual table status changes';
 
 export const tableStatusReasonSchema = z
   .string()
@@ -101,7 +98,7 @@ export const tableStatusReasonSchema = z
 export const transitionTableStatusRequestSchema = z
   .object({
     statusCode: tableLifecycleStatusCodeSchema,
-    reason: tableStatusReasonSchema.optional(),
+    reason: tableStatusReasonSchema,
   })
   .strict();
 
@@ -113,6 +110,7 @@ export const restaurantTableSchema = z
     isActive: z.boolean(),
     section: tableSectionSchema,
     currentStatus: tableStatusSummarySchema,
+    canUpdateStatus: z.boolean(),
     captainUserId: z.string().uuid().nullable(),
     captain: tableCaptainSchema.nullable(),
     // UTC timestamp used by the floor-board elapsed timer.

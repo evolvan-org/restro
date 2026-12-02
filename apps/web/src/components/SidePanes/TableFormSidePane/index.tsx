@@ -52,7 +52,7 @@ export default function TableFormSidePane({
   const { mutateAsync: updateTable, isPending: isUpdating } = useUpdateTable();
   const { mutateAsync: transitionStatus, isPending: isChangingStatus } = useTransitionTableStatus();
   const { can } = usePermissions();
-  const canChangeStatus = can(Permission.TABLE_UPDATE_STATUS);
+  const canChangeStatus = can(Permission.TABLE_UPDATE_STATUS) && table?.canUpdateStatus;
   const canConfigure = can(Permission.RESTAURANT_WRITE);
   const isStatusOnly = isEdit && !canConfigure;
   // Captains are saved through the table update call, which needs restaurant:write.
@@ -75,7 +75,7 @@ export default function TableFormSidePane({
   const selectedStatusId = form.watch('currentStatusId');
   const requiresReason =
     canChangeStatus &&
-    table?.currentStatus.code === 'OCCUPIED' &&
+    table &&
     selectedStatusId !== table.currentStatus.id &&
     options.data?.statuses.some((status) => status.id === selectedStatusId);
 
@@ -93,7 +93,7 @@ export default function TableFormSidePane({
           return;
         }
         const parsedReason = tableStatusReasonSchema.safeParse(reason);
-        if (statusChanged && table.currentStatus.code === 'OCCUPIED' && !parsedReason.success) {
+        if (statusChanged && !parsedReason.success) {
           setReasonError(TABLE_STATUS_REASON_REQUIRED);
           return;
         }
@@ -112,21 +112,10 @@ export default function TableFormSidePane({
           setTable(updated);
           detailsSaved = true;
         }
-        if (statusChanged && target && target.id !== currentStatus.id) {
-          const needsReason = currentStatus.code === 'OCCUPIED';
-          if (needsReason && !parsedReason.success) {
-            setReasonError(TABLE_STATUS_REASON_REQUIRED);
-            form.setError('root', {
-              message: 'Table details saved. Enter a reason to change the status.',
-            });
-            return;
-          }
+        if (statusChanged && target && target.id !== currentStatus.id && parsedReason.success) {
           await transitionStatus({
             id: table.id,
-            input: {
-              statusCode: target.code,
-              reason: needsReason ? parsedReason.data : undefined,
-            },
+            input: { statusCode: target.code, reason: parsedReason.data },
           });
         }
       } else if (canConfigure) {
@@ -137,7 +126,7 @@ export default function TableFormSidePane({
       }
       hideSidePane();
     } catch (error) {
-      if (table && isAxiosError(error) && [404, 409].includes(error.response?.status ?? 0)) {
+      if (table && isAxiosError(error) && [403, 404, 409].includes(error.response?.status ?? 0)) {
         const [refreshed] = await Promise.allSettled([getTable(table.id), options.refetch()]);
         if (refreshed.status === 'fulfilled') {
           setTable(refreshed.value);

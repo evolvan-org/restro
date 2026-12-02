@@ -17,7 +17,6 @@ import {
   type CreateTableRequest,
   type CreateTableResponse,
   type RestaurantTable,
-  TABLE_STATUS_ACTIVE_ACTIVITY_CONFLICT,
   TABLE_STATUS_REASON_REQUIRED,
   type TableBoardResponse,
   type TableLifecycleStatusListResponse,
@@ -45,6 +44,8 @@ import {
   type TableRecord,
   TablesRepository,
 } from './tables.repository';
+
+const CAPTAIN_STATUS_FORBIDDEN = 'Captains can only change the status of their assigned tables';
 
 const TABLE_NUMBER_IN_USE_MESSAGE = 'Table number is already in use in this section';
 
@@ -303,6 +304,11 @@ export class TablesService implements OnApplicationBootstrap, OnApplicationShutd
     input: TransitionTableStatusRequest,
   ): Promise<TransitionTableStatusResponse> {
     const table = await this.findInRestaurant(actor.restaurantId, tableId);
+    const captainUserId = actorCan(actor, Permission.TABLE_BE_CAPTAIN) ? actor.userId : undefined;
+    if (!canAccessTableStatus(actor, table)) {
+      throw new ForbiddenException(CAPTAIN_STATUS_FORBIDDEN);
+    }
+
     const target = await this.tablesRepository.findLifecycleStatus(
       actor.restaurantId,
       input.statusCode,
@@ -315,9 +321,8 @@ export class TablesService implements OnApplicationBootstrap, OnApplicationShutd
       return toRestaurantTable(table, actor);
     }
 
-    const fromOccupied = table.currentStatus.code === 'OCCUPIED';
-    const reason = input.reason?.trim();
-    if (fromOccupied && !tableStatusReasonSchema.safeParse(reason).success) {
+    const reason = tableStatusReasonSchema.safeParse(input.reason);
+    if (!reason.success) {
       throw new BadRequestException(TABLE_STATUS_REASON_REQUIRED);
     }
 
@@ -325,15 +330,13 @@ export class TablesService implements OnApplicationBootstrap, OnApplicationShutd
       fromStatusId: table.currentStatus.id,
       toStatusId: target.id,
       actorUserId: actor.userId,
-      reason,
-      checkActiveActivity: fromOccupied && target.code === 'AVAILABLE',
+      reason: reason.data,
+      ...(captainUserId && { captainUserId }),
     });
     if (outcome === 'missing') throw new NotFoundException('Table not found');
+    if (outcome === 'forbidden') throw new ForbiddenException(CAPTAIN_STATUS_FORBIDDEN);
     if (outcome === 'stale') {
       throw new ConflictException('Table status changed; refresh and retry');
-    }
-    if (outcome === 'active-activity') {
-      throw new ConflictException(TABLE_STATUS_ACTIVE_ACTIVITY_CONFLICT);
     }
 
     // A cleaned table starts fresh: no QR visit may carry over to the next party.
@@ -480,6 +483,10 @@ export class TablesService implements OnApplicationBootstrap, OnApplicationShutd
   }
 }
 
+function canAccessTableStatus(actor: Actor, table: TableRecord): boolean {
+  return !actorCan(actor, Permission.TABLE_BE_CAPTAIN) || table.captainUserId === actor.userId;
+}
+
 function toRestaurantTable(record: TableRecord, actor: Actor): RestaurantTable {
   const activeReservation =
     record.reservations.find((reservation) => reservation.status === 'SEATED') ??
@@ -509,6 +516,8 @@ function toRestaurantTable(record: TableRecord, actor: Actor): RestaurantTable {
     isActive: record.isActive,
     section: record.section,
     currentStatus: record.currentStatus,
+    canUpdateStatus:
+      actorCan(actor, Permission.TABLE_UPDATE_STATUS) && canAccessTableStatus(actor, record),
     captainUserId: record.captainUserId,
     captain: record.captain && {
       id: record.captain.id,

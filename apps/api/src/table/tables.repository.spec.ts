@@ -8,23 +8,14 @@ describe('TablesRepository.updateStatus', () => {
     fromStatusId: 'occupied',
     toStatusId: 'available',
     actorUserId: 'u1',
-    checkActiveActivity: true,
     reason: 'Guests left',
   };
 
-  function setup(orderStatus?: string, reservationStatus?: string) {
+  function setup(captainUserId: string | null = null) {
     const tx = {
-      $queryRaw: jest.fn().mockResolvedValue([{ currentStatusId: input.fromStatusId }]),
-      order: {
-        findFirst: jest.fn(async ({ where }: { where: { status: { in: string[] } } }) =>
-          orderStatus && where.status.in.includes(orderStatus) ? { id: 'order' } : null,
-        ),
-      },
-      reservation: {
-        findFirst: jest.fn(async ({ where }: { where: { status: string } }) =>
-          reservationStatus === where.status ? { id: 'reservation' } : null,
-        ),
-      },
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValue([{ currentStatusId: input.fromStatusId, captainUserId }]),
       restaurantTable: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       tableStatusAuditLog: { create: jest.fn().mockResolvedValue({ id: 'audit' }) },
     };
@@ -33,21 +24,20 @@ describe('TablesRepository.updateStatus', () => {
     return { repository: new TablesRepository(prisma), tx, transaction };
   }
 
-  it.each([
-    ['OPEN', undefined],
-    ['SUBMITTED', undefined],
-    [undefined, 'SEATED'],
-  ])('blocks an active order (%s) or seated reservation (%s)', async (order, reservation) => {
-    const { repository, tx } = setup(order, reservation);
-    await expect(repository.updateStatus(restaurantId, tableId, input)).resolves.toBe(
-      'active-activity',
-    );
+  it('rejects a reassignment observed under the table lock before updating or auditing', async () => {
+    const { repository, tx } = setup('other-captain');
+    await expect(
+      repository.updateStatus(restaurantId, tableId, {
+        ...input,
+        captainUserId: input.actorUserId,
+      }),
+    ).resolves.toBe('forbidden');
     expect(tx.restaurantTable.updateMany).not.toHaveBeenCalled();
     expect(tx.tableStatusAuditLog.create).not.toHaveBeenCalled();
   });
 
-  it('ignores a booked reservation and records the change in the same transaction', async () => {
-    const { repository, tx, transaction } = setup(undefined, 'BOOKED');
+  it('records the change in the same transaction', async () => {
+    const { repository, tx, transaction } = setup();
     await expect(repository.updateStatus(restaurantId, tableId, input)).resolves.toBe('updated');
     expect(transaction).toHaveBeenCalledTimes(1);
     expect(tx.restaurantTable.updateMany).toHaveBeenCalledWith({
@@ -63,6 +53,7 @@ describe('TablesRepository.updateStatus', () => {
         actorUserId: 'u1',
         isManual: true,
         reason: 'Guests left',
+        createdAt: tx.restaurantTable.updateMany.mock.calls[0][0].data.statusChangedAt,
       },
     });
   });

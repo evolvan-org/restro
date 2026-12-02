@@ -9,10 +9,11 @@ export async function updateTableStatusIfCurrent(
   tableId: string,
   expectedStatusId: string,
   targetStatusId: string,
+  changedAt = new Date(),
 ): Promise<boolean> {
   const { count } = await db.restaurantTable.updateMany({
     where: { id: tableId, restaurantId, currentStatusId: expectedStatusId },
-    data: { currentStatusId: targetStatusId, statusChangedAt: new Date() },
+    data: { currentStatusId: targetStatusId, statusChangedAt: changedAt },
   });
   return count > 0;
 }
@@ -60,9 +61,10 @@ export async function reconcileRestaurantTableStatuses(
       throw new Error(`Active table status ${code} is not configured`);
     }
   }
+  // A matching audit timestamp identifies the current status as a manual override.
   await db.$executeRaw`
     WITH desired AS (
-      SELECT rt.id,
+      SELECT rt.id, rt.current_status_id, rt.status_changed_at,
         CASE
           WHEN current_status.code = 'NEEDS_CLEANING' THEN 'NEEDS_CLEANING'
           WHEN EXISTS (
@@ -87,6 +89,14 @@ export async function reconcileRestaurantTableStatuses(
       FROM restaurant_tables rt
       JOIN table_statuses current_status ON current_status.id = rt.current_status_id
       WHERE rt.restaurant_id = ${restaurantId}::uuid AND rt.is_active = true
+        AND NOT EXISTS (
+          SELECT 1 FROM table_status_audit_logs audit
+          WHERE audit.restaurant_id = rt.restaurant_id
+            AND audit.table_id = rt.id
+            AND audit.is_manual = true
+            AND audit.to_status_id = rt.current_status_id
+            AND audit.created_at = rt.status_changed_at
+        )
     )
     UPDATE restaurant_tables rt
     SET current_status_id = target.id, status_changed_at = NOW(), updated_at = NOW()
@@ -95,7 +105,10 @@ export async function reconcileRestaurantTableStatuses(
       ON target.restaurant_id = ${restaurantId}::uuid
       AND target.code = desired.status_code
       AND target.is_active = true
-    WHERE rt.id = desired.id AND rt.current_status_id <> target.id
+    WHERE rt.id = desired.id
+      AND rt.current_status_id = desired.current_status_id
+      AND rt.status_changed_at = desired.status_changed_at
+      AND rt.current_status_id <> target.id
   `;
 }
 

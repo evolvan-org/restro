@@ -4,7 +4,7 @@ import type { Reservation, RestaurantTable } from '@rms/api-contract';
 import { cn } from 'cn';
 import { Calendar, Clock, Sparkles } from 'lucide-react';
 import Link from 'next/link';
-import type { ReactElement } from 'react';
+import { type ReactElement, useState } from 'react';
 
 import { formatElapsed } from '@/components/FloorTile';
 import {
@@ -12,8 +12,8 @@ import {
   elapsedMinutes,
   minutesUntil,
 } from '@/components/FloorTile/attention';
+import TableStatusDialog from '@/components/TableStatusDialog';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { useTransitionTableStatus } from '@/services/api/requests/tables';
 import { useShowSidePane } from '@/store/hooks/sidepane';
 import { SidePaneType } from '@/store/types/sidepane';
 
@@ -62,20 +62,11 @@ function AttentionCard({
   canViewOrder: boolean;
   canTransitionStatus: boolean;
 }): ReactElement {
-  const { mutateAsync: transitionTableStatus, isPending: isTransitionPending } =
-    useTransitionTableStatus();
+  const [showStatusDialog, setShowStatusDialog] = useState(false);
   const { table, level } = entry;
   const reservation = table.activeReservation;
   const style = LEVEL_STYLE[level];
   const Icon = style.icon;
-
-  const markAvailable = async (): Promise<void> => {
-    try {
-      await transitionTableStatus({ id: table.id, input: { statusCode: 'AVAILABLE' } });
-    } catch {
-      // The mutation hook reports the failure and refreshes statuses; keep the card available.
-    }
-  };
 
   let title: string;
   let reason: string;
@@ -84,14 +75,9 @@ function AttentionCard({
   if (level === 'cleaning-overdue') {
     title = `${table.tableNumber} cleaning ${Math.round(elapsedMinutes(table.statusChangedAt, nowMs))}m`;
     reason = 'Cleaning overdue';
-    if (canTransitionStatus) {
+    if (canTransitionStatus && table.canUpdateStatus) {
       action = (
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={isTransitionPending}
-          onClick={() => void markAvailable()}
-        >
+        <Button variant="outline" size="sm" onClick={() => setShowStatusDialog(true)}>
           Mark available
         </Button>
       );
@@ -136,6 +122,13 @@ function AttentionCard({
           <p className="truncate text-xs text-muted-foreground">{reason}</p>
         </div>
       </div>
+      {showStatusDialog && (
+        <TableStatusDialog
+          table={table}
+          change={{ fromName: table.currentStatus.name, toName: 'Available', toCode: 'AVAILABLE' }}
+          onClose={() => setShowStatusDialog(false)}
+        />
+      )}
       {action && <div className="mt-2 xl:mt-0 xl:shrink-0">{action}</div>}
     </div>
   );

@@ -505,41 +505,32 @@ export class TablesRepository {
       fromStatusId: string;
       toStatusId: string;
       actorUserId: string;
-      reason?: string;
-      checkActiveActivity: boolean;
+      reason: string;
+      captainUserId?: string;
     },
-  ): Promise<'updated' | 'missing' | 'stale' | 'active-activity'> {
+  ): Promise<'updated' | 'missing' | 'stale' | 'forbidden'> {
     return this.prisma.$transaction(async (tx) => {
-      // Order creation and reservation seating acquire the same table lock.
-      const [current] = await tx.$queryRaw<{ currentStatusId: string }[]>`
-        SELECT current_status_id AS "currentStatusId"
+      // Read the current assignment under the same lock used for the status write.
+      const [current] = await tx.$queryRaw<
+        { currentStatusId: string; captainUserId: string | null }[]
+      >`
+        SELECT current_status_id AS "currentStatusId", captain_user_id AS "captainUserId"
         FROM restaurant_tables
         WHERE id = ${tableId}::uuid AND restaurant_id = ${restaurantId}::uuid
         FOR UPDATE
       `;
       if (!current) return 'missing';
+      if (input.captainUserId && current.captainUserId !== input.captainUserId) return 'forbidden';
       if (current.currentStatusId !== input.fromStatusId) return 'stale';
 
-      if (input.checkActiveActivity) {
-        const [order, reservation] = await Promise.all([
-          tx.order.findFirst({
-            where: { restaurantId, tableId, status: { in: ['OPEN', 'SUBMITTED'] } },
-            select: { id: true },
-          }),
-          tx.reservation.findFirst({
-            where: { restaurantId, tableId, status: 'SEATED' },
-            select: { id: true },
-          }),
-        ]);
-        if (order || reservation) return 'active-activity';
-      }
-
+      const changedAt = new Date();
       const updated = await updateTableStatusIfCurrent(
         tx,
         restaurantId,
         tableId,
         input.fromStatusId,
         input.toStatusId,
+        changedAt,
       );
       if (!updated) return 'stale';
 
@@ -551,7 +542,8 @@ export class TablesRepository {
           toStatusId: input.toStatusId,
           actorUserId: input.actorUserId,
           isManual: true,
-          reason: input.reason ?? null,
+          reason: input.reason,
+          createdAt: changedAt,
         },
       });
       return 'updated';

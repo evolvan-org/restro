@@ -3,11 +3,7 @@
 import { Popover } from '@base-ui/react/popover';
 import { Tooltip } from '@base-ui/react/tooltip';
 import type { DraggableSyntheticListeners } from '@dnd-kit/core';
-import {
-  type RestaurantTable,
-  TABLE_STATUS_ACTIVE_ACTIVITY_CONFLICT,
-  tableStatusReasonSchema,
-} from '@rms/api-contract';
+import type { RestaurantTable } from '@rms/api-contract';
 import { cn } from 'cn';
 import { Calendar, Check, Clock, TriangleAlert, Users, X } from 'lucide-react';
 import Link from 'next/link';
@@ -15,22 +11,12 @@ import { type MouseEvent, type ReactElement, type ReactNode, useState } from 're
 import { toast } from 'sonner';
 
 import TableCaptainAction from '@/components/TableCaptainAction';
+import TableStatusDialog, { type StatusChange } from '@/components/TableStatusDialog';
 import { Button, buttonVariants } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
-import { Textarea } from '@/components/ui/textarea';
 import useMediaQuery from '@/hooks/useMediaQuery';
-import { getApiErrorMessage } from '@/lib/api-error';
 import { firstNameOf, initialsOf } from '@/lib/qr';
 import { getReservation } from '@/services/api/requests/reservations';
-import { useTransitionTableStatus } from '@/services/api/requests/tables';
 import { useShowSidePane } from '@/store/hooks/sidepane';
 import { SidePaneType } from '@/store/types/sidepane';
 
@@ -475,106 +461,6 @@ function TileTooltip({
   );
 }
 
-type StatusChange = {
-  fromName: string;
-  toName: string;
-  toCode: string;
-  blocked: boolean;
-};
-
-function TableStatusDialog({
-  table,
-  change,
-  onClose,
-}: {
-  table: RestaurantTable;
-  change: StatusChange;
-  onClose: () => void;
-}): ReactElement {
-  const [reason, setReason] = useState('');
-  const [error, setError] = useState<string>();
-  const transition = useTransitionTableStatus();
-  const parsed = tableStatusReasonSchema.safeParse(reason);
-  const validation = reason.length > 0 ? parsed.error?.issues[0]?.message : undefined;
-
-  function confirm(): void {
-    if (transition.isPending || change.blocked || !parsed.success) return;
-    setError(undefined);
-    transition.mutate(
-      { id: table.id, input: { statusCode: change.toCode, reason: parsed.data } },
-      {
-        onSuccess: onClose,
-        onError: (failure) =>
-          setError(getApiErrorMessage(failure, 'Unable to change the table status.')),
-      },
-    );
-  }
-
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !transition.isPending) onClose();
-      }}
-    >
-      <DialogContent showCloseButton={false}>
-        <DialogHeader>
-          <DialogTitle>Change Status: Table {table.tableNumber}</DialogTitle>
-          <DialogDescription>
-            {change.fromName} → {change.toName}
-          </DialogDescription>
-        </DialogHeader>
-        {change.blocked ? (
-          <p role="alert" className="text-destructive">
-            {TABLE_STATUS_ACTIVE_ACTIVITY_CONFLICT}
-          </p>
-        ) : (
-          <div className="space-y-2">
-            <label htmlFor="tile-status-reason" className="font-medium">
-              Reason for status change
-            </label>
-            <Textarea
-              id="tile-status-reason"
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-              maxLength={255}
-              required
-              disabled={transition.isPending}
-              aria-invalid={Boolean(validation)}
-              aria-describedby="tile-status-reason-count tile-status-reason-error"
-            />
-            <p id="tile-status-reason-count" className="text-muted-foreground">
-              {reason.trim().length} / 255 characters (minimum 5)
-            </p>
-            <p id="tile-status-reason-error" className="text-destructive" hidden={!validation}>
-              {validation}
-            </p>
-            {error && (
-              <p role="alert" className="text-destructive">
-                {error}
-              </p>
-            )}
-          </div>
-        )}
-        <DialogFooter>
-          <Button type="button" variant="outline" disabled={transition.isPending} onClick={onClose}>
-            {change.blocked ? 'Close' : 'Cancel'}
-          </Button>
-          {!change.blocked && (
-            <Button
-              type="button"
-              disabled={!parsed.success || transition.isPending}
-              onClick={confirm}
-            >
-              Confirm &amp; Update
-            </Button>
-          )}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 type TablePopoverBodyProps = FloorTileProps & {
   attention: ReturnType<typeof getTableAttention>;
   elapsed: number;
@@ -585,11 +471,9 @@ type TablePopoverBodyProps = FloorTileProps & {
 function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
   const { table, colorClasses, nowMs, attention, elapsed, statuses } = props;
   const showSidePane = useShowSidePane();
-  const transitionStatus = useTransitionTableStatus();
 
   const statusCode = table.currentStatus.code;
   const reservation = table.activeReservation;
-  const isBusy = transitionStatus.isPending;
 
   async function editReservation(): Promise<void> {
     if (!reservation) return;
@@ -603,20 +487,14 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
   }
 
   function changeStatus(code: string): void {
-    if (isBusy || code === statusCode) return;
-    if (statusCode === 'OCCUPIED') {
-      const target = statuses.find((status) => status.code === code);
-      if (!target) return;
-      props.onRequestStatusChange({
-        fromName: table.currentStatus.name,
-        toName: target.name,
-        toCode: code,
-        blocked:
-          code === 'AVAILABLE' && Boolean(table.openOrderId || reservation?.status === 'SEATED'),
-      });
-      return;
-    }
-    transitionStatus.mutate({ id: table.id, input: { statusCode: code } });
+    if (code === statusCode) return;
+    const target = statuses.find((status) => status.code === code);
+    if (!target) return;
+    props.onRequestStatusChange({
+      fromName: table.currentStatus.name,
+      toName: target.name,
+      toCode: target.code,
+    });
   }
 
   // Status row (§1.4): a pill plus a state-specific timer / time and a muted since/until line.
@@ -649,12 +527,8 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
       <Button className="h-11 w-full xl:h-9" onClick={() => props.onWalkInClick(table)}>
         Create walk-in
       </Button>
-    ) : statusCode === 'NEEDS_CLEANING' && props.canTransitionStatus ? (
-      <Button
-        className="h-11 w-full xl:h-9"
-        disabled={isBusy}
-        onClick={() => changeStatus('AVAILABLE')}
-      >
+    ) : statusCode === 'NEEDS_CLEANING' && props.canTransitionStatus && table.canUpdateStatus ? (
+      <Button className="h-11 w-full xl:h-9" onClick={() => changeStatus('AVAILABLE')}>
         Mark available
       </Button>
     ) : (
@@ -778,7 +652,7 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
       )}
 
       {/* Status radiogroup */}
-      {props.canTransitionStatus && statuses.length > 0 && (
+      {props.canTransitionStatus && table.canUpdateStatus && statuses.length > 0 && (
         <div className="py-3">
           <p className="mb-1.5 text-[13px] text-muted-foreground">Status</p>
           <div
@@ -794,7 +668,6 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
                   type="button"
                   role="radio"
                   aria-checked={active}
-                  disabled={isBusy}
                   onClick={() => changeStatus(status.code)}
                   className={cn(
                     'flex-1 rounded-md px-2 py-1.5 text-xs transition-colors disabled:opacity-50',

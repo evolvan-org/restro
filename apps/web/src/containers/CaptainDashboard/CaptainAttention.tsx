@@ -3,10 +3,10 @@
 import { cn } from 'cn';
 import { BellRing, Calendar, CircleCheck, Clock, Sparkles } from 'lucide-react';
 import Link from 'next/link';
-import type { ReactElement } from 'react';
+import { type ReactElement, useState } from 'react';
 
+import TableStatusDialog from '@/components/TableStatusDialog';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { useTransitionTableStatus } from '@/services/api/requests/tables';
 
 import { StateShell } from '../FloorBoard/FloorBoardStates';
 import type { CaptainEvent, CaptainEventKind } from './mappers';
@@ -45,26 +45,31 @@ function EventAction({
   event: CaptainEvent;
   permissions: AttentionPermissions;
 }): ReactElement | null {
-  const { mutateAsync: transition, isPending } = useTransitionTableStatus();
+  const [showStatusDialog, setShowStatusDialog] = useState(false);
   const { table } = event;
   const reservationId = table.activeReservation?.id;
   const orderHref = `/orders/tables/${table.id}${reservationId ? `?reservationId=${reservationId}` : ''}`;
 
   switch (event.kind) {
     case 'cleaning-overdue':
-      if (!permissions.canTransitionStatus) return null;
+      if (!permissions.canTransitionStatus || !table.canUpdateStatus) return null;
       return (
-        <Button
-          className="h-11 w-full"
-          disabled={isPending}
-          onClick={() =>
-            void transition({ id: table.id, input: { statusCode: 'AVAILABLE' } }).catch(() => {
-              // The mutation hook reports the failure and refreshes the board.
-            })
-          }
-        >
-          Mark available
-        </Button>
+        <>
+          <Button className="h-11 w-full" onClick={() => setShowStatusDialog(true)}>
+            Mark available
+          </Button>
+          {showStatusDialog && (
+            <TableStatusDialog
+              table={table}
+              change={{
+                fromName: table.currentStatus.name,
+                toName: 'Available',
+                toCode: 'AVAILABLE',
+              }}
+              onClose={() => setShowStatusDialog(false)}
+            />
+          )}
+        </>
       );
     case 'arriving-soon':
       if (!permissions.canReadReservations) return null;
