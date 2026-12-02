@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { type LossCaseStatus, Prisma } from '@rms/db';
 
 import { PrismaService } from '../common/database/prisma.service';
-import { pendingWasteEntries,type PendingWasteEntry } from './loss-analysis.repository';
+import { pendingWasteEntries, type PendingWasteEntry } from './loss-analysis.repository';
 
 const person = { select: { id: true, name: true } } as const;
 

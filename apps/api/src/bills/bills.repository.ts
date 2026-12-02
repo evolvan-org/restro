@@ -164,7 +164,7 @@ export type LockedBillingContext = {
 
 @Injectable()
 export class BillsRepository {
-  constructor(private readonly prisma: PrismaService) { }
+  constructor(private readonly prisma: PrismaService) {}
 
   cancellationReasons(restaurantId: string): Promise<BillCancellationReasonsResponse> {
     return this.prisma.billCancellationReason.findMany({
@@ -187,11 +187,11 @@ export class BillsRepository {
           'orderId' in target
             ? target.orderId
             : (
-              await tx.bill.findFirst({
-                where: { id: target.billId, restaurantId },
-                select: { orderId: true },
-              })
-            )?.orderId;
+                await tx.bill.findFirst({
+                  where: { id: target.billId, restaurantId },
+                  select: { orderId: true },
+                })
+              )?.orderId;
         const lockedOrder = candidate
           ? await lockOrderLifecycle(tx, restaurantId, candidate)
           : null;

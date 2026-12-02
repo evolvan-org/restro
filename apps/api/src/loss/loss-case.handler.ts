@@ -4,7 +4,12 @@ import { type AiJobErrorCode, lossCaseLabel, type LossNarrative } from '@rms/api
 import { NotificationEntity, NotificationType } from '@rms/db';
 import { Permission } from '@rms/permissions';
 
-import { type AiJobHandler, AiJobRunner, type JobOutcome, type JobRunContext } from '../ai/jobs/ai-job-runner';
+import {
+  type AiJobHandler,
+  AiJobRunner,
+  type JobOutcome,
+  type JobRunContext,
+} from '../ai/jobs/ai-job-runner';
 import {
   LOSS_NARRATIVE_SCHEMA,
   LOSS_NARRATIVE_SYSTEM,

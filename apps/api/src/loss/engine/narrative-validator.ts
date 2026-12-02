@@ -978,10 +978,7 @@ function validateText(
     let ok = false;
     if (unit === 'kg' && allowedBaseUnits.has('G')) {
       ok = isAllowedNum(value * 1000, catalog);
-    } else if (
-      (unit === 'g' || unit === 'gram' || unit === 'grams') &&
-      allowedBaseUnits.has('G')
-    ) {
+    } else if ((unit === 'g' || unit === 'gram' || unit === 'grams') && allowedBaseUnits.has('G')) {
       ok = isAllowedNum(value, catalog);
     } else if (
       (unit === 'l' ||
