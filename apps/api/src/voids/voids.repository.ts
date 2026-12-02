@@ -116,11 +116,18 @@ export type LockedVoidContext = {
       voidedAt: Date;
     },
   ) => Promise<string[]>;
+  /** Changes the bill and appends the matching history event (REST-94). */
   updateBill: (
     data: Pick<
       Prisma.BillUncheckedUpdateInput,
       'subtotal' | 'discountAmount' | 'gstAmount' | 'totalAmount' | 'status' | 'cancellationReason'
     >,
+    event: {
+      kind: 'ITEM_VOIDED' | 'CANCELLED';
+      actorId: string;
+      reason: string | null;
+      data: Record<string, string>;
+    },
   ) => Promise<void>;
   /** Unpaid QR split shares go stale when the bill changes; drops them and the split choice. */
   clearUnpaidShares: (sessionIds: readonly string[]) => Promise<void>;
@@ -237,8 +244,13 @@ export class VoidsRepository {
             }
             return ids;
           },
-          updateBill: async (data) => {
-            await tx.bill.update({ where: { orderId, restaurantId }, data });
+          updateBill: async (data, event) => {
+            const bill = await tx.bill.update({
+              where: { orderId, restaurantId },
+              data,
+              select: { id: true },
+            });
+            await tx.billEvent.create({ data: { ...event, restaurantId, billId: bill.id } });
           },
           clearUnpaidShares: async (sessionIds) => {
             if (!sessionIds.length) return;

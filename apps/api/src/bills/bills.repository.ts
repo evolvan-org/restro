@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { BillCancellationReasonsResponse, BillListQuery } from '@rms/api-contract';
-import { Prisma, type ReservationStatus } from '@rms/db';
+import { type BillEventKind, Prisma, type ReservationStatus } from '@rms/db';
 
 import { lockOrderLifecycle, lockRestaurantPayments } from '../common/database/order-lifecycle';
 import { PrismaService } from '../common/database/prisma.service';
@@ -118,6 +118,14 @@ export type LockedBillingContext = {
   nextNumber: (year: number) => Promise<string>;
   create: (data: NewBill) => Promise<BillRecord>;
   update: (data: BillChanges) => Promise<BillRecord>;
+  /** Appends to the bill's history (REST-94); `billId` defaults to the locked bill. */
+  addEvent: (event: {
+    kind: BillEventKind;
+    actorId: string;
+    reason?: string | null;
+    data?: Record<string, string | null>;
+    billId?: string;
+  }) => Promise<void>;
 };
 
 @Injectable()
@@ -266,6 +274,17 @@ export class BillsRepository {
           },
           update: (data) =>
             tx.bill.update({ where: { id: bill!.id, restaurantId }, data, include: billInclude }),
+          addEvent: async ({ billId, reason, data, ...event }) => {
+            await tx.billEvent.create({
+              data: {
+                ...event,
+                restaurantId,
+                billId: billId ?? bill!.id,
+                reason: reason ?? null,
+                data: data ?? {},
+              },
+            });
+          },
         });
       },
       { timeout: 15_000 },

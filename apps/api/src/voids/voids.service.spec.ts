@@ -136,6 +136,7 @@ describe('VoidsService.voidItem', () => {
     ]);
     expect(context.updateLine).toHaveBeenCalledWith('oi1', { voidedQuantity: 1, cancel: false });
     const totals = context.updateBill.mock.calls[0]?.[0];
+    expect(context.updateBill.mock.calls[0]?.[1]).toMatchObject({ kind: 'ITEM_VOIDED' });
     expect(totals?.subtotal?.toString()).toBe('520');
     expect(totals?.totalAmount?.toString()).toBe('546');
   });
@@ -204,10 +205,10 @@ describe('VoidsService.voidOrder', () => {
     ]);
     expect(context.updateLine).toHaveBeenCalledWith('oi1', { voidedQuantity: 3, cancel: true });
     expect(context.retireEmptyTickets).toHaveBeenCalledWith(['k1']);
-    expect(context.updateBill).toHaveBeenCalledWith({
-      status: 'CANCELLED',
-      cancellationReason: REASON.name,
-    });
+    expect(context.updateBill).toHaveBeenCalledWith(
+      { status: 'CANCELLED', cancellationReason: REASON.name },
+      expect.objectContaining({ kind: 'CANCELLED', actorId: 'u-captain', reason: REASON.name }),
+    );
     expect(context.closeQrSessions).toHaveBeenCalledWith(['s1'], expect.any(Date));
     expect(context.softDeleteOrder).toHaveBeenCalled();
     expect(context.cancelReservation).toHaveBeenCalledWith('res1', REASON.name);

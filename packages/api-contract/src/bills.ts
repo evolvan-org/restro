@@ -62,6 +62,8 @@ export const updateBillRequestSchema = z
       .strict()
       .optional(),
     resyncItems: z.literal(true).optional(),
+    /** Why the discount was given (optional); kept in the bill's history (REST-94). */
+    discountReason: z.string().trim().max(255).optional(),
   })
   .strict()
   .refine((input) => input.discount !== undefined || input.resyncItems === true, {

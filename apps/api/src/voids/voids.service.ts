@@ -145,7 +145,10 @@ export class VoidsService {
         );
         const reasonText = voidReasonText({ reasonName: reason.name, note: input.note ?? null });
         if (order.bill?.status === 'OPEN') {
-          await context.updateBill({ status: 'CANCELLED', cancellationReason: reasonText });
+          await context.updateBill(
+            { status: 'CANCELLED', cancellationReason: reasonText },
+            { kind: 'CANCELLED', actorId: actor.userId, reason: reasonText, data: {} },
+          );
         }
         const linked = order.qrSessions.map((session) => session.id);
         await context.clearUnpaidShares(linked);
@@ -274,9 +277,20 @@ export class VoidsService {
                     },
                   ],
           );
-          await context.updateBill(
-            this.retotal(billingSubtotal(lines), order.bill, await context.maxDiscountPercent()),
+          const totals = this.retotal(
+            billingSubtotal(lines),
+            order.bill,
+            await context.maxDiscountPercent(),
           );
+          await context.updateBill(totals, {
+            kind: 'ITEM_VOIDED',
+            actorId: actor.userId,
+            reason: reason.name,
+            data: {
+              totalAmount: totals.totalAmount.toFixed(2),
+              discountAmount: totals.discountAmount.toFixed(2),
+            },
+          });
         }
         const changedSessionIds = order.qrSessions.map((session) => session.id);
         await context.clearUnpaidShares(

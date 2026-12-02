@@ -65,21 +65,35 @@ export class BillsService {
         savedDiscount: new Prisma.Decimal(0),
         maxDiscountPercent: restaurant.maxDiscountPercent,
       });
-      if (context.bill)
-        return toBill(
-          await context.update({ ...amounts, status: 'OPEN', cancellationReason: null }),
-        );
+      if (context.bill) {
+        const regenerated = await context.update({
+          ...amounts,
+          status: 'OPEN',
+          cancellationReason: null,
+        });
+        await context.addEvent({
+          kind: 'REGENERATED',
+          actorId: actor.userId,
+          data: { totalAmount: amounts.totalAmount.toFixed(2) },
+        });
+        return toBill(regenerated);
+      }
       const generatedAt = new Date();
       const billNumber = await context.nextNumber(financialYear(generatedAt, restaurant.timezone));
-      return toBill(
-        await context.create({
-          ...amounts,
-          gstRate,
-          billNumber,
-          generatedAt,
-          generatedByUserId: actor.userId,
-        }),
-      );
+      const created = await context.create({
+        ...amounts,
+        gstRate,
+        billNumber,
+        generatedAt,
+        generatedByUserId: actor.userId,
+      });
+      await context.addEvent({
+        kind: 'GENERATED',
+        actorId: actor.userId,
+        billId: created.id,
+        data: { totalAmount: amounts.totalAmount.toFixed(2) },
+      });
+      return toBill(created);
     });
   }
 
@@ -105,16 +119,37 @@ export class BillsService {
         maxDiscountPercent: restaurant.maxDiscountPercent,
         discount: input.discount,
       });
-      return toBill(await context.update(amounts));
+      const updated = await context.update(amounts);
+      if (!amounts.discountAmount.equals(bill.discountAmount)) {
+        await context.addEvent({
+          kind: 'DISCOUNT_CHANGED',
+          actorId: actor.userId,
+          reason: input.discountReason || null,
+          data: {
+            subtotal: amounts.subtotal.toFixed(2),
+            discountBefore: bill.discountAmount.toFixed(2),
+            discountAfter: amounts.discountAmount.toFixed(2),
+          },
+        });
+      }
+      return toBill(updated);
     });
   }
 
   cancel(actor: Actor, billId: string, input: CancelBillRequest): Promise<Bill> {
     return this.repository.withLockedOrder(actor.restaurantId, { billId }, async (context) => {
-      this.requireOpen(context.bill);
-      return toBill(
-        await context.update({ status: 'CANCELLED', cancellationReason: input.reason || null }),
-      );
+      const bill = this.requireOpen(context.bill);
+      const cancelled = await context.update({
+        status: 'CANCELLED',
+        cancellationReason: input.reason || null,
+      });
+      await context.addEvent({
+        kind: 'CANCELLED',
+        actorId: actor.userId,
+        reason: input.reason || null,
+        data: { totalAmount: bill.totalAmount.toFixed(2) },
+      });
+      return toBill(cancelled);
     });
   }
 
@@ -238,6 +273,11 @@ export class BillsService {
           throw error;
         }
         const updated = await context.update({ status: 'PAID', paidAt });
+        await context.addEvent({
+          kind: 'PAID',
+          actorId: actor.userId,
+          data: { amount: paymentTotal.toFixed(2), method: paymentMethod },
+        });
         const completedAt = new Date();
         if (!(await context.completeOrder(order.status, completedAt))) {
           throw new ConflictException('Order status changed. Refresh the bill and try again.');
