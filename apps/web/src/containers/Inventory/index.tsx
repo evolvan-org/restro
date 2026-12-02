@@ -2,10 +2,11 @@
 
 import type { InventoryItem } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
-import { ClipboardCheck, Receipt } from 'lucide-react';
+import { ClipboardCheck, Receipt, SearchCheck } from 'lucide-react';
 import Link from 'next/link';
 import { type ReactElement, useState } from 'react';
 
+import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
@@ -42,6 +43,15 @@ export default function Inventory(): ReactElement | null {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-heading text-2xl font-semibold tracking-tight">Inventory</h1>
         <div className="flex flex-wrap gap-2">
+          {can(Permission.LOSS_READ) && (
+            <Link href="/inventory/loss" className={buttonVariants({ variant: 'outline' })}>
+              <SearchCheck aria-hidden />
+              Loss Detective
+              <Badge variant="secondary" className="ml-1 text-[10px]">
+                NEW
+              </Badge>
+            </Link>
+          )}
           {can(Permission.STOCK_COUNT_WRITE) && (
             <Link href="/inventory/stock-count" className={buttonVariants({ variant: 'outline' })}>
               <ClipboardCheck aria-hidden />

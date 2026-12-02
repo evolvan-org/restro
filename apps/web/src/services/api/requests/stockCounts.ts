@@ -25,6 +25,7 @@ import useShowApiError from '@/hooks/api/useShowApiError';
 import { api } from '@/lib/api';
 
 import { inventoryKey } from './inventory';
+import { LOSS_QUERY_KEY } from './loss';
 
 export const STOCK_COUNT_QUERY_KEY = 'stock-counts';
 /** Line saves and clears, so Submit can wait for rows still saving. */
@@ -167,6 +168,7 @@ function useCloseMutation(
       await Promise.all([
         refreshLists(queryClient),
         action === 'apply' && queryClient.invalidateQueries({ queryKey: inventoryKey }),
+        action === 'submit' && queryClient.invalidateQueries({ queryKey: [LOSS_QUERY_KEY] }),
       ]);
     },
   });

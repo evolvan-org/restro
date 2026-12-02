@@ -10,12 +10,12 @@ import {
 import { Permission } from '@rms/permissions';
 import { useIsMutating } from '@tanstack/react-query';
 import { cn } from 'cn';
-import { ArrowLeft, Check, EyeOff, Search, X } from 'lucide-react';
+import { ArrowLeft, Check, EyeOff, Search, SearchCheck, X } from 'lucide-react';
 import Link from 'next/link';
 import { type KeyboardEvent, type ReactElement, type ReactNode, useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -27,7 +27,9 @@ import {
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
+import usePermissions from '@/hooks/auth/usePermissions';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { useLossAnalyses, useLossAnalysis } from '@/services/api/requests/loss';
 import {
   STOCK_COUNT_LINE_MUTATION,
   useApplyStockCount,
@@ -38,6 +40,7 @@ import {
   useSubmitStockCount,
 } from '@/services/api/requests/stockCounts';
 
+import { signedRupees, VarianceStatusBadge } from '../LossDetective/loss-ui';
 import { unitsFor, unitSizeHint } from '../Waste/useWasteLogForm';
 import { baseQuantityLabel } from '../Waste/waste-ui';
 import { StatusBadge, when } from './count-ui';
@@ -117,6 +120,7 @@ export default function CountSheet({ id }: { id: string }): ReactElement | null 
       </header>
 
       <ClosedBanner count={count} />
+      {count.status === 'SUBMITTED' && <VariancePreview countId={count.id} />}
 
       {open && (
         <div className="sticky top-0 z-10 -mx-4 mt-4 space-y-3 border-b bg-background/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">
@@ -402,6 +406,79 @@ function ResultRow({ item }: { item: StockCountSheetItem }): ReactElement {
         <p className="text-sm text-muted-foreground">Not counted</p>
       )}
     </li>
+  );
+}
+
+function VariancePreview({ countId }: { countId: string }): ReactElement | null {
+  const { can } = usePermissions();
+  const canSeeLoss = can(Permission.LOSS_READ);
+  const analyses = useLossAnalyses(1, canSeeLoss);
+  const summary = analyses.data?.data.find((a) => a.countId === countId);
+  const detail = useLossAnalysis(summary?.id, canSeeLoss && Boolean(summary));
+
+  if (!canSeeLoss || !detail.data) return null;
+  const analysis = detail.data;
+  const flagged = analysis.variances.filter((v) => v.status !== 'OK' && v.status !== 'FIRST_COUNT');
+
+  return (
+    <section aria-label="Variance preview" className="mt-4 space-y-3 rounded-xl border bg-card p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+            <SearchCheck className="size-4 text-indigo-600 dark:text-indigo-400" aria-hidden />
+            Variance preview
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            Total loss {signedRupees(analysis.kpis.totalLoss)} · {analysis.kpis.critical} critical ·{' '}
+            {analysis.kpis.watch} watch · {analysis.kpis.check} check
+          </p>
+        </div>
+        <Link
+          href={`/inventory/loss?analysis=${analysis.id}`}
+          className={buttonVariants({ size: 'sm', variant: 'outline' })}
+        >
+          Open in Loss Detective
+        </Link>
+      </div>
+
+      {flagged.length > 0 ? (
+        <ul className="divide-y rounded-lg border">
+          {flagged.slice(0, 5).map((row) => (
+            <li
+              key={row.id}
+              className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"
+            >
+              <div className="flex items-center gap-2">
+                <Link
+                  href={`/inventory/loss/ingredients/${row.stockItemId}?analysis=${analysis.id}`}
+                  className="font-medium hover:underline"
+                >
+                  {row.name}
+                </Link>
+                <VarianceStatusBadge status={row.status} />
+              </div>
+              <div className="flex items-center gap-3 text-xs tabular-nums">
+                {row.variance !== null && (
+                  <span className="text-muted-foreground">
+                    {baseQuantityLabel(row.variance, row.baseUnit)}
+                    {row.variancePct ? ` (${row.variancePct}%)` : ''}
+                  </span>
+                )}
+                {row.lossAmount !== null && (
+                  <span className="font-semibold">{signedRupees(row.lossAmount)}</span>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          {analysis.variances.every((v) => v.status === 'FIRST_COUNT')
+            ? 'First count recorded. Variance windows will appear after the next count.'
+            : 'All counted ingredients are within tolerance.'}
+        </p>
+      )}
+    </section>
   );
 }
 
