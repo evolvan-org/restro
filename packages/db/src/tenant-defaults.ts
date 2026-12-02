@@ -20,3 +20,13 @@ export const BILL_CANCELLATION_REASONS = [
   { code: 'ORDER_CHANGED', name: 'Order changed' },
   { code: 'OTHER', name: 'Other' },
 ] as const;
+
+/** Waste reasons seeded per restaurant (REST-102). Prep trim is covered by the recipe buffer. */
+export const WASTE_REASONS = [
+  { name: 'Prep trim / peeling', coveredByBuffer: true },
+  { name: 'Spill', coveredByBuffer: false },
+  { name: 'Dropped / accident', coveredByBuffer: false },
+  { name: 'Expired / spoiled', coveredByBuffer: false },
+  { name: 'Overcooked / burnt', coveredByBuffer: false },
+  { name: 'Guest return', coveredByBuffer: false },
+] as const;

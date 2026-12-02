@@ -10,13 +10,19 @@ const CATEGORIES: Record<Notification['type'], string> = {
   'qr.bill.requested': 'Bill requested',
   'qr.call-server': 'Guest calling',
   'qr.payment.requested': 'Wants to pay',
+  'waste.needs-review': 'Waste review',
+  'waste.reviewed': 'Waste',
 };
 
-/** Where a QR notification opens in the staff app, or null when the viewer can't open it. */
+/**
+ * Where a QR or waste notification opens in the staff app, or null when the viewer can't open it.
+ * A waste alert only reaches its reviewers or the person who logged it, both of whom can open it.
+ */
 export function qrNotificationHref(
   notification: Notification,
   permissions: { canReadQrOrders: boolean; canManageQrOrders: boolean },
 ): string | null {
+  if (notification.entity === 'waste-entry') return `/waste/entries/${notification.entityId}`;
   if (notification.type === 'qr.order.escalated' || notification.type === 'qr.no-captain') {
     return permissions.canManageQrOrders ? '/qr-orders/alerts' : null;
   }
@@ -44,19 +50,24 @@ export function notificationView(
     canReadQrOrders: permissions.canReadQrOrders ?? false,
     canManageQrOrders: permissions.canManageQrOrders ?? false,
   });
-  const action = notification.type.startsWith('qr.')
-    ? qrHref
-      ? notification.type === 'qr.order.submitted'
-        ? 'Review order'
-        : notification.type === 'qr.bill.requested' || notification.type === 'qr.payment.requested'
-          ? 'Open bill'
-          : 'Open'
-      : null
-    : notification.entity === 'order' && notification.tableId && permissions.canReadOrders
-      ? 'View order'
-      : notification.entity === 'reservation' && permissions.canWriteReservations
-        ? 'View reservation'
-        : null;
+  const action = notification.type.startsWith('waste.')
+    ? notification.type === 'waste.needs-review'
+      ? 'Review'
+      : 'Open'
+    : notification.type.startsWith('qr.')
+      ? qrHref
+        ? notification.type === 'qr.order.submitted'
+          ? 'Review order'
+          : notification.type === 'qr.bill.requested' ||
+              notification.type === 'qr.payment.requested'
+            ? 'Open bill'
+            : 'Open'
+        : null
+      : notification.entity === 'order' && notification.tableId && permissions.canReadOrders
+        ? 'View order'
+        : notification.entity === 'reservation' && permissions.canWriteReservations
+          ? 'View reservation'
+          : null;
   return {
     category,
     tone:

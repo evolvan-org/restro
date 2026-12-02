@@ -75,4 +75,19 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
       },
     ],
   },
+  {
+    label: 'Waste',
+    items: [
+      {
+        label: 'Waste policy',
+        segment: 'waste-policy',
+        permission: Permission.WASTE_SETTINGS,
+      },
+      {
+        label: 'Waste reasons',
+        segment: 'waste-reasons',
+        permission: Permission.WASTE_SETTINGS,
+      },
+    ],
+  },
 ];

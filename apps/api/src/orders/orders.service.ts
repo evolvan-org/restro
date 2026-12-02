@@ -37,6 +37,7 @@ import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
 import { NotificationsService } from '../notifications/notifications.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
+import { StockConsumptionService } from '../stock/stock-consumption.service';
 import { ThermalPrintingService } from '../thermal-printing/thermal-printing.service';
 import {
   lineName,
@@ -57,6 +58,7 @@ export class OrdersService {
     private readonly notifications: NotificationsService,
     private readonly qrRealtime: QrRealtimePublisher,
     private readonly printing: ThermalPrintingService,
+    private readonly stockConsumption: StockConsumptionService,
   ) {}
 
   async create(actor: Actor, input: CreateOrderRequest): Promise<Order> {
@@ -146,10 +148,18 @@ export class OrdersService {
             `A KOT cannot move from ${context.kot.status} to ${input.status}`,
           );
         }
-        return context.setStatus(input.status);
+        const updated = await context.setStatus(input.status);
+        // REST-102: the recipe stock of a ticket is used once the kitchen starts preparing it.
+        if (context.kot.status === 'PENDING') {
+          await this.stockConsumption.consumeKot(context.tx, actor.restaurantId, actor.userId, {
+            id: context.kot.id,
+            kotNumber: context.kot.kotNumber,
+          });
+        }
+        return updated;
       },
       actor.userId,
-      input.status === 'COMPLETED',
+      input.status === 'PREPARING',
     );
     if (input.status === 'READY') {
       await this.notifications.ticketReady(actor.restaurantId, record.id);

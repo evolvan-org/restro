@@ -57,6 +57,7 @@ export async function seedStockItems(tx: Tx, restaurantId: string): Promise<Stoc
           sku: seed.sku,
           baseUnit: seed.baseUnit,
           reorderLevel: seed.reorderLevel,
+          unitVolumeMl: seed.unitVolumeMl ?? null,
         },
       });
     } else if (!existing.baseUnit) {
@@ -68,6 +69,12 @@ export async function seedStockItems(tx: Tx, restaurantId: string): Promise<Stoc
           baseUnit: seed.baseUnit,
           reorderLevel: seed.reorderLevel,
         },
+      });
+    } else if (seed.unitVolumeMl && existing.unitVolumeMl === null) {
+      // Bottle sizes arrived with REST-102; fill them in without touching anything else.
+      item = await tx.stockItem.update({
+        where: { id: existing.id },
+        data: { unitVolumeMl: seed.unitVolumeMl },
       });
     } else {
       // Already configured in the app: the base unit is immutable, keep it.
