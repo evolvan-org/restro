@@ -1,6 +1,13 @@
 import { Injectable } from '@nestjs/common';
-import type { BillCancellationReasonsResponse, BillListQuery } from '@rms/api-contract';
+import type {
+  BillCancellationReasonsResponse,
+  BillListQuery,
+  BillTimeline,
+  BillTimelineQuery,
+  BillTotalsQuery,
+} from '@rms/api-contract';
 import { type BillEventKind, Prisma, type ReservationStatus } from '@rms/db';
+import { resolveDateRangePreset, todayInTimeZone } from '@rms/shared';
 
 import { lockOrderLifecycle, lockRestaurantPayments } from '../common/database/order-lifecycle';
 import { PrismaService } from '../common/database/prisma.service';
@@ -58,6 +65,7 @@ const invoiceInclude = {
 
 export type BillRecord = Prisma.BillGetPayload<{ include: typeof billInclude }>;
 type InvoiceRecord = Prisma.BillGetPayload<{ include: typeof invoiceInclude }>;
+type BillListRecord = BillRecord & { payments?: InvoiceRecord['payments'] };
 type OrderRecord = Prisma.OrderGetPayload<{ select: typeof orderSelect }>;
 type RestaurantRecord = Prisma.RestaurantGetPayload<{ select: typeof restaurantSelect }>;
 type BillAmounts = Pick<
@@ -81,6 +89,32 @@ export type NewPayment = Pick<
   | 'status'
   | 'paidAt'
 >;
+
+/** An inclusive restaurant-local date range and its half-open UTC bounds. */
+export type ResolvedLocalRange = {
+  from: string;
+  to: string;
+  startAt: Date;
+  endAt: Date;
+  timezone: string;
+  currency: string;
+};
+
+/** One table's aggregated bills for a range. Money is a 2-decimal string. */
+export type TableTotalsRow = {
+  tableId: string;
+  tableNumber: string;
+  capacity: number;
+  isActive: boolean;
+  sectionId: string;
+  sectionName: string;
+  sectionSortOrder: number;
+  paidTotal: string;
+  paidCount: number;
+  pendingTotal: string;
+  pendingCount: number;
+  cancelledCount: number;
+};
 
 /** Raised when the database rejects a duplicate payment. */
 export class PaymentConflictError extends Error {
@@ -130,7 +164,7 @@ export type LockedBillingContext = {
 
 @Injectable()
 export class BillsRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) { }
 
   cancellationReasons(restaurantId: string): Promise<BillCancellationReasonsResponse> {
     return this.prisma.billCancellationReason.findMany({
@@ -153,11 +187,11 @@ export class BillsRepository {
           'orderId' in target
             ? target.orderId
             : (
-                await tx.bill.findFirst({
-                  where: { id: target.billId, restaurantId },
-                  select: { orderId: true },
-                })
-              )?.orderId;
+              await tx.bill.findFirst({
+                where: { id: target.billId, restaurantId },
+                select: { orderId: true },
+              })
+            )?.orderId;
         const lockedOrder = candidate
           ? await lockOrderLifecycle(tx, restaurantId, candidate)
           : null;
@@ -321,14 +355,27 @@ export class BillsRepository {
   list(
     restaurantId: string,
     query: BillListQuery,
-  ): Promise<{ items: BillRecord[]; total: number }> {
-    const where: Prisma.BillWhereInput = { restaurantId, status: query.status };
+  ): Promise<{ items: BillListRecord[]; total: number }> {
     return this.prisma.$transaction(
       async (tx) => {
+        const where: Prisma.BillWhereInput = { restaurantId, status: query.status };
+        if (query.tableId) where.order = { tableId: query.tableId };
+        if (query.from !== undefined && query.to !== undefined) {
+          const range = await this.resolveLocalRange(tx, restaurantId, query.from, query.to);
+          const window = { gte: range.startAt, lt: range.endAt };
+          // Same dating rule as tableTotals: PAID by paidAt, everything else by generatedAt.
+          where.OR = [
+            { status: 'PAID', paidAt: window },
+            { status: { not: 'PAID' }, generatedAt: window },
+          ];
+        }
         const total = await tx.bill.count({ where });
         const items = await tx.bill.findMany({
           where,
-          include: billInclude,
+          include: {
+            ...billInclude,
+            payments: query.includePaymentMethod ? invoiceInclude.payments : undefined,
+          },
           orderBy: [{ generatedAt: 'desc' }, { id: 'desc' }],
           skip: (query.page - 1) * query.pageSize,
           take: query.pageSize,
@@ -337,6 +384,164 @@ export class BillsRepository {
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
+  }
+
+  /**
+   * Per-table PAID and OPEN bill totals for an inclusive local range, given as dates or as a preset
+   * resolved against the restaurant-local today. Omitted dates resolve to
+   * "All time": the restaurant's first bill (local date) through today. Tables with no bills in
+   * the range are included with zero totals; inactive tables only when they have bills (or are
+   * requested by id).
+   */
+  tableTotals(
+    restaurantId: string,
+    query: BillTotalsQuery,
+  ): Promise<{ range: ResolvedLocalRange; rows: TableTotalsRow[] }> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        let { from, to } = query;
+        if (query.preset) {
+          const { timezone } = await tx.restaurant.findUniqueOrThrow({
+            where: { id: restaurantId },
+            select: { timezone: true },
+          });
+          const resolved = resolveDateRangePreset(query.preset, todayInTimeZone(timezone));
+          from = resolved?.from;
+          to = resolved?.to;
+        }
+        const range = await this.resolveLocalRange(tx, restaurantId, from, to);
+        const tableId = query.tableId ?? null;
+        const rows = await tx.$queryRaw<TableTotalsRow[]>`
+          WITH bill_totals AS (
+            SELECT o.table_id,
+              COALESCE(SUM(b.total_amount) FILTER (WHERE b.status = 'PAID'), 0) AS paid_total,
+              COUNT(*) FILTER (WHERE b.status = 'PAID')::integer AS paid_count,
+              COALESCE(SUM(b.total_amount) FILTER (WHERE b.status = 'OPEN'), 0) AS pending_total,
+              COUNT(*) FILTER (WHERE b.status = 'OPEN')::integer AS pending_count,
+              COUNT(*) FILTER (WHERE b.status = 'CANCELLED')::integer AS cancelled_count
+            FROM bills b
+            JOIN orders o ON o.id = b.order_id AND o.restaurant_id = b.restaurant_id
+            WHERE b.restaurant_id = ${restaurantId}::uuid
+              AND (${tableId}::uuid IS NULL OR o.table_id = ${tableId}::uuid)
+              AND (
+                (b.status = 'PAID' AND b.paid_at >= ${range.startAt} AND b.paid_at < ${range.endAt})
+                OR (b.status IN ('OPEN', 'CANCELLED') AND b.generated_at >= ${range.startAt}
+                  AND b.generated_at < ${range.endAt})
+              )
+            GROUP BY o.table_id
+          )
+          SELECT t.id AS "tableId",
+            t.table_number AS "tableNumber",
+            t.is_active AS "isActive",
+            t.capacity,
+            s.id AS "sectionId",
+            s.name AS "sectionName",
+            s.sort_order AS "sectionSortOrder",
+            COALESCE(bt.paid_total, 0)::decimal(20, 2)::text AS "paidTotal",
+            COALESCE(bt.paid_count, 0) AS "paidCount",
+            COALESCE(bt.pending_total, 0)::decimal(20, 2)::text AS "pendingTotal",
+            COALESCE(bt.pending_count, 0) AS "pendingCount",
+            COALESCE(bt.cancelled_count, 0) AS "cancelledCount"
+          FROM restaurant_tables t
+          JOIN dining_sections s ON s.id = t.section_id
+          LEFT JOIN bill_totals bt ON bt.table_id = t.id
+          WHERE t.restaurant_id = ${restaurantId}::uuid
+            AND (${tableId}::uuid IS NULL OR t.id = ${tableId}::uuid)
+            AND (t.is_active OR bt.table_id IS NOT NULL OR ${tableId}::uuid IS NOT NULL)
+          ORDER BY s.sort_order, s.name, s.id, length(t.table_number), t.table_number, t.id
+        `;
+        return { range, rows };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
+  async timeline(
+    restaurantId: string,
+    { from, to, unit, tableId }: BillTimelineQuery,
+  ): Promise<BillTimeline> {
+    const rows = await this.prisma.$queryRaw<
+      Array<{ currency: string; from: string; to: string; paidTotal: string }>
+    >`
+      WITH bounds AS (
+        SELECT timezone, currency, ${from}::date AS start_day, ${to}::date AS last_day,
+          ${unit}::text AS bucket_unit, ('1 ' || ${unit}::text)::interval AS bucket_size
+        FROM restaurants WHERE id = ${restaurantId}::uuid
+      ), revenue AS (
+        SELECT date_trunc(bounds.bucket_unit, b.paid_at AT TIME ZONE bounds.timezone) AS bucket_start,
+          SUM(b.total_amount) AS paid_total
+        FROM bills b CROSS JOIN bounds
+        WHERE b.restaurant_id = ${restaurantId}::uuid AND b.status = 'PAID'
+          AND (${tableId ?? null}::uuid IS NULL OR EXISTS (
+            SELECT 1 FROM orders o
+            WHERE o.id = b.order_id AND o.restaurant_id = b.restaurant_id
+              AND o.table_id = ${tableId ?? null}::uuid
+          ))
+          AND b.paid_at >= (bounds.start_day::timestamp AT TIME ZONE bounds.timezone)
+          AND b.paid_at < ((bounds.last_day + 1)::timestamp AT TIME ZONE bounds.timezone)
+        GROUP BY 1
+      )
+      SELECT bounds.currency,
+        to_char(GREATEST(buckets.bucket_start::date, bounds.start_day), 'YYYY-MM-DD') AS "from",
+        to_char(LEAST((buckets.bucket_start + bounds.bucket_size)::date - 1, bounds.last_day),
+          'YYYY-MM-DD') AS "to",
+        COALESCE(revenue.paid_total, 0)::decimal(20, 2)::text AS "paidTotal"
+      FROM bounds
+      CROSS JOIN LATERAL generate_series(
+        date_trunc(bounds.bucket_unit, bounds.start_day::timestamp),
+        date_trunc(bounds.bucket_unit, bounds.last_day::timestamp),
+        bounds.bucket_size
+      ) AS buckets(bucket_start)
+      LEFT JOIN revenue USING (bucket_start)
+      ORDER BY buckets.bucket_start
+    `;
+    const first = rows[0];
+    if (!first) throw new Error('Restaurant not found');
+    return {
+      unit,
+      currency: first.currency,
+      buckets: rows.map(({ from, to, paidTotal }) => ({ from, to, paidTotal })),
+    };
+  }
+
+  /**
+   * Resolves an inclusive local date range to half-open UTC bounds in the restaurant timezone.
+   * Missing dates fall back to the first bill's local date and to today.
+   */
+  private async resolveLocalRange(
+    tx: Prisma.TransactionClient,
+    restaurantId: string,
+    from: string | undefined,
+    to: string | undefined,
+  ): Promise<ResolvedLocalRange> {
+    const [range] = await tx.$queryRaw<ResolvedLocalRange[]>`
+      WITH ctx AS (
+        SELECT r.timezone, r.currency,
+          (CURRENT_TIMESTAMP AT TIME ZONE r.timezone)::date AS today,
+          (
+            SELECT (MIN(b.generated_at) AT TIME ZONE r.timezone)::date
+            FROM bills b
+            WHERE b.restaurant_id = r.id
+          ) AS first_bill_day
+        FROM restaurants r
+        WHERE r.id = ${restaurantId}::uuid
+      ),
+      bounds AS (
+        SELECT timezone, currency,
+          COALESCE(${from ?? null}::date, LEAST(first_bill_day, today), today) AS first_day,
+          COALESCE(${to ?? null}::date, today) AS last_day
+        FROM ctx
+      )
+      SELECT TO_CHAR(first_day, 'YYYY-MM-DD') AS "from",
+        TO_CHAR(last_day, 'YYYY-MM-DD') AS "to",
+        first_day::timestamp AT TIME ZONE timezone AS "startAt",
+        (last_day + 1)::timestamp AT TIME ZONE timezone AS "endAt",
+        timezone,
+        currency
+      FROM bounds
+    `;
+    if (!range) throw new Error(`Restaurant ${restaurantId} not found`);
+    return range;
   }
 
   invoice(restaurantId: string, id: string): Promise<InvoiceRecord | null> {
