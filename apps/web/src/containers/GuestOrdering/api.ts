@@ -132,6 +132,9 @@ export function useQrResolve(token: string): UseQueryResult<QrResolveResponse> {
       qrResolveResponseSchema.parse((await guestApi.get(`/qr/${token}`, { signal })).data),
     retry: (count, error) => errorStatus(error) === undefined && count < 3,
     staleTime: 30_000,
+    // A rescan must see the table's live state (cleaned, captain assigned), not a cached one.
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
   });
 }
 
