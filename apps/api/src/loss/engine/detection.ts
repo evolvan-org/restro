@@ -129,21 +129,25 @@ export type CaseFindings = {
 };
 
 const BASELINE_WEEKS = 6;
+const MIN_PATTERN_VOIDS = 3;
 const q3 = (value: D): string => value.toDecimalPlaces(3, Decimal.ROUND_HALF_UP).toFixed();
 const q2 = (value: D): string => value.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2);
 const pct = (part: D, whole: D): number =>
   whole.lte(0) ? 0 : part.div(whole).mul(100).toDecimalPlaces(1, Decimal.ROUND_HALF_UP).toNumber();
 const sum = (values: readonly D[]): D => values.reduce((total, value) => total.plus(value), ZERO);
 
+/** "KOT-000510" stays as it is; a bare "K-221" becomes "KOT K-221". */
+export const kotLabel = (kotNumber: string): string =>
+  /^kot/i.test(kotNumber) ? kotNumber : `KOT ${kotNumber}`;
 const kotRef = (v: { kotId: string; kotNumber: string }): RecordRef => ({
   type: 'kot',
   id: v.kotId,
-  label: `KOT ${v.kotNumber}`,
+  label: kotLabel(v.kotNumber),
 });
 const voidRef = (v: EvidenceVoid): RecordRef => ({
   type: 'void',
   id: v.id,
-  label: `Void · KOT ${v.kotNumber}`,
+  label: `Void · ${kotLabel(v.kotNumber)}`,
 });
 const billRef = (b: EvidenceBill): RecordRef => ({
   type: 'bill',
@@ -297,7 +301,7 @@ export function voidsAfterCooking(e: CaseEvidence): Finding {
       usage: q3(sum(e.voids.map((v) => v.usage))),
       voids: e.voids.map((v) => ({
         voidId: v.id,
-        kot: `KOT ${v.kotNumber}`,
+        kot: kotLabel(v.kotNumber),
         dish: v.dishName,
         quantity: v.quantity,
         usage: q3(v.usage),
@@ -513,7 +517,7 @@ export function resolutions(e: CaseEvidence): Finding {
       ...e.voids.map(voidRef),
       ...e.voids.flatMap((v): RecordRef[] =>
         v.wasteEntryId
-          ? [{ type: 'waste', id: v.wasteEntryId, label: `Waste · KOT ${v.kotNumber}` }]
+          ? [{ type: 'waste', id: v.wasteEntryId, label: `Waste · ${kotLabel(v.kotNumber)}` }]
           : [],
       ),
     ]),
@@ -549,7 +553,7 @@ export function residualSpread(e: CaseEvidence): Finding {
       shifts: cells.size,
       cv,
       // Usage spread evenly over shifts reads as portioning drift rather than one event.
-      reading: residual.isZero() ? 'NONE' : cv !== null && cv <= 0.5 ? 'EVEN' : 'UNEVEN',
+      reading: residual.isZero() ? 'NONE' : cv === null ? 'UNKNOWN' : cv <= 0.5 ? 'EVEN' : 'UNEVEN',
     },
     records: [],
   };
@@ -567,7 +571,11 @@ export function ruledOut(e: CaseEvidence, found: { supplier: Finding; shifts: Fi
         e.receipts.length === 0 ? 'NO_RECEIPTS' : supplierRuledOut ? 'RULED_OUT' : 'NOT_RULED_OUT',
       waste: e.variance.waste.gt(0) ? 'LOGGED' : 'NONE_LOGGED',
       wasteLogged: q3(e.variance.waste),
-      otherShifts: e.voids.some(isSuspicious) && topShare >= 70 ? 'NORMAL' : 'NOT_CLEAR',
+      // A pattern needs a few voids before the rest of the week can be called normal.
+      otherShifts:
+        e.voids.filter(isSuspicious).length >= MIN_PATTERN_VOIDS && topShare >= 70
+          ? 'NORMAL'
+          : 'NOT_CLEAR',
       countError: e.recounted ? 'RECHECKED' : 'NOT_YET_CHECKED',
     },
     records: [...found.supplier.records, ...e.wasteRecords],

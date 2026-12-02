@@ -1,0 +1,113 @@
+import { Injectable } from '@nestjs/common';
+import { type LossCaseConfidence, Prisma } from '@rms/db';
+
+import { PrismaService } from '../common/database/prisma.service';
+import type { CaseFindings } from './engine/detection';
+
+@Injectable()
+export class LossCasesRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  caseForVariance(varianceId: string): Promise<{ id: string } | null> {
+    return this.prisma.lossCase.findUnique({ where: { varianceId }, select: { id: true } });
+  }
+
+  variance(
+    restaurantId: string,
+    varianceId: string,
+  ): Promise<{ analysisId: string; stockItemId: string } | null> {
+    return this.prisma.lossVariance.findFirst({
+      where: { id: varianceId, restaurantId },
+      select: { analysisId: true, stockItemId: true },
+    });
+  }
+
+  /**
+   * Creates the case, its evidence chain and the OPENED event. Numbering is serialised per
+   * restaurant (cases of one count open in parallel jobs); a second run for the same variance
+   * returns the existing case.
+   */
+  createCase(input: {
+    restaurantId: string;
+    varianceId: string;
+    analysisId: string;
+    stockItemId: string;
+    aiJobId: string;
+    findings: CaseFindings;
+    confidence: LossCaseConfidence;
+  }): Promise<{ id: string; number: number; created: boolean }> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`loss_cases:${input.restaurantId}`}))`;
+      const existing = await tx.lossCase.findUnique({
+        where: { varianceId: input.varianceId },
+        select: { id: true, number: true },
+      });
+      if (existing) return { ...existing, created: false };
+      const [last, previous] = await Promise.all([
+        tx.lossCase.aggregate({
+          where: { restaurantId: input.restaurantId },
+          _max: { number: true },
+        }),
+        tx.lossCase.findFirst({
+          where: { restaurantId: input.restaurantId, stockItemId: input.stockItemId },
+          orderBy: { createdAt: 'desc' },
+          select: { id: true },
+        }),
+      ]);
+      const { findings } = input;
+      const created = await tx.lossCase.create({
+        data: {
+          restaurantId: input.restaurantId,
+          number: (last._max.number ?? 0) + 1,
+          varianceId: input.varianceId,
+          analysisId: input.analysisId,
+          stockItemId: input.stockItemId,
+          previousCaseId: previous?.id ?? null,
+          confidence: input.confidence,
+          estMonthlyFoodCost: findings.estimates.monthlyFoodCost,
+          estMonthlyUnbilled: findings.estimates.monthlyUnbilled,
+          findings: findings as unknown as Prisma.InputJsonObject,
+          aiJobId: input.aiJobId,
+          namedUserIds: findings.people.map((p) => p.id),
+          evidence: {
+            create: findings.steps.map((step) => ({
+              step: step.step,
+              findingType: step.type,
+              numbers: step.numbers as Prisma.InputJsonObject,
+              records: step.records as unknown as Prisma.InputJsonArray,
+            })),
+          },
+          events: {
+            create: {
+              kind: 'OPENED',
+              data: { varianceId: input.varianceId, confidence: input.confidence },
+            },
+          },
+        },
+        select: { id: true, number: true },
+      });
+      return { ...created, created: true };
+    });
+  }
+
+  /** DONE once every critical variance of the analysis has its case. */
+  async settleAnalysis(analysisId: string): Promise<void> {
+    const [critical, cases] = await Promise.all([
+      this.prisma.lossVariance.count({ where: { analysisId, status: 'CRITICAL' } }),
+      this.prisma.lossCase.count({ where: { analysisId } }),
+    ]);
+    if (cases >= critical) {
+      await this.prisma.lossAnalysis.updateMany({
+        where: { id: analysisId, status: 'ANALYSING' },
+        data: { status: 'DONE' },
+      });
+    }
+  }
+
+  async failAnalysis(analysisId: string): Promise<void> {
+    await this.prisma.lossAnalysis.updateMany({
+      where: { id: analysisId, status: 'ANALYSING' },
+      data: { status: 'FAILED' },
+    });
+  }
+}

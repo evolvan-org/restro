@@ -1,9 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import type { LossVarianceStatus, Prisma } from '@rms/db';
 
+import { AiJobRunner } from '../ai/jobs/ai-job-runner';
 import { ZERO } from '../stock/stock-ledger';
 import { computeVariance, totalLoss } from './engine/variance';
 import { LossAnalysisRepository } from './loss-analysis.repository';
+import type { LossCaseJobInput } from './loss-case.handler';
 
 export type CountAnalysis = {
   id: string;
@@ -20,7 +22,44 @@ export type CountAnalysis = {
  */
 @Injectable()
 export class LossAnalysisService {
-  constructor(private readonly repository: LossAnalysisRepository) {}
+  constructor(
+    private readonly repository: LossAnalysisRepository,
+    private readonly runner: AiJobRunner,
+  ) {}
+
+  /**
+   * Queues one LOSS_CASE job per critical ingredient, inside the submit transaction so the jobs
+   * exist exactly when the analysis does. Call `startQueued` after the commit.
+   */
+  async queueCases(
+    tx: Prisma.TransactionClient,
+    restaurantId: string,
+    userId: string,
+    analysisId: string,
+  ): Promise<number> {
+    const critical = await tx.lossVariance.findMany({
+      where: { analysisId, status: 'CRITICAL' },
+      select: { id: true },
+    });
+    if (!critical.length) return 0;
+    await tx.aiJob.createMany({
+      data: critical.map((variance) => ({
+        restaurantId,
+        createdByUserId: userId,
+        kind: 'LOSS_CASE' as const,
+        context: 'POST_ONBOARDING' as const,
+        input: { varianceId: variance.id } satisfies LossCaseJobInput,
+        pagesTotal: 1,
+      })),
+    });
+    await tx.lossAnalysis.update({ where: { id: analysisId }, data: { status: 'ANALYSING' } });
+    return critical.length;
+  }
+
+  /** Starts queued case jobs now rather than at the runner's next poll. */
+  startQueued(): void {
+    this.runner.kick();
+  }
 
   async analyseCount(
     tx: Prisma.TransactionClient,

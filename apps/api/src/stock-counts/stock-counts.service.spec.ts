@@ -126,7 +126,11 @@ function setup(
       fn(context, tx),
   } as unknown as StockCountsRepository;
   const inventory = { applyCountInTransaction: jest.fn() };
-  const loss = { analyseCount: jest.fn() };
+  const loss = {
+    analyseCount: jest.fn().mockResolvedValue({ id: 'a1' }),
+    queueCases: jest.fn().mockResolvedValue(0),
+    startQueued: jest.fn(),
+  };
   const service = new StockCountsService(
     repository,
     inventory as unknown as InventoryService,
@@ -227,6 +231,8 @@ describe('StockCountsService', () => {
         expect.objectContaining({ status: 'SUBMITTED', submittedByUserId: MANAGER.id }),
       );
       expect(loss.analyseCount).toHaveBeenCalledWith(tx, 'r1', 'c1');
+      expect(loss.queueCases).toHaveBeenCalledWith(tx, 'r1', MANAGER.id, 'a1');
+      expect(loss.startQueued).not.toHaveBeenCalled();
     });
 
     it('needs at least one counted ingredient', async () => {
