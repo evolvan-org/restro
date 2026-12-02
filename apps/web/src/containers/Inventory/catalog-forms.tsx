@@ -16,9 +16,11 @@ import {
   type UpdateInventorySupplier,
   updateInventorySupplierSchema,
 } from '@rms/api-contract';
+import { Permission } from '@rms/permissions';
 import type { ReactElement } from 'react';
 import { type DefaultValues, useForm, useWatch } from 'react-hook-form';
 
+import usePermissions from '@/hooks/auth/usePermissions';
 import { useInventoryCommand } from '@/services/api/requests/inventory';
 
 import {
@@ -46,12 +48,15 @@ function itemDefaults(item?: InventoryItem): DefaultValues<UpdateInventoryItem> 
     reorderLevel: item?.reorderLevel ?? '0',
     wasteBufferPct: item ? Number(item.wasteBufferPct).toString() : '0',
     unitVolumeMl: item?.unitVolumeMl ? Number(item.unitVolumeMl).toString() : null,
+    storageArea: item?.storageArea ?? '',
+    lossTolerancePct: item?.lossTolerancePct ? Number(item.lossTolerancePct).toString() : null,
     isActive: item?.isActive ?? true,
   };
 }
 
 export function ItemForm({ item, onClose }: Close & { item?: InventoryItem }): ReactElement {
   const { mutateAsync: saveItem, isPending, isSuccess } = useInventoryCommand();
+  const { can } = usePermissions();
   const form = useForm<UpdateInventoryItem>({
     resolver: zodResolver(updateInventoryItemSchema),
     defaultValues: itemDefaults(item),
@@ -118,6 +123,32 @@ export function ItemForm({ item, onClose }: Close & { item?: InventoryItem }): R
           Normal trim and peeling for this ingredient. Recipe lines use it unless they set their
           own, and waste inside it is logged as In buffer.
         </p>
+        <InventoryInput
+          label="Storage area (optional)"
+          placeholder="Walk-in, Dry store, Bar"
+          error={errors.storageArea?.message}
+          {...form.register('storageArea')}
+        />
+        <p className="-mt-2 text-xs text-muted-foreground">
+          Where it is kept. The stock count sheet groups ingredients by area.
+        </p>
+        {can(Permission.LOSS_READ) && (
+          <>
+            <InventoryInput
+              label="Loss tolerance (%) (optional)"
+              inputMode="decimal"
+              placeholder="Restaurant default"
+              error={errors.lossTolerancePct?.message}
+              {...form.register('lossTolerancePct', {
+                setValueAs: (value: string | null) => (value === '' ? null : value),
+              })}
+            />
+            <p className="-mt-2 text-xs text-muted-foreground">
+              A gap between counted and expected usage within this percentage is treated as normal
+              by Loss Detective. Leave blank to use the restaurant default.
+            </p>
+          </>
+        )}
         {item && (
           <label className="flex min-h-9 items-center gap-2 text-sm">
             <input type="checkbox" {...form.register('isActive')} />
