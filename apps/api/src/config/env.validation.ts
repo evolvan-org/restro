@@ -41,10 +41,12 @@ export const envSchema = z.object({
   AI_MODEL_MENU: z.string().min(1).default('gemini-3.5-flash-lite'),
   AI_MODEL_INVOICE: z.string().min(1).default('gemini-3.8-flash'),
   AI_MODEL_RECIPES: z.string().min(1).default('gemini-3.5-flash-lite'),
+  AI_MODEL_LOSS: z.string().min(1).default('gemini-3.8-flash'),
   /** Used while the model above is overloaded (Google answers 503 or cuts streams). */
   AI_MODEL_MENU_FALLBACK: z.string().min(1).default('gemini-3.1-flash-lite'),
   AI_MODEL_INVOICE_FALLBACK: z.string().min(1).default('gemini-3.5-flash'),
   AI_MODEL_RECIPES_FALLBACK: z.string().min(1).default('gemini-3.1-flash-lite'),
+  AI_MODEL_LOSS_FALLBACK: z.string().min(1).default('gemini-3.5-flash'),
   AI_UPLOAD_DIR: z.string().min(1).default('./data/ai-uploads'),
   /** Waste proof photos (REST-102), kept with their entries. */
   WASTE_PHOTO_DIR: z.string().min(1).default('./data/waste-photos'),

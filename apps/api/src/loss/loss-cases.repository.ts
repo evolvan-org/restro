@@ -1,5 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { type LossCaseConfidence, type LossCaseEventKind, Prisma } from '@rms/db';
+import type { LossNarrative } from '@rms/api-contract';
+import {
+  type LossCaseConfidence,
+  type LossCaseEventKind,
+  type LossNarrativeStatus,
+  Prisma,
+} from '@rms/db';
 
 import { lockRestaurantInventory } from '../common/database/inventory-lock';
 import { PrismaService } from '../common/database/prisma.service';
@@ -9,8 +15,25 @@ import type { CaseFindings } from './engine/detection';
 export class LossCasesRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  caseForVariance(varianceId: string): Promise<{ id: string } | null> {
-    return this.prisma.lossCase.findUnique({ where: { varianceId }, select: { id: true } });
+  caseForVariance(varianceId: string): Promise<{
+    id: string;
+    number: number;
+    narrativeStatus: LossNarrativeStatus;
+    findings: Prisma.JsonValue;
+    namedUserIds: string[];
+    stockItem: { name: string };
+  } | null> {
+    return this.prisma.lossCase.findUnique({
+      where: { varianceId },
+      select: {
+        id: true,
+        number: true,
+        narrativeStatus: true,
+        findings: true,
+        namedUserIds: true,
+        stockItem: { select: { name: true } },
+      },
+    });
   }
 
   variance(
@@ -91,6 +114,59 @@ export class LossCasesRepository {
     });
   }
 
+  async saveNarrative(caseId: string, narrative: LossNarrative): Promise<void> {
+    await this.prisma.$transaction([
+      this.prisma.lossCase.update({
+        where: { id: caseId },
+        data: {
+          narrativeStatus: 'READY',
+          narrative: narrative as unknown as Prisma.InputJsonObject,
+        },
+      }),
+      this.prisma.lossCaseEvent.create({
+        data: { caseId, kind: 'NARRATIVE_READY', data: {} },
+      }),
+    ]);
+  }
+
+  async failNarrative(caseId: string, reason: string): Promise<void> {
+    await this.prisma.$transaction([
+      this.prisma.lossCase.update({
+        where: { id: caseId },
+        data: { narrativeStatus: 'FAILED' },
+      }),
+      this.prisma.lossCaseEvent.create({
+        data: { caseId, kind: 'NARRATIVE_FAILED', data: { reason } },
+      }),
+    ]);
+  }
+
+  async requeueNarrative(input: {
+    restaurantId: string;
+    userId: string;
+    caseId: string;
+    varianceId: string;
+  }): Promise<string> {
+    return this.prisma.$transaction(async (tx) => {
+      const job = await tx.aiJob.create({
+        data: {
+          restaurantId: input.restaurantId,
+          createdByUserId: input.userId,
+          kind: 'LOSS_CASE',
+          context: 'POST_ONBOARDING',
+          input: { varianceId: input.varianceId },
+          pagesTotal: 1,
+        },
+        select: { id: true },
+      });
+      await tx.lossCase.update({
+        where: { id: input.caseId },
+        data: { narrativeStatus: 'PENDING', aiJobId: job.id },
+      });
+      return job.id;
+    });
+  }
+
   /** DONE once every critical variance of the analysis has its case. */
   async settleAnalysis(analysisId: string): Promise<void> {
     const [critical, cases] = await Promise.all([
@@ -135,7 +211,9 @@ export class LossCasesRepository {
       select: {
         id: true,
         number: true,
+        varianceId: true,
         status: true,
+        narrativeStatus: true,
         actions: true,
         namedUserIds: true,
         stockItem: {

@@ -277,3 +277,47 @@ export const RECIPE_SCHEMA = {
   },
   required: ['recipes'],
 };
+
+// ---------------------------------------------------------------------------------------------
+// Loss narrative (REST-94)
+// ---------------------------------------------------------------------------------------------
+
+export const LOSS_NARRATIVE_SYSTEM = `You are a restaurant operations analyst explaining stock variance findings to a manager.
+You only explain the findings JSON provided — you never invent, estimate or round numbers beyond what is given, and you never mention any staff name, dish, time, date or record label not present in the JSON.
+Tone:
+- Strictly investigative and factual: use phrasing such as "pattern linked to", "for your review", "coincides with", "associated with".
+- Never accuse anyone of theft, fraud, dishonesty, or wrongdoing. Always frame findings as patterns to review alongside innocent operational causes.
+Rules:
+- headline: one concise sentence summarising the main variance and pattern for review, citing only numbers, record labels and staff names present in the JSON.
+- steps: one entry per findingId in the JSON (e.g. "F1" .. "F12"), each with a concise sentence using only numbers, record labels and staff names from the findings. You may convert base grams/ml to kg/L when exact (e.g. 3200 g = 3.2 kg). Do not invent clock times (such as "8:30 pm").
+- innocentExplanations: 2 or 3 plausible non-malicious operational explanations grounded in the findings (e.g. portioning drift, counting or unit entry mistakes, service delays, unrecorded waste).`;
+
+export function lossNarrativePrompt(findings: unknown): string {
+  return `Explain these Loss Detective findings as structured JSON:\n${JSON.stringify(findings)}`;
+}
+
+export const LOSS_NARRATIVE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    headline: str('One concise investigative summary sentence'),
+    steps: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          findingId: str('Exact finding id from the JSON, e.g. F1'),
+          sentence: str('One concise factual sentence for this finding'),
+        },
+        required: ['findingId', 'sentence'],
+        propertyOrdering: ['findingId', 'sentence'],
+      },
+    },
+    innocentExplanations: {
+      type: 'ARRAY',
+      items: str(),
+      description: 'Plausible non-malicious operational explanations grounded in the findings',
+    },
+  },
+  required: ['headline', 'steps', 'innocentExplanations'],
+  propertyOrdering: ['headline', 'steps', 'innocentExplanations'],
+};

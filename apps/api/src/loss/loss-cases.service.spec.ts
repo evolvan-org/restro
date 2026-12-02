@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Permission } from '@rms/permissions';
 
+import type { AiJobRunner } from '../ai/jobs/ai-job-runner';
 import type { Actor } from '../common/auth/authenticated-request';
 import type { NotificationsService } from '../notifications/notifications.service';
 import type { LossCasesRepository } from './loss-cases.repository';
@@ -21,7 +22,9 @@ function state(overrides: Record<string, unknown> = {}) {
   return {
     id: 'case1',
     number: 7,
+    varianceId: 'var1',
     status: 'OPEN',
+    narrativeStatus: 'READY',
     actions: {},
     namedUserIds: ['u-ravi'],
     stockItem: {
@@ -43,18 +46,21 @@ function setup(current = state()) {
     update: jest.fn(),
     recountDraft: jest.fn().mockResolvedValue({ countId: 'count9', created: true }),
     setSpotCountUntil: jest.fn(),
+    requeueNarrative: jest.fn().mockResolvedValue('job9'),
   };
   const read = { caseFile: jest.fn().mockResolvedValue({ id: 'case1' }) };
   const notifications = {
     usersWith: jest.fn().mockResolvedValue(['u-owner', 'u-manager']),
     deliver: jest.fn(),
   };
+  const runner = { kick: jest.fn() };
   const service = new LossCasesService(
     cases as unknown as LossCasesRepository,
     read as unknown as LossReadService,
     notifications as unknown as NotificationsService,
+    runner as unknown as AiJobRunner,
   );
-  return { service, cases, read, notifications };
+  return { service, cases, read, notifications, runner };
 }
 
 describe('LossCasesService', () => {
@@ -139,5 +145,27 @@ describe('LossCasesService', () => {
     await expect(service.act(actor, 'case1', { action: 'recount' })).rejects.toBeInstanceOf(
       ConflictException,
     );
+  });
+
+  it('requeues a failed narrative and kicks the runner', async () => {
+    const { service, cases, runner, read } = setup(state({ narrativeStatus: 'FAILED' }));
+    await service.retryNarrative(actor, 'case1');
+    expect(cases.requeueNarrative).toHaveBeenCalledWith({
+      restaurantId: 'r1',
+      userId: 'u-owner',
+      caseId: 'case1',
+      varianceId: 'var1',
+    });
+    expect(runner.kick).toHaveBeenCalledTimes(1);
+    expect(read.caseFile).toHaveBeenCalledWith(actor, 'case1', false);
+  });
+
+  it('refuses narrative retry when already ready or pending', async () => {
+    await expect(setup().service.retryNarrative(actor, 'case1')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    await expect(
+      setup(state({ narrativeStatus: 'PENDING' })).service.retryNarrative(actor, 'case1'),
+    ).rejects.toBeInstanceOf(ConflictException);
   });
 });

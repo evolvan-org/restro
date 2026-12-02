@@ -16,6 +16,7 @@ import {
 import { NotificationEntity, NotificationType, type Prisma } from '@rms/db';
 import { Permission } from '@rms/permissions';
 
+import { AiJobRunner } from '../ai/jobs/ai-job-runner';
 import type { Actor } from '../common/auth/authenticated-request';
 import { NotificationsService } from '../notifications/notifications.service';
 import { toLossCaseActions } from './loss.mapper';
@@ -36,6 +37,7 @@ export class LossCasesService {
     private readonly cases: LossCasesRepository,
     private readonly read: LossReadService,
     private readonly notifications: NotificationsService,
+    private readonly runner: AiJobRunner,
   ) {}
 
   async setStatus(
@@ -165,6 +167,25 @@ export class LossCasesService {
       { actions: next as Prisma.InputJsonObject },
       { actorId: actor.userId, kind: 'ACTION', data },
     );
+    return this.read.caseFile(actor, id, false);
+  }
+
+  /** Re-queues a LOSS_CASE job to retry AI narrative generation. */
+  async retryNarrative(actor: Actor, id: string): Promise<LossCaseDetail> {
+    const state = await this.require(actor, id);
+    if (state.narrativeStatus === 'READY') {
+      throw new ConflictException('The AI summary is already ready');
+    }
+    if (state.narrativeStatus === 'PENDING') {
+      throw new ConflictException('The AI summary is already being written');
+    }
+    await this.cases.requeueNarrative({
+      restaurantId: actor.restaurantId,
+      userId: actor.userId,
+      caseId: state.id,
+      varianceId: state.varianceId,
+    });
+    this.runner.kick();
     return this.read.caseFile(actor, id, false);
   }
 

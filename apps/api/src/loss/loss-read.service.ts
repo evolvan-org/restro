@@ -7,6 +7,7 @@ import {
   type LossCaseListQuery,
   type LossCaseListResponse,
   type LossIngredientDetail,
+  type LossNarrative,
   type LossRecordRef,
   stockCountLabel,
 } from '@rms/api-contract';
@@ -190,7 +191,7 @@ export class LossReadService {
         numbers: step.numbers as Record<string, unknown>,
         records: step.records as LossRecordRef[],
       })),
-      narrative: ready ? (row.narrative as Record<string, unknown> | null) : null,
+      narrative: ready ? (row.narrative as LossNarrative | null) : null,
       events: events.map(toLossCaseEvent),
     };
   }

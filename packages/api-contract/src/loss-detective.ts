@@ -254,6 +254,21 @@ export const lossCaseEvidenceStepSchema = z
   })
   .strict();
 
+export const lossNarrativeStepSchema = z
+  .object({
+    findingId: z.string(),
+    sentence: z.string(),
+  })
+  .strict();
+
+export const lossNarrativeSchema = z
+  .object({
+    headline: z.string(),
+    steps: z.array(lossNarrativeStepSchema),
+    innocentExplanations: z.array(z.string()),
+  })
+  .strict();
+
 export const lossCaseDetailSchema = lossCaseSummarySchema
   .extend({
     window: z.object({ start: timestamp, end: timestamp, days: z.number() }).strict(),
@@ -263,7 +278,7 @@ export const lossCaseDetailSchema = lossCaseSummarySchema
     /** Findings, evidence and narrative stay hidden until the narrative is READY. */
     findings: z.record(z.unknown()).nullable(),
     evidence: z.array(lossCaseEvidenceStepSchema),
-    narrative: z.record(z.unknown()).nullable(),
+    narrative: lossNarrativeSchema.nullable(),
     events: z.array(lossCaseEventSchema),
   })
   .strict();
@@ -351,6 +366,8 @@ export type LossCaseListQuery = z.infer<typeof lossCaseListQuerySchema>;
 export type LossCaseListResponse = z.infer<typeof lossCaseListResponseSchema>;
 export type LossCaseActionsState = z.infer<typeof lossCaseActionsStateSchema>;
 export type LossCaseEvent = z.infer<typeof lossCaseEventSchema>;
+export type LossNarrativeStep = z.infer<typeof lossNarrativeStepSchema>;
+export type LossNarrative = z.infer<typeof lossNarrativeSchema>;
 export type LossCaseDetail = z.infer<typeof lossCaseDetailSchema>;
 export type UpdateLossCaseStatusRequest = z.infer<typeof updateLossCaseStatusRequestSchema>;
 export type AssignLossCaseRequest = z.infer<typeof assignLossCaseRequestSchema>;

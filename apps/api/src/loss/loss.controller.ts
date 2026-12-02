@@ -212,6 +212,20 @@ export class LossController {
     return this.cases.act(actor, id, input);
   }
 
+  @Post('cases/:id/retry-narrative')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.LOSS_MANAGE)
+  @ApiOperation({ summary: 'Re-queue AI narrative generation for a failed case' })
+  @ApiOkResponse({ schema: zodOpenApiSchema(lossCaseDetailSchema) })
+  @ApiConflictResponse(apiError('The AI summary is already ready or being written'))
+  retryNarrative(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<LossCaseDetail> {
+    return this.cases.retryNarrative(actor, id);
+  }
+
   @Post('cases/:id/export')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
