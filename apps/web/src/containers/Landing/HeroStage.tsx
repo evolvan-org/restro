@@ -71,7 +71,7 @@ export default function HeroStage() {
     <div
       ref={ref}
       aria-hidden="true"
-      className="absolute bottom-[150px] left-[40%] right-0 top-[110px] -z-[2] max-[1100px]:left-0 max-[1100px]:opacity-35"
+      className="absolute bottom-[150px] left-[40%] right-0 top-[110px] -z-[2] max-[1100px]:left-0 max-[1100px]:opacity-35 max-[640px]:hidden"
       style={{
         maskImage: BG.stageMask,
         WebkitMaskImage: BG.stageMask,

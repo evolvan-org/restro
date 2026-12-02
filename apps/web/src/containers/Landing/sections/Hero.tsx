@@ -193,11 +193,23 @@ export function Hero() {
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-3">
-          <a className={btn('primary', 'lg')} href={`mailto:${CONTACT_EMAIL}`}>
+        <div className="flex items-center gap-2.5 sm:gap-3">
+          <a
+            className={cx(
+              btn('primary', 'lg'),
+              'min-w-0 flex-1 sm:flex-none max-[380px]:px-3 max-[380px]:text-sm',
+            )}
+            href={`mailto:${CONTACT_EMAIL}`}
+          >
             Book a walkthrough <ArrowIcon />
           </a>
-          <Link className={btn('outlineClear', 'lg')} href={SIGN_IN_HREF}>
+          <Link
+            className={cx(
+              btn('outlineClear', 'lg'),
+              'flex-none max-[380px]:px-3 max-[380px]:text-sm',
+            )}
+            href={SIGN_IN_HREF}
+          >
             Sign in
           </Link>
         </div>

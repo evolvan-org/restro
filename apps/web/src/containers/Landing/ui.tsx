@@ -127,7 +127,7 @@ export function Chip({
   return (
     <span
       className={cx(
-        'inline-flex h-9 items-center gap-2 whitespace-nowrap rounded-full border px-3 text-[13px] font-medium',
+        'inline-flex h-9 flex-none items-center gap-2 whitespace-nowrap rounded-full border px-3 text-[13px] font-medium',
         on ? 'border-rs-primary bg-rs-primary text-rs-pfg' : 'border-rs-border bg-rs-bg',
         glass && 'bg-rs-c1/55 backdrop-blur-[10px]',
       )}
@@ -241,6 +241,8 @@ export interface TileProps {
   ready?: boolean;
   /** Animate Needs cleaning → Available. */
   cycle?: boolean;
+  /** Fills its grid cell below 640px (the mobile board), fixed 112px card otherwise. */
+  fluid?: boolean;
 }
 
 /** The app's floor-board tile (FloorTile), drawn for the landing page. */
@@ -256,6 +258,7 @@ export function Tile({
   attention,
   ready,
   cycle,
+  fluid,
 }: TileProps) {
   const tones = dark ? TONE_DARK : TONE_LIGHT;
   const t = tones[status];
@@ -270,7 +273,12 @@ export function Tile({
   return (
     <m.div
       className={cx(
-        'relative flex h-[120px] w-[112px] flex-none flex-col rounded-xl border px-[11px] py-2.5 text-left transition-[translate,box-shadow] duration-200 hover:-translate-y-0.5 max-[380px]:w-[104px]',
+        'relative flex min-h-[120px] flex-none flex-col rounded-xl border px-[11px] py-2.5 text-left transition-[translate,box-shadow] duration-200 hover:-translate-y-0.5',
+        // Fixed-width card for the hero and desktop board. Fluid cards fill their grid cell below
+        // 640px and never get a fixed width there, so narrow phones can't make them overlap.
+        fluid
+          ? 'w-[112px] min-w-0 max-[640px]:w-full max-[640px]:min-h-[96px] max-[640px]:px-2 max-[640px]:py-2'
+          : 'w-[112px] max-[380px]:w-[104px]',
         ring,
       )}
       style={{ backgroundColor: t.bg, borderColor: t.bd }}
@@ -305,17 +313,13 @@ export function Tile({
         </span>
       </div>
       {cycle ? (
-        <span className="relative mt-1 h-[15px] whitespace-nowrap text-[11px] font-semibold uppercase tracking-[.025em]">
-          <m.span
-            className="absolute"
-            style={{ color: from.lb }}
-            animate={{ opacity: [1, 1, 0, 0] }}
-            transition={CYCLE}
-          >
+        // Both labels share one grid cell, so the cell grows to fit the longer one (it can wrap
+        // onto two lines in a narrow card) instead of spilling out of the card.
+        <span className="mt-1 grid text-[11px] font-semibold uppercase leading-tight tracking-[.025em] [&>*]:[grid-area:1/1]">
+          <m.span style={{ color: from.lb }} animate={{ opacity: [1, 1, 0, 0] }} transition={CYCLE}>
             Needs cleaning
           </m.span>
           <m.span
-            className="absolute"
             style={{ color: to.lb, opacity: 0 }}
             animate={{ opacity: [0, 0, 1, 1] }}
             transition={CYCLE}
@@ -325,7 +329,7 @@ export function Tile({
         </span>
       ) : (
         <span
-          className="mt-1 whitespace-nowrap text-[11px] font-semibold uppercase tracking-[.025em]"
+          className="mt-1 text-[11px] font-semibold uppercase leading-tight tracking-[.025em]"
           style={{ color: t.lb }}
         >
           {label}
@@ -333,7 +337,7 @@ export function Tile({
       )}
       <div className="mt-auto">
         <span className="block text-[15px] font-semibold tabular-nums">{time}</span>
-        <span className="flex items-center gap-1 overflow-hidden whitespace-nowrap text-xs text-rs-n6">
+        <span className="flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-xs text-rs-n6">
           {sub}
         </span>
         <m.span

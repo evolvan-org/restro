@@ -36,6 +36,7 @@ function BoardTileView({ t }: { t: BoardTile }) {
       selected={cycle}
       attention={t.flag === 'att'}
       ready={ready}
+      fluid
     />
   );
 }
@@ -129,7 +130,7 @@ export default function FloorBoard() {
                 </span>
               ))}
             </div>
-            <div className="flex flex-wrap gap-2 px-7 py-3 max-[640px]:px-4">
+            <div className="flex gap-2 overflow-x-auto px-7 py-3 max-[640px]:px-4">
               <Chip on count={12}>
                 All
               </Chip>
@@ -140,7 +141,7 @@ export default function FloorBoard() {
               ))}
             </div>
             <div className="flex flex-wrap">
-              <div className="flex min-w-0 flex-[999_1_520px] flex-wrap content-start gap-3.5 px-7 pb-7 pt-3 max-[640px]:justify-center max-[640px]:px-4">
+              <div className="flex min-w-0 flex-[999_1_520px] flex-wrap content-start gap-3.5 px-7 pb-7 pt-3 max-[640px]:grid max-[640px]:grid-cols-[repeat(3,minmax(0,1fr))] max-[640px]:gap-2 max-[640px]:px-4 max-[640px]:pb-5">
                 {BOARD.map((t) => (
                   <BoardTileView key={t.no} t={t} />
                 ))}
