@@ -36,6 +36,7 @@ import { parseSeedOptions } from './seed/year-config';
 import { assertLegacySeedAllowed, runYearSeed, withRestaurantSeedLock } from './seed/year-seed';
 import {
   BILL_CANCELLATION_REASONS,
+  SERVICE_PERIODS,
   SYSTEM_TABLE_STATUSES,
   VOID_REASONS,
   WASTE_REASONS,
@@ -121,6 +122,10 @@ async function seedRestaurantProfile(
   });
   await tx.voidReason.createMany({
     data: VOID_REASONS.map((reason) => ({ ...reason, restaurantId, isSystem: true })),
+    skipDuplicates: true,
+  });
+  await tx.servicePeriod.createMany({
+    data: SERVICE_PERIODS.map((period) => ({ ...period, restaurantId })),
     skipDuplicates: true,
   });
   return { gstRate: updated.defaultGstRate, maxDiscountPercent: updated.maxDiscountPercent };

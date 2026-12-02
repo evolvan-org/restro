@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import {
   BILL_CANCELLATION_REASONS,
   Prisma,
+  SERVICE_PERIODS,
   SYSTEM_TABLE_STATUSES,
   VOID_REASONS,
   WASTE_REASONS,
@@ -117,6 +118,9 @@ export class ProvisioningRepository {
           restaurantId: restaurant.id,
           isSystem: true,
         })),
+      });
+      await tx.servicePeriod.createMany({
+        data: SERVICE_PERIODS.map((period) => ({ ...period, restaurantId: restaurant.id })),
       });
       await tx.onboardingDraft.create({ data: { restaurantId: restaurant.id } });
 

@@ -71,3 +71,9 @@ export const VOID_REASONS = [
   },
   { scope: 'ITEM', name: 'Other', requiresNote: true, usuallyInnocent: false, sortOrder: 3 },
 ] as const;
+
+/** Service windows seeded per restaurant (REST-94), in minutes from local midnight. */
+export const SERVICE_PERIODS = [
+  { name: 'Lunch', startMinute: 660, endMinute: 960, sortOrder: 0 },
+  { name: 'Evening', startMinute: 1080, endMinute: 1440, sortOrder: 1 },
+] as const;
