@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { type LossCaseConfidence, Prisma } from '@rms/db';
+import { type LossCaseConfidence, type LossCaseEventKind, Prisma } from '@rms/db';
 
+import { lockRestaurantInventory } from '../common/database/inventory-lock';
 import { PrismaService } from '../common/database/prisma.service';
 import type { CaseFindings } from './engine/detection';
 
@@ -108,6 +109,124 @@ export class LossCasesRepository {
     await this.prisma.lossAnalysis.updateMany({
       where: { id: analysisId, status: 'ANALYSING' },
       data: { status: 'FAILED' },
+    });
+  }
+
+  // ---- Review and actions ----------------------------------------------------------
+
+  async recordView(caseId: string, actorId: string): Promise<void> {
+    const recent = await this.prisma.lossCaseEvent.findFirst({
+      where: {
+        caseId,
+        actorId,
+        kind: 'VIEWED',
+        createdAt: { gte: new Date(Date.now() - 3_600_000) },
+      },
+      select: { id: true },
+    });
+    if (!recent) {
+      await this.prisma.lossCaseEvent.create({ data: { caseId, actorId, kind: 'VIEWED' } });
+    }
+  }
+
+  caseState(restaurantId: string, id: string) {
+    return this.prisma.lossCase.findFirst({
+      where: { id, restaurantId },
+      select: {
+        id: true,
+        number: true,
+        status: true,
+        actions: true,
+        namedUserIds: true,
+        stockItem: {
+          select: {
+            id: true,
+            name: true,
+            isActive: true,
+            baseUnit: true,
+            openedAt: true,
+            spotCountUntil: true,
+          },
+        },
+        restaurant: { select: { timezone: true, stockCountBlindDefault: true } },
+      },
+    });
+  }
+
+  /** Changes the case and appends its audit event together. */
+  async update(
+    caseId: string,
+    data: Prisma.LossCaseUpdateInput,
+    event: {
+      actorId: string;
+      kind: LossCaseEventKind;
+      note?: string | null;
+      data?: Prisma.InputJsonObject;
+    },
+  ): Promise<void> {
+    await this.prisma.$transaction([
+      this.prisma.lossCase.update({ where: { id: caseId }, data }),
+      this.prisma.lossCaseEvent.create({
+        data: {
+          caseId,
+          actorId: event.actorId,
+          kind: event.kind,
+          note: event.note ?? null,
+          data: event.data ?? {},
+        },
+      }),
+    ]);
+  }
+
+  /**
+   * Puts the ingredient on the open count: adds it to an open spot count, leaves a full count as it
+   * is, or starts a spot count for it. Takes the inventory lock like every count write.
+   */
+  recountDraft(input: {
+    restaurantId: string;
+    stockItemId: string;
+    actorId: string;
+    blind: boolean;
+    note: string;
+  }): Promise<{ countId: string; created: boolean }> {
+    return this.prisma.$transaction(async (tx) => {
+      await lockRestaurantInventory(tx, input.restaurantId);
+      const draft = await tx.stockCount.findFirst({
+        where: { restaurantId: input.restaurantId, status: 'DRAFT' },
+        select: { id: true, stockItemIds: true },
+      });
+      if (draft) {
+        if (draft.stockItemIds.length && !draft.stockItemIds.includes(input.stockItemId)) {
+          await tx.stockCount.update({
+            where: { id: draft.id },
+            data: { stockItemIds: { push: input.stockItemId } },
+          });
+        }
+        return { countId: draft.id, created: false };
+      }
+      const last = await tx.stockCount.aggregate({
+        where: { restaurantId: input.restaurantId },
+        _max: { number: true },
+      });
+      const created = await tx.stockCount.create({
+        data: {
+          restaurantId: input.restaurantId,
+          number: (last._max.number ?? 0) + 1,
+          blind: input.blind,
+          stockItemIds: [input.stockItemId],
+          note: input.note,
+          startedByUserId: input.actorId,
+        },
+        select: { id: true },
+      });
+      return { countId: created.id, created: true };
+    });
+  }
+
+  async setSpotCountUntil(stockItemId: string, until: Date): Promise<void> {
+    await this.prisma.stockItem.update({
+      where: { id: stockItemId },
+      data: { spotCountUntil: until },
     });
   }
 }

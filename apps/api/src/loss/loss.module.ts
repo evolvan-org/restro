@@ -4,19 +4,26 @@ import { AiModule } from '../ai/ai.module';
 import { AiJobRunner } from '../ai/jobs/ai-job-runner';
 import { AuthorizationModule } from '../common/auth/authorization.module';
 import { DatabaseModule } from '../common/database/database.module';
+import { NotificationsModule } from '../notifications/notifications.module';
+import { LossController } from './loss.controller';
 import { LossAnalysisRepository } from './loss-analysis.repository';
 import { LossAnalysisService } from './loss-analysis.service';
 import { LossCaseHandler } from './loss-case.handler';
 import { LossCasesRepository } from './loss-cases.repository';
+import { LossCasesService } from './loss-cases.service';
+import { LossDrawerRepository } from './loss-drawer.repository';
+import { LossDrawerService } from './loss-drawer.service';
 import { LossEvidenceRepository } from './loss-evidence.repository';
+import { LossReadRepository } from './loss-read.repository';
+import { LossReadService } from './loss-read.service';
 import { LossSettingsController } from './loss-settings.controller';
 import { LossSettingsRepository } from './loss-settings.repository';
 import { LossSettingsService } from './loss-settings.service';
 
 /** Loss Detective (REST-94). */
 @Module({
-  imports: [DatabaseModule, AuthorizationModule, AiModule],
-  controllers: [LossSettingsController],
+  imports: [DatabaseModule, AuthorizationModule, AiModule, NotificationsModule],
+  controllers: [LossSettingsController, LossController],
   providers: [
     LossSettingsService,
     LossSettingsRepository,
@@ -25,6 +32,11 @@ import { LossSettingsService } from './loss-settings.service';
     LossEvidenceRepository,
     LossCasesRepository,
     LossCaseHandler,
+    LossReadRepository,
+    LossReadService,
+    LossCasesService,
+    LossDrawerRepository,
+    LossDrawerService,
   ],
   exports: [LossSettingsService, LossAnalysisService],
 })
