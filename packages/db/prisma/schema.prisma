@@ -92,6 +92,9 @@ enum NotificationType {
   WASTE_NEEDS_REVIEW   @map("waste.needs-review")
   WASTE_REVIEWED       @map("waste.reviewed")
   KOT_ITEM_VOIDED      @map("kot.item-voided")
+  LOSS_CASE_OPENED     @map("loss.case-opened")
+  LOSS_FLAG            @map("loss.flag")
+  STOCK_COUNT_RECOUNT  @map("stock-count.recount-requested")
 }
 
 enum NotificationEntity {
@@ -102,6 +105,9 @@ enum NotificationEntity {
   TABLE         @map("table")
   WASTE_ENTRY   @map("waste-entry")
   KOT_ITEM_VOID @map("kot-item-void")
+  LOSS_CASE     @map("loss-case")
+  LOSS_FLAG     @map("loss-flag")
+  STOCK_COUNT   @map("stock-count")
 }
 
 /// Where a kitchen ticket came from: a staff-entered order or an approved guest QR round.
@@ -315,6 +321,7 @@ model Restaurant {
   servicePeriods          ServicePeriod[]
   stockCounts             StockCount[]
   lossAnalyses            LossAnalysis[]
+  lossCases               LossCase[]
   lossVariances           LossVariance[]
 
   @@map("restaurants")
@@ -404,6 +411,8 @@ model User {
   stockCountsSubmitted    StockCount[]             @relation("StockCountSubmittedBy")
   stockCountsApplied      StockCount[]             @relation("StockCountAppliedBy")
   stockCountLines         StockCountLine[]
+  assignedLossCases       LossCase[]               @relation("LossCaseAssignee")
+  lossCaseEvents          LossCaseEvent[]          @relation("LossCaseEventActor")
 
   menuItemRevisions      MenuItemRevision[]
   operatingTasksAssigned OperatingTask[]      @relation("TaskAssignee")
@@ -836,6 +845,7 @@ model StockItem {
   restaurant    Restaurant                   @relation(fields: [restaurantId], references: [id])
   countLines    StockCountLine[]
   lossVariances LossVariance[]
+  lossCases     LossCase[]
   recipeItems   RecipeItem[]
   wasteEntries  WasteEntry[]
   wasteLines    WasteEntryLine[]
@@ -1364,6 +1374,8 @@ enum AiJobKind {
   MENU_SCAN
   INVOICE_SCAN
   RECIPE_DRAFT
+  /// Loss Detective: detection checks + narrative for one critical ingredient (REST-94).
+  LOSS_CASE
 }
 
 enum AiJobStatus {
@@ -2553,6 +2565,7 @@ model LossAnalysis {
   restaurant Restaurant     @relation(fields: [restaurantId], references: [id])
   count      StockCount     @relation(fields: [countId], references: [id])
   variances  LossVariance[]
+  cases      LossCase[]
 
   @@index([restaurantId, computedAt])
   @@map("loss_analyses")
@@ -2600,10 +2613,125 @@ model LossVariance {
   stockItem    StockItem       @relation(fields: [stockItemId], references: [id])
   line         StockCountLine  @relation("LossVarianceLine", fields: [lineId], references: [id])
   previousLine StockCountLine? @relation("LossVariancePreviousLine", fields: [previousLineId], references: [id])
+  case         LossCase?
 
   @@unique([analysisId, stockItemId])
   @@index([restaurantId, stockItemId, windowEnd])
   @@index([restaurantId, status])
   @@index([previousLineId])
   @@map("loss_variances")
+}
+
+enum LossCaseStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+  DISMISSED
+}
+
+enum LossCaseConfidence {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum LossNarrativeStatus {
+  PENDING
+  READY
+  FAILED
+}
+
+enum LossCaseEventKind {
+  COMPUTED
+  OPENED
+  VIEWED
+  STATUS_CHANGED
+  ASSIGNED
+  NOTE
+  ACTION
+  EXPORTED
+  NARRATIVE_READY
+  NARRATIVE_FAILED
+}
+
+/// One critical ingredient on one count: the frozen findings, the AI narrative and the review.
+model LossCase {
+  id                 String              @id @default(uuid()) @db.Uuid
+  restaurantId       String              @map("restaurant_id") @db.Uuid
+  /// Shown as LD-0007.
+  number             Int
+  varianceId         String              @unique @map("variance_id") @db.Uuid
+  analysisId         String              @map("analysis_id") @db.Uuid
+  stockItemId        String              @map("stock_item_id") @db.Uuid
+  /// The ingredient's previous case, when this is a repeat.
+  previousCaseId     String?             @map("previous_case_id") @db.Uuid
+  status             LossCaseStatus      @default(OPEN)
+  confidence         LossCaseConfidence
+  assigneeId         String?             @map("assignee_id") @db.Uuid
+  /// Recount / spot-count / checklist state.
+  actions            Json                @default("{}")
+  estMonthlyFoodCost Decimal?            @map("est_monthly_food_cost") @db.Decimal(14, 2)
+  estMonthlyUnbilled Decimal?            @map("est_monthly_unbilled") @db.Decimal(14, 2)
+  /// Output of the detection checks, frozen when the case opens.
+  findings           Json
+  narrativeStatus    LossNarrativeStatus @default(PENDING) @map("narrative_status")
+  narrative          Json?
+  aiJobId            String?             @map("ai_job_id") @db.Uuid
+  /// Staff the findings name (voiders and captains); they are not notified about the case.
+  namedUserIds       String[]            @default([]) @map("named_user_ids") @db.Uuid
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  restaurant   Restaurant         @relation(fields: [restaurantId], references: [id])
+  variance     LossVariance       @relation(fields: [varianceId], references: [id])
+  analysis     LossAnalysis       @relation(fields: [analysisId], references: [id])
+  stockItem    StockItem          @relation(fields: [stockItemId], references: [id])
+  previousCase LossCase?          @relation("LossCaseRepeat", fields: [previousCaseId], references: [id])
+  repeats      LossCase[]         @relation("LossCaseRepeat")
+  assignee     User?              @relation("LossCaseAssignee", fields: [assigneeId], references: [id])
+  evidence     LossCaseEvidence[]
+  events       LossCaseEvent[]
+
+  @@unique([restaurantId, number])
+  @@index([restaurantId, status, createdAt])
+  @@index([stockItemId, createdAt])
+  @@index([analysisId])
+  @@index([previousCaseId])
+  @@index([assigneeId])
+  @@map("loss_cases")
+}
+
+/// One step of a case's evidence chain, with the records it rests on.
+model LossCaseEvidence {
+  id          String   @id @default(uuid()) @db.Uuid
+  caseId      String   @map("case_id") @db.Uuid
+  step        Int
+  findingType String   @map("finding_type") @db.VarChar(40)
+  numbers     Json
+  /// [{ type: 'kot' | 'bill' | 'count' | 'receipt' | 'waste' | 'void', id, label }]
+  records     Json
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  case LossCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@unique([caseId, step])
+  @@map("loss_case_evidence")
+}
+
+/// Notes and the audit trail of a case. Append-only.
+model LossCaseEvent {
+  id        String            @id @default(uuid()) @db.Uuid
+  caseId    String            @map("case_id") @db.Uuid
+  actorId   String?           @map("actor_id") @db.Uuid
+  kind      LossCaseEventKind
+  note      String?           @db.VarChar(2000)
+  data      Json              @default("{}")
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  case  LossCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  actor User?    @relation("LossCaseEventActor", fields: [actorId], references: [id])
+
+  @@index([caseId, createdAt])
+  @@index([actorId])
+  @@map("loss_case_events")
 }

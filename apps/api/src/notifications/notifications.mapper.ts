@@ -16,6 +16,9 @@ const notificationTypes = {
   [NotificationType.WASTE_NEEDS_REVIEW]: 'waste.needs-review',
   [NotificationType.WASTE_REVIEWED]: 'waste.reviewed',
   [NotificationType.KOT_ITEM_VOIDED]: 'kot.item-voided',
+  [NotificationType.LOSS_CASE_OPENED]: 'loss.case-opened',
+  [NotificationType.LOSS_FLAG]: 'loss.flag',
+  [NotificationType.STOCK_COUNT_RECOUNT]: 'stock-count.recount-requested',
 } satisfies Record<NotificationType, Notification['type']>;
 
 const notificationEntities = {
@@ -26,6 +29,9 @@ const notificationEntities = {
   [NotificationEntity.TABLE]: 'table',
   [NotificationEntity.WASTE_ENTRY]: 'waste-entry',
   [NotificationEntity.KOT_ITEM_VOID]: 'kot-item-void',
+  [NotificationEntity.LOSS_CASE]: 'loss-case',
+  [NotificationEntity.LOSS_FLAG]: 'loss-flag',
+  [NotificationEntity.STOCK_COUNT]: 'stock-count',
 } satisfies Record<NotificationEntity, Notification['entity']>;
 
 export function toNotification(record: NotificationRecord): Notification {

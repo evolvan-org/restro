@@ -16,7 +16,7 @@ import { unitSchema } from './stock-items';
 // Jobs
 // ---------------------------------------------------------------------------------------------
 
-export const AI_JOB_KINDS = ['MENU_SCAN', 'INVOICE_SCAN', 'RECIPE_DRAFT'] as const;
+export const AI_JOB_KINDS = ['MENU_SCAN', 'INVOICE_SCAN', 'RECIPE_DRAFT', 'LOSS_CASE'] as const;
 export const aiJobKindSchema = z.enum(AI_JOB_KINDS);
 export const aiJobStatusSchema = z.enum([
   'QUEUED',

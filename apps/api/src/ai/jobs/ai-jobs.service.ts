@@ -287,9 +287,11 @@ export class AiJobsService {
     const allowed =
       job.createdByUserId === actor.userId ||
       actor.isOwner ||
-      (job.kind === 'RECIPE_DRAFT'
-        ? actorCan(actor, Permission.MENU_WRITE)
-        : actorCan(actor, SCAN_PERMISSION[job.kind]));
+      (job.kind === 'LOSS_CASE'
+        ? false // Loss Detective jobs are read through their case, never as a scan.
+        : job.kind === 'RECIPE_DRAFT'
+          ? actorCan(actor, Permission.MENU_WRITE)
+          : actorCan(actor, SCAN_PERMISSION[job.kind]));
     if (!allowed) throw new ForbiddenException('You cannot open this scan');
     return job;
   }
