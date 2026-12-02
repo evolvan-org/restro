@@ -5,6 +5,9 @@ import type { CaseFindings } from './detection';
 export type NarrativeValidationResult =
   { ok: true; narrative: LossNarrative } | { ok: false; reasons: string[] };
 
+export type CountSummaryValidationResult =
+  { ok: true; summary: string } | { ok: false; reasons: string[] };
+
 const NUMBER_WORDS: Record<string, number> = {
   zero: 0,
   one: 1,
@@ -790,14 +793,146 @@ const COMPOUND_WORD_RE =
 const NUMBER_WORD_RE = new RegExp(`\\b(${Object.keys(NUMBER_WORDS).join('|')})\\b`, 'gi');
 const CAPITALIZED_WORD_RE = /\b([A-Z][a-z]+)\b/g;
 
+/**
+ * Ordinary words a narrative sentence or explanation often opens with (beyond the base list).
+ * Opening words are capitalised, so without these "Shortages were…" reads like a name.
+ */
+const NARRATIVE_STARTERS = new Set([
+  'initial',
+  'extended',
+  'operational',
+  'shortages',
+  'shortfall',
+  'shortfalls',
+  'losses',
+  'loss',
+  'unrecorded',
+  'unlogged',
+  'untracked',
+  'unresolved',
+  'missed',
+  'manual',
+  'possible',
+  'likely',
+  'portion',
+  'portions',
+  'portioning',
+  'prep',
+  'preparation',
+  'spoilage',
+  'spillage',
+  'breakage',
+  'theft',
+  'errors',
+  'error',
+  'mistakes',
+  'mistake',
+  'miscounts',
+  'miscount',
+  'delays',
+  'delay',
+  'service',
+  'busy',
+  'peak',
+  'late',
+  'early',
+  'long',
+  'slow',
+  'high',
+  'low',
+  'large',
+  'small',
+  'recent',
+  'repeated',
+  'frequent',
+  'regular',
+  'normal',
+  'unusual',
+  'similar',
+  'separate',
+  'single',
+  'multiple',
+  'other',
+  'another',
+  'further',
+  'recount',
+  'recounts',
+  'counting',
+  'supplier',
+  'vendor',
+  'guest',
+  'guests',
+  'customer',
+  'customers',
+  'table',
+  'tables',
+  'shift',
+  'shifts',
+  'week',
+  'weeks',
+  'day',
+  'days',
+  'review',
+  'check',
+  'confirm',
+  'compare',
+  'consider',
+  'verify',
+  'none',
+  'nothing',
+  'one',
+  'two',
+  'three',
+  'four',
+  'five',
+  'six',
+  'seven',
+  'eight',
+  'nine',
+  'ten',
+  'such',
+  'what',
+  'which',
+  'if',
+  'as',
+  'at',
+  'by',
+  'to',
+  'not',
+  'please',
+  'net',
+  'total',
+  'combined',
+  'together',
+  'remaining',
+  'residual',
+  'unexplained',
+  'explained',
+]);
+
+/**
+ * Endings of everyday English words that names rarely have, checked only on sentence openers.
+ * Kept away from common name endings (-al, -ant, -ed alone, -sh, -an, -it, -esh), so "Kunal",
+ * "Prashant", "Javed" or "Ramesh" opening a sentence is still rejected.
+ */
+const ENGLISH_WORD_ENDING_RE =
+  /(?:tion|sion|ment|ness|ing|able|ible|ous|ful|less|ive|ity|ly|ional|ial|ual|ical|ary|ory|ery|ance|ence|ancy|ency|age|ages|ure|ures|ies|ise|ize|ised|ized|ward|wards|ated|cted|ided|nded|rted|sted|ered|ened|lled|ght|ship|ism|ist|ists)$/;
+/** Plurals: a consonant + s, or -es after a consonant ("Shortages", "Delays" is a starter). */
+const ENGLISH_PLURAL_RE = /(?:[bcdfgklmnprtvwz]s|[^aeiou]es)$/;
+
+function looksLikeEnglishWord(lower: string): boolean {
+  if (/(?:tion|sion|ment|ness|ing|able|ible|ous|ful|less|ive|ity|ly)$/.test(lower)) return true;
+  if (lower.length < 5) return false;
+  return ENGLISH_WORD_ENDING_RE.test(lower) || (lower.length >= 6 && ENGLISH_PLURAL_RE.test(lower));
+}
+
 function validateText(
   text: string,
-  findings: CaseFindings,
+  allowedBaseUnits: ReadonlySet<string>,
   catalog: AllowedCatalog,
   reasons: string[],
 ): void {
   const chars = [...text];
-  const baseUnit = findings.ingredient.baseUnit;
 
   // 1. Record labels (check and mask so their embedded digits are not parsed as quantities).
   for (const match of text.matchAll(RECORD_LABEL_RE)) {
@@ -841,9 +976,12 @@ function validateText(
     const value = parseNumericToken(match[1]!);
     const unit = match[2]!.toLowerCase();
     let ok = false;
-    if (unit === 'kg' && baseUnit === 'G') {
+    if (unit === 'kg' && allowedBaseUnits.has('G')) {
       ok = isAllowedNum(value * 1000, catalog);
-    } else if ((unit === 'g' || unit === 'gram' || unit === 'grams') && baseUnit === 'G') {
+    } else if (
+      (unit === 'g' || unit === 'gram' || unit === 'grams') &&
+      allowedBaseUnits.has('G')
+    ) {
       ok = isAllowedNum(value, catalog);
     } else if (
       (unit === 'l' ||
@@ -851,12 +989,12 @@ function validateText(
         unit === 'litres' ||
         unit === 'liter' ||
         unit === 'liters') &&
-      baseUnit === 'ML'
+      allowedBaseUnits.has('ML')
     ) {
       ok = isAllowedNum(value * 1000, catalog);
-    } else if (unit === 'ml' && baseUnit === 'ML') {
+    } else if (unit === 'ml' && allowedBaseUnits.has('ML')) {
       ok = isAllowedNum(value, catalog);
-    } else if ((unit === 'unit' || unit === 'units') && baseUnit === 'UNIT') {
+    } else if ((unit === 'unit' || unit === 'units') && allowedBaseUnits.has('UNIT')) {
       ok = isAllowedNum(value, catalog);
     }
     if (!ok) {
@@ -933,10 +1071,12 @@ function validateText(
     }
     const before = working.slice(0, match.index);
     const sentenceStart = before.trim().length === 0 || /[.!?]\s+$/.test(before);
-    const nonNameSuffix = /(?:tion|sion|ment|ness|ing|able|ible|ous|ful|less|ive|ity|ly)$/i.test(
-      lower,
-    );
-    if (sentenceStart && (ALLOWED_SENTENCE_STARTERS.has(lower) || nonNameSuffix)) {
+    if (
+      sentenceStart &&
+      (ALLOWED_SENTENCE_STARTERS.has(lower) ||
+        NARRATIVE_STARTERS.has(lower) ||
+        looksLikeEnglishWord(lower))
+    ) {
       continue;
     }
     reasons.push(`Unknown name or term: ${word}`);
@@ -968,14 +1108,76 @@ export function validateNarrative(raw: unknown, findings: CaseFindings): Narrati
     }
   }
 
+  const allowedBaseUnits = new Set([findings.ingredient.baseUnit]);
   const texts = [
     narrative.headline,
     ...narrative.steps.map((s) => s.sentence),
     ...narrative.innocentExplanations,
   ];
   for (const text of texts) {
-    validateText(text, findings, catalog, reasons);
+    validateText(text, allowedBaseUnits, catalog, reasons);
   }
 
   return reasons.length ? { ok: false, reasons } : { ok: true, narrative };
+}
+
+function mergeCatalogs(casesFindings: CaseFindings[], extraNumbers: number[] = []): AllowedCatalog {
+  const catalogs = casesFindings.map(buildCatalog);
+  const union = (pick: (c: AllowedCatalog) => Set<string>): Set<string> => {
+    const out = new Set<string>();
+    for (const c of catalogs) for (const item of pick(c)) out.add(item);
+    return out;
+  };
+  const numbers = union((c) => c.numbers);
+  const roundedNumbers = union((c) => c.roundedNumbers);
+  for (const num of extraNumbers) {
+    collectNumbers(num, 'summary', numbers, roundedNumbers);
+  }
+  const phraseMasks = [...new Set(catalogs.flatMap((c) => c.phraseMasks))].sort(
+    (a, b) => b.length - a.length,
+  );
+  return {
+    findingIds: union((c) => c.findingIds),
+    numbers,
+    roundedNumbers,
+    recordLabels: union((c) => c.recordLabels),
+    recordCodesUpper: union((c) => c.recordCodesUpper),
+    staffNamesLower: union((c) => c.staffNamesLower),
+    staffWordsLower: union((c) => c.staffWordsLower),
+    domainWordsLower: union((c) => c.domainWordsLower),
+    isoDates: union((c) => c.isoDates),
+    phraseMasks,
+  };
+}
+
+/**
+ * Verifies a count-level combined AI summary against the merged `CaseFindings` of all critical
+ * cases in the count. Reuses `validateText` so it only cites numbers, dates, record labels, and
+ * staff names present in the provided findings.
+ */
+export function validateCountSummary(
+  raw: unknown,
+  casesFindings: CaseFindings[],
+  extraNumbers: number[] = [],
+): CountSummaryValidationResult {
+  if (
+    !raw ||
+    typeof raw !== 'object' ||
+    typeof (raw as { summary?: unknown }).summary !== 'string'
+  ) {
+    return { ok: false, reasons: ['Count summary does not match the required schema'] };
+  }
+  const summary = (raw as { summary: string }).summary.trim();
+  if (!summary) {
+    return { ok: false, reasons: ['Count summary is empty'] };
+  }
+  if (casesFindings.length === 0) {
+    return { ok: false, reasons: ['No case findings provided'] };
+  }
+
+  const catalog = mergeCatalogs(casesFindings, extraNumbers);
+  const allowedBaseUnits = new Set(casesFindings.map((f) => f.ingredient.baseUnit));
+  const reasons: string[] = [];
+  validateText(summary, allowedBaseUnits, catalog, reasons);
+  return reasons.length ? { ok: false, reasons } : { ok: true, summary };
 }

@@ -9,7 +9,7 @@ import {
   type EvidenceVoid,
   runDetection,
 } from './detection';
-import { validateNarrative } from './narrative-validator';
+import { validateCountSummary, validateNarrative } from './narrative-validator';
 
 const D = (value: string | number) => new Prisma.Decimal(value);
 const KOLKATA = 'Asia/Kolkata';
@@ -225,10 +225,101 @@ describe('validateNarrative', () => {
     expect(startSentenceName.ok).toBe(false);
   });
 
+  it('accepts ordinary capitalised words that open a sentence or explanation', () => {
+    const result = validateNarrative(
+      {
+        headline: 'Shortages of paneer are linked to cooked voids, for your review.',
+        steps: [{ findingId: 'F4', sentence: 'Unrecorded waste may explain part of the gap.' }],
+        innocentExplanations: [
+          'Operational delays during busy service.',
+          'Extended prep times leading to remakes.',
+          'Initial counting or unit entry mistakes.',
+          'Portioning drift on busy evenings.',
+          'Deliveries recorded late.',
+        ],
+      },
+      findings,
+    );
+    expect(result).toEqual(expect.objectContaining({ ok: true }));
+  });
+
+  it('still rejects names that open a sentence, whatever their ending', () => {
+    for (const name of ['Kunal', 'Prashant', 'Javed', 'Ramesh', 'Mohammed', 'Arjun']) {
+      const result = validateNarrative(
+        {
+          headline: 'Paneer is short, for your review.',
+          steps: [{ findingId: 'F7', sentence: `${name} pressed the voids.` }],
+          innocentExplanations: [],
+        },
+        findings,
+      );
+      expect(result.ok).toBe(false);
+    }
+  });
+
   it('rejects malformed narrative payloads', () => {
     expect(
       validateNarrative({ headline: '', steps: [], innocentExplanations: [] }, findings).ok,
     ).toBe(false);
     expect(validateNarrative('not an object', findings).ok).toBe(false);
+  });
+
+  describe('validateCountSummary', () => {
+    function secondFindings(): CaseFindings {
+      return {
+        ...findings,
+        ingredient: { id: 'cream', name: 'Cream', baseUnit: 'ML' },
+        gap: { quantity: '1500', pct: '12', amount: '300' },
+        people: [],
+        steps: [
+          {
+            id: 'F1',
+            step: 1,
+            type: 'gap',
+            numbers: {
+              actual: '5500',
+              theoretical: '4000',
+              gap: '1500',
+              gapPct: '12',
+              amount: '300',
+            },
+            records: [],
+          },
+        ],
+      };
+    }
+
+    it('accepts a combined summary citing numbers, units, and staff from multiple cases', () => {
+      const result = validateCountSummary(
+        {
+          summary:
+            'Two critical items account for ₹1,324 total loss: Paneer is short by 3.2 kg (₹1,024) with voids linked to Meera, and Cream is short by 1.5 L (₹300).',
+        },
+        [findings, secondFindings()],
+        [2, 1324],
+      );
+      expect(result).toEqual({
+        ok: true,
+        summary:
+          'Two critical items account for ₹1,324 total loss: Paneer is short by 3.2 kg (₹1,024) with voids linked to Meera, and Cream is short by 1.5 L (₹300).',
+      });
+    });
+
+    it('rejects invented numbers, staff names, or empty summaries', () => {
+      const badNumber = validateCountSummary(
+        { summary: 'Paneer is short by 99 kg for your review.' },
+        [findings, secondFindings()],
+      );
+      expect(badNumber.ok).toBe(false);
+
+      const badName = validateCountSummary(
+        { summary: 'Paneer voids are linked to Vikram for your review.' },
+        [findings, secondFindings()],
+      );
+      expect(badName.ok).toBe(false);
+
+      expect(validateCountSummary({ summary: '   ' }, [findings]).ok).toBe(false);
+      expect(validateCountSummary('not an object', [findings]).ok).toBe(false);
+    });
   });
 });
