@@ -81,3 +81,9 @@ round escalates exactly once across instances and nothing is lost on restart.
 
 - Backend: Jest (`yarn workspace @rms/api test`).
 - Favor behavior-focused tests with real dependencies where practical; mock only at true boundaries.
+
+## Loss Detective & AI safeguards (REST-94)
+
+- **Code finds, AI explains:** Variance maths (`loss/engine/variance.ts`), 12 detection checks (`loss/engine/detection.ts`), and narrative validation (`loss/engine/narrative-validator.ts`) are pure functions. `LossCaseHandler` retries narrative generation up to 3 times (`AI_MODEL_LOSS` / `AI_MODEL_LOSS_FALLBACK`), rejecting any output with unknown finding IDs, invented numbers/times, unknown record labels, or unknown staff names.
+- **Best-effort live flags:** `LossFlagService` runs after commit (`onVoid`, `onBillCancelled`, `onDiscount`), deduplicating by `dedupe_key` and notifying `loss:manage` holders without ever failing the triggering order or bill transaction.
+- **Audit trail:** Every case state transition, assignment, note, action, PDF export, and narrative outcome appends a `loss_case_events` row.
