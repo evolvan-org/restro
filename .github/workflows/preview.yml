@@ -48,6 +48,9 @@ jobs:
         -f docker-compose.prod.yml -f docker-compose.preview.yml
         --env-file ops/preview/generated.env
     steps:
+      # Every step below needs repo files (ops/preview scripts, compose files).
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
       - name: Decide whether this run starts or stops a preview
         id: decide
         env:
