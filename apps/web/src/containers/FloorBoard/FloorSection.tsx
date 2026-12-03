@@ -35,8 +35,6 @@ type FloorSectionProps = {
   permissions: TilePermissions;
   onWalkInClick: (table: RestaurantTable) => void;
   /** Optional layout overrides for the tile container and tiles; the floor board omits them. */
-  gridClassName?: string;
-  tileClassName?: string;
   /** Keeps the section heading under the floor board's sticky header while scrolling. */
   stickyHeading?: boolean;
   /** Height of the sticky bars above the board (px), so tile popups flip below them. */
@@ -117,7 +115,6 @@ export default function FloorSection(props: FloorSectionProps): ReactElement | n
           'flex flex-wrap gap-2.5 xl:gap-3',
           // Room above the tiles so their corner badges and rings aren't hidden by the sticky heading.
           props.stickyHeading && 'pt-3',
-          props.gridClassName,
         )}
       >
         {visible.map((table) => {
@@ -127,10 +124,10 @@ export default function FloorSection(props: FloorSectionProps): ReactElement | n
             nowMs: props.nowMs,
             statuses: props.statuses,
             onWalkInClick: props.onWalkInClick,
-            className: cn(
-              props.tileClassName,
-              props.highlightedId === table.id && 'ring-[3px] ring-violet-600 ring-offset-2',
-            ),
+            className:
+              props.highlightedId === table.id
+                ? 'ring-[3px] ring-violet-600 ring-offset-2'
+                : undefined,
             qr: props.qrMarkers?.get(table.id),
             popupTopInset: props.popupTopInset,
             ...props.permissions,

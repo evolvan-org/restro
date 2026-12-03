@@ -89,15 +89,9 @@ function Segment({
   );
 }
 
-/** Mobile: three columns filling the width. Tablet and up: the design's 128x104 tiles, wrapping. */
-const GRID_CLASS = 'grid grid-cols-3 gap-2.5 md:flex md:gap-3 xl:gap-3';
-const TILE_CLASS =
-  'h-[96px] w-full px-2.5 py-2.5 md:h-[104px] md:w-[128px] md:px-3 md:py-3 xl:h-[104px] xl:w-[128px] xl:rounded-[10px] xl:px-3 xl:py-3';
-
 /**
  * The captain's Floor tab: status tiles (tap to filter, tap again to clear) and a section switch
- * over the captain's own tables, grouped by section with the floor tiles (same content and
- * behaviour, sized to the captain layout). No title, search or walk-in button by design.
+ * over the captain's own tables, grouped by section using the shared floor tiles.
  */
 export default function CaptainFloor(props: CaptainFloorProps): ReactElement {
   const [statusCode, setStatusCode] = useState('');
@@ -215,8 +209,6 @@ export default function CaptainFloor(props: CaptainFloorProps): ReactElement {
                 nowMs={props.nowMs}
                 statuses={statuses}
                 permissions={props.permissions}
-                gridClassName={GRID_CLASS}
-                tileClassName={TILE_CLASS}
                 // The sticky app header (h-14, 56px): tile popups flip below it instead.
                 popupTopInset={56}
                 qrMarkers={qrMarkers}
