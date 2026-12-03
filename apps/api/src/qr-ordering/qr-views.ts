@@ -193,9 +193,12 @@ export function shareDtos(session: QrSessionView, meId: string | null): QrShare[
     isMine: meId !== null && share.guestId === meId,
     amount: share.amount.toFixed(2),
     status: share.status,
-    requestedMethod: share.requestedMethod,
+    requestedMethod: share.requestedMethod === 'RAZORPAY' ? null : share.requestedMethod,
     paymentMethod: share.paymentMethod,
     paidAmount: share.paidAmount?.toFixed(2) ?? null,
+    tipAmount: share.tipAmount.toFixed(2),
+    tipRecipientName: share.tipRecipient ? firstName(share.tipRecipient.name) : null,
+    razorpayPaymentId: share.paymentMethod === 'RAZORPAY' ? share.referenceNumber : null,
     paidAt: iso(share.paidAt),
     claimedItems: parseClaimedItems(share.claimedItems),
   }));

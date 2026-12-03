@@ -8,6 +8,7 @@ import { Prisma } from '@rms/db';
 
 import type { RateLimitService } from '../common/rate-limit/rate-limit.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
+import type { RazorpayPaymentsService } from '../payments/razorpay-payments.service';
 import type { QrEscalationService } from './qr-escalation.service';
 import type { QrGuestRepository, QrTableContext } from './qr-guest.repository';
 import { hashGuestSecret, QrGuestService } from './qr-guest.service';
@@ -109,6 +110,7 @@ function setup(context: QrTableContext = table()) {
     realtime as unknown as QrRealtimePublisher,
     rateLimit as unknown as RateLimitService,
     escalation as unknown as QrEscalationService,
+    {} as unknown as RazorpayPaymentsService,
   );
   return { service, repository, notifier, escalation, rateLimit };
 }

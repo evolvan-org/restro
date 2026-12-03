@@ -55,16 +55,49 @@ export const envSchema = z.object({
   AI_PRICE_JUMP_PERCENT: z.coerce.number().positive().default(15),
   /** Fake provider only: force a failure state (`unreadable`, `partial`, `unavailable`). */
   AI_FAKE_SCENARIO: z.enum(['ok', 'unreadable', 'partial', 'unavailable', 'flaky']).default('ok'),
+
+  // ----- Razorpay online payments (REST-121) -----
+  /** `fake` simulates Razorpay with no network calls: local dev, CI and tests. */
+  RAZORPAY_PROVIDER: z.enum(['razorpay', 'fake']).default('fake'),
+  RAZORPAY_KEY_ID: z
+    .string()
+    .optional()
+    .transform((value) => value?.trim() || undefined),
+  RAZORPAY_KEY_SECRET: z
+    .string()
+    .optional()
+    .transform((value) => value?.trim() || undefined),
+  RAZORPAY_WEBHOOK_SECRET: z
+    .string()
+    .optional()
+    .transform((value) => value?.trim() || undefined),
 });
 
 export type Env = z.infer<typeof envSchema>;
 
 const VAPID_KEYS = ['VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'VAPID_SUBJECT'] as const;
+const RAZORPAY_KEYS = [
+  'RAZORPAY_KEY_ID',
+  'RAZORPAY_KEY_SECRET',
+  'RAZORPAY_WEBHOOK_SECRET',
+] as const;
 
 export function validateEnv(config: Record<string, unknown>): Env {
   const parsed = envSchema
     .refine((env) => VAPID_KEYS.every((key) => env[key]) || VAPID_KEYS.every((key) => !env[key]), {
       message: 'Set all of VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT, or none',
+    })
+    .superRefine((env, context) => {
+      if (env.RAZORPAY_PROVIDER !== 'razorpay') return;
+      for (const key of RAZORPAY_KEYS) {
+        if (!env[key]) {
+          context.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [key],
+            message: `${key} is required when RAZORPAY_PROVIDER=razorpay`,
+          });
+        }
+      }
     })
     .safeParse(config);
   if (!parsed.success) {

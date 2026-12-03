@@ -1,0 +1,141 @@
+import { z } from 'zod';
+
+import { billMoneySchema } from './bills';
+
+/**
+ * REST-121: Razorpay online payments. One platform Razorpay account; `fake` mode stands in for it
+ * in local dev, CI and tests. Amounts on the wire are decimal rupee strings except `amountPaise`,
+ * which is exactly what Razorpay Checkout expects.
+ */
+export const razorpayProviderSchema = z.enum(['razorpay', 'fake']);
+export type RazorpayProvider = z.infer<typeof razorpayProviderSchema>;
+
+/** Guests can tip at most this much in one payment (rupees). */
+export const RAZORPAY_MAX_TIP = 5000;
+export const RAZORPAY_TIP_PRESETS = [20, 50, 100] as const;
+
+const tipAmountSchema = billMoneySchema.refine(
+  (value) => Number(value) <= RAZORPAY_MAX_TIP,
+  `Tips are limited to ₹${RAZORPAY_MAX_TIP}`,
+);
+
+export const razorpayGatewayStatusSchema = z.enum(['CREATED', 'CAPTURED', 'FAILED', 'CANCELLED']);
+export type RazorpayGatewayStatus = z.infer<typeof razorpayGatewayStatusSchema>;
+
+/** A waiter a guest or staff member can send the tip to. */
+export const tipRecipientOptionSchema = z
+  .object({
+    id: z.string().uuid(),
+    name: z.string(),
+    /** This table's captain (or the reservation's captain). */
+    isTableCaptain: z.boolean(),
+  })
+  .strict();
+export type TipRecipientOption = z.infer<typeof tipRecipientOptionSchema>;
+
+// ----- Guest (QR) checkout -----
+
+export const qrPaymentOptionsResponseSchema = z
+  .object({
+    /** False when online payment is not set up (fake mode in production). */
+    enabled: z.boolean(),
+    provider: razorpayProviderSchema,
+    tipPresets: z.array(z.number().int().positive()),
+    maxTip: z.number().int().positive(),
+    waiters: z.array(tipRecipientOptionSchema),
+    defaultWaiterId: z.string().uuid().nullable(),
+  })
+  .strict();
+export type QrPaymentOptionsResponse = z.infer<typeof qrPaymentOptionsResponseSchema>;
+
+export const qrRazorpayOrderRequestSchema = z
+  .object({
+    /** The share to pay. Pay the full bill by first splitting with mode FULL. */
+    shareId: z.string().uuid(),
+    tipAmount: tipAmountSchema.default('0.00'),
+    tipRecipientUserId: z.string().uuid().nullable().optional(),
+  })
+  .strict();
+export type QrRazorpayOrderRequest = z.input<typeof qrRazorpayOrderRequestSchema>;
+
+export const qrRazorpayOrderResponseSchema = z
+  .object({
+    transactionId: z.string().uuid(),
+    provider: razorpayProviderSchema,
+    /** Public Razorpay key id for Checkout. */
+    keyId: z.string(),
+    razorpayOrderId: z.string(),
+    amountPaise: z.number().int().positive(),
+    currency: z.string().length(3),
+    baseAmount: billMoneySchema,
+    tipAmount: billMoneySchema,
+    totalAmount: billMoneySchema,
+    restaurantName: z.string(),
+    description: z.string(),
+    prefill: z.object({ name: z.string(), contact: z.string().nullable() }).strict(),
+    /** Fake mode only: a valid signature so the test checkout can complete without Razorpay. */
+    fake: z.object({ razorpayPaymentId: z.string(), razorpaySignature: z.string() }).optional(),
+  })
+  .strict();
+export type QrRazorpayOrderResponse = z.infer<typeof qrRazorpayOrderResponseSchema>;
+
+export const qrRazorpayVerifyRequestSchema = z
+  .object({
+    razorpayOrderId: z.string().min(1).max(100),
+    razorpayPaymentId: z.string().min(1).max(100),
+    razorpaySignature: z.string().regex(/^[a-f0-9]{64}$/, 'Invalid signature'),
+  })
+  .strict();
+export type QrRazorpayVerifyRequest = z.infer<typeof qrRazorpayVerifyRequestSchema>;
+
+// ----- Staff POS payment link / dynamic QR -----
+
+export const createRazorpayLinkRequestSchema = z
+  .object({
+    tipAmount: tipAmountSchema.default('0.00'),
+    /** Omit to default to the table's (or reservation's) captain; null for nobody. */
+    tipRecipientUserId: z.string().uuid().nullable().optional(),
+  })
+  .strict();
+export type CreateRazorpayLinkRequest = z.input<typeof createRazorpayLinkRequestSchema>;
+
+export const razorpayLinkSchema = z
+  .object({
+    transactionId: z.string().uuid(),
+    status: razorpayGatewayStatusSchema,
+    paymentLinkUrl: z.string().url().nullable(),
+    baseAmount: billMoneySchema,
+    tipAmount: billMoneySchema,
+    totalAmount: billMoneySchema,
+    currency: z.string(),
+    tipRecipient: z.object({ id: z.string().uuid(), name: z.string() }).strict().nullable(),
+    expiresAt: z.string().datetime().nullable(),
+    razorpayPaymentId: z.string().nullable(),
+    method: z.string().nullable(),
+    capturedAt: z.string().datetime().nullable(),
+    /** Why the payment failed, or why a captured payment could not close the bill. */
+    failureReason: z.string().nullable(),
+    createdAt: z.string().datetime(),
+  })
+  .strict();
+export type RazorpayLink = z.infer<typeof razorpayLinkSchema>;
+
+export const billRazorpayStateSchema = z
+  .object({
+    /** False when online payment is not set up (fake mode in production). */
+    enabled: z.boolean(),
+    provider: razorpayProviderSchema,
+    waiters: z.array(tipRecipientOptionSchema),
+    defaultTipRecipientId: z.string().uuid().nullable(),
+    /** The latest staff link for this bill, if any. */
+    link: razorpayLinkSchema.nullable(),
+    /** Every captured Razorpay payment on this bill (staff link or QR guest), oldest first. */
+    captured: z.array(razorpayLinkSchema),
+  })
+  .strict();
+export type BillRazorpayState = z.infer<typeof billRazorpayStateSchema>;
+
+export const billRazorpayQuerySchema = z
+  .object({ refresh: z.enum(['true', 'false']).optional() })
+  .strict();
+export type BillRazorpayQuery = z.infer<typeof billRazorpayQuerySchema>;

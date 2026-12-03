@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Restro Billing – AI table suggestions wireframe</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #1c2731;
+      --muted: #4e5e6b;
+      --line: #d4dde2;
+      --paper: #fff;
+      --canvas: #f3f6f7;
+      --accent: #076451;
+      --accent-strong: #064c40;
+      --accent-wash: #e4f3ed;
+      --radius: 12px;
+      font: 15px/1.5 system-ui, sans-serif;
+      color: var(--ink);
+      background: var(--canvas);
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; min-width: 0; }
+    p, h1, h2, h3, dl, dd { margin: 0; }
+    button, select { font: inherit; }
+    button { cursor: pointer; }
+    button:focus-visible, select:focus-visible, .table:focus-visible {
+      outline: 3px solid #245eae;
+      outline-offset: 3px;
+    }
+    [hidden] { display: none !important; }
+    .topbar { background: #18252e; color: white; }
+    .topbar-inner, main { width: min(100% - 64px, 1260px); margin-inline: auto; }
+    .topbar-inner { min-height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .wordmark { font-size: 18px; font-weight: 750; letter-spacing: -.03em; }
+    .preview-label { color: #dbe7e8; font-size: .8rem; }
+    main { padding-block: 24px 44px; }
+    .page-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 14px; align-items: end; }
+    h1 { font-size: clamp(2rem, 4vw, 2.5rem); letter-spacing: -.045em; line-height: 1.12; }
+    .subtitle { color: var(--muted); margin-top: 6px; }
+    .ranges { display: flex; flex-wrap: wrap; gap: 3px; padding: 4px; border-radius: 9px; background: #e9edf0; }
+    .ranges span { color: var(--muted); display: inline-block; padding: 5px 9px; font-size: .76rem; }
+    .ranges [aria-current] { border-radius: 6px; background: #23333d; color: white; font-weight: 700; }
+    .timeline { margin-top: 20px; background: white; border: 1px solid var(--line); border-radius: var(--radius); padding: 13px 16px 14px; }
+    .timeline-heading { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; }
+    .timeline h2 { font-size: .9rem; }
+    .meta { font-size: .8rem; color: var(--muted); }
+    .days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 7px; margin-top: 8px; }
+    .day { text-align: center; border-radius: 5px; padding: 5px 2px 2px; background: #eff4f3; color: #41535b; font-size: .73rem; font-variant-numeric: tabular-nums; }
+    .bar { display: block; height: 20px; position: relative; }
+    .bar::after { content: ''; position: absolute; bottom: 1px; left: 20%; right: 20%; height: var(--bar); border-radius: 2px 2px 0 0; background: #79ad9d; }
+    .overview { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 12px; margin-block: 20px 16px; }
+    .kicker { font-size: .72rem; font-weight: 750; letter-spacing: .075em; text-transform: uppercase; color: var(--muted); }
+    .amount { font-size: 2rem; letter-spacing: -.045em; line-height: 1.2; font-weight: 750; font-variant-numeric: tabular-nums; margin: 2px 0 3px; }
+    .legend { display: flex; gap: 4px; align-items: center; }
+    .swatch { width: 15px; height: 9px; border-radius: 2px; border: 1px solid #78998e; }
+    .tone-1 { background: #f2f6f5; }
+    .tone-2 { background: #e4f0ec; }
+    .tone-3 { background: #d0e9df; }
+    .tone-4 { background: #b8dccf; }
+    .tone-5 { background: #89c1ae; }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(325px, .64fr); gap: 18px; align-items: start; }
+    .heatmap { display: grid; gap: 12px; }
+    .zone { border: 1px solid var(--line); border-radius: var(--radius); background: white; padding: 12px; }
+    .zone-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 10px; }
+    .zone-heading h2 { color: var(--ink); }
+    .zone-total { font-size: .78rem; font-weight: 700; white-space: nowrap; }
+    .zone-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .table { display: grid; grid-template-rows: auto auto auto; position: relative; gap: 2px; width: 100%; min-height: 83px; text-align: left; padding: 8px 10px; border: 1px solid #b9cfc7; border-radius: 7px; color: var(--ink); }
+    .table:hover { border-color: var(--accent-strong); }
+    .table.is-suggested { box-shadow: inset 0 0 0 2px #266557; }
+    .table.is-suggested::after { content: '✦'; position: absolute; right: 8px; top: 5px; color: var(--accent-strong); }
+    .table strong { font-weight: 750; font-size: .83rem; }
+    .table .tile-amount { font-weight: 750; font-size: 1rem; letter-spacing: -.025em; }
+    .table .meta { font-size: .7rem; color: #354a51; }
+    .suggestions { grid-column: 2; grid-row: 1; background: white; border: 1px solid #9bbaae; border-radius: var(--radius); overflow: hidden; }
+    .panel-head { display: flex; justify-content: space-between; align-items: start; gap: 10px; padding: 16px 16px 13px; background: var(--accent-wash); }
+    .panel-title { display: flex; gap: 9px; align-items: center; font-size: 1.16rem; line-height: 1.25; letter-spacing: -.025em; }
+    .sparkle { color: var(--accent-strong); }
+    .panel-head p { margin-top: 4px; }
+    .quiet { border: 0; color: var(--accent-strong); background: transparent; padding: 4px 2px; font-size: .8rem; font-weight: 700; line-height: 1.4; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+    .quiet:hover { text-decoration: underline; }
+    .panel-body { padding: 14px 16px 16px; }
+    fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+    legend { padding: 0; }
+    .scenarios { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-block: 7px 12px; }
+    .scenario { min-height: 36px; padding: 5px 6px; border-radius: 7px; border: 1px solid var(--line); background: white; color: var(--muted); font-size: .78rem; text-align: center; font-weight: 650; }
+    .scenario:hover, .scenario[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-wash); color: var(--accent-strong); }
+    .party { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; font-size: .84rem; font-weight: 700; }
+    .party select { border: 1px solid var(--line); border-radius: 6px; background: white; padding: 5px 8px; color: var(--ink); }
+    .recommendation { background: #fafcfc; border: 1px solid var(--line); border-radius: 9px; padding: 13px; }
+    .rec-top { display: flex; justify-content: space-between; align-items: start; flex-wrap: wrap; gap: 6px; color: var(--accent-strong); }
+    .rec-top .kicker { color: inherit; }
+    .rec-scope { color: #42545c; background: #edf1f3; border-radius: 4px; padding: 2px 5px; font-size: .68rem; font-weight: 650; }
+    .rec-title { line-height: 1.3; font-size: 1.05rem; letter-spacing: -.02em; margin-top: 8px; }
+    .rec-text { margin-top: 6px; color: #354953; font-size: .84rem; }
+    .rec-source { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-top: 11px; }
+    .primary-button { min-height: 36px; padding: 6px 11px; border: 1px solid var(--accent); border-radius: 6px; color: white; background: var(--accent); font-size: .8rem; font-weight: 750; }
+    .primary-button:hover { background: var(--accent-strong); }
+    .panel-footer { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin-top: 10px; }
+    .panel-footer .quiet { text-align: right; flex-shrink: 0; }
+    .drawer { color: var(--ink); background: white; border: 0; border-left: 1px solid var(--line); width: min(440px, 100%); max-width: 100%; max-height: 100%; height: 100%; position: fixed; inset: 0 0 0 auto; margin: 0; padding: 0; box-shadow: -4px 0 24px #172b3629; }
+    .drawer::backdrop { background: #15242d88; }
+    .drawer-head { display: flex; justify-content: space-between; align-items: start; gap: 16px; padding: 20px 22px; border-bottom: 1px solid var(--line); }
+    .drawer-head h2 { font-size: 1.5rem; letter-spacing: -.035em; }
+    .close-button { border: 1px solid var(--line); border-radius: 7px; background: white; color: var(--ink); padding: 5px 10px; }
+    .drawer-body { display: grid; gap: 15px; padding: 20px 22px; }
+    .drawer-evidence { padding: 12px; border-radius: 8px; background: var(--accent-wash); color: var(--accent-strong); }
+    .drawer-evidence p { margin-top: 4px; font-size: .88rem; }
+    .drawer-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+    .drawer-stats > div { border: 1px solid var(--line); padding: 8px; border-radius: 6px; }
+    .drawer-stats dt { font-size: .72rem; color: var(--muted); }
+    .drawer-stats dd { font-size: .95rem; font-weight: 750; }
+    .drawer-bills { display: grid; gap: 6px; padding: 0; list-style: none; margin: 0; }
+    .drawer-bills li { display: flex; justify-content: space-between; gap: 10px; padding: 8px; background: var(--canvas); border-radius: 5px; font-size: .85rem; }
+    .drawer-subtitle { font-size: .96rem; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    @media (max-width: 850px) {
+      .topbar-inner, main { width: min(100% - 36px, 1260px); }
+      .workspace { display: flex; flex-direction: column; gap: 16px; }
+      .workspace > * { width: 100%; }
+    }
+    @media (max-width: 460px) {
+      main { padding-top: 16px; }
+      .topbar-inner, main { width: calc(100% - 28px); }
+      .ranges span { padding-inline: 5px; }
+      .timeline { padding-inline: 9px; }
+      .days { gap: 4px; }
+      .zone-grid { gap: 5px; }
+      .table { padding-inline: 6px; }
+      .panel-footer { align-items: start; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <p class="wordmark">Restro</p>
+      <p class="preview-label">Interactive wireframe · Sample data</p>
+    </div>
+  </header>
+
+  <main>
+    <header class="page-heading">
+      <div>
+        <h1>Billing</h1>
+        <p class="subtitle">Tables shaded by paid revenue. Select a table for its breakdown.</p>
+      </div>
+      <div class="ranges" aria-label="Sample Billing date range" role="group">
+        <span>Today</span><span>Yesterday</span><span aria-current="true">7 days</span>
+        <span>30 days</span><span>This month</span><span>All time</span><span>Custom</span>
+      </div>
+    </header>
+
+    <section class="timeline" aria-label="Billing timeline preview">
+      <div class="timeline-heading">
+        <h2>Timeline <span class="meta">· Select a day</span></h2>
+        <p class="meta">Nov 25–Dec 1 · 7 days</p>
+      </div>
+      <div class="days" aria-hidden="true">
+        <div class="day"><span class="bar" style="--bar: 9px"></span>Nov 25</div>
+        <div class="day"><span class="bar" style="--bar: 11px"></span>26</div>
+        <div class="day"><span class="bar" style="--bar: 14px"></span>27</div>
+        <div class="day"><span class="bar" style="--bar: 19px"></span>28</div>
+        <div class="day"><span class="bar" style="--bar: 17px"></span>29</div>
+        <div class="day"><span class="bar" style="--bar: 12px"></span>30</div>
+        <div class="day"><span class="bar" style="--bar: 10px"></span>Dec 1</div>
+      </div>
+    </section>
+
+    <section class="overview" aria-label="Billing totals and heatmap legend">
+      <div>
+        <h2 class="kicker">Accumulated total · All tables</h2>
+        <p class="amount">₹73,590</p>
+        <p class="meta">49 paid bills · 3 open · 0 cancelled</p>
+      </div>
+      <div class="legend meta" aria-label="Heatmap scale from no sales to top table">
+        <span>No sales</span>
+        <span class="swatch tone-1" aria-hidden="true"></span>
+        <span class="swatch tone-2" aria-hidden="true"></span>
+        <span class="swatch tone-3" aria-hidden="true"></span>
+        <span class="swatch tone-4" aria-hidden="true"></span>
+        <span class="swatch tone-5" aria-hidden="true"></span>
+        <span>Top table</span>
+      </div>
+    </section>
+
+    <div class="workspace">
+      <aside class="suggestions" aria-labelledby="suggestions-title">
+        <div class="panel-head">
+          <div>
+            <h2 class="panel-title" id="suggestions-title"><span class="sparkle" aria-hidden="true">✦</span> AI table suggestions</h2>
+            <p class="meta" id="panel-subtitle">Find a table to review or seat.</p>
+          </div>
+          <button class="quiet" id="toggle-panel" aria-expanded="true" aria-controls="panel-body" type="button">Hide</button>
+        </div>
+        <div class="panel-body" id="panel-body">
+          <fieldset>
+            <legend class="kicker">Choose a situation</legend>
+            <div class="scenarios">
+              <button class="scenario" type="button" data-scenario="open" aria-pressed="true">Open bills</button>
+              <button class="scenario" type="button" data-scenario="drop" aria-pressed="false">Revenue drop</button>
+              <button class="scenario" type="button" data-scenario="top" aria-pressed="false">Top performer</button>
+              <button class="scenario" type="button" data-scenario="seating" aria-pressed="false">Walk-in seating</button>
+            </div>
+          </fieldset>
+          <label class="party" id="party" hidden>
+            Party size
+            <select id="party-size">
+              <option value="2">2 guests</option>
+              <option value="4">4 guests</option>
+              <option value="6" selected>6 guests</option>
+              <option value="8">8 guests</option>
+            </select>
+          </label>
+          <div class="recommendation">
+            <div aria-live="polite" aria-atomic="true">
+              <div class="rec-top">
+                <p class="kicker" id="rec-label">Follow up</p>
+                <p class="rec-scope" id="rec-scope">Current status</p>
+              </div>
+              <h3 class="rec-title" id="rec-title">Check open bills at M-03</h3>
+              <p class="rec-text" id="rec-text">Two bills are still open, with ₹2,450 pending. The oldest was opened 45 minutes ago.</p>
+              <p class="rec-source meta" id="rec-source">Main Dining · Current open bills</p>
+            </div>
+            <div class="actions">
+              <button class="primary-button" type="button" id="review">Review open bills <span aria-hidden="true">→</span></button>
+              <button class="quiet" type="button" id="find-table">Show on heatmap</button>
+            </div>
+          </div>
+          <div class="panel-footer">
+            <p class="meta">Staff choose the next action.</p>
+            <button class="quiet" type="button" id="empty-preview">Preview empty state</button>
+          </div>
+        </div>
+      </aside>
+
+      <section class="heatmap" id="heatmap" aria-label="Table revenue heatmap"></section>
+    </div>
+  </main>
+
+  <dialog class="drawer" id="drawer" aria-labelledby="drawer-title">
+    <header class="drawer-head">
+      <div>
+        <p class="meta" id="drawer-scope"></p>
+        <h2 id="drawer-title"></h2>
+      </div>
+      <form method="dialog"><button class="close-button" autofocus>Close</button></form>
+    </header>
+    <div class="drawer-body">
+      <section class="drawer-evidence" id="drawer-evidence" hidden>
+        <h3 class="drawer-subtitle" id="evidence-title"></h3>
+        <p id="evidence-text"></p>
+      </section>
+      <dl class="drawer-stats" id="drawer-stats">
+        <div><dt>Paid revenue</dt><dd id="detail-total"></dd></div>
+        <div><dt>Paid bills</dt><dd id="detail-bills"></dd></div>
+        <div><dt>Average bill</dt><dd id="detail-average"></dd></div>
+      </dl>
+      <section id="open-bills" hidden>
+        <h3 class="drawer-subtitle">Current open bills</h3>
+        <ul class="drawer-bills">
+          <li><span>Bill 0142 · Open 45 min</span><strong>₹1,420</strong></li>
+          <li><span>Bill 0145 · Open 20 min</span><strong>₹1,030</strong></li>
+        </ul>
+      </section>
+      <p class="meta">Sample details for design review.</p>
+    </div>
+  </dialog>
+
+  <script>
+    const groups = [
+      { name: 'Main Dining', tables: [
+        { id: 'M-02', paid: 7600, bills: 5, seats: 2, tone: 3 },
+        { id: 'M-03', paid: 18750, bills: 11, seats: 4, tone: 5 },
+        { id: 'M-04', paid: 8400, bills: 6, seats: 4, tone: 3 },
+      ] },
+      { name: 'Terrace', tables: [
+        { id: 'T-01', paid: 5400, bills: 4, seats: 2, tone: 2 },
+        { id: 'T-02', paid: 6800, bills: 5, seats: 2, tone: 3 },
+        { id: 'T-03', paid: 4500, bills: 3, seats: 4, tone: 2 },
+      ] },
+      { name: 'Private Dining', tables: [
+        { id: 'P-01', paid: 9960, bills: 7, seats: 6, tone: 4 },
+        { id: 'P-02', paid: 7200, bills: 5, seats: 6, tone: 3 },
+        { id: 'P-03', paid: 4980, bills: 3, seats: 8, tone: 2 },
+      ] },
+    ];
+    const examples = {
+      open: {
+        table: 'M-03', label: 'Follow up', scope: 'Current status',
+        title: 'Check open bills at M-03',
+        reason: 'Two bills are still open, with ₹2,450 pending. The oldest was opened 45 minutes ago.',
+        source: 'Main Dining · Current open bills', action: 'Review open bills',
+      },
+      drop: {
+        table: 'T-03', label: 'Review a change', scope: 'Selected range',
+        title: 'Review the revenue drop at T-03',
+        reason: 'Paid revenue fell 25%, from ₹6,000 to ₹4,500, compared with the previous 7 days.',
+        source: 'Terrace · Nov 25–Dec 1 vs Nov 18–24', action: 'View table billing',
+      },
+      top: {
+        table: 'M-03', label: 'Top performer', scope: 'Selected range',
+        title: 'M-03 leads on paid revenue',
+        reason: 'M-03 brought in ₹18,750 across 11 paid bills, the highest paid revenue in this range.',
+        source: 'Main Dining · Nov 25–Dec 1', action: 'View table billing',
+      },
+    };
+    const availableByParty = { 2: 'T-01', 4: 'M-04', 6: 'P-02' };
+    const tiles = new Map();
+    const tableDetails = new Map();
+    const money = new Intl.NumberFormat('en-IN', {
+      style: 'currency', currency: 'INR', maximumFractionDigits: 0,
+    });
+    const element = (id) => document.getElementById(id);
+    const scenarioButtons = [...document.querySelectorAll('[data-scenario]')];
+    let activeScenario = 'open';
+    let showEmpty = false;
+    let currentSuggestion;
+
+    for (const { name, tables } of groups) {
+      const zone = document.createElement('section');
+      zone.className = 'zone';
+      const total = tables.reduce((sum, table) => sum + table.paid, 0);
+      zone.innerHTML = '<div class="zone-heading"><h2 class="kicker"></h2><p class="zone-total"></p></div><div class="zone-grid"></div>';
+      zone.querySelector('h2').textContent = name;
+      zone.querySelector('.zone-total').textContent = money.format(total);
+      const grid = zone.querySelector('.zone-grid');
+      for (const table of tables) {
+        tableDetails.set(table.id, { ...table, zone: name });
+        const tile = document.createElement('button');
+        tile.className = 'table tone-' + table.tone;
+        tile.type = 'button';
+        tile.id = 'table-' + table.id;
+        tile.innerHTML = '<strong></strong><span class="tile-amount"></span><span class="meta"></span>';
+        tile.querySelector('strong').textContent = table.id;
+        tile.querySelector('.tile-amount').textContent = money.format(table.paid);
+        tile.querySelector('.meta').textContent = table.bills + ' paid bills · ' + table.seats + ' seats';
+        tile.addEventListener('click', () => openDrawer(table.id));
+        tiles.set(table.id, tile);
+        grid.append(tile);
+      }
+      element('heatmap').append(zone);
+    }
+
+    function suggestionForScenario() {
+      if (showEmpty) {
+        return {
+          label: 'No suggestion', scope: 'Preview state',
+          title: 'No suggestions for this situation',
+          reason: 'There is no supported recommendation right now. You can still open any table for its billing breakdown.',
+          source: 'Empty state preview',
+        };
+      }
+      if (activeScenario !== 'seating') return examples[activeScenario];
+      const guests = Number(element('party-size').value);
+      const tableId = availableByParty[guests];
+      if (!tableId) {
+        return {
+          label: 'No available match', scope: 'Live floor status',
+          title: 'No suitable table for ' + guests + ' guests',
+          reason: 'The 8-seat table is reserved. Check the floor board for availability changes.',
+          source: 'Floor status · Reservations',
+        };
+      }
+      const table = tableDetails.get(tableId);
+      return {
+        table: table.id, label: 'Seat a walk-in', scope: 'Live floor status',
+        title: 'Offer ' + table.id + ' to a party of ' + guests,
+        reason: table.id + ' is available, seats ' + table.seats + ' and has no upcoming reservation within the next hour.',
+        source: table.zone + ' · Floor status and reservations', action: 'Review on floor board',
+      };
+    }
+
+    function render() {
+      currentSuggestion = suggestionForScenario();
+      for (const button of scenarioButtons) {
+        button.setAttribute('aria-pressed', String(button.dataset.scenario === activeScenario));
+      }
+      const showParty = activeScenario === 'seating' && !showEmpty;
+      element('party').hidden = !showParty;
+      element('rec-label').textContent = currentSuggestion.label;
+      element('rec-scope').textContent = currentSuggestion.scope;
+      element('rec-title').textContent = currentSuggestion.title;
+      element('rec-text').textContent = currentSuggestion.reason;
+      element('rec-source').textContent = currentSuggestion.source;
+      const hasTable = Boolean(currentSuggestion.table);
+      element('review').hidden = !hasTable;
+      element('find-table').hidden = !hasTable;
+      element('review').firstChild.textContent = (currentSuggestion.action || '') + ' ';
+      element('empty-preview').textContent = showEmpty ? 'Restore suggestion' : 'Preview empty state';
+      const expanded = element('toggle-panel').getAttribute('aria-expanded') === 'true';
+      for (const [id, tile] of tiles) {
+        const table = tableDetails.get(id);
+        const suggested = expanded && currentSuggestion.table === id;
+        tile.classList.toggle('is-suggested', suggested);
+        tile.setAttribute('aria-label', 'Table ' + id + ', ' + money.format(table.paid) + ' paid, '
+          + table.bills + ' paid bills, ' + table.seats + ' seats' + (suggested ? ', suggested' : ''));
+      }
+    }
+
+    function openDrawer(tableId, fromSuggestion = false) {
+      const table = tableDetails.get(tableId);
+      const floorPreview = fromSuggestion && activeScenario === 'seating';
+      const isOpenBillSuggestion = fromSuggestion && activeScenario === 'open';
+      element('drawer-title').textContent = 'Table ' + table.id;
+      element('drawer-scope').textContent = floorPreview
+        ? 'Floor board preview · ' + table.zone
+        : table.zone + ' · ' + table.seats + ' seats · Nov 25–Dec 1';
+      element('drawer-evidence').hidden = !fromSuggestion;
+      element('evidence-title').textContent = floorPreview ? 'Check availability before seating' : currentSuggestion.label;
+      element('evidence-text').textContent = currentSuggestion.reason;
+      element('drawer-stats').hidden = floorPreview;
+      element('open-bills').hidden = !isOpenBillSuggestion;
+      element('detail-total').textContent = money.format(table.paid);
+      element('detail-bills').textContent = table.bills;
+      element('detail-average').textContent = money.format(table.paid / table.bills);
+      element('drawer').showModal();
+    }
+
+    for (const button of scenarioButtons) {
+      button.addEventListener('click', () => {
+        activeScenario = button.dataset.scenario;
+        showEmpty = false;
+        render();
+      });
+    }
+    element('party-size').addEventListener('change', render);
+    element('review').addEventListener('click', () => openDrawer(currentSuggestion.table, true));
+    element('find-table').addEventListener('click', () => tiles.get(currentSuggestion.table).focus());
+    element('empty-preview').addEventListener('click', () => {
+      showEmpty = !showEmpty;
+      render();
+    });
+    element('toggle-panel').addEventListener('click', (event) => {
+      const toggle = event.currentTarget;
+      const nowExpanded = toggle.getAttribute('aria-expanded') === 'false';
+      toggle.setAttribute('aria-expanded', String(nowExpanded));
+      toggle.textContent = nowExpanded ? 'Hide' : 'Show';
+      element('panel-body').hidden = !nowExpanded;
+      element('panel-subtitle').hidden = !nowExpanded;
+      render();
+    });
+    render();
+  </script>
+</body>
+</html>

@@ -10,7 +10,8 @@ import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 
 async function bootstrap() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // rawBody: Razorpay webhook signatures are computed over the exact bytes received (REST-121).
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
   const config = app.get(ConfigService);
   // Express's 100 KB default is too small for the base64 UPI QR image (≤ 1 MB, REST-88) and for an
   // onboarding draft with scanned menu rows, drafted recipes and invoices (REST-89); the request
@@ -48,6 +49,7 @@ async function bootstrap() {
     .addTag('ai', 'AI menu / invoice scans and recipe drafts (results feed drafts only)')
     .addTag('qr ordering (guest)', 'Public QR table ordering: menu, cart, rounds, bill and split')
     .addTag('qr ordering (staff)', 'Captain approval queue, escalation, QR payments and settings')
+    .addTag('payments', 'Razorpay online payments (webhook)')
     .build();
   const document = SwaggerModule.createDocument(app, swaggerConfig);
   SwaggerModule.setup('api/docs', app, document);

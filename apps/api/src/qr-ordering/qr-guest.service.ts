@@ -20,6 +20,10 @@ import {
   type QrJoinResponse,
   type QrMenuResponse,
   type QrOrderingState,
+  type QrPaymentOptionsResponse,
+  type QrRazorpayOrderRequest,
+  type QrRazorpayOrderResponse,
+  type QrRazorpayVerifyRequest,
   type QrRequestPaymentRequest,
   type QrResolveResponse,
   type QrSessionResponse,
@@ -33,6 +37,10 @@ import { formatRupees, readableBrandColor } from '@rms/shared';
 import { isOrderable } from '../common/database/menu-setup';
 import { RateLimitService } from '../common/rate-limit/rate-limit.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
+import {
+  type GuestPaymentContext,
+  RazorpayPaymentsService,
+} from '../payments/razorpay-payments.service';
 import {
   claimedUnits,
   computeTotals,
@@ -75,6 +83,7 @@ export class QrGuestService {
     private readonly realtime: QrRealtimePublisher,
     private readonly rateLimit: RateLimitService,
     private readonly escalation: QrEscalationService,
+    private readonly payments: RazorpayPaymentsService,
   ) {}
 
   static state(table: QrTableContext): QrOrderingState {
@@ -570,6 +579,59 @@ export class QrGuestService {
     });
     await this.notifier.live(restaurantId, [sessionId], { kind: 'bill.changed' });
     return this.buildSession(context);
+  }
+
+  // ----- Online payment (REST-121) -----
+
+  async paymentOptions(
+    token: string,
+    secret: string | undefined,
+  ): Promise<QrPaymentOptionsResponse> {
+    const context = await this.authenticate(token, secret);
+    return this.payments.guestOptions(this.paymentContext(context));
+  }
+
+  async createRazorpayOrder(
+    token: string,
+    secret: string | undefined,
+    input: QrRazorpayOrderRequest,
+  ): Promise<QrRazorpayOrderResponse> {
+    const context = await this.authenticate(token, secret);
+    await this.rateLimit.consume(
+      'QR_GUEST_WRITE_MINUTE',
+      `pay:${context.guest.guestId}`,
+      10,
+      60_000,
+    );
+    return this.payments.createGuestOrder(this.paymentContext(context), input);
+  }
+
+  /** Checkout success on the phone: verify the signature, mark the share paid, maybe settle. */
+  async verifyRazorpayPayment(
+    token: string,
+    secret: string | undefined,
+    input: QrRazorpayVerifyRequest,
+  ): Promise<QrSessionResponse> {
+    // A closed visit is fine here: the payment may be what just settled it.
+    const context = await this.authenticate(token, secret, { allowClosed: true });
+    await this.consumeWrite(context.guest.guestId);
+    await this.payments.verifyGuestPayment(this.paymentContext(context), input);
+    return this.buildSession(context);
+  }
+
+  private paymentContext({ table, guest }: GuestContext): GuestPaymentContext {
+    return {
+      restaurantId: guest.restaurantId,
+      sessionId: guest.sessionId,
+      guestId: guest.guestId,
+      guestName: guest.displayName,
+      tableId: table.id,
+      tableNumber: table.tableNumber,
+      captainUserId: table.captain?.status === 'ACTIVE' ? table.captain.id : null,
+      restaurantName: table.restaurant.name,
+      currency: table.restaurant.currency,
+      defaultGstRate: table.restaurant.defaultGstRate,
+    };
   }
 
   // -------------------------------------------------------------------------

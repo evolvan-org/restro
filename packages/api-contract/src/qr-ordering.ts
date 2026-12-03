@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { billMoneySchema, paymentMethodSchema } from './bills';
+import { billMoneySchema, paymentMethodSchema, settledPaymentMethodSchema } from './bills';
 import { kotDestinationSchema } from './orders';
 
 /**
@@ -297,8 +297,13 @@ export const qrShareSchema = z
     amount: billMoneySchema,
     status: qrShareStatusSchema,
     requestedMethod: paymentMethodSchema.nullable(),
-    paymentMethod: paymentMethodSchema.nullable(),
+    paymentMethod: settledPaymentMethodSchema.nullable(),
+    /** The share's part of the bill that was paid; never includes the tip. */
     paidAmount: billMoneySchema.nullable(),
+    tipAmount: billMoneySchema,
+    tipRecipientName: z.string().nullable(),
+    /** Set only for shares paid online. */
+    razorpayPaymentId: z.string().nullable(),
     paidAt: z.string().datetime().nullable(),
     claimedItems: z
       .array(z.object({ orderItemId: z.string().uuid(), quantity: z.number().int().positive() }))
@@ -716,13 +721,15 @@ export const updateQrSettingsRequestSchema = z
     guestPhone: z
       .string()
       .trim()
-      .max(30, 'Phone number must be 30 characters or fewer')
+      .max(30, 'Keep the phone number to 30 characters or fewer.')
       .refine((value) => value === '' || /^\+?[0-9][0-9 -]{5,27}[0-9]$/.test(value), {
-        message: 'Enter a valid phone number',
+        message: 'Enter a phone number like +91 80 4123 4567, or leave it blank.',
       })
+      .nullable()
       .transform((value) => value || null),
     brandColor: z
       .union([hexColorSchema, z.literal('')])
+      .nullable()
       .transform((value) => value || null)
       .describe('Must give 4.5:1 contrast with white text; empty uses the default.'),
   })

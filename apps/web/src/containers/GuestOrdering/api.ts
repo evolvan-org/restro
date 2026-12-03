@@ -9,6 +9,12 @@ import {
   qrJoinResponseSchema,
   type QrMenuResponse,
   qrMenuResponseSchema,
+  type QrPaymentOptionsResponse,
+  qrPaymentOptionsResponseSchema,
+  type QrRazorpayOrderRequest,
+  type QrRazorpayOrderResponse,
+  qrRazorpayOrderResponseSchema,
+  type QrRazorpayVerifyRequest,
   type QrRequestPaymentRequest,
   type QrResolveResponse,
   qrResolveResponseSchema,
@@ -301,4 +307,57 @@ export function useCallServer(
         )
       ).data,
   });
+}
+
+// ----- Online payment with Razorpay (REST-121) -----
+
+export function usePaymentOptions(
+  token: string,
+  secret: string | null,
+  enabled: boolean,
+): UseQueryResult<QrPaymentOptionsResponse> {
+  return useQuery({
+    queryKey: [...guestKeys.session(token), 'payment-options'],
+    queryFn: async ({ signal }) =>
+      qrPaymentOptionsResponseSchema.parse(
+        (
+          await guestApi.get(`/qr/${token}/payments/options`, {
+            signal,
+            headers: { [GUEST_SECRET_HEADER]: secret ?? '' },
+          })
+        ).data,
+      ),
+    enabled: enabled && Boolean(secret),
+    staleTime: 60_000,
+  });
+}
+
+export function useCreateRazorpayOrder(
+  token: string,
+  secret: string | null,
+): UseMutationResult<QrRazorpayOrderResponse, unknown, QrRazorpayOrderRequest> {
+  return useMutation({
+    mutationFn: async (input) =>
+      qrRazorpayOrderResponseSchema.parse(
+        (
+          await guestApi.post(`/qr/${token}/payments/razorpay/order`, input, {
+            headers: { [GUEST_SECRET_HEADER]: secret ?? '' },
+          })
+        ).data,
+      ),
+  });
+}
+
+export function useVerifyRazorpay(token: string, secret: string | null) {
+  return useSessionMutation<QrRazorpayVerifyRequest>(
+    token,
+    secret,
+    async (input, headers) =>
+      (
+        await guestApi.post(`/qr/${token}/payments/razorpay/verify`, input, {
+          headers,
+          timeout: 30_000,
+        })
+      ).data,
+  );
 }

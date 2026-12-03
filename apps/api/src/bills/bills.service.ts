@@ -22,9 +22,11 @@ import type {
   PaymentTender,
   RecordPaymentRequest,
   RecordPaymentResponse,
+  SettledPaymentMethod,
+  TipBreakdownEntry,
   UpdateBillRequest,
 } from '@rms/api-contract';
-import { paymentTendersSchema } from '@rms/api-contract';
+import { paymentTendersSchema, tipBreakdownSchema } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 import { Permission } from '@rms/permissions';
 import { buildPageMeta } from '@rms/shared';
@@ -42,6 +44,15 @@ import {
   type TableTotalsRow,
 } from './bills.repository';
 
+/** Who is acting on a bill. `userId` is null when a guest or the payment gateway settles it. */
+export type BillingActor = Pick<Actor, 'restaurantId'> & { userId: string | null };
+
+/** A settlement request: the manual input, or an online (Razorpay) payment. */
+export type SettlementInput = Omit<RecordPaymentRequest, 'paymentMethod'> & {
+  paymentMethod: SettledPaymentMethod;
+  tipBreakdown?: TipBreakdownEntry[];
+};
+
 @Injectable()
 export class BillsService {
   private readonly logger = new Logger(BillsService.name);
@@ -55,7 +66,7 @@ export class BillsService {
     return this.repository.cancellationReasons(actor.restaurantId);
   }
 
-  generate(actor: Actor, orderId: string): Promise<Bill> {
+  generate(actor: Pick<Actor, 'restaurantId' | 'userId'>, orderId: string): Promise<Bill> {
     return this.repository.withLockedOrder(actor.restaurantId, { orderId }, async (context) => {
       if (!context.order) throw new NotFoundException('Order not found');
       if (context.order.status !== 'SUBMITTED')
@@ -177,9 +188,9 @@ export class BillsService {
   }
 
   async recordPayment(
-    actor: Actor,
+    actor: BillingActor,
     billId: string,
-    input: RecordPaymentRequest,
+    input: SettlementInput,
     qrSessionId?: string,
   ): Promise<RecordPaymentResponse> {
     const { response, closedSessions } = await this.settle(actor, billId, input, qrSessionId);
@@ -193,10 +204,55 @@ export class BillsService {
     return response;
   }
 
-  private settle(
-    actor: Actor,
+  /**
+   * Settles a QR table's bill from its paid shares (manual and online). The shares decide the
+   * method, allocations and tips, so no amount is passed in.
+   */
+  settleQrSession(
+    actor: BillingActor,
     billId: string,
-    input: RecordPaymentRequest,
+    qrSessionId: string,
+  ): Promise<RecordPaymentResponse> {
+    return this.recordPayment(
+      actor,
+      billId,
+      { paymentMethod: 'CASH', amount: '0.00' },
+      qrSessionId,
+    );
+  }
+
+  /**
+   * Returns the order's OPEN bill for a settlement nobody on staff triggered (a guest paying
+   * online): generates it if missing, and resyncs it if items changed since.
+   */
+  async ensureOpenBill(
+    restaurantId: string,
+    orderId: string,
+    generatedByUserId: string,
+  ): Promise<Bill> {
+    const bill = await this.generate({ restaurantId, userId: generatedByUserId }, orderId);
+    if (bill.status !== 'OPEN') return bill;
+    return this.repository.withLockedOrder(restaurantId, { orderId }, async (context) => {
+      const current = this.requireOpen(context.bill);
+      if (billingSubtotal(current.order.items).equals(current.subtotal)) return toBill(current);
+      const restaurant = await context.restaurant();
+      return toBill(
+        await context.update(
+          calculateBill({
+            subtotal: billingSubtotal(current.order.items),
+            gstRate: current.gstRate,
+            savedDiscount: current.discountAmount,
+            maxDiscountPercent: restaurant.maxDiscountPercent,
+          }),
+        ),
+      );
+    });
+  }
+
+  private settle(
+    actor: BillingActor,
+    billId: string,
+    input: SettlementInput,
     qrSessionId?: string,
   ): Promise<{ response: RecordPaymentResponse; closedSessions: string[] }> {
     return this.repository.withLockedOrder(
@@ -215,42 +271,66 @@ export class BillsService {
           throw new ConflictException(
             'Order items have changed. Resync the bill before recording payment.',
           );
-        const tip = new Prisma.Decimal(input.tipAmount ?? '0.00');
-        const paymentTotal = bill.totalAmount.plus(tip);
-        if (paymentTotal.greaterThan('9999999999.99')) {
-          throw new BadRequestException({
-            message: ['tipAmount: Total with tip exceeds the payment limit'],
-          });
-        }
-        if (!new Prisma.Decimal(input.amount).equals(paymentTotal))
-          throw new BadRequestException({
-            message: ['amount: Payment must equal the bill total plus the optional tip'],
-          });
         const paidShares = await context.paidQrShares(qrSessionId);
         if (!qrSessionId && paidShares.length) {
           throw new ConflictException('This bill has QR payments. Finish collecting in QR orders.');
         }
-        const tenders: PaymentTender[] | undefined = qrSessionId
-          ? paidShares.map((share) => {
-              if (!share.paymentMethod || !share.paidAmount?.gt(0)) {
-                throw new ConflictException(
-                  'A recorded QR payment is missing its amount or method',
-                );
-              }
-              return {
-                method: share.paymentMethod,
-                amount: share.paidAmount.toFixed(2),
-                referenceNumber: share.paymentMethod === 'CASH' ? null : share.referenceNumber,
+        let tip = new Prisma.Decimal(input.tipAmount ?? '0.00');
+        let paymentTotal = bill.totalAmount.plus(tip);
+        let tipBreakdown = input.tipBreakdown;
+        let tenders: PaymentTender[] | undefined;
+        if (qrSessionId) {
+          // Shares carry the bill (rounded to the rupee, as guests see it) and, separately, tips.
+          let base = new Prisma.Decimal(0);
+          tip = new Prisma.Decimal(0);
+          tipBreakdown = [];
+          tenders = paidShares.map((share) => {
+            if (!share.paymentMethod || !share.paidAmount?.gt(0)) {
+              throw new ConflictException('A recorded QR payment is missing its amount or method');
+            }
+            base = base.plus(share.paidAmount);
+            tip = tip.plus(share.tipAmount);
+            if (share.tipAmount.gt(0)) {
+              tipBreakdown!.push({
+                userId: share.tipRecipient?.id ?? null,
+                name: share.tipRecipient?.name ?? null,
+                amount: share.tipAmount.toFixed(2),
                 qrShareId: share.id,
-                ...(share.recordedByUserId && { recordedByUserId: share.recordedByUserId }),
-                ...(share.paidAt && { paidAt: share.paidAt.toISOString() }),
-              };
-            })
-          : input.tenders?.map((line) => ({
-              method: line.method,
-              amount: new Prisma.Decimal(line.amount).toFixed(2),
-              referenceNumber: line.method === 'CASH' ? null : line.referenceNumber || null,
-            }));
+                ...(share.paymentMethod === 'RAZORPAY' &&
+                  share.referenceNumber && { razorpayPaymentId: share.referenceNumber }),
+              });
+            }
+            return {
+              method: share.paymentMethod,
+              amount: share.paidAmount.plus(share.tipAmount).toFixed(2),
+              ...(share.tipAmount.gt(0) && { tipAmount: share.tipAmount.toFixed(2) }),
+              referenceNumber: share.paymentMethod === 'CASH' ? null : share.referenceNumber,
+              qrShareId: share.id,
+              ...(share.recordedByUserId && { recordedByUserId: share.recordedByUserId }),
+              ...(share.paidAt && { paidAt: share.paidAt.toISOString() }),
+            };
+          });
+          const rounded = bill.totalAmount.toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP);
+          if (!tenders.length || !(base.equals(bill.totalAmount) || base.equals(rounded))) {
+            throw new BadRequestException('The tender amounts must add up to the full amount due');
+          }
+          paymentTotal = base.plus(tip);
+        } else {
+          if (paymentTotal.greaterThan('9999999999.99')) {
+            throw new BadRequestException({
+              message: ['tipAmount: Total with tip exceeds the payment limit'],
+            });
+          }
+          if (!new Prisma.Decimal(input.amount).equals(paymentTotal))
+            throw new BadRequestException({
+              message: ['amount: Payment must equal the bill total plus the optional tip'],
+            });
+          tenders = input.tenders?.map((line) => ({
+            method: line.method,
+            amount: new Prisma.Decimal(line.amount).toFixed(2),
+            referenceNumber: line.method === 'CASH' ? null : line.referenceNumber || null,
+          }));
+        }
         let paymentMethod = input.paymentMethod;
         if (tenders) {
           const totals = new Map<PaymentTender['method'], Prisma.Decimal>();
@@ -282,8 +362,9 @@ export class BillsService {
             await context.createPayment({
               paymentMethod,
               ...(tenders && { tenders }),
+              ...(tipBreakdown?.length && { tipBreakdown }),
               amount: paymentTotal,
-              ...(input.tipAmount !== undefined && { tipAmount: tip }),
+              ...((input.tipAmount !== undefined || qrSessionId) && { tipAmount: tip }),
               referenceNumber:
                 tenders || paymentMethod === 'CASH' ? null : input.referenceNumber || null,
               recordedByUserId: actor.userId,
@@ -358,6 +439,9 @@ export class BillsService {
         ? {
             method: payment.paymentMethod,
             ...(payment.tenders && { tenders: paymentTendersSchema.parse(payment.tenders) }),
+            ...(payment.tipBreakdown && {
+              tipBreakdown: tipBreakdownSchema.parse(payment.tipBreakdown),
+            }),
             tipAmount: payment.tipAmount?.toFixed(2) ?? '0.00',
             amount: payment.amount?.toFixed(2) ?? bill.totalAmount.toFixed(2),
             referenceNumber: payment.referenceNumber,

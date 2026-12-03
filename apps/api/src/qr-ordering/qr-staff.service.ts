@@ -593,7 +593,7 @@ export class QrStaffService {
   }
 
   /**
-   * No collection may exceed what is still owed (tips are out of scope), so guest and staff totals
+   * No collection may exceed what is still owed (tips sit apart in `tipAmount`), so guest and staff totals
    * always agree. Runs under the session lock, after any concurrent payment has committed.
    */
   private async assertWithinRemaining(
