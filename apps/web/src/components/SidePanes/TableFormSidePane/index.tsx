@@ -4,30 +4,29 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import {
   type CreateTableRequest,
   createTableRequestSchema,
+  getTableStatusTransition,
   type RestaurantTable,
-  TABLE_STATUS_REASON_REQUIRED,
-  tableStatusReasonSchema,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 import { isAxiosError } from 'axios';
 import { type ReactElement, useState } from 'react';
 import { type Resolver, useForm } from 'react-hook-form';
 
+import TableStatusDialog, { type StatusChange } from '@/components/TableStatusDialog';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { Textarea } from '@/components/ui/textarea';
 import usePermissions from '@/hooks/auth/usePermissions';
+import useTableStatusTransition from '@/hooks/useTableStatusTransition';
 import { getApiErrorMessage } from '@/lib/api-error';
 import {
   getTable,
   useCaptainOptions,
   useCreateTable,
   useTableOptions,
-  useTransitionTableStatus,
   useUpdateTable,
 } from '@/services/api/requests/tables';
 import { useHideSidePane } from '@/store/hooks/sidepane';
@@ -44,13 +43,12 @@ export default function TableFormSidePane({
   onCancel,
 }: TableFormSidePaneProps): ReactElement {
   const [table, setTable] = useState(initialTable);
-  const [reason, setReason] = useState('');
-  const [reasonError, setReasonError] = useState<string>();
+  const [statusChange, setStatusChange] = useState<StatusChange | null>(null);
   const isEdit = table !== undefined;
   const options = useTableOptions(true);
   const { mutateAsync: createTable, isPending: isCreating } = useCreateTable();
   const { mutateAsync: updateTable, isPending: isUpdating } = useUpdateTable();
-  const { mutateAsync: transitionStatus, isPending: isChangingStatus } = useTransitionTableStatus();
+  const statusTransition = useTableStatusTransition();
   const { can } = usePermissions();
   const canChangeStatus = can(Permission.TABLE_UPDATE_STATUS) && table?.canUpdateStatus;
   const canConfigure = can(Permission.RESTAURANT_WRITE);
@@ -72,16 +70,8 @@ export default function TableFormSidePane({
     },
   });
   const { errors, isDirty } = form.formState;
-  const selectedStatusId = form.watch('currentStatusId');
-  const requiresReason =
-    canChangeStatus &&
-    table &&
-    selectedStatusId !== table.currentStatus.id &&
-    options.data?.statuses.some((status) => status.id === selectedStatusId);
-
   const onSubmit = form.handleSubmit(async (values) => {
     let detailsSaved = false;
-    setReasonError(undefined);
     try {
       if (table) {
         const { currentStatusId, captainUserId, ...details } = values;
@@ -92,31 +82,40 @@ export default function TableFormSidePane({
           form.setError('currentStatusId', { message: 'Select an active status.' });
           return;
         }
-        const parsedReason = tableStatusReasonSchema.safeParse(reason);
-        if (statusChanged && !parsedReason.success) {
-          setReasonError(TABLE_STATUS_REASON_REQUIRED);
-          return;
+        if (statusChanged && target && !can(Permission.RESERVATION_WRITE)) {
+          const transition = getTableStatusTransition(table.currentStatus.code, target.code);
+          if (transition === 'RESERVATION' || transition === 'WALK_IN') {
+            form.setError('currentStatusId', { message: 'Guest intake permission is required.' });
+            return;
+          }
         }
         const configurationChanged =
           details.tableNumber !== table.tableNumber ||
           details.capacity !== table.capacity ||
           details.sectionId !== table.section.id ||
           captainChanged;
-        let currentStatus = table.currentStatus;
+        let currentTable = table;
         if (canConfigure && configurationChanged) {
           const updated = await updateTable({
             id: table.id,
             input: captainChanged ? { ...details, captainUserId: captainUserId ?? null } : details,
           });
-          currentStatus = updated.currentStatus;
+          currentTable = updated;
           setTable(updated);
           detailsSaved = true;
         }
-        if (statusChanged && target && target.id !== currentStatus.id && parsedReason.success) {
-          await transitionStatus({
-            id: table.id,
-            input: { statusCode: target.code, reason: parsedReason.data },
-          });
+        if (statusChanged && target && target.id !== currentTable.currentStatus.id) {
+          const transition = getTableStatusTransition(currentTable.currentStatus.code, target.code);
+          await statusTransition.request(
+            currentTable,
+            {
+              fromName: currentTable.currentStatus.name,
+              toName: target.name,
+              toCode: target.code,
+            },
+            setStatusChange,
+          );
+          if (transition !== 'DIRECT') return;
         }
       } else if (canConfigure) {
         await createTable({
@@ -142,7 +141,12 @@ export default function TableFormSidePane({
     }
   });
 
-  const isSaving = form.formState.isSubmitting || isCreating || isUpdating || isChangingStatus;
+  const isSaving =
+    form.formState.isSubmitting ||
+    isCreating ||
+    isUpdating ||
+    statusTransition.isPending ||
+    Boolean(statusChange);
   const sections = options.data?.sections ?? [];
   const statuses = options.data?.statuses ?? [];
   const displayedSections = table
@@ -254,29 +258,6 @@ export default function TableFormSidePane({
             <FieldError>{errors.currentStatusId?.message}</FieldError>
           </Field>
 
-          {requiresReason && (
-            <Field data-invalid={Boolean(reasonError)}>
-              <FieldLabel htmlFor="table-status-reason">Reason for status change</FieldLabel>
-              <Textarea
-                id="table-status-reason"
-                value={reason}
-                onChange={(event) => {
-                  setReason(event.target.value);
-                  setReasonError(undefined);
-                }}
-                required
-                maxLength={255}
-                disabled={isSaving}
-                aria-invalid={Boolean(reasonError)}
-                aria-describedby="table-status-reason-count table-status-reason-error"
-              />
-              <FieldDescription id="table-status-reason-count">
-                {reason.trim().length} / 255 characters (minimum 5)
-              </FieldDescription>
-              <FieldError id="table-status-reason-error">{reasonError}</FieldError>
-            </Field>
-          )}
-
           {canAssignCaptain && (
             <Field data-invalid={Boolean(errors.captainUserId)}>
               <FieldLabel htmlFor="table-captain">Captain</FieldLabel>
@@ -322,6 +303,14 @@ export default function TableFormSidePane({
         </FieldGroup>
       </form>
 
+      {table && statusChange && (
+        <TableStatusDialog
+          table={table}
+          change={statusChange}
+          onClose={() => setStatusChange(null)}
+          onSuccess={hideSidePane}
+        />
+      )}
       <SheetFooter>
         <Button
           type="submit"

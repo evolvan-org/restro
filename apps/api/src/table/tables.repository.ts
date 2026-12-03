@@ -505,7 +505,7 @@ export class TablesRepository {
       fromStatusId: string;
       toStatusId: string;
       actorUserId: string;
-      reason: string;
+      reason: string | null;
       captainUserId?: string;
     },
   ): Promise<'updated' | 'missing' | 'stale' | 'forbidden'> {

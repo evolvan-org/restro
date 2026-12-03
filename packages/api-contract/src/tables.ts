@@ -95,10 +95,20 @@ export const tableStatusReasonSchema = z
   .min(5, 'Reason must be at least 5 characters')
   .max(255, 'Reason cannot exceed 255 characters');
 
+export function getTableStatusTransition(
+  from: string,
+  to: string,
+): 'RESERVATION' | 'WALK_IN' | 'DIRECT' | 'REASON' {
+  if (from === 'AVAILABLE' && to === 'RESERVED') return 'RESERVATION';
+  if (from === 'AVAILABLE' && to === 'OCCUPIED') return 'WALK_IN';
+  if (from === 'NEEDS_CLEANING' && to === 'AVAILABLE') return 'DIRECT';
+  return 'REASON';
+}
+
 export const transitionTableStatusRequestSchema = z
   .object({
     statusCode: tableLifecycleStatusCodeSchema,
-    reason: tableStatusReasonSchema,
+    reason: tableStatusReasonSchema.optional(),
   })
   .strict();
 

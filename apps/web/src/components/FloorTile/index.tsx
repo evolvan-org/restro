@@ -3,7 +3,7 @@
 import { Popover } from '@base-ui/react/popover';
 import { Tooltip } from '@base-ui/react/tooltip';
 import type { DraggableSyntheticListeners } from '@dnd-kit/core';
-import type { RestaurantTable } from '@rms/api-contract';
+import { getTableStatusTransition, type RestaurantTable } from '@rms/api-contract';
 import { cn } from 'cn';
 import { Calendar, Check, Clock, TriangleAlert, Users, X } from 'lucide-react';
 import Link from 'next/link';
@@ -15,6 +15,7 @@ import TableStatusDialog, { type StatusChange } from '@/components/TableStatusDi
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
 import useMediaQuery from '@/hooks/useMediaQuery';
+import useTableStatusTransition from '@/hooks/useTableStatusTransition';
 import { firstNameOf, initialsOf } from '@/lib/qr';
 import { getReservation } from '@/services/api/requests/reservations';
 import { useShowSidePane } from '@/store/hooks/sidepane';
@@ -164,6 +165,7 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
   const { table, colorClasses, nowMs, statuses } = props;
   const [open, setOpen] = useState(false);
   const [statusChange, setStatusChange] = useState<StatusChange | null>(null);
+  const statusTransition = useTableStatusTransition();
   const isPhone = useMediaQuery('(max-width: 767px)');
 
   const statusCode = table.currentStatus.code;
@@ -336,9 +338,13 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
       attention={attention}
       elapsed={elapsed}
       onClose={() => setOpen(false)}
+      statusChangePending={statusTransition.isPending}
       onRequestStatusChange={(change) => {
+        if (statusTransition.isPending) return;
         setOpen(false);
-        setStatusChange(change);
+        void statusTransition.request(table, change, setStatusChange).catch(() => {
+          // The mutation hook reports API failures.
+        });
       }}
     />
   );
@@ -466,6 +472,7 @@ type TablePopoverBodyProps = FloorTileProps & {
   elapsed: number;
   onClose: () => void;
   onRequestStatusChange: (change: StatusChange) => void;
+  statusChangePending: boolean;
 };
 
 function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
@@ -528,7 +535,11 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
         Create walk-in
       </Button>
     ) : statusCode === 'NEEDS_CLEANING' && props.canTransitionStatus && table.canUpdateStatus ? (
-      <Button className="h-11 w-full xl:h-9" onClick={() => changeStatus('AVAILABLE')}>
+      <Button
+        className="h-11 w-full xl:h-9"
+        disabled={props.statusChangePending}
+        onClick={() => changeStatus('AVAILABLE')}
+      >
         Mark available
       </Button>
     ) : (
@@ -668,6 +679,13 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
                   type="button"
                   role="radio"
                   aria-checked={active}
+                  disabled={
+                    props.statusChangePending ||
+                    (!props.canReserve &&
+                      ['RESERVATION', 'WALK_IN'].includes(
+                        getTableStatusTransition(statusCode, status.code),
+                      ))
+                  }
                   onClick={() => changeStatus(status.code)}
                   className={cn(
                     'flex-1 rounded-md px-2 py-1.5 text-xs transition-colors disabled:opacity-50',

@@ -357,10 +357,24 @@ describe('TablesService.transitionStatus', () => {
     expect(updateStatus).not.toHaveBeenCalled();
   });
 
-  it.each(['   ', ' no ', 'x'.repeat(256)])(
+  it.each([reserved, occupied])(
+    'requires guest intake to move from available to $code',
+    async (target) => {
+      const { service, updateStatus } = setupTransition(available, target);
+      await expect(
+        service.transitionStatus(caller, 't1', {
+          statusCode: target.code,
+          reason: 'Guest arrived',
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(updateStatus).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([undefined, '   ', ' no ', 'x'.repeat(256)])(
     'rejects an invalid reason (%s) before writing',
     async (reason) => {
-      const { service, updateStatus } = setupTransition(available, reserved);
+      const { service, updateStatus } = setupTransition(occupied, reserved);
       await expect(
         service.transitionStatus(caller, 't1', { statusCode: 'RESERVED', reason }),
       ).rejects.toBeInstanceOf(BadRequestException);
@@ -395,17 +409,16 @@ describe('TablesService.transitionStatus', () => {
     ).rejects.toMatchObject({ status: 409, message: 'Table status changed; refresh and retry' });
   });
 
-  it('audits the reason for clearing a cleaning table and closes QR visits', async () => {
+  it('audits clearing a cleaning table without a reason and closes QR visits', async () => {
     const { service, updateStatus, closeOpenQrSessions } = setupTransition(cleaning);
     await service.transitionStatus(caller, 't1', {
       statusCode: 'AVAILABLE',
-      reason: 'Cleaning complete',
     });
     expect(updateStatus).toHaveBeenCalledWith('r1', 't1', {
       fromStatusId: 'cleaning',
       toStatusId: 'available',
       actorUserId: 'u1',
-      reason: 'Cleaning complete',
+      reason: null,
     });
     expect(closeOpenQrSessions).toHaveBeenCalledWith('r1', 't1');
   });

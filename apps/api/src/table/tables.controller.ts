@@ -319,7 +319,7 @@ export class TablesController {
   @ApiOperation({
     summary: 'Change a table status',
     description:
-      'Assigns any active default or custom status in the restaurant and audits the required reason. Requires `table:update-status`. Captains can only change assigned tables.',
+      'Assigns any active default or custom status in the restaurant and audits the transition. Cleaning to available needs no reason. Use guest intake to reserve or occupy an available table. Requires `table:update-status`. Captains can only change assigned tables.',
   })
   @ApiBody({ schema: zodOpenApiSchema(transitionTableStatusRequestSchema) })
   @ApiOkResponse({

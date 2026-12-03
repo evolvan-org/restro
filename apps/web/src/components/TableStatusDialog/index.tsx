@@ -26,10 +26,12 @@ export default function TableStatusDialog({
   table,
   change,
   onClose,
+  onSuccess = onClose,
 }: {
   table: RestaurantTable;
   change: StatusChange;
   onClose: () => void;
+  onSuccess?: () => void;
 }): ReactElement {
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string>();
@@ -43,7 +45,7 @@ export default function TableStatusDialog({
     transition.mutate(
       { id: table.id, input: { statusCode: change.toCode, reason: parsed.data } },
       {
-        onSuccess: onClose,
+        onSuccess,
         onError: (failure) =>
           setError(getApiErrorMessage(failure, 'Unable to change the table status.')),
       },

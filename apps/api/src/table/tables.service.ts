@@ -16,6 +16,7 @@ import {
   type CaptainOptionsResponse,
   type CreateTableRequest,
   type CreateTableResponse,
+  getTableStatusTransition,
   type RestaurantTable,
   TABLE_STATUS_REASON_REQUIRED,
   type TableBoardResponse,
@@ -321,8 +322,12 @@ export class TablesService implements OnApplicationBootstrap, OnApplicationShutd
       return toRestaurantTable(table, actor);
     }
 
+    const transition = getTableStatusTransition(table.currentStatus.code, target.code);
+    if (transition === 'RESERVATION' || transition === 'WALK_IN') {
+      throw new ConflictException('Use guest intake to reserve or occupy an available table');
+    }
     const reason = tableStatusReasonSchema.safeParse(input.reason);
-    if (!reason.success) {
+    if (transition === 'REASON' && !reason.success) {
       throw new BadRequestException(TABLE_STATUS_REASON_REQUIRED);
     }
 
@@ -330,7 +335,7 @@ export class TablesService implements OnApplicationBootstrap, OnApplicationShutd
       fromStatusId: table.currentStatus.id,
       toStatusId: target.id,
       actorUserId: actor.userId,
-      reason: reason.data,
+      reason: transition === 'DIRECT' ? null : (reason.data ?? null),
       ...(captainUserId && { captainUserId }),
     });
     if (outcome === 'missing') throw new NotFoundException('Table not found');
