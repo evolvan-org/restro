@@ -5,20 +5,13 @@ import * as m from 'motion/react-m';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
-import {
-  ASK_TILES,
-  CONTACT_EMAIL,
-  LEGEND,
-  MARQUEE,
-  ROTATING_PHRASES,
-  SIGN_IN_HREF,
-} from '../content';
+import { ASK_TILES, LEGEND, MARQUEE, ROTATING_PHRASES, SIGN_IN_HREF } from '../content';
 import HeroStage from '../HeroStage';
 import Icon from '../Icon';
 import { loop } from '../motion';
 import SiteHeader from '../SiteHeader';
 import { BG, DARK, EASE_OUT } from '../tokens';
-import { ArrowIcon, btn, Chip, cx, Grad, H1, LEAD, Spark, Tile, WRAP } from '../ui';
+import { ArrowIcon, BookDemoButton, btn, Chip, cx, Grad, H1, LEAD, Spark, Tile, WRAP } from '../ui';
 
 const QUESTION = 'Which tables free up in the next 15 minutes?';
 /** The ask bar's answer cards appear once the question has finished typing. */
@@ -194,15 +187,14 @@ export function Hero() {
         </div>
 
         <div className="flex items-center gap-2.5 sm:gap-3">
-          <a
+          <BookDemoButton
             className={cx(
               btn('primary', 'lg'),
               'min-w-0 flex-1 sm:flex-none max-[380px]:px-3 max-[380px]:text-sm',
             )}
-            href={`mailto:${CONTACT_EMAIL}`}
           >
-            Book a walkthrough <ArrowIcon />
-          </a>
+            Book a demo <ArrowIcon />
+          </BookDemoButton>
           <Link
             className={cx(
               btn('outlineClear', 'lg'),

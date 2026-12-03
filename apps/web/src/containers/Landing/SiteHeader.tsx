@@ -5,9 +5,9 @@ import * as m from 'motion/react-m';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
-import { CONTACT_EMAIL, NAV_LINKS, SIGN_IN_HREF } from './content';
+import { NAV_LINKS, SIGN_IN_HREF } from './content';
 import Icon from './Icon';
-import { btn, cx, WRAP } from './ui';
+import { BookDemoButton, btn, cx, WRAP } from './ui';
 
 /** Restro brand mark (rounded square, cloche). */
 export function BrandMark() {
@@ -71,9 +71,7 @@ export default function SiteHeader() {
         <Link className={cx(btn('outlineClear'), 'max-[820px]:hidden')} href={SIGN_IN_HREF}>
           Sign in
         </Link>
-        <a className={btn('primary')} href={`mailto:${CONTACT_EMAIL}`}>
-          Talk to us
-        </a>
+        <BookDemoButton className={btn('primary')}>Book a demo</BookDemoButton>
       </div>
       <AnimatePresence>
         {open && (

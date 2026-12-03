@@ -101,9 +101,9 @@ export function LoginForm({
                 </Button>
               </Field>
               <FieldDescription className="text-center">
-                Don&apos;t have an account?{' '}
-                <Link href="/auth/register" className="underline underline-offset-4">
-                  Sign up
+                New to Restro?{' '}
+                <Link href="/book-demo" className="underline underline-offset-4">
+                  Book a demo
                 </Link>
               </FieldDescription>
             </FieldGroup>

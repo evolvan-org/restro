@@ -7,7 +7,20 @@ import { CONTACT_EMAIL, MODULES, NAV_LINKS, SIGN_IN_HREF, TRUST } from '../conte
 import Icon from '../Icon';
 import { Reveal } from '../motion';
 import { BG, DARK } from '../tokens';
-import { ArrowIcon, btn, cx, Eyebrow, Grad, H1, H2, LEAD, Pill, SectionHead, WRAP } from '../ui';
+import {
+  ArrowIcon,
+  BookDemoButton,
+  btn,
+  cx,
+  Eyebrow,
+  Grad,
+  H1,
+  H2,
+  LEAD,
+  Pill,
+  SectionHead,
+  WRAP,
+} from '../ui';
 
 /** "One login for the whole restaurant." — the nine-module index. */
 export function Platform() {
@@ -151,12 +164,11 @@ export function Cta() {
         <div className="mx-auto flex w-full max-w-[620px] items-center gap-3 rounded-[14px] border border-[color-mix(in_srgb,var(--rs-c2)_16%,transparent)] bg-[color-mix(in_srgb,var(--rs-c2)_5%,transparent)] py-2 pl-5 pr-2 text-left backdrop-blur-[10px] max-[640px]:flex-wrap max-[640px]:p-3.5">
           <Icon name="mail" className="text-rs-od-mfg" />
           <span className="min-w-0 flex-1 text-base text-rs-od-soft">{CONTACT_EMAIL}</span>
-          <a
+          <BookDemoButton
             className={cx(btn('primary', 'lg'), 'h-11 bg-rs-c3d text-rs-c3dfg max-[640px]:w-full')}
-            href={`mailto:${CONTACT_EMAIL}`}
           >
-            Email us <ArrowIcon />
-          </a>
+            Book a demo <ArrowIcon />
+          </BookDemoButton>
         </div>
       </Reveal>
       <footer className={cx(WRAP, 'relative pb-8')}>
@@ -175,9 +187,8 @@ export function Cta() {
                 Plans
               </a>
             )}
-            <a className={navLink} href={`mailto:${CONTACT_EMAIL}`}>
-              {CONTACT_EMAIL}
-            </a>
+            <BookDemoButton className={cx(navLink, 'cursor-pointer')}>Book a demo</BookDemoButton>
+            <span>{CONTACT_EMAIL}</span>
             <Link className={navLink} href={SIGN_IN_HREF}>
               Sign in
             </Link>
