@@ -9,12 +9,13 @@ import {
 } from '@nestjs/swagger';
 import {
   type DemoRequest,
-  type DemoRequestResponse,
-  demoRequestResponseSchema,
   demoRequestSchema,
+  type OkResponse,
+  okResponseSchema,
 } from '@rms/api-contract';
 import type { Request } from 'express';
 
+import { clientIp } from '../common/http/client-ip';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { apiError, zodOpenApiSchema } from '../common/swagger/zod-openapi';
 import { DemoRequestsService } from './demo-requests.service';
@@ -28,13 +29,13 @@ export class DemoRequestsController {
   @Post()
   @ApiOperation({ summary: 'Submit a "Book a demo" request from the public site' })
   @ApiBody({ schema: zodOpenApiSchema(demoRequestSchema) })
-  @ApiCreatedResponse({ schema: zodOpenApiSchema(demoRequestResponseSchema) })
+  @ApiCreatedResponse({ schema: zodOpenApiSchema(okResponseSchema) })
   @ApiBadRequestResponse(apiError('Missing or malformed demo request details'))
   @ApiResponse({ status: 429, ...apiError('Too many demo requests from this address') })
   submit(
     @Body(new ZodValidationPipe(demoRequestSchema)) body: DemoRequest,
     @Req() request: Request,
-  ): Promise<DemoRequestResponse> {
-    return this.service.submit(body, request.ip ?? request.socket.remoteAddress ?? 'unknown');
+  ): Promise<OkResponse> {
+    return this.service.submit(body, clientIp(request));
   }
 }

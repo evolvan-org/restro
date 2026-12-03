@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { DemoRequest, DemoRequestResponse } from '@rms/api-contract';
+import type { DemoRequest, OkResponse } from '@rms/api-contract';
 
 import { errorDiagnostics } from '../common/logging/error-diagnostics';
 import { RateLimitService } from '../common/rate-limit/rate-limit.service';
@@ -22,7 +22,7 @@ export class DemoRequestsService {
     private readonly config: ConfigService,
   ) {}
 
-  async submit(input: DemoRequest, clientIp: string): Promise<DemoRequestResponse> {
+  async submit(input: DemoRequest, clientIp: string): Promise<OkResponse> {
     // Honeypot first: a trapped bot gets the same answer as a person, writes nothing and does not
     // spend the address's allowance.
     if (input.website) return { ok: true };

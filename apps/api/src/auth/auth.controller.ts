@@ -42,6 +42,7 @@ import type { Request } from 'express';
 import { AllowDuringSetup } from '../common/auth/allow-during-setup.decorator';
 import { CurrentUserId } from '../common/auth/current-user-id.decorator';
 import { JwtAuthGuard } from '../common/auth/jwt-auth.guard';
+import { clientIp } from '../common/http/client-ip';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { apiError, zodOpenApiSchema } from '../common/swagger/zod-openapi';
 import { AuthService } from './auth.service';
@@ -116,10 +117,7 @@ export class AuthController {
     @Body(new ZodValidationPipe(forgotPasswordRequestSchema)) body: ForgotPasswordRequest,
     @Req() request: Request,
   ) {
-    return this.authService.forgotPassword(
-      body,
-      request.ip ?? request.socket.remoteAddress ?? 'unknown',
-    );
+    return this.authService.forgotPassword(body, clientIp(request));
   }
 
   @Post('reset-password')

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { userEmailSchema, userNameSchema } from './user-fields';
+import { phoneNumberSchema, userEmailSchema, userNameSchema } from './user-fields';
 
 /**
  * "Book a demo" lead form on the public site (REST-129). Self-serve registration is closed
@@ -10,19 +10,10 @@ import { userEmailSchema, userNameSchema } from './user-fields';
 export const DEMO_REQUEST_MESSAGE_MAX = 2000;
 export const DEMO_REQUEST_OUTLETS_MAX = 1000;
 
-const demoPhoneSchema = z
-  .string()
-  .trim()
-  .min(1, 'Phone number is required')
-  .max(30, 'Phone number must be 30 characters or fewer')
-  .regex(
-    /^\+?[0-9().\-\s]+$/,
-    'Phone number may only contain digits, spaces, +, -, parentheses, and periods',
-  )
-  .refine(
-    (value) => value.replace(/\D/g, '').length >= 10,
-    'Enter a phone number with at least 10 digits',
-  );
+const demoPhoneSchema = phoneNumberSchema.refine(
+  (value) => value.length > 0,
+  'Phone number is required',
+);
 
 export const demoRequestSchema = z
   .object({
@@ -49,6 +40,3 @@ export const demoRequestSchema = z
   })
   .strict();
 export type DemoRequest = z.infer<typeof demoRequestSchema>;
-
-export const demoRequestResponseSchema = z.object({ ok: z.literal(true) }).strict();
-export type DemoRequestResponse = z.infer<typeof demoRequestResponseSchema>;
