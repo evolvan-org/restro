@@ -383,6 +383,8 @@ export default function FloorBoard(): ReactElement | null {
             permissions={permissions}
             qrMarkers={qr.markers}
             stickyHeading
+            // App header (h-14, 56px) plus the sticky floor header above the board.
+            popupTopInset={56 + stackHeight}
             highlightedId={assignMode ? null : highlightedId}
             assign={
               assignMode
@@ -446,6 +448,8 @@ export default function FloorBoard(): ReactElement | null {
               onClearSearch={clearSearch}
               onSeatWalkIn={onSeatWalkIn}
               canReserve={permissions.canReserve}
+              attentionCount={attention.length}
+              onOpenAttention={() => setRailOpen(true)}
               canAssignCaptains={canAssignCaptains}
               assignMode={assignMode}
               onToggleAssignMode={toggleAssignMode}
@@ -529,7 +533,8 @@ export default function FloorBoard(): ReactElement | null {
         <aside
           className={cn(
             // Sticky under the app header, full height; its lists scroll on their own.
-            'sticky top-14 z-10 hidden h-[calc(100svh-3.5rem)] w-[300px] shrink-0 flex-col self-start border-l bg-neutral-50 lg:flex xl:w-[320px] dark:bg-neutral-900/40',
+            // Stops above the bottom nav where it shows (lg up to 80rem, and touch tablets).
+            'sticky top-14 z-10 hidden h-[calc(100svh_-_3.5rem_-_var(--mobile-bottom-bar-height,0px))] w-[300px] shrink-0 flex-col self-start border-l bg-neutral-50 lg:flex xl:w-[320px] dark:bg-neutral-900/40',
             // Above the drag backdrop; opaque so the faded page doesn't show through.
             isDragging && 'z-50 dark:bg-neutral-900',
           )}

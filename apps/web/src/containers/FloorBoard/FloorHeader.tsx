@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from 'cn';
-import { Check, Plus, Search, Users, X } from 'lucide-react';
+import { Check, Plus, Search, TriangleAlert, Users, X } from 'lucide-react';
 import type { ReactElement, ReactNode } from 'react';
 import type { UseFormRegisterReturn } from 'react-hook-form';
 
@@ -16,6 +16,9 @@ type FloorHeaderProps = {
   onClearSearch: () => void;
   onSeatWalkIn: () => void;
   canReserve: boolean;
+  /** Below `lg` the activity rail is hidden: this button opens it in a sheet. */
+  attentionCount: number;
+  onOpenAttention: () => void;
   canAssignCaptains: boolean;
   assignMode: boolean;
   onToggleAssignMode: () => void;
@@ -30,8 +33,24 @@ export default function FloorHeader(props: FloorHeaderProps): ReactElement {
     <div className="flex flex-wrap-reverse items-center gap-x-4 px-4 sm:px-6 xl:px-8">
       <div className="min-w-0 flex-1 basis-full sm:basis-auto">{props.sectionTabs}</div>
 
-      <div className="flex w-full items-center gap-2 py-2 sm:w-auto">
-        <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
+      <div className="flex w-full min-w-0 items-center gap-2 py-2 sm:w-auto">
+        <Button
+          variant="outline"
+          className="h-11 gap-1.5 border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 lg:hidden dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+          onClick={props.onOpenAttention}
+          aria-label={
+            props.attentionCount > 0 ? `${props.attentionCount} need attention` : 'Floor activity'
+          }
+        >
+          <TriangleAlert className="size-4" aria-hidden />
+          {props.attentionCount > 0 && props.attentionCount}
+          <span className="hidden sm:inline">
+            {props.attentionCount > 0 ? 'need attention' : 'Floor activity'}
+          </span>
+        </Button>
+
+        {/* 16rem wide, but shrinks when the row is tight (small tablets) instead of overflowing. */}
+        <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-initial">
           <Search
             className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
             aria-hidden

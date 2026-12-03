@@ -39,6 +39,8 @@ type FloorSectionProps = {
   tileClassName?: string;
   /** Keeps the section heading under the floor board's sticky header while scrolling. */
   stickyHeading?: boolean;
+  /** Height of the sticky bars above the board (px), so tile popups flip below them. */
+  popupTopInset?: number;
   /** Table picked from the attention rail, outlined on the floor. */
   highlightedId?: string | null;
   /** QR ordering markers by table id (REST-88). */
@@ -130,6 +132,7 @@ export default function FloorSection(props: FloorSectionProps): ReactElement | n
               props.highlightedId === table.id && 'ring-[3px] ring-violet-600 ring-offset-2',
             ),
             qr: props.qrMarkers?.get(table.id),
+            popupTopInset: props.popupTopInset,
             ...props.permissions,
           };
           return assign ? (

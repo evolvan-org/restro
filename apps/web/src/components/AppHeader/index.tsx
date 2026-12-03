@@ -50,7 +50,11 @@ export default function AppHeader({ onMenuClick }: { onMenuClick: () => void }):
       </Button>
 
       {/* Page-title slot: whatever a page renders via AppHeaderSlot. */}
-      <div id={PAGE_TITLE_SLOT_ID} className="flex h-full min-w-0 flex-1 items-center gap-3" />
+      {/* On the narrowest phones the slot scrolls sideways rather than running under the actions. */}
+      <div
+        id={PAGE_TITLE_SLOT_ID}
+        className="flex h-full min-w-0 flex-1 items-center gap-3 max-sm:overflow-x-auto max-sm:[scrollbar-width:none]"
+      />
 
       <nav aria-label={t('Account')} className="flex items-center gap-1">
         <StaffPreferences />

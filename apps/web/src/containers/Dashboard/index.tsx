@@ -65,7 +65,7 @@ function DashboardContent({ storageKey }: { storageKey: string }): ReactElement 
             options={VIEWS.map((item) => ({ ...item, label: t(item.label) }))}
             value={view}
             onChange={setView}
-            className="shrink-0 rounded-[10px] [&>button]:px-2.5 sm:[&>button]:px-3"
+            className="shrink-0 rounded-[10px] [&>button]:px-1.5 sm:[&>button]:px-3"
           />
         ) : (
           <h1 className="truncate text-[15px] font-semibold">{t('Live floor')}</h1>
@@ -109,7 +109,14 @@ export default function Dashboard(): ReactElement | null {
 
   // Captains (the `table:be-captain` eligibility marker, never granted by the Owner bypass) get
   // their own scoped view; every other role keeps the dashboard below.
-  if (can(Permission.TABLE_BE_CAPTAIN)) return <CaptainDashboard />;
+  // CaptainDashboard reads the tab from useSearchParams, which needs a Suspense boundary.
+  if (can(Permission.TABLE_BE_CAPTAIN)) {
+    return (
+      <Suspense fallback={null}>
+        <CaptainDashboard />
+      </Suspense>
+    );
+  }
   // Station staff (tickets but no floor board) land on their stations' summary instead.
   if (!can(Permission.FLOOR_READ) && can(Permission.KOT_READ)) return <StationDashboard />;
 
