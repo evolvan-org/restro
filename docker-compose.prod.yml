@@ -76,6 +76,8 @@ services:
       EMAIL_TEMPLATE_VERIFY_EMAIL_ID: ${EMAIL_TEMPLATE_VERIFY_EMAIL_ID}
       EMAIL_TEMPLATE_RESET_PASSWORD_ID: ${EMAIL_TEMPLATE_RESET_PASSWORD_ID}
       EMAIL_TEMPLATE_STAFF_INVITE_ID: ${EMAIL_TEMPLATE_STAFF_INVITE_ID}
+      EMAIL_TEMPLATE_DEMO_REQUEST_ID: ${EMAIL_TEMPLATE_DEMO_REQUEST_ID:-}
+      DEMO_REQUEST_NOTIFY_EMAIL: ${DEMO_REQUEST_NOTIFY_EMAIL:-}
       # Public URL of the web app (used in emailed links).
       APP_PUBLIC_URL: ${APP_PUBLIC_URL:?APP_PUBLIC_URL is required (public web URL)}
       # true when nginx sits in front of the API (real client IPs for rate limiting).
