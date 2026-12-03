@@ -97,3 +97,49 @@ not healthy. Pending migrations apply on api startup.
   Chat space. Setup: `ops/n8n/README.md`.
 - **Security:** only `deploy.yml` may use `runs-on: [self-hosted, vps-prod]`.
   Never target this runner from a `pull_request` workflow.
+
+## PR previews
+
+A PR into `development` that carries the `preview` or `preview:ai` label gets its own copy of the production
+stack. It runs on a GitHub-hosted runner (`.github/workflows/preview.yml`), never on the VPS.
+The URL is a random `https://<name>.trycloudflare.com` published by a Cloudflare Quick Tunnel,
+and it is posted in one sticky PR comment (marker `<!-- rms-preview -->`, edited in place).
+
+| What              | Where                                                                                     |
+| ----------------- | ----------------------------------------------------------------------------------------- |
+| Workflow          | `.github/workflows/preview.yml` (runs on `ubuntu-latest`)                                 |
+| Stack             | `docker-compose.prod.yml` + `docker-compose.preview.yml` (adds `proxy`, api `env_file`)   |
+| Proxy routes      | `ops/preview/Caddyfile`: `/api/*` → api (prefix stripped), else web                       |
+| Non-secret config | `ops/preview/preview.env` (committed)                                                     |
+| Env renderer      | `ops/preview/render-env.mjs` writes `ops/preview/generated.env` (git- and docker-ignored) |
+| Comment upsert    | `ops/preview/sticky-comment.sh`                                                           |
+
+**Lifecycle.** Adding the label or pushing starts a preview; each push restarts it with a
+fresh database. Removing the preview labels, closing or merging the PR removes it. The
+GitHub job limit (6 hours) ends older previews; re-label to restart. At most 5 run at once.
+
+**Labels.** Either label starts a preview. `preview` runs with `AI_PROVIDER=fake` and no AI key.
+`preview:ai` runs with Gemini (`PREVIEW_AI_GEMINI_API_KEY`). With both, Gemini wins. Adding or removing any `preview*` label restarts the preview.
+
+**Secrets (outside the code).** GitHub → repo → Settings → Environments → `preview`:
+
+- `PREVIEW_API_<NAME>` → the api variable `<NAME>`. Add one for each new required api variable.
+  Required now: `PREVIEW_API_PUSHER_APP_ID`, `PREVIEW_API_PUSHER_KEY`,
+  `PREVIEW_API_PUSHER_SECRET`, `PREVIEW_API_PUSHER_CLUSTER`,
+  `PREVIEW_API_EMAIL_PROVIDER_API_KEY`, `PREVIEW_API_EMAIL_TEMPLATE_VERIFY_EMAIL_ID`,
+  `PREVIEW_API_EMAIL_TEMPLATE_RESET_PASSWORD_ID`, `PREVIEW_API_EMAIL_TEMPLATE_STAFF_INVITE_ID`.
+- `PREVIEW_AI_GEMINI_API_KEY`, used only with the `preview:ai` label.
+- `PREVIEW_WEB_NEXT_PUBLIC_<NAME>` for browser-visible values. Replace `<NAME>` with a real name, e.g. `PREVIEW_WEB_NEXT_PUBLIC_FEATURE_FLAG`. Names may only use letters, digits and `_`. The `<` and `>` in the docs are placeholders, never part of the name. Web values are build-time, so
+  each one also needs a line in `docker-compose.preview.yml` (`args`) and in `docker/Dockerfile`.
+
+Apply a new secret by re-adding the label or pushing. Use the web page, or
+`gh secret set <NAME> --env preview --repo <owner>/restro` (prompts for the value).
+
+**Rules.**
+
+- Fork PRs never start a preview: fork runs get no secrets.
+- Only `preview.yml` uses the `preview` environment. `deploy.yml` never runs a preview.
+- Do not put secrets in `preview.env`; it is committed and public.
+- The preview is public and seeded with demo accounts (password in the seed script).
+  Use only the `preview` secrets, never production keys, except the Gemini key reused on purpose
+  with the `preview:ai` label, which keeps `AI_DAILY_*` low.

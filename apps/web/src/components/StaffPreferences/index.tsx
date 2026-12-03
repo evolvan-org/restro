@@ -55,7 +55,8 @@ export default function StaffPreferences(): ReactElement {
       role="switch"
       aria-label={t('Dark mode')}
       aria-checked={isDark}
-      className="min-w-[4.75rem] cursor-pointer justify-start gap-1.5 border-slate-200 bg-white pr-2 pl-1 text-xs text-slate-900 shadow-xs hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-100"
+      // Icon only on phones (the switch keeps its aria-label), so the header has room for page tabs.
+      className="cursor-pointer justify-start gap-1.5 border-slate-200 bg-white pr-1 pl-1 text-xs text-slate-900 shadow-xs hover:bg-slate-100 hover:text-slate-900 sm:min-w-[4.75rem] sm:pr-2 dark:hover:bg-slate-100"
       onClick={() => {
         const root = document.documentElement;
         const nextIsDark = !isDarkTheme();
@@ -68,7 +69,7 @@ export default function StaffPreferences(): ReactElement {
       <span className="grid size-6 place-items-center rounded-md bg-slate-100">
         <ThemeIcon className="size-3.5" aria-hidden />
       </span>
-      {t(isDark ? 'Dark' : 'Light')}
+      <span className="hidden sm:inline">{t(isDark ? 'Dark' : 'Light')}</span>
     </Button>
   );
 }

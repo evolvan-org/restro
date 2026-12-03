@@ -30,3 +30,6 @@ out
 *.log
 coverage
 docs
+
+# PR preview: rendered per run with secrets; must never enter an image
+ops/preview/generated.env
