@@ -100,7 +100,7 @@ not healthy. Pending migrations apply on api startup.
 
 ## PR previews
 
-A PR into `development` that carries the `preview` label gets its own copy of the production
+A PR into `development` that carries the `preview` or `preview:ai` label gets its own copy of the production
 stack. It runs on a GitHub-hosted runner (`.github/workflows/preview.yml`), never on the VPS.
 The URL is a random `https://<name>.trycloudflare.com` published by a Cloudflare Quick Tunnel,
 and it is posted in one sticky PR comment (marker `<!-- rms-preview -->`, edited in place).
@@ -115,11 +115,11 @@ and it is posted in one sticky PR comment (marker `<!-- rms-preview -->`, edited
 | Comment upsert    | `ops/preview/sticky-comment.sh`                                                           |
 
 **Lifecycle.** Adding the label or pushing starts a preview; each push restarts it with a
-fresh database. Removing the `preview` label, closing or merging the PR removes it. The
+fresh database. Removing the preview labels, closing or merging the PR removes it. The
 GitHub job limit (6 hours) ends older previews; re-label to restart. At most 5 run at once.
 
-**Labels.** `preview` starts the stack with `AI_PROVIDER=fake`. `preview:ai` switches to
-Gemini (`PREVIEW_AI_GEMINI_API_KEY`). Adding or removing any `preview*` label restarts the preview.
+**Labels.** Either label starts a preview. `preview` runs with `AI_PROVIDER=fake` and no AI key.
+`preview:ai` runs with Gemini (`PREVIEW_AI_GEMINI_API_KEY`). With both, Gemini wins. Adding or removing any `preview*` label restarts the preview.
 
 **Secrets (outside the code).** GitHub → repo → Settings → Environments → `preview`:
 

@@ -1,6 +1,8 @@
 name: Preview
 
-# One disposable copy of the production stack per PR carrying the `preview` label.
+# One disposable copy of the production stack per PR carrying a preview label:
+#   `preview`     starts it with fake AI (no AI key involved)
+#   `preview:ai`  starts it with Gemini (PREVIEW_AI_GEMINI_API_KEY)
 # It runs on a GitHub-hosted runner (never the VPS) and is published through a
 # Cloudflare Quick Tunnel. The URL is posted in one sticky PR comment.
 #
@@ -31,7 +33,8 @@ jobs:
        ((github.event.action == 'labeled' || github.event.action == 'unlabeled') &&
         startsWith(github.event.label.name, 'preview')) ||
        (github.event.action != 'labeled' && github.event.action != 'unlabeled' &&
-        contains(github.event.pull_request.labels.*.name, 'preview')))
+        (contains(github.event.pull_request.labels.*.name, 'preview') ||
+         contains(github.event.pull_request.labels.*.name, 'preview:ai'))))
     # Job-level on purpose: a skipped job must not cancel a live preview. A newer
     # event for the same PR cancels the run in flight.
     concurrency:
@@ -57,7 +60,8 @@ jobs:
           EVENT_ACTION: ${{ github.event.action }}
           LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
         run: |
-          if [ "$EVENT_ACTION" != "closed" ] && echo ",$LABELS," | grep -q ",preview,"; then
+          # Either label starts a preview; render-env.mjs adds the Gemini key only for preview:ai.
+          if [ "$EVENT_ACTION" != "closed" ] && echo ",$LABELS," | grep -qE ",preview(:ai)?,"; then
             echo "mode=start" >> "$GITHUB_OUTPUT"
           else
             echo "mode=stop" >> "$GITHUB_OUTPUT"
@@ -71,8 +75,8 @@ jobs:
           <!-- rms-preview -->
           ### Preview removed
 
-          This preview is gone: the PR was closed or merged, or the \`preview\` label was removed.
-          Add the label again to start a new one.
+          This preview is gone: the PR was closed or merged, or its preview labels were removed.
+          Add \`preview\` or \`preview:ai\` to start a new one.
           EOF
           ops/preview/sticky-comment.sh "$RUNNER_TEMP/comment.md" --only-if-exists
 
@@ -94,7 +98,7 @@ jobs:
           <!-- rms-preview -->
           ### Preview not started
 
-          Five previews are already live, which is the limit. Re-add the \`preview\` label
+          Five previews are already live, which is the limit. Re-add the preview label
           once one of them is closed or merged.
           EOF
             ops/preview/sticky-comment.sh "$RUNNER_TEMP/comment.md"
@@ -188,8 +192,8 @@ jobs:
 
           - The data is new on every push. Nothing carries over.
           - The preview is removed when the PR is merged or closed, or after 6 hours.
-            Remove and re-add the \`preview\` label to restart it.
-          - \`preview:ai\` turns on Gemini for this preview. Without it, AI runs on fake data.
+            Remove and re-add the preview label to restart it.
+          - AI: \`preview:ai\` runs on Gemini; \`preview\` alone runs on fake data, with no AI key.
           EOF
           ops/preview/sticky-comment.sh "$RUNNER_TEMP/comment.md"
 
@@ -202,7 +206,7 @@ jobs:
           <!-- rms-preview -->
           ### Preview failed to start
 
-          See the [run log]($RUN_URL). Push a fix or re-add the \`preview\` label to retry.
+          See the [run log]($RUN_URL). Push a fix or re-add the preview label to retry.
           EOF
           ops/preview/sticky-comment.sh "$RUNNER_TEMP/comment.md" || true
 
