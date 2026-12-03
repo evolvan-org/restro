@@ -2,6 +2,7 @@
 
 import { type ComponentType, Fragment } from 'react';
 
+import BookDemoModal from '@/components/Modals/BookDemoModal';
 import DiningSectionActionModal from '@/components/Modals/DiningSectionActionModal';
 import MenuCategoryStatusModal from '@/components/Modals/MenuCategoryStatusModal';
 import MenuItemStatusModal from '@/components/Modals/MenuItemStatusModal';
@@ -32,6 +33,7 @@ const MODALS: Partial<Record<ModalType, ComponentType<any>>> = {
   [ModalType.MenuCategoryStatus]: MenuCategoryStatusModal,
   [ModalType.MenuItemStatus]: MenuItemStatusModal,
   [ModalType.ReservationCancel]: ReservationCancelModal,
+  [ModalType.BookDemo]: BookDemoModal,
 };
 
 /** Single mount point for every modal, driven by the `modal` slice. */
