@@ -203,8 +203,9 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
           ? `${reservation.guest.guestName} ×${reservation.partySize}`
           : '—';
 
-  const ariaLabel = `Table ${table.tableNumber}, ${table.capacity} seats, ${table.currentStatus.name}${attention ? ', needs attention' : ''
-    }${hasReadyTickets ? `, ${table.readyKotCount} tickets ready to serve` : ''}${qrAriaSuffix(props.qr)}. Open actions`;
+  const ariaLabel = `Table ${table.tableNumber}, ${table.capacity} seats, ${table.currentStatus.name}${
+    attention ? ', needs attention' : ''
+  }${hasReadyTickets ? `, ${table.readyKotCount} tickets ready to serve` : ''}${qrAriaSuffix(props.qr)}. Open actions`;
   const qrLine =
     props.qr && (props.qr.waitingSince || props.qr.noCaptain || props.qr.billRequested);
 
@@ -308,21 +309,21 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
     hasReadyTickets && styles.ready,
     assign
       ? cn(
-        'select-none ring-offset-2',
-        assign.conflict
-          ? 'ring-2 ring-red-500'
-          : assign.selected && 'ring-2 ring-neutral-900 dark:ring-neutral-100',
-        assign.dimmed && 'opacity-40',
-        // Touch: keep scrolling, no double-tap zoom delay, no iOS long-press callout.
-        assign.drag && 'touch-manipulation [-webkit-touch-callout:none]',
-        // Selected tiles can be dragged onto a captain: open hand on hover, fist while pressed.
-        assign.selected && assign.drag && 'cursor-grab active:cursor-grabbing',
-        assign.drag?.isDragging && 'opacity-50',
-      )
+          'select-none ring-offset-2',
+          assign.conflict
+            ? 'ring-2 ring-red-500'
+            : assign.selected && 'ring-2 ring-neutral-900 dark:ring-neutral-100',
+          assign.dimmed && 'opacity-40',
+          // Touch: keep scrolling, no double-tap zoom delay, no iOS long-press callout.
+          assign.drag && 'touch-manipulation [-webkit-touch-callout:none]',
+          // Selected tiles can be dragged onto a captain: open hand on hover, fist while pressed.
+          assign.selected && assign.drag && 'cursor-grab active:cursor-grabbing',
+          assign.drag?.isDragging && 'opacity-50',
+        )
       : cn(
-        attention && !hasReadyTickets && 'ring-2 ring-amber-500',
-        props.qr?.waitingSince && 'qr-pulse',
-      ),
+          attention && !hasReadyTickets && 'ring-2 ring-amber-500',
+          props.qr?.waitingSince && 'qr-pulse',
+        ),
     props.className,
   );
   const tileStyle = qrTileStyle(props.qr);
@@ -333,8 +334,9 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
         type="button"
         role="checkbox"
         aria-checked={assign.selected}
-        aria-label={`Table ${table.tableNumber}, ${table.capacity} seats, ${table.currentStatus.name}, ${table.captain ? `captain ${table.captain.name}` : 'no captain'
-          }${assign.conflict ? ', not assigned because it was just changed' : ''}`}
+        aria-label={`Table ${table.tableNumber}, ${table.capacity} seats, ${table.currentStatus.name}, ${
+          table.captain ? `captain ${table.captain.name}` : 'no captain'
+        }${assign.conflict ? ', not assigned because it was just changed' : ''}`}
         className={tileClassName}
         data-table-id={table.id}
         ref={assign.drag?.setNodeRef}
