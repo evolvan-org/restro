@@ -163,10 +163,13 @@ jobs:
 
       - name: Seed demo data
         if: steps.decide.outputs.mode == 'start'
-        # The seed refuses a non-local database host unless ALLOW_SEED=1.
+        # The seed refuses NODE_ENV=production (the api container's value), so this one
+        # command runs as development. The api itself stays production. The db host
+        # `postgres` is on the seed's local-host allowlist, so ALLOW_SEED is not needed.
+        # Same as `yarn seed:restaurant --months 12`: a year of history.
         run: |
-          $COMPOSE exec -T -w /app/packages/db -e ALLOW_SEED=1 api \
-            ../../node_modules/.bin/ts-node src/seed-restaurant.ts
+          $COMPOSE exec -T -w /app/packages/db -e NODE_ENV=development api \
+            ../../node_modules/.bin/ts-node src/seed-restaurant.ts --months 12
 
       - name: Check the public URL
         if: steps.decide.outputs.mode == 'start'
