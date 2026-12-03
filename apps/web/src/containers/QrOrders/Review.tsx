@@ -122,7 +122,7 @@ function ReviewBody({ detail, now }: { detail: QrRoundDetail; now: number }): Re
     const subtotal = lines.reduce((sum, line) => sum + Number(line.unitPrice) * line.quantity, 0);
     const rate = Number(detail.totals.gstRate);
     const gst = roundMoney((subtotal * rate) / 100);
-    return { subtotal, gst, total: Math.round(subtotal + gst), rate };
+    return { subtotal, gst, total: roundMoney(subtotal + gst), rate };
   }, [lines, detail.totals.gstRate]);
   const changed = Object.keys(edits).length > 0;
 

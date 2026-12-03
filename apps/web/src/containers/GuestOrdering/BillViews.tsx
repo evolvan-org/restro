@@ -104,7 +104,9 @@ export function BillView({
             label={`SGST ${Number(bill.totals.gstRate) / 2}%`}
             value={formatRupees(bill.totals.sgst, { paise: 'always' })}
           />
-          <Row label="Round off" value={signed(bill.totals.roundOff)} />
+          {Number(bill.totals.roundOff) !== 0 && (
+            <Row label="Round off" value={signed(bill.totals.roundOff)} />
+          )}
           <div className="row" style={{ justifyContent: 'space-between', marginTop: 8 }}>
             <b style={{ fontSize: 17 }}>Total</b>
             <b style={{ fontSize: 22 }}>{formatRupees(bill.payable)}</b>
@@ -224,7 +226,9 @@ export function SplitView({
   const myShare = bill.shares.find((share) => share.isMine && share.status !== 'PAID');
   const firstUnclaimed = bill.shares.find((share) => !share.guestId && share.status === 'UNPAID');
   const payable = Number(bill.payable);
-  const preview = Math.floor(payable / people) + (payable % people > 0 ? 1 : 0);
+  // Same split as the server: paise, with the first shares carrying the leftover paise.
+  const payablePaise = Math.round(payable * 100);
+  const preview = (Math.floor(payablePaise / people) + (payablePaise % people > 0 ? 1 : 0)) / 100;
   const anyPaid = bill.shares.some((share) => share.status === 'PAID');
   const equalApplied = bill.splitMode === 'EQUAL' && equalShares === people;
 
@@ -252,11 +256,12 @@ export function SplitView({
     0,
   );
   const subtotal = Number(bill.totals.subtotal);
-  const byItemAmount = subtotal > 0 ? Math.round((pickedSubtotal * payable) / subtotal) : 0;
+  const byItemAmount =
+    subtotal > 0 ? Math.round((pickedSubtotal * payable * 100) / subtotal) / 100 : 0;
 
   // --- custom ---
   const [custom, setCustom] = useState(
-    bill.splitMode === 'CUSTOM' && myShare ? String(Math.round(Number(myShare.amount))) : '',
+    bill.splitMode === 'CUSTOM' && myShare ? String(Number(myShare.amount)) : '',
   );
   const customAmount = Number(custom) || 0;
   const remaining = Number(bill.remaining);
@@ -481,10 +486,10 @@ export function SplitView({
                 ₹
               </span>
               <input
-                inputMode="numeric"
+                inputMode="decimal"
                 className="fr"
                 value={custom}
-                onChange={(event) => setCustom(event.target.value.replace(/\D/g, '').slice(0, 7))}
+                onChange={(event) => setCustom(toAmountInput(event.target.value))}
                 aria-label="Amount in rupees"
                 style={{
                   fontSize: 38,
@@ -665,7 +670,9 @@ export function PaidView({
         formatRupees(bill.totals.cgst, { paise: 'always' }),
       `SGST ${Number(bill.totals.gstRate) / 2}%`.padEnd(32) +
         formatRupees(bill.totals.sgst, { paise: 'always' }),
-      'Round off'.padEnd(32) + signed(bill.totals.roundOff),
+      ...(Number(bill.totals.roundOff) !== 0
+        ? ['Round off'.padEnd(32) + signed(bill.totals.roundOff)]
+        : []),
       'Total'.padEnd(32) + formatRupees(bill.payable),
       '',
       ...bill.shares
@@ -771,4 +778,11 @@ export function PaidView({
       </p>
     </div>
   );
+}
+
+/** Keeps a typed rupee amount to digits and at most two decimal places (paise). */
+function toAmountInput(value: string): string {
+  const [rupees = '', ...rest] = value.replace(/[^\d.]/g, '').split('.');
+  const whole = rupees.slice(0, 7);
+  return rest.length ? `${whole}.${rest.join('').slice(0, 2)}` : whole;
 }
