@@ -217,6 +217,8 @@ export default function CaptainFloor(props: CaptainFloorProps): ReactElement {
                 permissions={props.permissions}
                 gridClassName={GRID_CLASS}
                 tileClassName={TILE_CLASS}
+                // The sticky app header (h-14, 56px): tile popups flip below it instead.
+                popupTopInset={56}
                 qrMarkers={qrMarkers}
                 onWalkInClick={(table) =>
                   showWalkInForm({

@@ -35,58 +35,48 @@ export function getQrTablesWithoutCaptain(
 }
 
 /**
- * Floor board banner (C5a): tables with no captain can't take QR orders. Message only; managers
- * assign captains from the highlighted "Assign captains" header button. The legend explains the
- * tile markers.
+ * Floor board banner (C5a): one slim line saying tables with no captain can't take QR orders, with
+ * an inline "Assign captain" action for staff who can assign. The tile legend lives in `FloorMeta`.
  */
 export default function QrFloorBanner({
   data,
   tableNumbers,
+  onAssign,
 }: {
   data: QrFloorResponse | undefined;
   tableNumbers: ReadonlyMap<string, string>;
+  /** Enters assign-captains mode; omitted when the caller can't assign (or is already assigning). */
+  onAssign?: () => void;
 }): ReactElement | null {
   if (!data?.enabled) return null;
   const missing = getQrTablesWithoutCaptain(data, tableNumbers);
   const first = missing[0];
+  if (!first) return null;
   return (
-    <div className="mb-4 flex flex-col gap-3">
-      {first && (
-        <div
-          className="flex flex-wrap items-center gap-2.5 rounded-[9px] px-3.5 py-3 font-semibold"
-          style={{
-            background: 'var(--qs-rj-b)',
-            color: 'var(--qs-rj-f)',
-            boxShadow: 'inset 0 0 0 1px var(--qs-rj)',
-          }}
-          role="status"
+    <div
+      className="mb-2 flex min-h-[38px] items-center gap-2.5 rounded-[9px] px-3 py-2 text-[13px] font-semibold"
+      style={{
+        background: 'var(--qs-rj-b)',
+        color: 'var(--qs-rj-f)',
+        boxShadow: 'inset 0 0 0 1px var(--qs-rj)',
+      }}
+      role="status"
+    >
+      <UserX className="size-4 shrink-0" aria-hidden />
+      <span id={QR_NO_CAPTAIN_MESSAGE_ID} className="min-w-0">
+        {missing.length === 1
+          ? `Table ${tableNumbers.get(first.tableId)} has no captain, so guests who scan it can’t order.`
+          : `${missing.length} tables have no captain, so guests who scan them can’t order.`}
+      </span>
+      {onAssign && (
+        <button
+          type="button"
+          onClick={onAssign}
+          className="ml-auto shrink-0 font-bold whitespace-nowrap underline underline-offset-[3px]"
         >
-          <UserX className="size-4 shrink-0" aria-hidden />
-          <span id={QR_NO_CAPTAIN_MESSAGE_ID}>
-            {missing.length === 1
-              ? `Table ${tableNumbers.get(first.tableId)} has no captain, so guests who scan it can’t order.`
-              : `${missing.length} tables have no captain, so guests who scan them can’t order.`}
-          </span>
-        </div>
+          Assign captain
+        </button>
       )}
-      <div className="flex flex-wrap gap-4 text-[13px] text-muted-foreground">
-        <span className="flex items-center gap-1.5">
-          <span
-            className="size-3.5 rounded-[4px]"
-            style={{ border: '2px solid var(--qs-aw)', background: 'var(--qs-aw-b)' }}
-            aria-hidden
-          />
-          QR order waiting
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span
-            className="size-3.5 rounded-[4px]"
-            style={{ border: '2px dashed var(--qs-es)' }}
-            aria-hidden
-          />
-          No captain · QR ordering off
-        </span>
-      </div>
     </div>
   );
 }

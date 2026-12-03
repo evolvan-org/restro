@@ -47,7 +47,7 @@ export default function SectionTabs(props: SectionTabsProps): ReactElement {
     <div
       role="tablist"
       aria-label="Filter by section"
-      className="flex items-center gap-5 overflow-x-auto px-6 xl:px-8"
+      className="flex items-center gap-5 overflow-x-auto"
     >
       <Tab
         active={props.activeSectionId === ''}

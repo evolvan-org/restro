@@ -37,6 +37,12 @@ type FloorSectionProps = {
   /** Optional layout overrides for the tile container and tiles; the floor board omits them. */
   gridClassName?: string;
   tileClassName?: string;
+  /** Keeps the section heading under the floor board's sticky header while scrolling. */
+  stickyHeading?: boolean;
+  /** Height of the sticky bars above the board (px), so tile popups flip below them. */
+  popupTopInset?: number;
+  /** Table picked from the attention rail, outlined on the floor. */
+  highlightedId?: string | null;
   /** QR ordering markers by table id (REST-88). */
   qrMarkers?: ReadonlyMap<string, QrTileMarker>;
   /** Assign-captains mode (REST-99): tile selection and the section select-all checkbox. */
@@ -79,7 +85,15 @@ export default function FloorSection(props: FloorSectionProps): ReactElement | n
 
   return (
     <section>
-      <div className={cn('mb-2.5 flex gap-2', assign ? 'items-center' : 'items-baseline')}>
+      <div
+        className={cn(
+          'mb-2.5 flex gap-2',
+          assign ? 'items-center' : 'items-baseline',
+          // `--floor-stack-h` is the floor board header's height, set by the board.
+          props.stickyHeading &&
+            'sticky top-[calc(3.5rem+var(--floor-stack-h,0px))] z-10 mb-0 bg-background pt-2.5 pb-1',
+        )}
+      >
         {assign && (
           <Checkbox
             checked={selectedCount === visible.length}
@@ -98,7 +112,14 @@ export default function FloorSection(props: FloorSectionProps): ReactElement | n
         </h2>
         <span className="text-xs text-muted-foreground">{summary}</span>
       </div>
-      <div className={cn('flex flex-wrap gap-2.5 xl:gap-3', props.gridClassName)}>
+      <div
+        className={cn(
+          'flex flex-wrap gap-2.5 xl:gap-3',
+          // Room above the tiles so their corner badges and rings aren't hidden by the sticky heading.
+          props.stickyHeading && 'pt-3',
+          props.gridClassName,
+        )}
+      >
         {visible.map((table) => {
           const tileProps = {
             table,
@@ -106,8 +127,12 @@ export default function FloorSection(props: FloorSectionProps): ReactElement | n
             nowMs: props.nowMs,
             statuses: props.statuses,
             onWalkInClick: props.onWalkInClick,
-            className: props.tileClassName,
+            className: cn(
+              props.tileClassName,
+              props.highlightedId === table.id && 'ring-[3px] ring-violet-600 ring-offset-2',
+            ),
             qr: props.qrMarkers?.get(table.id),
+            popupTopInset: props.popupTopInset,
             ...props.permissions,
           };
           return assign ? (

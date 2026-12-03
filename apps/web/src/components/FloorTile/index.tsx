@@ -158,6 +158,11 @@ type FloorTileProps = {
   qr?: QrTileMarker;
   /** Set while the floor board is in assign-captains mode; replaces the actions popover. */
   assign?: TileAssignState;
+  /**
+   * Height of the sticky bars above the tile (px). Used as the popups' top collision padding, so
+   * Base UI flips them below the tile instead of drawing them over those bars.
+   */
+  popupTopInset?: number;
 };
 
 export default function FloorTile(props: FloorTileProps): ReactElement {
@@ -170,6 +175,13 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
   const attention = getTableAttention(table, nowMs);
   const hasReadyTickets = table.readyKotCount > 0;
   const elapsed = elapsedMinutes(table.statusChangedAt, nowMs);
+  // Base UI flips a popup to the other side when it would cross this padding.
+  const collisionPadding = {
+    top: 12 + (props.popupTopInset ?? 0),
+    right: 12,
+    bottom: 12,
+    left: 12,
+  };
 
   const showsTimer = statusCode === 'OCCUPIED' || statusCode === 'NEEDS_CLEANING';
   const tileTime = showsTimer
@@ -284,7 +296,9 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
   const tileClassName = cn(
     'relative flex h-[100px] w-[88px] cursor-pointer flex-col rounded-[10px] border px-[9px] py-2 text-left transition-transform',
     'hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-offset-2',
-    'data-[popup-open]:z-50 data-[popup-open]:shadow-lg data-[popup-open]:ring-2 data-[popup-open]:ring-neutral-900 data-[popup-open]:ring-offset-2',
+    // No z-index on the open state: the tile must stay under the sticky floor header and section
+    // headings (z-20 / z-10) while scrolling. The tooltip and popover are portaled (see below).
+    'data-[popup-open]:shadow-lg data-[popup-open]:ring-2 data-[popup-open]:ring-neutral-900 data-[popup-open]:ring-offset-2',
     'xl:h-[120px] xl:w-[112px] xl:rounded-xl xl:px-[11px] xl:py-2.5',
     colorClasses.bg,
     colorClasses.border,
@@ -320,6 +334,7 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
           table.captain ? `captain ${table.captain.name}` : 'no captain'
         }${assign.conflict ? ', not assigned because it was just changed' : ''}`}
         className={tileClassName}
+        data-table-id={table.id}
         ref={assign.drag?.setNodeRef}
         {...assign.drag?.listeners}
         onClick={assign.onToggle}
@@ -342,7 +357,12 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
   if (isPhone) {
     return (
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetTrigger aria-label={ariaLabel} className={tileClassName} style={tileStyle}>
+        <SheetTrigger
+          aria-label={ariaLabel}
+          className={tileClassName}
+          style={tileStyle}
+          data-table-id={table.id}
+        >
           {tileInner}
         </SheetTrigger>
         <SheetContent
@@ -364,14 +384,16 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
           aria-label={ariaLabel}
           className={tileClassName}
           style={tileStyle}
+          data-table-id={table.id}
         >
           {tileInner}
         </Popover.Trigger>
         <Tooltip.Portal>
           <Tooltip.Positioner
-            className="z-50 hidden xl:block"
+            // Below the sticky floor header (z-20), above section headings and the rail (z-10).
+            className="z-[15] hidden xl:block"
             sideOffset={8}
-            collisionPadding={12}
+            collisionPadding={collisionPadding}
             collisionAvoidance={{ side: 'flip', align: 'shift' }}
           >
             <Tooltip.Popup className="w-56 rounded-lg border bg-popover p-3 text-left text-sm text-popover-foreground shadow-lg">
@@ -386,7 +408,7 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
         <Popover.Positioner
           className="z-50"
           sideOffset={12}
-          collisionPadding={12}
+          collisionPadding={collisionPadding}
           collisionAvoidance={{ side: 'flip', align: 'shift' }}
           sticky
         >
@@ -396,7 +418,7 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
                 <path d="M0 7 L7 0 L14 7" className="stroke-border" strokeWidth="1" />
               </svg>
             </Popover.Arrow>
-            <div className="max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-[inherit] p-4">
+            <div className="max-h-[var(--available-height)] overflow-y-auto rounded-[inherit] p-4">
               {popoverBody}
             </div>
           </Popover.Popup>
