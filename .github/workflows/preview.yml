@@ -1,0 +1,220 @@
+name: Preview
+
+# One disposable copy of the production stack per PR carrying the `preview` label.
+# It runs on a GitHub-hosted runner (never the VPS) and is published through a
+# Cloudflare Quick Tunnel. The URL is posted in one sticky PR comment.
+#
+# Lifecycle: a labelled PR starts a preview. A push, a label change or a close
+# cancels the run in flight (one group per PR), which tears its stack down with
+# the runner. A close, merge or label removal also updates the comment to "removed".
+# A GitHub job lasts at most 6 hours, so an older preview ends on its own.
+on:
+  pull_request:
+    branches: [development]
+    types: [opened, reopened, labeled, unlabeled, synchronize, closed]
+
+permissions:
+  contents: read
+  pull-requests: write # the sticky comment
+  actions: read # count live previews against the limit
+
+jobs:
+  preview:
+    name: Preview stack
+    runs-on: ubuntu-latest
+    # Same-repo PRs only: fork PRs get no secrets and a read-only token.
+    # Only `preview*` label changes count, so other labels never restart a preview.
+    # A close always runs, to stop the preview.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.action == 'closed' ||
+       ((github.event.action == 'labeled' || github.event.action == 'unlabeled') &&
+        startsWith(github.event.label.name, 'preview')) ||
+       (github.event.action != 'labeled' && github.event.action != 'unlabeled' &&
+        contains(github.event.pull_request.labels.*.name, 'preview')))
+    # Job-level on purpose: a skipped job must not cancel a live preview. A newer
+    # event for the same PR cancels the run in flight.
+    concurrency:
+      group: preview-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    environment: preview
+    timeout-minutes: 350
+    env:
+      PR: ${{ github.event.pull_request.number }}
+      REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      COMPOSE: >-
+        docker compose -p rms-preview-${{ github.event.pull_request.number }}
+        -f docker-compose.prod.yml -f docker-compose.preview.yml
+        --env-file ops/preview/generated.env
+    steps:
+      - name: Decide whether this run starts or stops a preview
+        id: decide
+        env:
+          EVENT_ACTION: ${{ github.event.action }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          if [ "$EVENT_ACTION" != "closed" ] && echo ",$LABELS," | grep -q ",preview,"; then
+            echo "mode=start" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=stop" >> "$GITHUB_OUTPUT"
+          fi
+
+      # ----- stop: the run that owns the stack was already cancelled above -----
+      - name: Mark the preview as removed
+        if: steps.decide.outputs.mode == 'stop'
+        run: |
+          cat > "$RUNNER_TEMP/comment.md" <<EOF
+          <!-- rms-preview -->
+          ### Preview removed
+
+          This preview is gone: the PR was closed or merged, or the \`preview\` label was removed.
+          Add the label again to start a new one.
+          EOF
+          ops/preview/sticky-comment.sh "$RUNNER_TEMP/comment.md" --only-if-exists
+
+      # ----- start -----
+      - name: Enforce the limit of 5 live previews
+        if: steps.decide.outputs.mode == 'start'
+        run: |
+          live=0
+          for status in in_progress queued; do
+            n=$(gh api "repos/$REPO/actions/workflows/preview.yml/runs?status=$status&per_page=1" \
+              --jq '.total_count')
+            live=$((live + n))
+          done
+          # This run is in progress too, so it does not count against the limit.
+          live=$((live - 1))
+          echo "Live previews (excluding this one): $live"
+          if [ "$live" -ge 5 ]; then
+            cat > "$RUNNER_TEMP/comment.md" <<EOF
+          <!-- rms-preview -->
+          ### Preview not started
+
+          Five previews are already live, which is the limit. Re-add the \`preview\` label
+          once one of them is closed or merged.
+          EOF
+            ops/preview/sticky-comment.sh "$RUNNER_TEMP/comment.md"
+            exit 1
+          fi
+
+      - name: Post a "starting" comment
+        if: steps.decide.outputs.mode == 'start'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          cat > "$RUNNER_TEMP/comment.md" <<EOF
+          <!-- rms-preview -->
+          ### Preview starting for \`${HEAD_SHA:0:7}\`
+
+          The stack is building. This comment is updated when it is ready. [Run log]($RUN_URL)
+          EOF
+          ops/preview/sticky-comment.sh "$RUNNER_TEMP/comment.md"
+
+      - name: Install cloudflared
+        if: steps.decide.outputs.mode == 'start'
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/cloudflared" \
+            https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+          sudo install "$RUNNER_TEMP/cloudflared" /usr/local/bin/cloudflared
+          cloudflared --version
+
+      # The URL is baked into the web bundle at build time, so the tunnel must be
+      # up before the web image is built.
+      - name: Start the public tunnel and read its URL
+        if: steps.decide.outputs.mode == 'start'
+        run: |
+          cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8080 \
+            > "$RUNNER_TEMP/tunnel.log" 2>&1 &
+          for _ in $(seq 1 60); do
+            url=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' "$RUNNER_TEMP/tunnel.log" | head -n 1 || true)
+            if [ -n "$url" ]; then
+              echo "PREVIEW_PUBLIC_URL=$url" >> "$GITHUB_ENV"
+              echo "Tunnel: $url"
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/tunnel.log"
+          exit 1
+
+      - name: Render the preview env file
+        if: steps.decide.outputs.mode == 'start'
+        env:
+          PREVIEW_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          PREVIEW_SECRETS_JSON: ${{ toJSON(secrets) }}
+        run: node ops/preview/render-env.mjs
+
+      - name: Build the images
+        if: steps.decide.outputs.mode == 'start'
+        run: $COMPOSE build
+
+      - name: Boot the stack and wait until healthy
+        if: steps.decide.outputs.mode == 'start'
+        run: $COMPOSE up -d --no-build --wait --wait-timeout 420
+
+      - name: Seed demo data
+        if: steps.decide.outputs.mode == 'start'
+        # The seed refuses a non-local database host unless ALLOW_SEED=1.
+        run: |
+          $COMPOSE exec -T -w /app/packages/db -e ALLOW_SEED=1 api \
+            ../../node_modules/.bin/ts-node src/seed-restaurant.ts
+
+      - name: Check the public URL
+        if: steps.decide.outputs.mode == 'start'
+        run: |
+          curl -fsS --retry 10 --retry-all-errors --retry-delay 3 "$PREVIEW_PUBLIC_URL/api/status"
+          echo
+          curl -fsS --retry 10 --retry-all-errors --retry-delay 3 -o /dev/null "$PREVIEW_PUBLIC_URL/"
+
+      - name: Post the preview URL
+        if: steps.decide.outputs.mode == 'start'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          cat > "$RUNNER_TEMP/comment.md" <<EOF
+          <!-- rms-preview -->
+          ### Preview ready for \`${HEAD_SHA:0:7}\`
+
+          **URL:** $PREVIEW_PUBLIC_URL
+
+          Log in with any seeded account. The password for all of them is \`qwerty123\`.
+          The account list is in the seed output of the [run log]($RUN_URL).
+
+          - The data is new on every push. Nothing carries over.
+          - The preview is removed when the PR is merged or closed, or after 6 hours.
+            Remove and re-add the \`preview\` label to restart it.
+          - \`preview:ai\` turns on Gemini for this preview. Without it, AI runs on fake data.
+          EOF
+          ops/preview/sticky-comment.sh "$RUNNER_TEMP/comment.md"
+
+      - name: Post a failure comment
+        if: failure() && steps.decide.outputs.mode == 'start'
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          cat > "$RUNNER_TEMP/comment.md" <<EOF
+          <!-- rms-preview -->
+          ### Preview failed to start
+
+          See the [run log]($RUN_URL). Push a fix or re-add the \`preview\` label to retry.
+          EOF
+          ops/preview/sticky-comment.sh "$RUNNER_TEMP/comment.md" || true
+
+      - name: Print the stack logs on failure
+        if: failure() && steps.decide.outputs.mode == 'start'
+        run: $COMPOSE logs --no-color --tail 200 || true
+
+      # Keeps the preview alive until the PR is merged or closed (a close cancels
+      # this run), or until the 6-hour job limit.
+      - name: Keep the preview up
+        if: steps.decide.outputs.mode == 'start'
+        run: sleep 20400
+
+      - name: Destroy the stack
+        if: always() && steps.decide.outputs.mode == 'start'
+        run: |
+          $COMPOSE down -v --remove-orphans || true
+          pkill cloudflared || true
