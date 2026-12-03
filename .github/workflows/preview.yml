@@ -129,21 +129,33 @@ jobs:
 
       # The URL is baked into the web bundle at build time, so the tunnel must be
       # up before the web image is built.
+      # Cloudflare rate-limits account-less quick tunnels (HTTP 429), and GitHub
+      # runners share IPs, so provisioning sometimes fails. Retry with backoff.
       - name: Start the public tunnel and read its URL
         if: steps.decide.outputs.mode == 'start'
         run: |
-          cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8080 \
-            > "$RUNNER_TEMP/tunnel.log" 2>&1 &
-          for _ in $(seq 1 60); do
-            url=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' "$RUNNER_TEMP/tunnel.log" | head -n 1 || true)
-            if [ -n "$url" ]; then
-              echo "PREVIEW_PUBLIC_URL=$url" >> "$GITHUB_ENV"
-              echo "Tunnel: $url"
-              exit 0
-            fi
-            sleep 2
+          for attempt in 1 2 3 4 5; do
+            log="$RUNNER_TEMP/tunnel-$attempt.log"
+            cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8080 > "$log" 2>&1 &
+            pid=$!
+            for _ in $(seq 1 30); do
+              url=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' "$log" | head -n 1 || true)
+              if [ -n "$url" ]; then
+                echo "PREVIEW_PUBLIC_URL=$url" >> "$GITHUB_ENV"
+                echo "Tunnel (attempt $attempt): $url"
+                exit 0
+              fi
+              # cloudflared exits on its own when provisioning fails.
+              kill -0 "$pid" 2>/dev/null || break
+              sleep 2
+            done
+            kill "$pid" 2>/dev/null || true
+            wait_s=$((attempt * 20))
+            echo "Tunnel attempt $attempt failed; retrying in ${wait_s}s. Last log lines:"
+            tail -n 3 "$log"
+            sleep "$wait_s"
           done
-          cat "$RUNNER_TEMP/tunnel.log"
+          echo "Could not get a quick tunnel after 5 attempts."
           exit 1
 
       - name: Render the preview env file
