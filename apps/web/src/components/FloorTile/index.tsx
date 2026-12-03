@@ -161,6 +161,11 @@ type FloorTileProps = {
   qr?: QrTileMarker;
   /** Set while the floor board is in assign-captains mode; replaces the actions popover. */
   assign?: TileAssignState;
+  /**
+   * Height of the sticky bars above the tile (px). Used as the popups' top collision padding, so
+   * Base UI flips them below the tile instead of drawing them over those bars.
+   */
+  popupTopInset?: number;
 };
 
 export default function FloorTile(props: FloorTileProps): ReactElement {
@@ -174,6 +179,13 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
   const attention = getTableAttention(table, nowMs);
   const hasReadyTickets = table.readyKotCount > 0;
   const elapsed = elapsedMinutes(table.statusChangedAt, nowMs);
+  // Base UI flips a popup to the other side when it would cross this padding.
+  const collisionPadding = {
+    top: 12 + (props.popupTopInset ?? 0),
+    right: 12,
+    bottom: 12,
+    left: 12,
+  };
 
   const showsTimer = statusCode === 'OCCUPIED' || statusCode === 'NEEDS_CLEANING';
   const tileTime = showsTimer
@@ -191,9 +203,8 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
           ? `${reservation.guest.guestName} ×${reservation.partySize}`
           : '—';
 
-  const ariaLabel = `Table ${table.tableNumber}, ${table.capacity} seats, ${table.currentStatus.name}${
-    attention ? ', needs attention' : ''
-  }${hasReadyTickets ? `, ${table.readyKotCount} tickets ready to serve` : ''}${qrAriaSuffix(props.qr)}. Open actions`;
+  const ariaLabel = `Table ${table.tableNumber}, ${table.capacity} seats, ${table.currentStatus.name}${attention ? ', needs attention' : ''
+    }${hasReadyTickets ? `, ${table.readyKotCount} tickets ready to serve` : ''}${qrAriaSuffix(props.qr)}. Open actions`;
   const qrLine =
     props.qr && (props.qr.waitingSince || props.qr.noCaptain || props.qr.billRequested);
 
@@ -288,28 +299,30 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
   const tileClassName = cn(
     'relative flex h-[100px] w-[88px] cursor-pointer flex-col rounded-[10px] border px-[9px] py-2 text-left transition-transform',
     'hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-offset-2',
-    'data-[popup-open]:z-50 data-[popup-open]:shadow-lg data-[popup-open]:ring-2 data-[popup-open]:ring-neutral-900 data-[popup-open]:ring-offset-2',
+    // No z-index on the open state: the tile must stay under the sticky floor header and section
+    // headings (z-20 / z-10) while scrolling. The tooltip and popover are portaled (see below).
+    'data-[popup-open]:shadow-lg data-[popup-open]:ring-2 data-[popup-open]:ring-neutral-900 data-[popup-open]:ring-offset-2',
     'xl:h-[120px] xl:w-[112px] xl:rounded-xl xl:px-[11px] xl:py-2.5',
     colorClasses.bg,
     colorClasses.border,
     hasReadyTickets && styles.ready,
     assign
       ? cn(
-          'select-none ring-offset-2',
-          assign.conflict
-            ? 'ring-2 ring-red-500'
-            : assign.selected && 'ring-2 ring-neutral-900 dark:ring-neutral-100',
-          assign.dimmed && 'opacity-40',
-          // Touch: keep scrolling, no double-tap zoom delay, no iOS long-press callout.
-          assign.drag && 'touch-manipulation [-webkit-touch-callout:none]',
-          // Selected tiles can be dragged onto a captain: open hand on hover, fist while pressed.
-          assign.selected && assign.drag && 'cursor-grab active:cursor-grabbing',
-          assign.drag?.isDragging && 'opacity-50',
-        )
+        'select-none ring-offset-2',
+        assign.conflict
+          ? 'ring-2 ring-red-500'
+          : assign.selected && 'ring-2 ring-neutral-900 dark:ring-neutral-100',
+        assign.dimmed && 'opacity-40',
+        // Touch: keep scrolling, no double-tap zoom delay, no iOS long-press callout.
+        assign.drag && 'touch-manipulation [-webkit-touch-callout:none]',
+        // Selected tiles can be dragged onto a captain: open hand on hover, fist while pressed.
+        assign.selected && assign.drag && 'cursor-grab active:cursor-grabbing',
+        assign.drag?.isDragging && 'opacity-50',
+      )
       : cn(
-          attention && !hasReadyTickets && 'ring-2 ring-amber-500',
-          props.qr?.waitingSince && 'qr-pulse',
-        ),
+        attention && !hasReadyTickets && 'ring-2 ring-amber-500',
+        props.qr?.waitingSince && 'qr-pulse',
+      ),
     props.className,
   );
   const tileStyle = qrTileStyle(props.qr);
@@ -320,10 +333,10 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
         type="button"
         role="checkbox"
         aria-checked={assign.selected}
-        aria-label={`Table ${table.tableNumber}, ${table.capacity} seats, ${table.currentStatus.name}, ${
-          table.captain ? `captain ${table.captain.name}` : 'no captain'
-        }${assign.conflict ? ', not assigned because it was just changed' : ''}`}
+        aria-label={`Table ${table.tableNumber}, ${table.capacity} seats, ${table.currentStatus.name}, ${table.captain ? `captain ${table.captain.name}` : 'no captain'
+          }${assign.conflict ? ', not assigned because it was just changed' : ''}`}
         className={tileClassName}
+        data-table-id={table.id}
         ref={assign.drag?.setNodeRef}
         {...assign.drag?.listeners}
         onClick={assign.onToggle}
@@ -357,74 +370,75 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
   // Phone: the actions render in a bottom Sheet instead of an anchored popover.
   if (isPhone) {
     return (
-      <>
-        <Sheet open={open} onOpenChange={setOpen}>
-          <SheetTrigger aria-label={ariaLabel} className={tileClassName} style={tileStyle}>
-            {tileInner}
-          </SheetTrigger>
-          <SheetContent
-            side="bottom"
-            showCloseButton={false}
-            className="max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-t-2xl p-4"
-          >
-            {popoverBody}
-          </SheetContent>
-        </Sheet>
-        {voidDialog}
-      </>
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetTrigger
+          aria-label={ariaLabel}
+          className={tileClassName}
+          style={tileStyle}
+          data-table-id={table.id}
+        >
+          {tileInner}
+        </SheetTrigger>
+        <SheetContent
+          side="bottom"
+          showCloseButton={false}
+          className="max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-t-2xl p-4"
+        >
+          {popoverBody}
+        </SheetContent>
+      </Sheet>
     );
   }
 
   return (
-    <>
-      <Popover.Root open={open} onOpenChange={setOpen}>
-        <Tooltip.Root>
-          <Popover.Trigger
-            render={<Tooltip.Trigger delay={300} closeOnClick />}
-            aria-label={ariaLabel}
-            className={tileClassName}
-            style={tileStyle}
-          >
-            {tileInner}
-          </Popover.Trigger>
-          <Tooltip.Portal>
-            <Tooltip.Positioner
-              className="z-50 hidden xl:block"
-              sideOffset={8}
-              collisionPadding={12}
-              collisionAvoidance={{ side: 'flip', align: 'shift' }}
-            >
-              <Tooltip.Popup className="w-56 rounded-lg border bg-popover p-3 text-left text-sm text-popover-foreground shadow-lg">
-                <TileTooltip table={table} colorClasses={colorClasses} nowMs={nowMs} />
-              </Tooltip.Popup>
-            </Tooltip.Positioner>
-          </Tooltip.Portal>
-        </Tooltip.Root>
-        {/* Touch-only scrim; desktop (xl) relies on outside-press without dimming. */}
-        <Popover.Backdrop className="z-40 bg-black/20 xl:hidden" />
-        <Popover.Portal>
-          <Popover.Positioner
-            className="z-50"
-            sideOffset={12}
-            collisionPadding={12}
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Tooltip.Root>
+        <Popover.Trigger
+          render={<Tooltip.Trigger delay={300} closeOnClick />}
+          aria-label={ariaLabel}
+          className={tileClassName}
+          style={tileStyle}
+          data-table-id={table.id}
+        >
+          {tileInner}
+        </Popover.Trigger>
+        <Tooltip.Portal>
+          <Tooltip.Positioner
+            // Below the sticky floor header (z-20), above section headings and the rail (z-10).
+            className="z-[15] hidden xl:block"
+            sideOffset={8}
+            collisionPadding={collisionPadding}
             collisionAvoidance={{ side: 'flip', align: 'shift' }}
-            sticky
           >
-            <Popover.Popup className="relative w-[360px] rounded-xl border bg-popover text-sm text-popover-foreground shadow-xl focus:outline-none">
-              <Popover.Arrow className="size-3.5 data-[side=bottom]:-top-[7px] data-[side=top]:-bottom-[7px] data-[side=top]:rotate-180 data-[side=left]:-right-[7px] data-[side=left]:rotate-90 data-[side=right]:-left-[7px] data-[side=right]:-rotate-90">
-                <svg width="14" height="14" viewBox="0 0 14 14" className="fill-popover">
-                  <path d="M0 7 L7 0 L14 7" className="stroke-border" strokeWidth="1" />
-                </svg>
-              </Popover.Arrow>
-              <div className="max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-[inherit] p-4">
-                {popoverBody}
-              </div>
-            </Popover.Popup>
-          </Popover.Positioner>
-        </Popover.Portal>
-      </Popover.Root>
-      {voidDialog}
-    </>
+            <Tooltip.Popup className="w-56 rounded-lg border bg-popover p-3 text-left text-sm text-popover-foreground shadow-lg">
+              <TileTooltip table={table} colorClasses={colorClasses} nowMs={nowMs} />
+            </Tooltip.Popup>
+          </Tooltip.Positioner>
+        </Tooltip.Portal>
+      </Tooltip.Root>
+      {/* Touch-only scrim; desktop (xl) relies on outside-press without dimming. */}
+      <Popover.Backdrop className="z-40 bg-black/20 xl:hidden" />
+      <Popover.Portal>
+        <Popover.Positioner
+          className="z-50"
+          sideOffset={12}
+          collisionPadding={collisionPadding}
+          collisionAvoidance={{ side: 'flip', align: 'shift' }}
+          sticky
+        >
+          <Popover.Popup className="relative w-[360px] rounded-xl border bg-popover text-sm text-popover-foreground shadow-xl focus:outline-none">
+            <Popover.Arrow className="size-3.5 data-[side=bottom]:-top-[7px] data-[side=top]:-bottom-[7px] data-[side=top]:rotate-180 data-[side=left]:-right-[7px] data-[side=left]:rotate-90 data-[side=right]:-left-[7px] data-[side=right]:-rotate-90">
+              <svg width="14" height="14" viewBox="0 0 14 14" className="fill-popover">
+                <path d="M0 7 L7 0 L14 7" className="stroke-border" strokeWidth="1" />
+              </svg>
+            </Popover.Arrow>
+            <div className="max-h-[var(--available-height)] overflow-y-auto rounded-[inherit] p-4">
+              {popoverBody}
+            </div>
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 

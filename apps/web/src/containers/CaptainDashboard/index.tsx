@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { type ReactElement, useEffect, useState } from 'react';
 
+import { AppHeaderSlot } from '@/components/AppHeader';
 import { buildStatusColorMap } from '@/components/FloorTile';
 import navigationStyles from '@/components/MobileBottomNavigation/navigation.module.css';
 import usePermissions from '@/hooks/auth/usePermissions';
@@ -64,7 +65,9 @@ export default function CaptainDashboard(): ReactElement {
 
   const searchParams = useSearchParams();
   const tab = getCaptainDashboardTab(searchParams.get('tab'));
-  const activeLabel = CAPTAIN_TABS.find(({ value }) => value === tab)?.label;
+  const activeTab = CAPTAIN_TABS.find(({ value }) => value === tab);
+  const activeLabel = activeTab?.label;
+  const activeTitle = activeTab?.title;
   const [orderView, setOrderView] = useState<CaptainOrderView>('open');
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -144,31 +147,39 @@ export default function CaptainDashboard(): ReactElement {
 
   return (
     <div className="flex min-h-[calc(100svh-3.5rem)] flex-col bg-background">
-      <nav
-        aria-label="Captain dashboard"
-        className={cn(navigationStyles.dashboardTabs, 'gap-1 border-b px-8')}
-      >
-        {CAPTAIN_TABS.map(({ value, label }) => {
-          if (value === 'attention' && !canReadFloor) return null;
-          const active = tab === value;
-          return (
-            <Link
-              key={value}
-              href={getCaptainDashboardHref(value)}
-              aria-current={active ? 'page' : undefined}
-              className={cn(
-                '-mb-px flex h-[52px] items-center gap-2 border-b-[3px] px-[18px] text-[15px] font-semibold transition-colors',
-                active
-                  ? 'border-neutral-900 text-foreground dark:border-neutral-100'
-                  : 'border-transparent text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {label}
-              {badgeFor(value)}
-            </Link>
-          );
-        })}
-      </nav>
+      <AppHeaderSlot>
+        {/* Desktop: tabs in the app header (links, so each tab has its own URL). */}
+        <nav
+          aria-label="Captain dashboard"
+          className={cn(navigationStyles.dashboardTabs, 'h-full gap-1')}
+        >
+          {CAPTAIN_TABS.map(({ value, label }) => {
+            if (value === 'attention' && !canReadFloor) return null;
+            const active = tab === value;
+            return (
+              <Link
+                key={value}
+                href={getCaptainDashboardHref(value)}
+                aria-current={active ? 'page' : undefined}
+                className={cn(
+                  // Shifted 1px down so the active underline sits on the header's bottom border.
+                  'relative top-px flex h-full items-center gap-2 border-b-2 px-3.5 text-sm font-semibold transition-colors',
+                  active
+                    ? 'border-neutral-900 text-foreground dark:border-neutral-100'
+                    : 'border-transparent text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {label}
+                {badgeFor(value)}
+              </Link>
+            );
+          })}
+        </nav>
+        {/* Elsewhere the tabs live in the bottom nav, so the header names the current page. */}
+        <h1 className={cn(navigationStyles.dashboardTitle, 'truncate text-[15px] font-semibold')}>
+          {activeTitle}
+        </h1>
+      </AppHeaderSlot>
 
       <section aria-label={activeLabel} className="flex-1 px-4 pt-3 pb-4 md:px-8 md:pt-5 md:pb-8">
         {renderPanel()}

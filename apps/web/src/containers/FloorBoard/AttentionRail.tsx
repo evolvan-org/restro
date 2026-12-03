@@ -2,9 +2,9 @@
 
 import type { Reservation, RestaurantTable } from '@rms/api-contract';
 import { cn } from 'cn';
-import { Calendar, Clock, Sparkles } from 'lucide-react';
+import { Calendar, ChevronDown, Clock, Sparkles } from 'lucide-react';
 import Link from 'next/link';
-import type { ReactElement } from 'react';
+import { type ReactElement, useState } from 'react';
 
 import { formatElapsed } from '@/components/FloorTile';
 import {
@@ -28,6 +28,10 @@ type AttentionRailProps = {
   canTransitionStatus: boolean;
   canEditReservation: boolean;
   canReadReservations: boolean;
+  /** Table picked from a card, outlined on the floor. */
+  highlightedId: string | null;
+  /** Highlights the card's table on the floor (or clears it when already highlighted). */
+  onLocate: (tableId: string) => void;
 };
 
 function compactTime(iso: string): string {
@@ -56,11 +60,15 @@ function AttentionCard({
   nowMs,
   canViewOrder,
   canTransitionStatus,
+  highlighted,
+  onLocate,
 }: {
   entry: AttentionEntry;
   nowMs: number;
   canViewOrder: boolean;
   canTransitionStatus: boolean;
+  highlighted: boolean;
+  onLocate: () => void;
 }): ReactElement {
   const { mutateAsync: transitionTableStatus, isPending: isTransitionPending } =
     useTransitionTableStatus();
@@ -126,17 +134,28 @@ function AttentionCard({
   }
 
   return (
-    <div className="rounded-[10px] border bg-card p-3 xl:flex xl:items-center xl:gap-3">
-      <div className="flex min-w-0 items-start gap-2.5 xl:flex-1">
+    <div
+      className={cn(
+        'flex flex-wrap items-center gap-2 rounded-[10px] border bg-card p-2.5 hover:border-neutral-400',
+        highlighted && 'border-violet-600 ring-2 ring-violet-600 hover:border-violet-600',
+      )}
+    >
+      <button
+        type="button"
+        aria-pressed={highlighted}
+        aria-label={`${title}, ${reason}. Show table ${table.tableNumber} on the floor`}
+        onClick={onLocate}
+        className="flex min-w-0 flex-[1_1_150px] items-center gap-2.5 rounded-md text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
         <span className={cn('grid size-8 shrink-0 place-items-center rounded-lg', style.tile)}>
           <Icon className="size-4" aria-hidden />
         </span>
-        <div className="min-w-0">
-          <p className="truncate text-sm font-semibold">{title}</p>
-          <p className="truncate text-xs text-muted-foreground">{reason}</p>
-        </div>
-      </div>
-      {action && <div className="mt-2 xl:mt-0 xl:shrink-0">{action}</div>}
+        <span className="min-w-0">
+          <span className="block text-sm font-semibold break-words">{title}</span>
+          <span className="block text-xs break-words text-muted-foreground">{reason}</span>
+        </span>
+      </button>
+      {action && <div className="shrink-0">{action}</div>}
     </div>
   );
 }
@@ -176,17 +195,39 @@ function UpNextRow({
   );
 }
 
+/**
+ * The floor board's activity rail: attention cards, most urgent first, filling the rail and
+ * scrolling on their own, with "Up next" reservations pinned (and collapsible) at the foot.
+ */
 export default function AttentionRail(props: AttentionRailProps): ReactElement {
+  const [upNextOpen, setUpNextOpen] = useState(true);
   return (
-    <div className="space-y-5">
-      <section>
-        <h2 className="mb-2.5 text-sm font-semibold">Needs attention ({props.attention.length})</h2>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-4">
+        <h2 className="flex items-center gap-2 text-sm font-semibold">
+          Needs attention
+          <span
+            className={cn(
+              'grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-xs font-bold tabular-nums',
+              props.attention.length > 0
+                ? 'bg-amber-500 text-stone-900'
+                : 'bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-200',
+            )}
+          >
+            {props.attention.length}
+          </span>
+        </h2>
+        {props.attention.length > 1 && (
+          <span className="text-xs text-muted-foreground">Most urgent first</span>
+        )}
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">
         {props.attention.length === 0 ? (
           <p className="rounded-[10px] border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
             All tables on track
           </p>
         ) : (
-          <div className="space-y-2.5">
+          <div className="space-y-2">
             {props.attention.map((entry) => (
               <AttentionCard
                 key={entry.table.id}
@@ -194,34 +235,58 @@ export default function AttentionRail(props: AttentionRailProps): ReactElement {
                 nowMs={props.nowMs}
                 canViewOrder={props.canViewOrder}
                 canTransitionStatus={props.canTransitionStatus}
+                highlighted={props.highlightedId === entry.table.id}
+                onLocate={() => props.onLocate(entry.table.id)}
               />
             ))}
           </div>
         )}
-      </section>
+      </div>
 
       {props.canReadReservations && (
-        <section>
-          <h2 className="mb-2.5 text-sm font-semibold">Up next · 2 hrs</h2>
-          {props.upNextTotal > props.upNext.length && (
-            <p className="mb-2 text-xs text-muted-foreground">
-              Showing the earliest {props.upNext.length} of {props.upNextTotal} reservations. View
-              the reservation list for more.
-            </p>
-          )}
-          {props.upNext.length === 0 ? (
-            <p className="rounded-[10px] border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
-              No reservations in the next 2 hours
-            </p>
-          ) : (
-            <div className="rounded-[10px] border">
-              {props.upNext.map((reservation) => (
-                <UpNextRow
-                  key={reservation.id}
-                  reservation={reservation}
-                  canEditReservation={props.canEditReservation}
-                />
-              ))}
+        <section className="flex max-h-[42%] min-h-0 shrink-0 flex-col border-t">
+          <h2 className="shrink-0">
+            <button
+              type="button"
+              aria-expanded={upNextOpen}
+              onClick={() => setUpNextOpen(!upNextOpen)}
+              className="flex h-11 w-full items-center justify-between gap-2 px-4 text-sm font-semibold"
+            >
+              <span className="flex items-center gap-2">
+                Up next · 2 hrs
+                <span className="grid h-5 min-w-5 place-items-center rounded-full bg-neutral-100 px-1.5 text-xs font-bold tabular-nums text-neutral-700 dark:bg-neutral-800 dark:text-neutral-200">
+                  {props.upNextTotal}
+                </span>
+              </span>
+              <ChevronDown
+                className={cn('size-4 transition-transform', !upNextOpen && '-rotate-90')}
+                aria-hidden
+              />
+            </button>
+          </h2>
+          {upNextOpen && (
+            <div className="min-h-0 overflow-y-auto overscroll-contain px-3 pb-3">
+              {props.upNextTotal > props.upNext.length && (
+                <p className="mb-2 text-xs text-muted-foreground">
+                  Showing the earliest {props.upNext.length} of {props.upNextTotal} reservations.
+                  View the reservation list for more.
+                </p>
+              )}
+              {props.upNext.length === 0 ? (
+                <p className="rounded-[10px] border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
+                  No reservations in the next 2 hours
+                </p>
+              ) : (
+                <div className="rounded-[10px] border bg-card">
+                  {props.upNext.map((reservation) => (
+                    <UpNextRow
+                      key={reservation.id}
+                      reservation={reservation}
+                      canEditReservation={props.canEditReservation}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </section>
