@@ -645,11 +645,13 @@ export function PaidView({
   restaurantName,
   tableNumber,
   token,
+  onStartNew,
 }: {
   bill: QrGuestBill;
   restaurantName: string;
   tableNumber: string;
   token: string;
+  onStartNew?: () => void;
 }): ReactElement {
   function downloadReceipt(): void {
     const lines = [
@@ -761,6 +763,11 @@ export function PaidView({
         <button type="button" className="gb o" onClick={downloadReceipt}>
           <Download size={20} aria-hidden /> Download receipt
         </button>
+        {onStartNew && (
+          <button type="button" className="gb o" onClick={onStartNew}>
+            Start new order
+          </button>
+        )}
         <GuestFeedback token={token} />
       </div>
       <p

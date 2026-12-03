@@ -1,0 +1,16 @@
+# Single entry point for a PR preview, published through the Cloudflare tunnel.
+#   /api/*  -> api   (prefix stripped, so /api/status reaches the api's /status)
+#   else    -> web
+{
+	auto_https off
+}
+
+:8080 {
+	handle_path /api/* {
+		reverse_proxy api:3000
+	}
+
+	handle {
+		reverse_proxy web:3001
+	}
+}
