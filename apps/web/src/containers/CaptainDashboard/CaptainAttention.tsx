@@ -3,13 +3,14 @@
 import { cn } from 'cn';
 import { BellRing, Calendar, CircleCheck, Clock, Sparkles } from 'lucide-react';
 import Link from 'next/link';
-import type { ReactElement } from 'react';
+import { type ReactElement, useState } from 'react';
 
 import { Button, buttonVariants } from '@/components/ui/button';
 import { useTransitionTableStatus } from '@/services/api/requests/tables';
 
 import { StateShell } from '../FloorBoard/FloorBoardStates';
-import type { CaptainEvent, CaptainEventKind } from './mappers';
+import { FilterChip } from '../FloorBoard/StatusFilterChips';
+import { CAPTAIN_EVENT_FILTERS, type CaptainEvent, type CaptainEventKind } from './mappers';
 
 const KIND_STYLE: Record<CaptainEventKind, { icon: typeof Clock; tile: string }> = {
   'long-seated': {
@@ -84,7 +85,10 @@ function EventAction({
   }
 }
 
-/** Attention events for the tables visible to the signed-in user. */
+/**
+ * Attention events for the captain's own tables, most urgent first, each with the action it calls
+ * for. Chips filter by reason; only reasons with events get a chip.
+ */
 export default function CaptainAttention({
   events,
   permissions,
@@ -92,6 +96,15 @@ export default function CaptainAttention({
   events: readonly CaptainEvent[];
   permissions: AttentionPermissions;
 }): ReactElement {
+  const [chosenKind, setKind] = useState<CaptainEventKind | ''>('');
+  const filters = CAPTAIN_EVENT_FILTERS.map((filter) => ({
+    ...filter,
+    count: events.filter((event) => event.kind === filter.value).length,
+  })).filter((filter) => filter.count > 0);
+  // Falls back to all once the chosen reason has no events left.
+  const kind = filters.some((filter) => filter.value === chosenKind) ? chosenKind : '';
+  const visible = kind ? events.filter((event) => event.kind === kind) : events;
+
   if (events.length === 0) {
     return (
       <StateShell
@@ -103,33 +116,56 @@ export default function CaptainAttention({
   }
 
   return (
-    <ul className="grid gap-3 md:grid-cols-2 md:gap-3.5 xl:grid-cols-3">
-      {events.map((event) => {
-        const style = KIND_STYLE[event.kind];
-        const Icon = style.icon;
-        return (
-          <li
-            key={event.key}
-            className="flex flex-col gap-3 rounded-xl border bg-card p-3.5 md:gap-3.5 md:p-4"
-          >
-            <div className="flex items-start gap-3">
-              <span
-                className={cn(
-                  'grid size-10 shrink-0 place-items-center rounded-[10px]',
-                  style.tile,
-                )}
-              >
-                <Icon className="size-5" aria-hidden />
-              </span>
-              <div className="min-w-0">
-                <p className="text-[15px] font-bold">{event.title}</p>
-                <p className="mt-0.5 text-[13px] text-muted-foreground">{event.detail}</p>
+    <div className="space-y-4">
+      <div
+        role="group"
+        aria-label="Filter events"
+        className="flex flex-nowrap items-center gap-2 overflow-x-auto"
+      >
+        <FilterChip
+          active={kind === ''}
+          label="All"
+          count={events.length}
+          onClick={() => setKind('')}
+        />
+        {filters.map((filter) => (
+          <FilterChip
+            key={filter.value}
+            active={kind === filter.value}
+            label={filter.label}
+            count={filter.count}
+            onClick={() => setKind(filter.value)}
+          />
+        ))}
+      </div>
+      <ul className="grid gap-3 md:grid-cols-2 md:gap-3.5 xl:grid-cols-3">
+        {visible.map((event) => {
+          const style = KIND_STYLE[event.kind];
+          const Icon = style.icon;
+          return (
+            <li
+              key={event.key}
+              className="flex flex-col gap-3 rounded-xl border bg-card p-3.5 md:gap-3.5 md:p-4"
+            >
+              <div className="flex items-start gap-3">
+                <span
+                  className={cn(
+                    'grid size-10 shrink-0 place-items-center rounded-[10px]',
+                    style.tile,
+                  )}
+                >
+                  <Icon className="size-5" aria-hidden />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[15px] font-bold">{event.title}</p>
+                  <p className="mt-0.5 text-[13px] text-muted-foreground">{event.detail}</p>
+                </div>
               </div>
-            </div>
-            <EventAction event={event} permissions={permissions} />
-          </li>
-        );
-      })}
-    </ul>
+              <EventAction event={event} permissions={permissions} />
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }

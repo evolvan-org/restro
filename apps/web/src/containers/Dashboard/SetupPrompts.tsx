@@ -1,19 +1,7 @@
 'use client';
 
 import { Permission } from '@rms/permissions';
-import {
-  ArrowRight,
-  CircleCheck,
-  Lock,
-  type LucideIcon,
-  NotebookText,
-  PackageOpen,
-  Store,
-  Table2,
-  Users,
-  UtensilsCrossed,
-  X,
-} from 'lucide-react';
+import { CircleCheck, X } from 'lucide-react';
 import Link from 'next/link';
 import { type ReactElement, useEffect, useState } from 'react';
 
@@ -27,85 +15,40 @@ type Action = { label: string; href: string };
 
 type SetupStep = {
   key: StepKey;
-  label: string;
-  /** Short hint shown in the "Still to do" list. */
-  hint: string;
-  minutes: number;
-  icon: LucideIcon;
   title: string;
-  description: string;
   primary: Action;
-  secondary?: Action;
 };
 
 const STEPS: readonly SetupStep[] = [
   {
     key: 'details',
-    label: 'Restaurant details',
-    hint: 'address and GSTIN',
-    minutes: 1,
-    icon: Store,
     title: 'Add your restaurant details',
-    description: 'Your address and GSTIN are printed on every bill and GST invoice.',
     primary: { label: 'Add details', href: '/restaurant/settings/general' },
   },
   {
     key: 'floor',
-    label: 'Floor & tables',
-    hint: 'add sections and tables',
-    minutes: 3,
-    icon: Table2,
     title: 'Set up your floor',
-    description:
-      'Add your dining sections and tables so the live floor board and your captains have something to work with.',
     primary: { label: 'Add tables', href: '/restaurant/settings/tables' },
-    secondary: { label: 'Add sections', href: '/restaurant/settings/dining-sections' },
   },
   {
     key: 'menu',
-    label: 'Menu',
-    hint: 'add dishes and drinks',
-    minutes: 3,
-    icon: UtensilsCrossed,
     title: 'Add your menu',
-    description:
-      "Captains can't take orders until there's a menu. Add your dishes and drinks to get started.",
     primary: { label: 'Add menu items', href: '/menu/items' },
   },
   {
     key: 'inventory',
-    label: 'Inventory',
-    hint: 'import ingredients',
-    minutes: 3,
-    icon: PackageOpen,
     title: 'Add your ingredients',
-    description:
-      'Import your ingredients from a CSV, with opening stock if you have it, so recipes can track what you use.',
     primary: { label: 'Import ingredients', href: '/inventory' },
-    secondary: { label: 'Add manually', href: '/inventory' },
   },
   {
     key: 'team',
-    label: 'Team',
-    hint: 'add managers and captains',
-    minutes: 2,
-    icon: Users,
     title: 'Add your team',
-    description:
-      'Invite managers, captains and cashiers by email so they can log in and get to work.',
     primary: { label: 'Invite your team', href: '/restaurant/settings/team' },
   },
   {
     key: 'recipes',
-    label: 'Recipes',
-    hint: 'unlocks after menu',
-    minutes: 10,
-    icon: NotebookText,
     title: 'Add recipes to your menu items',
-    description:
-      'Orders already work. Recipes link each dish to its ingredients so stock goes down as you sell. Bottled drinks and the like can be marked "No recipe needed".',
     primary: { label: 'Add recipes', href: '/menu/items' },
-    secondary: { label: 'Mark items with no recipe', href: '/menu/items' },
   },
 ];
 
@@ -175,7 +118,6 @@ export default function SetupPrompts(): ReactElement | null {
 
   const [hidden, setHidden] = useState(true);
   const [showComplete, setShowComplete] = useState(false);
-  const [showDone, setShowDone] = useState(false);
 
   const data = checklist.data;
   const done: Record<StepKey, boolean> | null = data
@@ -213,7 +155,7 @@ export default function SetupPrompts(): ReactElement | null {
 
   if (allDone) {
     return showComplete ? (
-      <div className="shrink-0 px-4 pb-4 sm:px-6 xl:px-8">
+      <div className="shrink-0 px-4 py-3 sm:px-6 xl:px-8">
         <SetupComplete onDismiss={() => setShowComplete(false)} />
       </div>
     ) : null;
@@ -226,43 +168,44 @@ export default function SetupPrompts(): ReactElement | null {
   const next = remaining.find((step) => !locked(step));
   if (!next) return null;
 
-  const position = STEPS.indexOf(next) + 1;
-  const isLast = remaining.length === 1;
-  const stillToDo = remaining.filter((step) => step !== next);
-  const completed = STEPS.filter((step) => done[step.key]);
-  const Icon = next.icon;
+  const completedCount = STEPS.filter((step) => done[step.key]).length;
   const title =
     next.key === 'recipes'
       ? `Add recipes to ${data.missingRecipeCount} menu ${data.missingRecipeCount === 1 ? 'item' : 'items'}`
       : next.title;
 
   return (
-    <div className="shrink-0 px-4 pb-4 sm:px-6 xl:px-8">
+    <div className="shrink-0 px-4 py-3 sm:px-6 xl:px-8">
       <section
         aria-label="Finish setting up"
-        className="overflow-hidden rounded-xl border bg-background"
+        className="flex flex-wrap items-center gap-x-3.5 gap-y-2 rounded-xl border bg-neutral-50 px-3.5 py-2.5 dark:bg-neutral-900/40"
       >
-        <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-5 py-4">
-          <h2 className="text-base font-semibold">Finish setting up</h2>
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold">Finish setting up</h2>
+          <p className="text-[13px] text-muted-foreground">
+            {completedCount} of {STEPS.length} done · Next: {title}
+          </p>
+        </div>
+        <div
+          className="h-1.5 w-28 flex-none overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800"
+          role="progressbar"
+          aria-label="Setup progress"
+          aria-valuenow={completedCount}
+          aria-valuemin={0}
+          aria-valuemax={STEPS.length}
+        >
           <div
-            className="h-1.5 w-40 flex-none overflow-hidden rounded-full bg-neutral-100 sm:w-48"
-            role="progressbar"
-            aria-label="Setup progress"
-            aria-valuenow={completed.length}
-            aria-valuemin={0}
-            aria-valuemax={STEPS.length}
-          >
-            <div
-              className="h-full rounded-full bg-emerald-600"
-              style={{ width: `${(completed.length / STEPS.length) * 100}%` }}
-            />
-          </div>
-          <span className="text-sm text-muted-foreground">
-            {completed.length} of {STEPS.length} done
-          </span>
+            className="h-full rounded-full bg-emerald-600"
+            style={{ width: `${(completedCount / STEPS.length) * 100}%` }}
+          />
+        </div>
+        <div className="ml-auto flex items-center gap-2">
+          <Link href={next.primary.href} className={buttonVariants({ size: 'sm' })}>
+            {next.primary.label}
+          </Link>
           <Button
-            variant="ghost"
-            className="ml-auto h-11 font-semibold"
+            variant="outline"
+            size="sm"
             onClick={() => {
               writeStorage(hideKey, String(tomorrowMorning()));
               setHidden(true);
@@ -270,105 +213,6 @@ export default function SetupPrompts(): ReactElement | null {
           >
             Hide for now
           </Button>
-        </header>
-
-        <div className="xl:grid xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-          <div className="flex gap-4 bg-neutral-50 px-5 py-5">
-            <span className="flex size-12 flex-none items-center justify-center rounded-xl bg-neutral-900 text-white">
-              <Icon className="size-5" aria-hidden />
-            </span>
-            <div className="flex min-w-0 flex-col gap-1.5">
-              <p className="text-xs font-semibold tracking-wider text-neutral-600 uppercase">
-                {isLast
-                  ? `Last step · about ${next.minutes} min`
-                  : `Up next · step ${position} of ${STEPS.length} · about ${next.minutes} min`}
-              </p>
-              <h3 className="text-xl font-bold">{title}</h3>
-              <p className="max-w-xl text-[15px] leading-relaxed text-neutral-700">
-                {next.description}
-              </p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <Link
-                  href={next.primary.href}
-                  className={buttonVariants({ className: 'h-11 px-5 text-sm font-semibold' })}
-                >
-                  {next.primary.label}
-                </Link>
-                {next.secondary && (
-                  <Link
-                    href={next.secondary.href}
-                    className={buttonVariants({
-                      variant: 'outline',
-                      className: 'h-11 bg-background px-5 text-sm font-semibold',
-                    })}
-                  >
-                    {next.secondary.label}
-                  </Link>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-col border-t px-5 py-4 xl:border-t-0 xl:border-l">
-            <h3 className="pb-2 text-sm font-semibold">Still to do</h3>
-            <ul className="flex flex-col">
-              {stillToDo.length === 0 && (
-                <li className="border-t py-3 text-[15px]">Nothing else. This is the last one.</li>
-              )}
-              {stillToDo.map((step) =>
-                locked(step) ? (
-                  <li
-                    key={step.key}
-                    className="flex min-h-12 items-center gap-3 border-t py-3 text-[15px] text-muted-foreground"
-                  >
-                    <Lock className="size-4 flex-none" aria-hidden />
-                    <span>
-                      {step.label} · {step.hint}
-                    </span>
-                  </li>
-                ) : (
-                  <li key={step.key} className="border-t">
-                    <Link
-                      href={step.primary.href}
-                      className="flex min-h-12 items-center gap-3 py-3 text-[15px] hover:underline"
-                    >
-                      <span
-                        className="size-5 flex-none rounded-full border-[1.5px] border-neutral-300"
-                        aria-hidden
-                      />
-                      <span className="min-w-0 flex-1">
-                        {step.label} <span className="text-muted-foreground">· {step.hint}</span>
-                      </span>
-                      <ArrowRight className="size-4 flex-none" aria-hidden />
-                    </Link>
-                  </li>
-                ),
-              )}
-              {completed.length > 0 && (
-                <li className="border-t">
-                  <div className="flex min-h-12 items-center gap-3 py-3 text-[15px] text-emerald-700">
-                    <CircleCheck className="size-5 flex-none text-emerald-600" aria-hidden />
-                    <span className="flex-1">{completed.length} done</span>
-                    <Button
-                      variant="ghost"
-                      className="h-11 text-muted-foreground"
-                      aria-expanded={showDone}
-                      onClick={() => setShowDone(!showDone)}
-                    >
-                      {showDone ? 'Hide' : 'Show'}
-                    </Button>
-                  </div>
-                  {showDone && (
-                    <ul className="flex flex-col gap-1 pb-3 pl-8 text-sm text-muted-foreground">
-                      {completed.map((step) => (
-                        <li key={step.key}>{step.label}</li>
-                      ))}
-                    </ul>
-                  )}
-                </li>
-              )}
-            </ul>
-          </div>
         </div>
       </section>
     </div>
