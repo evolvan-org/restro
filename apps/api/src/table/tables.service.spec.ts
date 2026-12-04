@@ -269,3 +269,157 @@ describe('TablesService.assignCaptains', () => {
     await expect(service.assignCaptains(manager, input)).rejects.toThrow(NotFoundException);
   });
 });
+
+describe('TablesService.transitionStatus', () => {
+  const caller = actor({ permissions: [Permission.TABLE_UPDATE_STATUS] });
+  const occupied = { id: 'occupied', code: 'OCCUPIED', name: 'Occupied' };
+  const available = { id: 'available', code: 'AVAILABLE', name: 'Available' };
+  const cleaning = { id: 'cleaning', code: 'NEEDS_CLEANING', name: 'Needs cleaning' };
+  const reserved = { id: 'reserved', code: 'RESERVED', name: 'Reserved' };
+  const table = {
+    id: 't1',
+    tableNumber: 'T1',
+    capacity: 4,
+    isActive: true,
+    section: { id: 'indoor', name: 'Indoor' },
+    captainUserId: null,
+    captain: null,
+    reservations: [],
+    orders: [],
+    statusChangedAt: new Date(),
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+
+  function setupTransition(from = occupied, to = available, captainUserId: string | null = null) {
+    const findById = jest
+      .fn()
+      .mockResolvedValueOnce({ ...table, captainUserId, currentStatus: from })
+      .mockResolvedValue({ ...table, captainUserId, currentStatus: to });
+    const updateStatus = jest.fn().mockResolvedValue('updated');
+    const closeOpenQrSessions = jest.fn().mockResolvedValue([]);
+    const repository = {
+      findById,
+      findLifecycleStatus: jest.fn().mockResolvedValue(to),
+      updateStatus,
+      closeOpenQrSessions,
+    } as unknown as TablesRepository;
+    const qrRealtime = { publish: jest.fn() } as unknown as QrRealtimePublisher;
+    return {
+      service: new TablesService(repository, qrRealtime),
+      updateStatus,
+      closeOpenQrSessions,
+    };
+  }
+
+  const captain = actor({
+    permissions: [Permission.TABLE_UPDATE_STATUS, Permission.TABLE_BE_CAPTAIN],
+  });
+  const request = { statusCode: 'AVAILABLE', reason: 'Guests left' };
+
+  it.each([null, 'other-captain'])(
+    'rejects a captain outside their assignment (%s)',
+    async (assignee) => {
+      const { service, updateStatus } = setupTransition(occupied, available, assignee);
+      await expect(service.transitionStatus(captain, 't1', request)).rejects.toMatchObject({
+        status: 403,
+      });
+      expect(updateStatus).not.toHaveBeenCalled();
+    },
+  );
+
+  it('allows the assigned captain and checks the assignment again when writing', async () => {
+    const { service, updateStatus } = setupTransition(occupied, available, captain.userId);
+    await expect(service.transitionStatus(captain, 't1', request)).resolves.toMatchObject({
+      canUpdateStatus: true,
+      currentStatus: available,
+    });
+    expect(updateStatus).toHaveBeenCalledWith(
+      'r1',
+      't1',
+      expect.objectContaining({ captainUserId: captain.userId }),
+    );
+  });
+
+  it('rejects a captain whose assignment changed before the write', async () => {
+    const { service, updateStatus } = setupTransition(occupied, available, captain.userId);
+    updateStatus.mockResolvedValue('forbidden');
+    await expect(service.transitionStatus(captain, 't1', request)).rejects.toMatchObject({
+      status: 403,
+    });
+  });
+
+  it('skips auditing when the target is already current', async () => {
+    const { service, updateStatus } = setupTransition(occupied, occupied);
+    await expect(
+      service.transitionStatus(caller, 't1', { statusCode: 'OCCUPIED', reason: 'Guests arrived' }),
+    ).resolves.toMatchObject({ currentStatus: occupied });
+    expect(updateStatus).not.toHaveBeenCalled();
+  });
+
+  it.each([reserved, occupied])(
+    'requires guest intake to move from available to $code',
+    async (target) => {
+      const { service, updateStatus } = setupTransition(available, target);
+      await expect(
+        service.transitionStatus(caller, 't1', {
+          statusCode: target.code,
+          reason: 'Guest arrived',
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(updateStatus).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([undefined, '   ', ' no ', 'x'.repeat(256)])(
+    'rejects an invalid reason (%s) before writing',
+    async (reason) => {
+      const { service, updateStatus } = setupTransition(occupied, reserved);
+      await expect(
+        service.transitionStatus(caller, 't1', { statusCode: 'RESERVED', reason }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(updateStatus).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([available, reserved, { id: 'custom', code: 'CUSTOM', name: 'Custom' }])(
+    'passes the actor and trimmed reason when moving to $code',
+    async (target) => {
+      const { service, updateStatus } = setupTransition(occupied, target);
+      await expect(
+        service.transitionStatus(caller, 't1', {
+          statusCode: target.code,
+          reason: '  Guests changed plans  ',
+        }),
+      ).resolves.toMatchObject({ currentStatus: target });
+      expect(updateStatus).toHaveBeenCalledWith('r1', 't1', {
+        fromStatusId: 'occupied',
+        toStatusId: target.id,
+        actorUserId: 'u1',
+        reason: 'Guests changed plans',
+      });
+    },
+  );
+
+  it('returns 409 when the status changes concurrently', async () => {
+    const { service, updateStatus } = setupTransition();
+    updateStatus.mockResolvedValue('stale');
+    await expect(
+      service.transitionStatus(caller, 't1', { statusCode: 'AVAILABLE', reason: 'Guests left' }),
+    ).rejects.toMatchObject({ status: 409, message: 'Table status changed; refresh and retry' });
+  });
+
+  it('audits clearing a cleaning table without a reason and closes QR visits', async () => {
+    const { service, updateStatus, closeOpenQrSessions } = setupTransition(cleaning);
+    await service.transitionStatus(caller, 't1', {
+      statusCode: 'AVAILABLE',
+    });
+    expect(updateStatus).toHaveBeenCalledWith('r1', 't1', {
+      fromStatusId: 'cleaning',
+      toStatusId: 'available',
+      actorUserId: 'u1',
+      reason: null,
+    });
+    expect(closeOpenQrSessions).toHaveBeenCalledWith('r1', 't1');
+  });
+});

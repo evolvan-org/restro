@@ -259,7 +259,7 @@ export default function Tables({
                           />
                         )}
                         {canAssignCaptain && <TableCaptainAction table={table} />}
-                        {(canWrite || canChangeStatus) && (
+                        {(canWrite || (canChangeStatus && table.canUpdateStatus)) && (
                           <Button
                             type="button"
                             variant="ghost"

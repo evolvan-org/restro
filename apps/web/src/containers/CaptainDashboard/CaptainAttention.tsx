@@ -46,22 +46,20 @@ function EventAction({
   event: CaptainEvent;
   permissions: AttentionPermissions;
 }): ReactElement | null {
-  const { mutateAsync: transition, isPending } = useTransitionTableStatus();
+  const { mutate: transitionTableStatus, isPending } = useTransitionTableStatus();
   const { table } = event;
   const reservationId = table.activeReservation?.id;
   const orderHref = `/orders/tables/${table.id}${reservationId ? `?reservationId=${reservationId}` : ''}`;
 
   switch (event.kind) {
     case 'cleaning-overdue':
-      if (!permissions.canTransitionStatus) return null;
+      if (!permissions.canTransitionStatus || !table.canUpdateStatus) return null;
       return (
         <Button
           className="h-11 w-full"
           disabled={isPending}
           onClick={() =>
-            void transition({ id: table.id, input: { statusCode: 'AVAILABLE' } }).catch(() => {
-              // The mutation hook reports the failure and refreshes the board.
-            })
+            transitionTableStatus({ id: table.id, input: { statusCode: 'AVAILABLE' } })
           }
         >
           Mark available

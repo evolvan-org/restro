@@ -319,16 +319,19 @@ export class TablesController {
   @ApiOperation({
     summary: 'Change a table status',
     description:
-      'Assigns any active default or custom status in the restaurant. Requires `table:update-status`.',
+      'Assigns any active default or custom status in the restaurant and audits the transition. Cleaning to available needs no reason. Use guest intake to reserve or occupy an available table. Requires `table:update-status`. Captains can only change assigned tables.',
   })
   @ApiBody({ schema: zodOpenApiSchema(transitionTableStatusRequestSchema) })
   @ApiOkResponse({
     description: 'The table with its updated status',
     schema: zodOpenApiSchema(transitionTableStatusResponseSchema),
   })
-  @ApiBadRequestResponse(apiError('Invalid table id or status code'))
+  @ApiBadRequestResponse(apiError('Invalid table id, status code, or status change reason'))
+  @ApiForbiddenResponse(
+    apiError('Missing permission or the table is assigned outside the captain’s scope'),
+  )
   @ApiNotFoundResponse(apiError('The table or target status does not exist'))
-  @ApiConflictResponse(apiError('The table status changed concurrently; refresh and retry'))
+  @ApiConflictResponse(apiError('The table status changed concurrently'))
   transitionStatus(
     @CurrentActor() actor: Actor,
     @Param('id', ParseUUIDPipe) id: string,
