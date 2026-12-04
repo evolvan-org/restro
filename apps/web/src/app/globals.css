@@ -39,13 +39,13 @@
   --chart-3: color-mix(in oklab, var(--espresso) 60%, var(--cream));
   --chart-4: color-mix(in oklab, var(--amber) 55%, var(--cream));
   --chart-5: color-mix(in oklab, var(--ember) 55%, var(--espresso));
-  --sidebar: color-mix(in oklab, var(--espresso) 3%, var(--cream));
-  --sidebar-foreground: var(--espresso);
+  --sidebar: var(--espresso);
+  --sidebar-foreground: var(--cream);
   --sidebar-primary: var(--ember);
   --sidebar-primary-foreground: var(--cream);
-  --sidebar-accent: color-mix(in oklab, var(--amber) 14%, var(--cream));
-  --sidebar-accent-foreground: var(--espresso);
-  --sidebar-border: color-mix(in srgb, var(--espresso) 11%, transparent);
+  --sidebar-accent: color-mix(in oklab, var(--cream) 12%, var(--espresso));
+  --sidebar-accent-foreground: var(--cream);
+  --sidebar-border: color-mix(in srgb, var(--cream) 12%, transparent);
   --sidebar-ring: var(--amber);
 }
 
