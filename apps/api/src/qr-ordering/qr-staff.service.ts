@@ -7,25 +7,26 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import type {
-  QrAlert,
-  QrAlertsResponse,
-  QrApproveRoundRequest,
-  QrAssignCaptainRequest,
-  QrAssignCaptainResponse,
-  QrCaptainOptionsResponse,
-  QrChannelAuthRequest,
-  QrChannelAuthResponse,
-  QrCollectAtTableRequest,
-  QrFloorResponse,
-  QrQueueQuery,
-  QrQueueResponse,
-  QrRealtimeConfig,
-  QrRecordSharePaymentRequest,
-  QrRejectRoundRequest,
-  QrRoundDetail,
-  QrStaffBill,
-  QrSummaryResponse,
+import {
+  API_ERROR_CODES,
+  type QrAlert,
+  type QrAlertsResponse,
+  type QrApproveRoundRequest,
+  type QrAssignCaptainRequest,
+  type QrAssignCaptainResponse,
+  type QrCaptainOptionsResponse,
+  type QrChannelAuthRequest,
+  type QrChannelAuthResponse,
+  type QrCollectAtTableRequest,
+  type QrFloorResponse,
+  type QrQueueQuery,
+  type QrQueueResponse,
+  type QrRealtimeConfig,
+  type QrRecordSharePaymentRequest,
+  type QrRejectRoundRequest,
+  type QrRoundDetail,
+  type QrStaffBill,
+  type QrSummaryResponse,
 } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 import { Permission } from '@rms/permissions';
@@ -175,6 +176,7 @@ export class QrStaffService {
             edits,
             note: input.note?.trim() || null,
             now,
+            ...(input.partyResolution && { partyResolution: input.partyResolution }),
           });
           if (result.kind === 'empty') {
             throw new BadRequestException(
@@ -186,7 +188,27 @@ export class QrStaffService {
               'This table’s bill is already paid. Ask staff to reset it.',
             );
           }
-          return { kotIds: result.kotIds, sessionId: round.sessionId, tableId: round.tableId };
+          if (result.kind === 'other-party') {
+            throw new ConflictException({
+              message:
+                'Staff seated another party at this table after these guests started ordering by QR. Add the order to the seated party’s bill only if they are the same party; otherwise move these guests to another table.',
+              error: 'Conflict',
+              code: API_ERROR_CODES.QR_ROUND_TABLE_HAS_OTHER_PARTY,
+              seatedParties: result.seatedParties,
+              qrGuests: result.qrGuests,
+            });
+          }
+          if (result.kind === 'move-target-unavailable') {
+            throw new ConflictException(
+              'That table isn’t free any more. Choose an available table with no guests.',
+            );
+          }
+          if (result.kind === 'move-session-has-order') {
+            throw new ConflictException(
+              'These guests already have items on a bill here. Move the order instead of the QR visit.',
+            );
+          }
+          return { kotIds: result.kotIds, sessionId: round.sessionId, tableId: result.tableId };
         },
       );
     } catch (error) {

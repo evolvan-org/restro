@@ -66,7 +66,15 @@ export class OrdersService {
       actor.restaurantId,
       input.tableId,
       input.reservationId,
-      async ({ table, reservation, existingOrder, create, seatAndOccupy }) => {
+      async ({
+        table,
+        reservation,
+        existingOrder,
+        isOnlySeatedParty,
+        attachToExistingOrder,
+        create,
+        seatAndOccupy,
+      }) => {
         if (!table) throw new NotFoundException('Table not found');
         if (!reservation) throw new NotFoundException('Reservation not found');
         if (!table.isActive) throw new BadRequestException('Table is inactive');
@@ -77,6 +85,15 @@ export class OrdersService {
           throw new BadRequestException('Reservation must be active and assigned to this table');
         }
         if (existingOrder) {
+          // A QR round opened the table's visit before staff linked it. If this reservation is the
+          // only party staff have seated here, the visit belongs to it, so attach and carry on.
+          const sameVisit =
+            existingOrder.tableId === table.id &&
+            existingOrder.reservationId === null &&
+            reservation.status === 'SEATED' &&
+            isOnlySeatedParty;
+          const attached = sameVisit ? await attachToExistingOrder() : null;
+          if (attached) return attached;
           throw new ConflictException({
             message: 'This table or reservation already has an active order',
             error: 'Conflict',

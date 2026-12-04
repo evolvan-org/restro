@@ -87,6 +87,32 @@ export type ReservationTableContext = {
   ) => Promise<{ id: string; reservationAt: Date } | null>;
 };
 
+/** The open visit a walk-in was meant to attach to closed or got claimed first. */
+export class OpenVisitChangedError extends Error {
+  constructor() {
+    super('The open order at this table changed. Refresh and try again.');
+  }
+}
+
+export type OpenVisit = {
+  order: { id: string; reservationId: string | null } | null;
+  /** The table's open QR visit, with the phones that joined it. */
+  qrSession: {
+    id: string;
+    reservationId: string | null;
+    guests: { displayName: string; phoneNumber: string }[];
+  } | null;
+  hasSeatedParty: boolean;
+};
+
+/** What a walk-in claims: the guests already at the table's QR visit and/or its open order. */
+export type WalkInAttachment = { orderId: string | null; qrSessionId: string | null };
+
+export type WalkInTableContext = ReservationTableContext & {
+  /** The table's open order, its QR visit and whether a party is SEATED there (table locked). */
+  findOpenVisit: (tableId: string) => Promise<OpenVisit>;
+};
+
 export type ReservationEditContext = ReservationTableContext & {
   reservation: ReservationRecord;
   findActiveOrder: () => Promise<{ id: string } | null>;
@@ -278,11 +304,51 @@ export class ReservationsRepository {
     restaurantId: string,
     createdByUserId: string,
     details: WalkInDetails,
-    validate: (context: ReservationTableContext) => Promise<{ captainUserId: string | null }>,
+    validate: (
+      context: WalkInTableContext,
+    ) => Promise<{ captainUserId: string | null; attach: WalkInAttachment | null }>,
   ): Promise<ReservationRecord> {
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM restaurant_tables WHERE id = ${details.tableId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
-      const { captainUserId } = await validate(this.tableContext(tx, restaurantId));
+      const { captainUserId, attach } = await validate({
+        ...this.tableContext(tx, restaurantId),
+        findOpenVisit: async (tableId) => {
+          const [order, qrSession, seated] = await Promise.all([
+            tx.order.findFirst({
+              where: { restaurantId, tableId, status: { in: ['OPEN', 'SUBMITTED'] } },
+              select: { id: true, reservationId: true },
+              orderBy: [{ openedAt: 'asc' }, { id: 'asc' }],
+            }),
+            tx.qrSession.findFirst({
+              where: { restaurantId, tableId, status: 'OPEN' },
+              select: {
+                id: true,
+                reservationId: true,
+                guests: {
+                  select: { displayName: true, guest: { select: { phoneNumber: true } } },
+                  orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+                },
+              },
+            }),
+            tx.reservation.findFirst({
+              where: { restaurantId, tableId, status: 'SEATED' },
+              select: { id: true },
+            }),
+          ]);
+          return {
+            order,
+            qrSession: qrSession && {
+              id: qrSession.id,
+              reservationId: qrSession.reservationId,
+              guests: qrSession.guests.map((guest) => ({
+                displayName: guest.displayName,
+                phoneNumber: guest.guest.phoneNumber,
+              })),
+            },
+            hasSeatedParty: seated !== null,
+          };
+        },
+      });
 
       const guest = await this.guests.findOrCreate(
         tx,
@@ -293,7 +359,7 @@ export class ReservationsRepository {
 
       await setTableLifecycleStatus(tx, restaurantId, details.tableId, 'OCCUPIED');
 
-      return tx.reservation.create({
+      const reservation = await tx.reservation.create({
         data: {
           restaurantId,
           guestId: guest.id,
@@ -307,6 +373,35 @@ export class ReservationsRepository {
         },
         select: reservationSelect,
       });
+      if (attach?.qrSessionId) {
+        const { count } = await tx.qrSession.updateMany({
+          where: {
+            id: attach.qrSessionId,
+            restaurantId,
+            tableId: details.tableId,
+            status: 'OPEN',
+            reservationId: null,
+          },
+          data: { reservationId: reservation.id },
+        });
+        if (count === 0) throw new OpenVisitChangedError();
+      }
+      if (attach?.orderId) {
+        // Lock order: table (held) → order. The new reservation row isn't visible to anyone yet.
+        await tx.$queryRaw`SELECT id FROM orders WHERE id = ${attach.orderId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
+        const { count } = await tx.order.updateMany({
+          where: {
+            id: attach.orderId,
+            restaurantId,
+            tableId: details.tableId,
+            reservationId: null,
+            status: { in: ['OPEN', 'SUBMITTED'] },
+          },
+          data: { reservationId: reservation.id },
+        });
+        if (count === 0) throw new OpenVisitChangedError();
+      }
+      return reservation;
     });
   }
 

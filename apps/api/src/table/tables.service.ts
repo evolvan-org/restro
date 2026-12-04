@@ -475,6 +475,7 @@ function toRestaurantTable(record: TableRecord, actor: Actor): RestaurantTable {
     record.reservations.find((reservation) => reservation.status === 'SEATED') ??
     record.reservations[0] ??
     null;
+  const activeQrSession = record.qrSessions?.[0] ?? null;
   const activeOrders = record.orders.filter(
     (order) => order.status === 'OPEN' || order.status === 'SUBMITTED',
   );
@@ -510,6 +511,16 @@ function toRestaurantTable(record: TableRecord, actor: Actor): RestaurantTable {
       ...activeReservation,
       status: activeReservation.status as 'BOOKED' | 'SEATED',
       reservationAt: activeReservation.reservationAt.toISOString(),
+    },
+    activeQrSession: activeQrSession && {
+      id: activeQrSession.id,
+      startedAt: activeQrSession.createdAt.toISOString(),
+      guestCount: activeQrSession.guests.length,
+      guests: activeQrSession.guests.map((guest) => ({
+        id: guest.id,
+        displayName: guest.displayName,
+        phoneNumber: guest.guest.phoneNumber,
+      })),
     },
     openOrderId: currentOrder?.id ?? null,
     readyKotCount: activeOrders.reduce((count, order) => count + order._count.kots, 0),

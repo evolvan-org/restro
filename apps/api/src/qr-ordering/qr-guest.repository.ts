@@ -254,15 +254,29 @@ export class QrGuestRepository {
     const { restaurantId, tableId } = input;
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM restaurant_tables WHERE id = ${tableId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
-      const session =
-        (await tx.qrSession.findFirst({
-          where: { restaurantId, tableId, status: 'OPEN' },
+      const existing = await tx.qrSession.findFirst({
+        where: { restaurantId, tableId, status: 'OPEN' },
+        select: { id: true },
+      });
+      let session = existing;
+      if (!session) {
+        // Guests scanning a table where staff have already seated one party are that party.
+        // Walk-ins are created under this table lock, so the list can't change underneath us.
+        const seated = await tx.reservation.findMany({
+          where: { restaurantId, tableId, status: 'SEATED' },
           select: { id: true },
-        })) ??
-        (await tx.qrSession.create({
-          data: { restaurantId, tableId, status: 'OPEN' },
+          take: 2,
+        });
+        session = await tx.qrSession.create({
+          data: {
+            restaurantId,
+            tableId,
+            status: 'OPEN',
+            reservationId: seated.length === 1 ? seated[0]!.id : null,
+          },
           select: { id: true },
-        }));
+        });
+      }
       const guest = await tx.guest.upsert({
         where: { restaurantId_phoneNumber: { restaurantId, phoneNumber: input.phone } },
         create: { restaurantId, phoneNumber: input.phone, guestName: input.name },

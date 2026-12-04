@@ -141,6 +141,11 @@ export const createWalkInRequestSchema = z
     partySize: partySizeSchema,
     tableId: z.string().uuid('Table id must be a valid UUID'),
     notes: reservationNotesSchema,
+    /**
+     * Staff confirm these are the guests already ordering at the table (by QR) before anyone
+     * recorded them. Only allowed when the table's open order has no party linked to it yet.
+     */
+    attachToOpenOrder: z.boolean().optional(),
   })
   .strict();
 

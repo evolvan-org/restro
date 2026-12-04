@@ -643,6 +643,7 @@ model Reservation {
   captain       User?            @relation("ReservationCaptain", fields: [captainUserId], references: [id])
   createdByUser User             @relation("ReservationCreatedBy", fields: [createdByUserId], references: [id])
   orders        Order[]
+  qrSessions    QrSession[]
 
   @@index([restaurantId])
   @@index([guestId])
@@ -1537,6 +1538,9 @@ model QrSession {
   restaurantId    String          @map("restaurant_id") @db.Uuid
   tableId         String          @map("table_id") @db.Uuid
   orderId         String?         @map("order_id") @db.Uuid
+  /// The party staff seated that this QR visit belongs to. Null until it's known: the guests
+  /// scanned before anyone recorded them, or staff haven't confirmed whose visit it is.
+  reservationId   String?         @map("reservation_id") @db.Uuid
   status          QrSessionStatus @default(OPEN)
   billRequestedAt DateTime?       @map("bill_requested_at") @db.Timestamptz(6)
   splitMode       QrSplitMode?    @map("split_mode")
@@ -1547,6 +1551,7 @@ model QrSession {
   restaurant          Restaurant                  @relation(fields: [restaurantId], references: [id])
   table               RestaurantTable             @relation(fields: [tableId], references: [id])
   order               Order?                      @relation(fields: [orderId], references: [id])
+  reservation         Reservation?                @relation(fields: [reservationId], references: [id])
   guests              QrGuest[]
   cartItems           QrCartItem[]
   rounds              QrRound[]
@@ -1556,6 +1561,7 @@ model QrSession {
   @@index([restaurantId, status])
   @@index([tableId])
   @@index([orderId])
+  @@index([reservationId])
   @@map("qr_sessions")
 }
 

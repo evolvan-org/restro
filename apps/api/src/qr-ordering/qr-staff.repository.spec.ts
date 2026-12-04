@@ -1,0 +1,225 @@
+import { Prisma } from '@rms/db';
+
+import type { PrismaService } from '../common/database/prisma.service';
+import { type QrPartyResolution, QrStaffRepository } from './qr-staff.repository';
+
+jest.mock('../common/database/kot-tickets', () => ({
+  createKotTickets: jest.fn().mockResolvedValue([{ id: 'kot-1' }]),
+  groupByDestination: jest.fn().mockReturnValue([]),
+}));
+jest.mock('../common/database/table-lifecycle', () => ({
+  setTableLifecycleStatus: jest.fn().mockResolvedValue(undefined),
+}));
+
+const RESTAURANT = 'r1';
+const T7 = 't7';
+const T12 = 't12';
+const PARTY_B = 'res-party-b';
+
+type Options = {
+  seated: string[];
+  /** The party the QR visit is already claimed by. */
+  claimedBy?: string | null;
+  existingOrder?: { id: string; reservationId: string | null } | null;
+  sessionOrderId?: string | null;
+  target?: { status: string; busy?: boolean };
+};
+
+/** A fake transaction for approving Party A's QR round at Table 7. */
+function fakeTx(options: Options) {
+  const sql: string[] = [];
+  const findFirstOrder = jest.fn().mockResolvedValue(options.existingOrder ?? null);
+  const tx = {
+    $queryRaw: jest.fn((strings: TemplateStringsArray) => {
+      sql.push(strings.join('?'));
+      return Promise.resolve([]);
+    }),
+    qrRoundItem: {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: 'line-1',
+          quantity: 2,
+          requestedQuantity: 2,
+          unitPrice: new Prisma.Decimal(150),
+          specialInstructions: null,
+          menuItemId: 'starter',
+          menuItem: {
+            id: 'starter',
+            name: 'Paneer Tikka',
+            itemType: 'FOOD',
+            recipeRequired: false,
+            recipeItems: [],
+          },
+        },
+      ]),
+      update: jest.fn(),
+    },
+    reservation: {
+      findMany: jest.fn((args: { select: Record<string, unknown> }) =>
+        Promise.resolve(
+          'guest' in args.select
+            ? [{ partySize: 2, guest: { guestName: 'Asha', phoneNumber: '9457536532' } }]
+            : (options.target && sql.some((s) => s.includes('FROM restaurant_tables'))
+                ? []
+                : options.seated
+              ).map((id) => ({ id })),
+        ),
+      ),
+      findFirst: jest.fn().mockResolvedValue(options.target?.busy ? { id: 'x' } : null),
+    },
+    qrGuest: {
+      findMany: jest
+        .fn()
+        .mockResolvedValue([{ displayName: 'Ravi', guest: { phoneNumber: '9000000000' } }]),
+    },
+    qrSession: {
+      findUniqueOrThrow: jest.fn().mockResolvedValue({
+        orderId: options.sessionOrderId ?? null,
+        reservationId: options.claimedBy ?? null,
+      }),
+      findFirst: jest.fn((args: { where: { id?: string } }) =>
+        Promise.resolve(args.where.id ? { orderId: options.sessionOrderId ?? null } : null),
+      ),
+      update: jest.fn(),
+    },
+    qrRound: { update: jest.fn(), updateMany: jest.fn() },
+    qrAlert: { updateMany: jest.fn() },
+    restaurantTable: {
+      findFirst: jest
+        .fn()
+        .mockResolvedValue({ currentStatus: { code: options.target?.status ?? 'AVAILABLE' } }),
+    },
+    order: {
+      findFirst: findFirstOrder,
+      create: jest.fn().mockResolvedValue({ id: 'new-order', reservationId: null }),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      update: jest.fn(),
+    },
+    bill: { findUnique: jest.fn().mockResolvedValue(null) },
+    orderItem: { create: jest.fn().mockResolvedValue({ id: 'item-1' }) },
+  };
+  return { tx, sql };
+}
+
+async function approve(tx: unknown, partyResolution?: QrPartyResolution) {
+  const repository = new QrStaffRepository({} as PrismaService);
+  jest
+    .spyOn(
+      repository as unknown as { resolveRoundAlerts: () => Promise<void> },
+      'resolveRoundAlerts',
+    )
+    .mockResolvedValue(undefined);
+  return repository.approveRound(tx as Prisma.TransactionClient, {
+    restaurantId: RESTAURANT,
+    roundId: 'round-1',
+    sessionId: 'session-a',
+    tableId: T7,
+    approverUserId: 'captain',
+    edits: new Map(),
+    note: null,
+    now: new Date('2026-12-04T19:00:00Z'),
+    ...(partyResolution && { partyResolution }),
+  });
+}
+
+const createdWith = (reservationId: string | null) =>
+  expect.objectContaining({ data: expect.objectContaining({ reservationId }) });
+
+describe('QrStaffRepository.approveRound · whose visit is it', () => {
+  it('puts a round from the seated party’s own QR visit on their bill', async () => {
+    const { tx } = fakeTx({ seated: [PARTY_B], claimedBy: PARTY_B });
+    await expect(approve(tx)).resolves.toMatchObject({ kind: 'approved', tableId: T7 });
+    expect(tx.order.create).toHaveBeenCalledWith(createdWith(PARTY_B));
+  });
+
+  it('locks the seated parties before the table (reservation → table → order)', async () => {
+    const { tx, sql } = fakeTx({ seated: [PARTY_B], claimedBy: PARTY_B });
+    await approve(tx);
+    const reservationLock = sql.findIndex((text) => text.includes('FROM reservations'));
+    const tableLock = sql.findIndex((text) => text.includes('FROM restaurant_tables'));
+    expect(reservationLock).toBeGreaterThanOrEqual(0);
+    expect(reservationLock).toBeLessThan(tableLock);
+  });
+
+  it('opens an unlinked bill when nobody has been seated yet (QR before the host)', async () => {
+    const { tx } = fakeTx({ seated: [] });
+    await approve(tx);
+    expect(tx.order.create).toHaveBeenCalledWith(createdWith(null));
+  });
+
+  it('blocks Party A’s round when Party B was seated after A started ordering', async () => {
+    const { tx } = fakeTx({
+      seated: [PARTY_B],
+      existingOrder: { id: 'order-b', reservationId: PARTY_B },
+    });
+    await expect(approve(tx)).resolves.toEqual({
+      kind: 'other-party',
+      seatedParties: [{ guestName: 'Asha', phoneNumber: '9457536532', partySize: 2 }],
+      qrGuests: [{ displayName: 'Ravi', phoneNumber: '9000000000' }],
+    });
+    expect(tx.order.create).not.toHaveBeenCalled();
+    expect(tx.orderItem.create).not.toHaveBeenCalled();
+  });
+
+  it('adds the round to Party B’s bill when the captain confirms it is the same party', async () => {
+    const { tx } = fakeTx({
+      seated: [PARTY_B],
+      existingOrder: { id: 'order-b', reservationId: PARTY_B },
+    });
+    await expect(approve(tx, { kind: 'same-party' })).resolves.toMatchObject({
+      kind: 'approved',
+      orderId: 'order-b',
+    });
+    expect(tx.qrSession.update).toHaveBeenCalledWith({
+      where: { id: 'session-a' },
+      data: { orderId: 'order-b', reservationId: PARTY_B },
+    });
+  });
+
+  it('cannot confirm "same party" when two parties are seated at the table', async () => {
+    const { tx } = fakeTx({ seated: [PARTY_B, 'res-other'] });
+    await expect(approve(tx, { kind: 'same-party' })).resolves.toMatchObject({
+      kind: 'other-party',
+    });
+  });
+
+  it('moves Party A to another table and approves on its own bill there', async () => {
+    const { tx } = fakeTx({ seated: [PARTY_B], target: { status: 'AVAILABLE' } });
+    await expect(approve(tx, { kind: 'move', tableId: T12 })).resolves.toMatchObject({
+      kind: 'approved',
+      tableId: T12,
+    });
+    expect(tx.qrSession.update).toHaveBeenCalledWith({
+      where: { id: 'session-a' },
+      data: { tableId: T12, reservationId: null },
+    });
+    expect(tx.qrRound.updateMany).toHaveBeenCalledWith({
+      where: { sessionId: 'session-a' },
+      data: { tableId: T12 },
+    });
+    expect(tx.order.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ tableId: T12, reservationId: null }),
+      }),
+    );
+  });
+
+  it('refuses to move Party A onto a table that is not free', async () => {
+    const { tx } = fakeTx({ seated: [PARTY_B], target: { status: 'AVAILABLE', busy: true } });
+    await expect(approve(tx, { kind: 'move', tableId: T12 })).resolves.toEqual({
+      kind: 'move-target-unavailable',
+    });
+    expect(tx.qrSession.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses to move a QR visit that already has items on a bill', async () => {
+    const { tx } = fakeTx({
+      seated: [PARTY_B],
+      sessionOrderId: 'order-a',
+      target: { status: 'AVAILABLE' },
+    });
+    await expect(approve(tx, { kind: 'move', tableId: T12 })).resolves.toEqual({
+      kind: 'move-session-has-order',
+    });
+  });
+});

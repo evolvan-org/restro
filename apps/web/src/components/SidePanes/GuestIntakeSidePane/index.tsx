@@ -1,9 +1,9 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { MAX_PARTY_SIZE } from '@rms/api-contract';
+import { API_ERROR_CODES, type CreateWalkInRequest, MAX_PARTY_SIZE } from '@rms/api-contract';
 import { useRouter } from 'next/navigation';
-import { type ReactElement, useEffect, useRef } from 'react';
+import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
 
@@ -14,6 +14,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
 import useDebouncedValue from '@/hooks/useDebouncedValue';
+import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import {
   useCreateReservation,
   useCreateWalkIn,
@@ -60,6 +61,11 @@ export default function GuestIntakeSidePane({
   } = useCreateReservation();
   const hideSidePane = useHideSidePane();
   const existingGuestRef = useRef<{ guestName: string } | null>(null);
+  // Set when guests at the chosen table are already ordering by QR and no party is recorded yet.
+  const [openVisitWalkIn, setOpenVisitWalkIn] = useState<{
+    input: CreateWalkInRequest;
+    message: string;
+  } | null>(null);
   const form = useForm<GuestIntakeValues>({
     resolver: (values, context, options) =>
       zodResolver(guestIntakeFormSchema)(
@@ -104,14 +110,33 @@ export default function GuestIntakeSidePane({
     setValueAs: (value: string) => (value === '' ? value : Number(value)),
   });
   const submit = form.handleSubmit(async (values) => {
+    setOpenVisitWalkIn(null);
+    const request = toGuestIntakeRequest(values, table?.id);
     try {
-      const request = toGuestIntakeRequest(values, table?.id);
       if (request.mode === 'WALK_IN') await createWalkIn(request.input);
       else await createReservation(request.input);
-    } catch {
-      /* Request hooks report API failures; keep the form and its draft open. */
+    } catch (error) {
+      if (
+        request.mode === 'WALK_IN' &&
+        getApiErrorCode(error) === API_ERROR_CODES.WALK_IN_TABLE_HAS_OPEN_VISIT
+      ) {
+        setOpenVisitWalkIn({
+          input: request.input,
+          message: getApiErrorMessage(error, 'Guests at this table are already ordering by QR.'),
+        });
+      }
+      /* Request hooks report other API failures; keep the form and its draft open. */
     }
   });
+  const attachToOpenVisit = async (): Promise<void> => {
+    if (!openVisitWalkIn) return;
+    try {
+      await createWalkIn({ ...openVisitWalkIn.input, attachToOpenOrder: true });
+      setOpenVisitWalkIn(null);
+    } catch {
+      /* Reported by the request hook. */
+    }
+  };
 
   return (
     <>
@@ -273,6 +298,36 @@ export default function GuestIntakeSidePane({
         </FieldGroup>
       </form>
       <SheetFooter>
+        {openVisitWalkIn && (
+          <div
+            role="alert"
+            className="flex flex-col gap-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
+          >
+            <p>{openVisitWalkIn.message}</p>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Button
+                type="button"
+                className="min-h-11"
+                disabled={busy}
+                onClick={() => void attachToOpenVisit()}
+              >
+                Same party: attach to their visit
+              </Button>
+              <Button
+                type="button"
+                className="min-h-11"
+                variant="outline"
+                disabled={busy}
+                onClick={() => {
+                  setOpenVisitWalkIn(null);
+                  toast.error('This table is occupied. Choose another table for this party.');
+                }}
+              >
+                Different party
+              </Button>
+            </div>
+          </div>
+        )}
         <Button type="submit" className="min-h-11" form={FORM_ID} disabled={busy}>
           {busy ? settings.pending : settings.submit}
         </Button>

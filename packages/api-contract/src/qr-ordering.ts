@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { billMoneySchema, paymentMethodSchema, settledPaymentMethodSchema } from './bills';
+import { errorResponseSchema } from './common';
 import { kotDestinationSchema } from './orders';
 
 /**
@@ -549,9 +550,39 @@ export const qrApproveRoundRequestSchema = z
       .default([])
       .describe('Only lines that changed; quantity 0 removes a line, outOfStock flags it.'),
     note: z.string().trim().max(255).optional(),
+    /**
+     * Answers QR_ROUND_TABLE_HAS_OTHER_PARTY. `same-party`: these QR guests are the party staff
+     * seated, so the round joins that party's bill. `move`: they're a different party, so their QR
+     * visit moves to `tableId` (an available table) and the round is approved on its own bill there.
+     */
+    partyResolution: z
+      .discriminatedUnion('kind', [
+        z.object({ kind: z.literal('same-party') }).strict(),
+        z.object({ kind: z.literal('move'), tableId: z.string().uuid() }).strict(),
+      ])
+      .optional(),
   })
   .strict();
 export type QrApproveRoundRequest = z.infer<typeof qrApproveRoundRequestSchema>;
+
+/** 409 body when a QR round's guests may not be the party staff seated at the table. */
+export const qrRoundOtherPartyErrorSchema = errorResponseSchema
+  .extend({
+    statusCode: z.literal(409),
+    code: z.literal('QR_ROUND_TABLE_HAS_OTHER_PARTY'),
+    seatedParties: z.array(
+      z
+        .object({
+          guestName: z.string(),
+          phoneNumber: z.string(),
+          partySize: z.number().int(),
+        })
+        .strict(),
+    ),
+    qrGuests: z.array(z.object({ displayName: z.string(), phoneNumber: z.string() }).strict()),
+  })
+  .strict();
+export type QrRoundOtherPartyError = z.infer<typeof qrRoundOtherPartyErrorSchema>;
 
 /** Preset reasons on the reject sheet (C3c); the guest reads the free-text message. */
 export const QR_REJECT_REASONS = [

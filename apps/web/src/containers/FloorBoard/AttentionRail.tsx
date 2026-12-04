@@ -99,10 +99,10 @@ function AttentionCard({
   } else if (level === 'long-seated') {
     title = `${table.tableNumber} seated ${formatElapsed(elapsedMinutes(table.statusChangedAt, nowMs))}`;
     reason = 'Past the turn target';
-    if (reservation && canViewOrder) {
+    if ((reservation || table.openOrderId) && canViewOrder) {
       action = (
         <Link
-          href={`/orders/tables/${table.id}?reservationId=${reservation.id}`}
+          href={`/orders/tables/${table.id}${reservation ? `?reservationId=${reservation.id}` : ''}`}
           className={buttonVariants({ variant: 'outline', size: 'sm' })}
         >
           View order

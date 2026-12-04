@@ -178,7 +178,10 @@ export default function FloorBoard(): ReactElement | null {
   }
   const occupiedCovers = rows
     .filter((t) => t.currentStatus.code === 'OCCUPIED')
-    .reduce((sum, t) => sum + (t.activeReservation?.partySize ?? 0), 0);
+    .reduce(
+      (sum, t) => sum + (t.activeReservation?.partySize ?? t.activeQrSession?.guestCount ?? 0),
+      0,
+    );
   const totalCapacity = rows.reduce((sum, t) => sum + t.capacity, 0);
 
   const sectionsWithCounts = sections

@@ -56,6 +56,23 @@ export const tableCaptainSchema = z
   })
   .strict();
 
+export const tableActiveQrGuestSchema = z
+  .object({
+    id: z.string().uuid(),
+    displayName: z.string(),
+    phoneNumber: z.string(),
+  })
+  .strict();
+
+export const tableActiveQrSessionSchema = z
+  .object({
+    id: z.string().uuid(),
+    startedAt: z.string().datetime(),
+    guestCount: z.number().int().nonnegative(),
+    guests: z.array(tableActiveQrGuestSchema),
+  })
+  .strict();
+
 export const tableActiveReservationSchema = z
   .object({
     id: z.string().uuid(),
@@ -105,6 +122,7 @@ export const restaurantTableSchema = z
     // UTC timestamp used by the floor-board elapsed timer.
     statusChangedAt: z.string().datetime(),
     activeReservation: tableActiveReservationSchema.nullable(),
+    activeQrSession: tableActiveQrSessionSchema.nullable(),
     billSummary: billSummarySchema.nullable(),
     openOrderId: z.string().uuid().nullable(),
     readyKotCount: z
@@ -273,6 +291,8 @@ export type TableLifecycleStatusListResponse = z.infer<
 export type TransitionTableStatusRequest = z.infer<typeof transitionTableStatusRequestSchema>;
 export type TransitionTableStatusResponse = z.infer<typeof transitionTableStatusResponseSchema>;
 export type RestaurantTable = z.infer<typeof restaurantTableSchema>;
+export type TableActiveQrGuest = z.infer<typeof tableActiveQrGuestSchema>;
+export type TableActiveQrSession = z.infer<typeof tableActiveQrSessionSchema>;
 export type TableListQuery = z.infer<typeof tableListQuerySchema>;
 export type TableListResponse = z.infer<typeof tableListResponseSchema>;
 export type TableBoardQuery = z.infer<typeof tableBoardQuerySchema>;
