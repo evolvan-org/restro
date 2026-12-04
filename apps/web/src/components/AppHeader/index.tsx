@@ -6,7 +6,7 @@ import { type ReactElement, type ReactNode, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import NotificationBell from '@/components/NotificationBell';
-import StaffPreferences, { useStaffLanguage } from '@/components/StaffPreferences';
+import { useStaffLanguage } from '@/components/StaffPreferences';
 import { Button } from '@/components/ui/button';
 import { useLogout } from '@/store/hooks/auth';
 
@@ -57,7 +57,6 @@ export default function AppHeader({ onMenuClick }: { onMenuClick: () => void }):
       />
 
       <nav aria-label={t('Account')} className="flex items-center gap-1">
-        <StaffPreferences />
         <NotificationBell />
         <Button
           variant="destructive-ghost"

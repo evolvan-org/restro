@@ -5,74 +5,50 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.985 0 0);
-  --radius: 0.45rem;
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
-}
+  /*
+   * "Espresso" (REST-129): the landing page palette (containers/Landing/tokens.ts) for the whole
+   * app. One dark theme only: brown ground, cream text, orange actions. `<html>` always carries
+   * `.dark`, so existing `dark:` variants keep matching this ground.
+   */
+  --espresso: #1c1410;
+  --cream: #fffbf5;
+  --ember: #b45309;
+  --amber: #f59e0b;
+  color-scheme: dark;
 
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
+  --background: var(--espresso);
+  --foreground: var(--cream);
+  --card: color-mix(in oklab, var(--cream) 7%, var(--espresso));
+  --card-foreground: var(--cream);
+  --popover: color-mix(in oklab, var(--cream) 9%, var(--espresso));
+  --popover-foreground: var(--cream);
+  --primary: var(--ember);
+  --primary-foreground: var(--cream);
+  --secondary: color-mix(in oklab, var(--cream) 13%, var(--espresso));
+  --secondary-foreground: var(--cream);
+  --muted: color-mix(in oklab, var(--cream) 13%, var(--espresso));
+  --muted-foreground: color-mix(in oklab, var(--cream) 64%, var(--espresso));
+  --accent: color-mix(in oklab, var(--amber) 16%, var(--espresso));
+  --accent-foreground: var(--cream);
   --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --destructive-foreground: var(--cream);
+  --border: color-mix(in srgb, var(--cream) 11%, transparent);
+  --input: color-mix(in srgb, var(--cream) 16%, transparent);
+  --ring: var(--amber);
+  --radius: 0.45rem;
+  --chart-1: var(--amber);
+  --chart-2: var(--ember);
+  --chart-3: color-mix(in oklab, var(--cream) 70%, var(--espresso));
+  --chart-4: color-mix(in oklab, var(--amber) 55%, var(--cream));
+  --chart-5: color-mix(in oklab, var(--ember) 55%, var(--espresso));
+  --sidebar: color-mix(in oklab, var(--cream) 4%, var(--espresso));
+  --sidebar-foreground: var(--cream);
+  --sidebar-primary: var(--ember);
+  --sidebar-primary-foreground: var(--cream);
+  --sidebar-accent: color-mix(in oklab, var(--amber) 16%, var(--espresso));
+  --sidebar-accent-foreground: var(--cream);
+  --sidebar-border: color-mix(in srgb, var(--cream) 11%, transparent);
+  --sidebar-ring: var(--amber);
 }
 
 @theme inline {
