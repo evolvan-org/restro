@@ -57,7 +57,7 @@ Each domain is a self-contained NestJS module (currently `status/`; `auth/`, `or
 
 Environment variables are validated at boot via a Zod schema (`src/config/env.validation.ts`); the API fails fast on misconfiguration. The root `.env` is the source of truth in development.
 
-Transactional email is isolated behind `EmailService`; feature modules use logical template keys and typed variables only. Brevo owns subjects and bodies. Every environment uses the real provider, so a verified sender, API key, and active template IDs are required before starting the API.
+Transactional email is isolated behind `EmailService`; feature modules use logical template keys and typed variables only. Brevo owns subjects and bodies; their template IDs are constants in `EMAIL_TEMPLATE_IDS` (`src/email/email.service.ts`), since every environment uses the same Brevo account. Every environment uses the real provider, so a verified sender and API key are required before starting the API.
 
 ## Realtime (REST-88 decision)
 
