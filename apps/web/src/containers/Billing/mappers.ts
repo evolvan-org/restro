@@ -7,6 +7,7 @@ import {
   type UpdateBillRequest,
   updateBillRequestSchema,
 } from '@rms/api-contract';
+import { waPaymentExtensionSchema } from '@rms/api-contract';
 import { z } from 'zod';
 
 export const discountFormSchema = z.object({
@@ -69,6 +70,8 @@ export const paymentFormSchema = z
     upiAmount: z.string(),
     cardReference: optionalPaymentReference,
     upiReference: optionalPaymentReference,
+    waPhone: waPaymentExtensionSchema.shape.waPhone.optional(),
+    waSendReceipt: z.boolean().optional(),
   })
   .superRefine((values, context) => {
     if (values.paymentMethod !== 'MIXED') return;
@@ -94,6 +97,8 @@ export function paymentDefaults(): PaymentFormValues {
     upiAmount: '',
     cardReference: '',
     upiReference: '',
+    waPhone: '',
+    waSendReceipt: true,
   };
 }
 export function paymentNeedsReference(method: PaymentFormValues['paymentMethod']): boolean {
@@ -144,5 +149,6 @@ export function toPaymentRequest(values: PaymentFormValues, total: string): Reco
     ...(values.tip && { tipAmount: paymentTotalWithTip('0.00', values.tip) }),
     ...(paymentNeedsReference(values.paymentMethod) &&
       values.referenceNumber && { referenceNumber: values.referenceNumber }),
+    ...(values.waSendReceipt && values.waPhone && { waPhone: values.waPhone, waSendReceipt: true }),
   });
 }

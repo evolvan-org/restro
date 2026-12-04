@@ -25,6 +25,7 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
     label: 'Restaurant',
     items: [
       { label: 'General', segment: 'general', permission: Permission.SETTINGS_READ },
+      { label: 'WhatsApp', segment: 'whatsapp', permission: Permission.SETTINGS_READ },
       {
         label: 'Team & roles',
         segment: 'team',
