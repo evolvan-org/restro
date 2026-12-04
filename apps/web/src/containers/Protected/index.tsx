@@ -99,19 +99,22 @@ export default function ProtectedLayout({
       ) : (
         <>
           <AppSidebar mobileOpen={mobileNavOpen} onMobileOpenChange={setMobileNavOpen} />
-          <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex min-w-0 flex-1 flex-col bg-sidebar">
             <AppHeader onMenuClick={() => setMobileNavOpen(true)} />
-            <EmailVerificationBanner />
-            <QrOrdersWatcher />
-            <main
-              className={cn(
-                'flex-1',
-                tableOrder && 'min-h-0 overflow-y-auto',
-                navigationStyles.contentWithBottomBar,
-              )}
-            >
-              {children}
-            </main>
+            {/* Desktop: the page is a light panel with a rounded top-left corner, framed by the brown chrome. */}
+            <div className="flex min-w-0 flex-1 flex-col bg-background md:rounded-tl-3xl">
+              <EmailVerificationBanner />
+              <QrOrdersWatcher />
+              <main
+                className={cn(
+                  'flex-1',
+                  tableOrder && 'min-h-0 overflow-y-auto',
+                  navigationStyles.contentWithBottomBar,
+                )}
+              >
+                {children}
+              </main>
+            </div>
           </div>
         </>
       )}
