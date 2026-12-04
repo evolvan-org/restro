@@ -80,6 +80,21 @@ export const envSchema = z.object({
   AI_PRICE_JUMP_PERCENT: z.coerce.number().positive().default(15),
   /** Fake provider only: force a failure state (`unreadable`, `partial`, `unavailable`). */
   AI_FAKE_SCENARIO: z.enum(['ok', 'unreadable', 'partial', 'unavailable', 'flaky']).default('ok'),
+
+  // ----- WhatsApp (REST-119) -----
+  /** `fake` logs sends without HTTP calls; `meta` uses Meta Cloud API. */
+  WA_PROVIDER: z.enum(['meta', 'fake']).default('fake'),
+  WA_API_VERSION: z.string().min(1).default('v21.0'),
+  /** Restro platform WABA phone-number ID – for system messages and fallback guest receipts. */
+  WA_PLATFORM_PHONE_NUMBER_ID: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  /** Long-lived system-user token for Restro's own WABA. */
+  WA_PLATFORM_ACCESS_TOKEN: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  /** Shared secret to verify Meta webhook GET challenges. */
+  WA_WEBHOOK_VERIFY_TOKEN: z.preprocess(emptyToUndefined, z.string().min(16).optional()),
+  /** Meta App ID (used in Embedded Signup flow). */
+  WA_APP_ID: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  /** Meta App Secret (used to exchange short-lived token from Embedded Signup). */
+  WA_APP_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
 });
 
 export type Env = z.infer<typeof envSchema>;
