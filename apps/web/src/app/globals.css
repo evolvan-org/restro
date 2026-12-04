@@ -6,48 +6,46 @@
 
 :root {
   /*
-   * "Espresso" (REST-129): the landing page palette (containers/Landing/tokens.ts) for the whole
-   * app. One dark theme only: brown ground, cream text, orange actions. `<html>` always carries
-   * `.dark`, so existing `dark:` variants keep matching this ground.
+   * "Espresso" (REST-129): the landing page palette (containers/Landing/tokens.ts). Light surfaces
+   * (cream), espresso-brown text, ember-orange actions. Matches the landing page's light sections.
    */
   --espresso: #1c1410;
   --cream: #fffbf5;
   --ember: #b45309;
   --amber: #f59e0b;
-  color-scheme: dark;
 
-  --background: var(--espresso);
-  --foreground: var(--cream);
-  --card: color-mix(in oklab, var(--cream) 7%, var(--espresso));
-  --card-foreground: var(--cream);
-  --popover: color-mix(in oklab, var(--cream) 9%, var(--espresso));
-  --popover-foreground: var(--cream);
+  --background: var(--cream);
+  --foreground: var(--espresso);
+  --card: #ffffff;
+  --card-foreground: var(--espresso);
+  --popover: #ffffff;
+  --popover-foreground: var(--espresso);
   --primary: var(--ember);
   --primary-foreground: var(--cream);
-  --secondary: color-mix(in oklab, var(--cream) 13%, var(--espresso));
-  --secondary-foreground: var(--cream);
-  --muted: color-mix(in oklab, var(--cream) 13%, var(--espresso));
-  --muted-foreground: color-mix(in oklab, var(--cream) 64%, var(--espresso));
-  --accent: color-mix(in oklab, var(--amber) 16%, var(--espresso));
-  --accent-foreground: var(--cream);
-  --destructive: oklch(0.704 0.191 22.216);
+  --secondary: color-mix(in oklab, var(--espresso) 6%, var(--cream));
+  --secondary-foreground: var(--espresso);
+  --muted: color-mix(in oklab, var(--espresso) 4%, var(--cream));
+  --muted-foreground: color-mix(in oklab, var(--espresso) 62%, var(--cream));
+  --accent: color-mix(in oklab, var(--amber) 14%, var(--cream));
+  --accent-foreground: var(--espresso);
+  --destructive: oklch(0.577 0.245 27.325);
   --destructive-foreground: var(--cream);
-  --border: color-mix(in srgb, var(--cream) 11%, transparent);
-  --input: color-mix(in srgb, var(--cream) 16%, transparent);
+  --border: color-mix(in srgb, var(--espresso) 11%, transparent);
+  --input: color-mix(in srgb, var(--espresso) 16%, transparent);
   --ring: var(--amber);
   --radius: 0.45rem;
   --chart-1: var(--amber);
   --chart-2: var(--ember);
-  --chart-3: color-mix(in oklab, var(--cream) 70%, var(--espresso));
+  --chart-3: color-mix(in oklab, var(--espresso) 60%, var(--cream));
   --chart-4: color-mix(in oklab, var(--amber) 55%, var(--cream));
   --chart-5: color-mix(in oklab, var(--ember) 55%, var(--espresso));
-  --sidebar: color-mix(in oklab, var(--cream) 4%, var(--espresso));
-  --sidebar-foreground: var(--cream);
+  --sidebar: color-mix(in oklab, var(--espresso) 3%, var(--cream));
+  --sidebar-foreground: var(--espresso);
   --sidebar-primary: var(--ember);
   --sidebar-primary-foreground: var(--cream);
-  --sidebar-accent: color-mix(in oklab, var(--amber) 16%, var(--espresso));
-  --sidebar-accent-foreground: var(--cream);
-  --sidebar-border: color-mix(in srgb, var(--cream) 11%, transparent);
+  --sidebar-accent: color-mix(in oklab, var(--amber) 14%, var(--cream));
+  --sidebar-accent-foreground: var(--espresso);
+  --sidebar-border: color-mix(in srgb, var(--espresso) 11%, transparent);
   --sidebar-ring: var(--amber);
 }
 
