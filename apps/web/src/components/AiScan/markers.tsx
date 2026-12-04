@@ -235,7 +235,7 @@ export function CostMeter({
   const at = (value: number): number => Math.min(100, Math.max(0, (value / 60) * 100));
   return (
     <div
-      className="relative h-2.5 rounded-full border border-zinc-300 dark:border-zinc-700"
+      className="relative h-2.5 rounded-full border border-input"
       role="img"
       aria-label={`Food cost ${Math.round(percent)} percent; target up to ${targetMax} percent`}
       style={{

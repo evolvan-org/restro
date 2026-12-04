@@ -41,3 +41,6 @@ yarn-error.log*
 # Testing
 coverage/
 apps/api/data/
+
+# PR preview: rendered per run with secrets; must never enter git or an image
+ops/preview/generated.env

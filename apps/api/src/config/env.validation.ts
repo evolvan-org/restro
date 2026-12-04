@@ -1,4 +1,8 @@
+import { isValidIpEntry, parseIpWhitelist } from '@rms/shared/server';
 import { z } from 'zod';
+
+const emptyToUndefined = (value: unknown): unknown =>
+  typeof value === 'string' && value.trim() === '' ? undefined : value;
 
 /** Validated environment schema. Fails fast on boot if misconfigured. */
 export const envSchema = z.object({
@@ -14,6 +18,27 @@ export const envSchema = z.object({
   EMAIL_TEMPLATE_VERIFY_EMAIL_ID: z.coerce.number().int().positive(),
   EMAIL_TEMPLATE_RESET_PASSWORD_ID: z.coerce.number().int().positive(),
   EMAIL_TEMPLATE_STAFF_INVITE_ID: z.coerce.number().int().positive(),
+  /**
+   * Restaurant sign-up gate (REST-129). Unset = /auth/register is closed. The IP whitelist is an
+   * extra layer on top of the key; when set, only listed addresses (IPs or CIDR ranges) may sign up.
+   */
+  REGISTRATION_ACCESS_KEY: z.preprocess(emptyToUndefined, z.string().min(16).optional()),
+  REGISTER_IP_WHITELIST: z
+    .string()
+    .optional()
+    .refine(
+      (value) => parseIpWhitelist(value).every(isValidIpEntry),
+      'REGISTER_IP_WHITELIST must be comma-separated IP addresses or CIDR ranges',
+    ),
+  /**
+   * "Book a demo" team notification (REST-129). Set both or neither: unset, leads are still saved
+   * to demo_requests but nobody is emailed. Empty strings (compose `${X:-}`) count as unset.
+   */
+  EMAIL_TEMPLATE_DEMO_REQUEST_ID: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().positive().optional(),
+  ),
+  DEMO_REQUEST_NOTIFY_EMAIL: z.preprocess(emptyToUndefined, z.string().email().optional()),
   APP_PUBLIC_URL: z.string().url(),
   TRUST_PROXY: z.enum(['true', 'false']).default('false'),
   PUSHER_APP_ID: z.string().min(1),
@@ -60,12 +85,21 @@ export const envSchema = z.object({
 export type Env = z.infer<typeof envSchema>;
 
 const VAPID_KEYS = ['VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'VAPID_SUBJECT'] as const;
+const DEMO_REQUEST_KEYS = ['EMAIL_TEMPLATE_DEMO_REQUEST_ID', 'DEMO_REQUEST_NOTIFY_EMAIL'] as const;
 
 export function validateEnv(config: Record<string, unknown>): Env {
   const parsed = envSchema
     .refine((env) => VAPID_KEYS.every((key) => env[key]) || VAPID_KEYS.every((key) => !env[key]), {
       message: 'Set all of VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT, or none',
     })
+    .refine(
+      (env) =>
+        DEMO_REQUEST_KEYS.every((key) => env[key]) || DEMO_REQUEST_KEYS.every((key) => !env[key]),
+      {
+        message:
+          'Set both EMAIL_TEMPLATE_DEMO_REQUEST_ID and DEMO_REQUEST_NOTIFY_EMAIL, or neither',
+      },
+    )
     .safeParse(config);
   if (!parsed.success) {
     const issues = parsed.error.issues

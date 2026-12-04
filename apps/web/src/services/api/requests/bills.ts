@@ -8,6 +8,12 @@ import {
   type BillListResponse,
   billListResponseSchema,
   billSchema,
+  type BillTableTotalsResponse,
+  billTableTotalsResponseSchema,
+  type BillTimeline,
+  type BillTimelineQuery,
+  billTimelineSchema,
+  type BillTotalsQuery,
   type CancelBillRequest,
   cancelBillRequestSchema,
   generateBillRequestSchema,
@@ -70,6 +76,46 @@ export function useBills(query: BillListQuery, enabled: boolean): UseQueryResult
     retry: false,
     staleTime: 0,
     placeholderData: keepPreviousData,
+  });
+}
+
+/** PAID / pending totals per table and section for a range (preset, dates, or all time). */
+export function useBillTableTotals(
+  query: BillTotalsQuery,
+  enabled: boolean,
+): UseQueryResult<BillTableTotalsResponse> {
+  return useQuery({
+    queryKey: [BILL_QUERY_KEY, 'table-totals', query],
+    queryFn: async ({ signal }) => {
+      const response = await api.get('/bills/table-totals', {
+        params: query,
+        signal,
+        errorDisplay: 'inline',
+      });
+      return billTableTotalsResponseSchema.parse(response.data);
+    },
+    enabled,
+    retry: false,
+    staleTime: 0,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useBillTimeline(
+  query: BillTimelineQuery | undefined,
+): UseQueryResult<BillTimeline> {
+  return useQuery({
+    queryKey: [BILL_QUERY_KEY, 'timeline', query],
+    queryFn: async ({ signal }) => {
+      const response = await api.get('/bills/timeline', {
+        params: query,
+        signal,
+        errorDisplay: 'inline',
+      });
+      return billTimelineSchema.parse(response.data);
+    },
+    enabled: query !== undefined,
+    retry: false,
   });
 }
 

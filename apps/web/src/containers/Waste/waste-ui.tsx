@@ -16,7 +16,7 @@ import { useWastePhotoUrl } from '@/services/api/requests/waste';
 
 /** Badge colours from the ticket: grey, blue, amber, green, red. */
 const STATUS_CLASSES: Record<WasteEntryStatus, string> = {
-  LOGGED: 'bg-neutral-100 text-neutral-700 border-neutral-200',
+  LOGGED: 'bg-muted text-foreground border-input',
   IN_BUFFER: 'bg-blue-100 text-blue-800 border-blue-200',
   NEEDS_REVIEW: 'bg-amber-100 text-amber-800 border-amber-200',
   ACKNOWLEDGED: 'bg-emerald-100 text-emerald-800 border-emerald-200',
@@ -103,7 +103,7 @@ export function WastePhoto({
     return (
       <div
         className={cn(
-          'flex items-center justify-center rounded-md bg-gradient-to-br from-neutral-200 to-neutral-100 text-neutral-400',
+          'flex items-center justify-center rounded-md bg-gradient-to-br from-muted to-muted/60 text-muted-foreground',
           className,
         )}
         aria-hidden
@@ -120,7 +120,7 @@ export function MissingPhoto({ className }: { className?: string }): ReactElemen
   return (
     <div
       className={cn(
-        'flex flex-col items-center justify-center gap-2 rounded-lg bg-neutral-100 text-sm text-neutral-500',
+        'flex flex-col items-center justify-center gap-2 rounded-lg bg-muted text-sm text-muted-foreground',
         className,
       )}
     >
@@ -162,7 +162,7 @@ export function WasteMeter({ day, large }: { day: WasteDay; large?: boolean }): 
         </div>
       </div>
       <div
-        className="relative h-3 overflow-hidden rounded-full bg-neutral-100"
+        className="relative h-3 overflow-hidden rounded-full bg-muted"
         role="meter"
         aria-label="Waste beyond buffer today"
         aria-valuemin={0}
@@ -173,7 +173,7 @@ export function WasteMeter({ day, large }: { day: WasteDay; large?: boolean }): 
         }
       >
         <div
-          className={cn('h-full rounded-full', over ? 'bg-amber-500' : 'bg-neutral-900')}
+          className={cn('h-full rounded-full', over ? 'bg-amber-500' : 'bg-primary')}
           style={{ width: `${Math.min(100, ((percent ?? 0) / scaleMax) * 100)}%` }}
         />
         <div

@@ -198,7 +198,7 @@ export default function DetailsStep(): ReactElement {
                   className={`h-11 min-w-16 rounded-full border px-4 text-sm transition-colors ${
                     checked
                       ? 'border-primary bg-primary font-semibold text-white'
-                      : 'border-zinc-300 dark:border-zinc-700 bg-card font-medium hover:border-zinc-300 dark:border-zinc-700'
+                      : 'border-input bg-card font-medium hover:border-input'
                   }`}
                 >
                   {rate}%

@@ -45,7 +45,9 @@ export default function ReviewInbox(): ReactElement | null {
             onClick={() => setStatus(filter.value)}
             className={cn(
               'h-9 rounded-full border px-4 text-sm font-medium',
-              status === filter.value ? 'border-neutral-900 bg-neutral-900 text-white' : 'bg-white',
+              status === filter.value
+                ? 'border-primary bg-primary text-primary-foreground'
+                : 'bg-card',
             )}
           >
             {filter.label}

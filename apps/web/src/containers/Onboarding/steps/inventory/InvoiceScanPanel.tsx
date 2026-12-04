@@ -448,7 +448,7 @@ export function useInvoiceScan({
               }}
             />
           ) : (
-            <div className="flex flex-wrap items-center gap-4 rounded-xl border-2 border-dashed border-zinc-300 bg-muted p-[18px] dark:border-zinc-700">
+            <div className="flex flex-wrap items-center gap-4 rounded-xl border-2 border-dashed border-input bg-muted p-[18px]">
               <span className="flex size-11 items-center justify-center rounded-[10px] bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
                 <Receipt className="size-[22px]" aria-hidden />
               </span>

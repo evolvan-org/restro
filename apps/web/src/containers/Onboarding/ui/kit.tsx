@@ -26,12 +26,12 @@ export function Card({
 export type Tone = 'neutral' | 'ai' | 'ok' | 'warn' | 'bad' | 'edit' | 'est' | 'real';
 
 const CHIP: Record<Tone, string> = {
-  neutral: 'border-zinc-300 bg-muted text-foreground dark:border-zinc-700',
+  neutral: 'border-input bg-muted text-foreground',
   ai: 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-300',
   ok: 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300',
   warn: 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-300',
   bad: 'border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300',
-  edit: 'border-dashed border-zinc-400 bg-background text-foreground',
+  edit: 'border-dashed border-input bg-background text-foreground',
   est: 'border-dashed border-amber-700 bg-amber-50 text-amber-800 dark:border-amber-400 dark:bg-amber-950 dark:text-amber-300',
   real: 'border-emerald-700 bg-emerald-50 text-emerald-800 dark:border-emerald-400 dark:bg-emerald-950 dark:text-emerald-300',
 };
@@ -123,7 +123,7 @@ export function Tag({
 
 export function Kbd({ children }: { children: ReactNode }): ReactElement {
   return (
-    <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded-[5px] border border-b-2 border-zinc-300 bg-muted px-1 font-sans text-[11px] font-semibold text-foreground dark:border-zinc-600">
+    <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded-[5px] border border-b-2 border-input bg-muted px-1 font-sans text-[11px] font-semibold text-foreground">
       {children}
     </kbd>
   );
@@ -168,7 +168,7 @@ export function Pills<T extends string>({
             'inline-flex h-[26px] items-center rounded-full border px-2.5 text-[12.5px] font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600',
             value === option.value
               ? 'border-primary bg-primary text-primary-foreground'
-              : 'border-zinc-300 bg-background hover:bg-muted dark:border-zinc-700',
+              : 'border-input bg-background hover:bg-muted',
           )}
         >
           {option.label}
@@ -330,7 +330,7 @@ export function CellInput({
       {...props}
       aria-invalid={invalid || undefined}
       className={cn(
-        '-mx-2 h-9 w-[calc(100%+1rem)] min-w-0 rounded-md border border-transparent border-b-zinc-300 border-dotted bg-transparent px-2 text-sm text-ellipsis outline-none hover:border-zinc-300 focus:border-solid focus:border-foreground focus:bg-background focus:shadow-[0_0_0_3px_var(--border)] dark:border-b-zinc-700',
+        '-mx-2 h-9 w-[calc(100%+1rem)] min-w-0 rounded-md border border-transparent border-b-input border-dotted bg-transparent px-2 text-sm text-ellipsis outline-none hover:border-input focus:border-solid focus:border-foreground focus:bg-background focus:shadow-[0_0_0_3px_var(--border)] dark:border-b-zinc-700',
         invalid && 'border-b-red-500 border-solid',
         className,
       )}
@@ -348,7 +348,7 @@ export function CellSelect({
     <select
       {...props}
       className={cn(
-        'h-9 rounded-md border border-zinc-300 bg-background px-2 text-sm outline-none focus:border-foreground focus:shadow-[0_0_0_3px_var(--border)] dark:border-zinc-700',
+        'h-9 rounded-md border border-input bg-background px-2 text-sm outline-none focus:border-foreground focus:shadow-[0_0_0_3px_var(--border)]',
         className,
       )}
     >
@@ -365,7 +365,7 @@ export function CheckSquare({ on, label }: { on: boolean; label?: string }): Rea
       aria-label={label ?? (on ? 'Included' : 'Not included')}
       className={cn(
         'inline-flex size-[18px] flex-none items-center justify-center rounded-[5px] border-[1.5px]',
-        on ? 'border-primary bg-primary text-primary-foreground' : 'border-zinc-300 bg-background',
+        on ? 'border-primary bg-primary text-primary-foreground' : 'border-input bg-background',
       )}
     >
       {on && (
@@ -401,7 +401,7 @@ export function btn(
     variant === 'ai' &&
       'border-indigo-700 bg-indigo-700 text-white hover:bg-indigo-800 dark:border-indigo-400 dark:bg-indigo-400 dark:text-indigo-950',
     variant === 'ghost' && 'border-transparent bg-transparent hover:bg-muted',
-    variant === 'default' && 'border-zinc-300 bg-background hover:bg-muted dark:border-zinc-700',
+    variant === 'default' && 'border-input bg-background hover:bg-muted',
   );
 }
 
@@ -444,7 +444,7 @@ export function Seg<T extends string>({
       aria-label={label}
       onKeyDown={onKeyDown}
       className={cn(
-        'inline-flex max-w-full gap-0.5 overflow-x-auto rounded-[9px] border border-zinc-300 bg-muted p-[3px] dark:border-zinc-700',
+        'inline-flex max-w-full gap-0.5 overflow-x-auto rounded-[9px] border border-input bg-muted p-[3px]',
         fill && 'flex w-full',
         className,
       )}

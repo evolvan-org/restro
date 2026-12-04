@@ -1,0 +1,33 @@
+# -----------------------------------------------------------------------------
+# PR preview overlay. Only .github/workflows/preview.yml uses it, on a GitHub
+# runner, never on the VPS. It sits on top of docker-compose.prod.yml:
+#
+#   docker compose -p rms-preview-<pr> \
+#     -f docker-compose.prod.yml -f docker-compose.preview.yml \
+#     --env-file ops/preview/generated.env up -d --wait
+#
+# generated.env is rendered per run by ops/preview/render-env.mjs (secrets and
+# the tunnel URL live there). It is git-ignored and dockerignored.
+#
+# The proxy publishes the stack on 127.0.0.1:8080; cloudflared exposes that port.
+# -----------------------------------------------------------------------------
+
+services:
+  api:
+    # Extra api variables from the `preview` environment. Anything already listed
+    # under `environment:` in the prod file is interpolated from the same file.
+    env_file:
+      - ops/preview/generated.env
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:8080:8080'
+    volumes:
+      - ./ops/preview/Caddyfile:/etc/caddy/Caddyfile:ro

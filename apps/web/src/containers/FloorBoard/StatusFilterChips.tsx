@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from 'cn';
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 
 import { DEFAULT_STATUS_COLOR, type StatusColorClasses } from '@/components/FloorTile';
 
@@ -15,12 +15,14 @@ type StatusFilterChipsProps = {
   activeCode: string;
   onChange: (code: string) => void;
   onClear: () => void;
-  coversLabel: string;
+  /** Right-aligned after the chips (the board's live status, covers and legend). */
+  children?: ReactNode;
   /** Assign-captains mode: a "No captain" chip, exclusive with the status chips. */
   noCaptain?: { count: number; active: boolean; onToggle: () => void };
 };
 
-function Chip({
+/** Rounded filter chip with an optional status dot and a count. */
+export function FilterChip({
   active,
   dot,
   label,
@@ -41,7 +43,7 @@ function Chip({
       className={cn(
         'inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-3.5 text-sm font-medium transition-colors xl:h-9 xl:px-3 xl:text-[13px]',
         active
-          ? 'border-neutral-900 bg-neutral-900 text-neutral-50 dark:border-neutral-100 dark:bg-neutral-100 dark:text-neutral-900'
+          ? 'border-primary bg-primary text-primary-foreground'
           : 'border-border bg-background hover:bg-muted',
       )}
     >
@@ -50,9 +52,7 @@ function Chip({
       <span
         className={cn(
           'rounded-full px-1.5 text-xs font-semibold tabular-nums',
-          active
-            ? 'bg-neutral-700 text-neutral-50 dark:bg-neutral-300 dark:text-neutral-900'
-            : 'bg-neutral-100 dark:bg-neutral-800',
+          active ? 'bg-primary-foreground text-primary' : 'bg-muted',
         )}
       >
         {count}
@@ -64,15 +64,15 @@ function Chip({
 export default function StatusFilterChips(props: StatusFilterChipsProps): ReactElement {
   const hasFilter = props.activeCode !== '' || Boolean(props.noCaptain?.active);
   return (
-    <div className="flex flex-nowrap items-center gap-2 overflow-x-auto px-6 py-3 xl:flex-wrap xl:overflow-visible xl:px-8">
-      <Chip
+    <div className="flex flex-nowrap items-center gap-2 overflow-x-auto px-4 py-3 sm:px-6 xl:flex-wrap xl:overflow-visible xl:px-8">
+      <FilterChip
         active={!hasFilter}
         label="All tables"
         count={props.total}
         onClick={() => props.onChange('')}
       />
       {props.statuses.map((status) => (
-        <Chip
+        <FilterChip
           key={status.id}
           active={props.activeCode === status.code}
           dot={(props.colorMap[status.code] ?? DEFAULT_STATUS_COLOR).dot}
@@ -82,7 +82,7 @@ export default function StatusFilterChips(props: StatusFilterChipsProps): ReactE
         />
       ))}
       {props.noCaptain && (
-        <Chip
+        <FilterChip
           active={props.noCaptain.active}
           dot="bg-amber-500"
           label="No captain"
@@ -99,9 +99,7 @@ export default function StatusFilterChips(props: StatusFilterChipsProps): ReactE
           Clear filter
         </button>
       )}
-      <span className="ml-auto shrink-0 whitespace-nowrap pl-2 text-sm text-muted-foreground tabular-nums">
-        Covers {props.coversLabel}
-      </span>
+      {props.children && <div className="ml-auto shrink-0 pl-2">{props.children}</div>}
     </div>
   );
 }

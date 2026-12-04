@@ -74,3 +74,7 @@ export const dateOnlySchema = z
   .string({ required_error: 'Choose a date' })
   .regex(/^(?!0000)\d{4}-\d{2}-\d{2}$/, 'Enter a date in YYYY-MM-DD format')
   .date('Enter a valid date');
+
+/** Bare acknowledgement for commands with nothing else to return. */
+export const okResponseSchema = z.object({ ok: z.literal(true) }).strict();
+export type OkResponse = z.infer<typeof okResponseSchema>;

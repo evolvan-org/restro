@@ -52,7 +52,7 @@ const SYSTEM_STATUS_COLORS: Record<string, StatusColorClasses> = {
     label: 'text-slate-700 dark:text-slate-300',
     dot: 'bg-slate-500',
     strip: 'bg-slate-500',
-    pill: 'bg-slate-200 text-slate-700 dark:bg-slate-400/20 dark:text-slate-300',
+    pill: 'bg-secondary text-secondary-foreground',
   },
   RESERVED: {
     bg: 'bg-blue-50 dark:bg-blue-950/30',
@@ -114,7 +114,7 @@ export function CaptainAvatar({
     <span
       aria-hidden
       className={cn(
-        'grid size-4 shrink-0 place-items-center rounded-full bg-neutral-900 text-[8px] font-bold leading-none text-neutral-50 dark:bg-neutral-100 dark:text-neutral-900',
+        'grid size-4 shrink-0 place-items-center rounded-full bg-primary text-[8px] font-bold leading-none text-primary-foreground',
         className,
       )}
     >
@@ -158,6 +158,11 @@ type FloorTileProps = {
   qr?: QrTileMarker;
   /** Set while the floor board is in assign-captains mode; replaces the actions popover. */
   assign?: TileAssignState;
+  /**
+   * Height of the sticky bars above the tile (px). Used as the popups' top collision padding, so
+   * Base UI flips them below the tile instead of drawing them over those bars.
+   */
+  popupTopInset?: number;
 };
 
 export default function FloorTile(props: FloorTileProps): ReactElement {
@@ -170,6 +175,13 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
   const attention = getTableAttention(table, nowMs);
   const hasReadyTickets = table.readyKotCount > 0;
   const elapsed = elapsedMinutes(table.statusChangedAt, nowMs);
+  // Base UI flips a popup to the other side when it would cross this padding.
+  const collisionPadding = {
+    top: 12 + (props.popupTopInset ?? 0),
+    right: 12,
+    bottom: 12,
+    left: 12,
+  };
 
   const showsTimer = statusCode === 'OCCUPIED' || statusCode === 'NEEDS_CLEANING';
   const tileTime = showsTimer
@@ -217,8 +229,8 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
           className={cn(
             'absolute -left-[7px] -top-[7px] grid size-5 place-items-center rounded-full border-2',
             assign.selected
-              ? 'border-neutral-900 bg-neutral-900 text-neutral-50 dark:border-neutral-100 dark:bg-neutral-100 dark:text-neutral-900'
-              : 'border-neutral-400 bg-background',
+              ? 'border-primary bg-primary text-primary-foreground'
+              : 'border-input bg-background',
           )}
         >
           {assign.selected && <Check className="size-3" strokeWidth={3} />}
@@ -245,7 +257,7 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
         <span className="max-w-[70%] truncate text-base font-bold leading-none xl:text-lg">
           {table.tableNumber}
         </span>
-        <span className="flex items-center gap-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+        <span className="flex items-center gap-0.5 text-xs text-muted-foreground">
           <Users className="size-3" aria-hidden />
           {table.capacity}
         </span>
@@ -269,7 +281,7 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
         ) : qrLine ? (
           <QrTileLine marker={props.qr} />
         ) : (
-          <span className="block truncate text-[11px] text-neutral-600 xl:text-xs dark:text-neutral-400">
+          <span className="block truncate text-[11px] text-muted-foreground xl:text-xs dark:text-muted-foreground">
             {subLine}
           </span>
         )}
@@ -284,7 +296,9 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
   const tileClassName = cn(
     'relative flex h-[100px] w-[88px] cursor-pointer flex-col rounded-[10px] border px-[9px] py-2 text-left transition-transform',
     'hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-offset-2',
-    'data-[popup-open]:z-50 data-[popup-open]:shadow-lg data-[popup-open]:ring-2 data-[popup-open]:ring-neutral-900 data-[popup-open]:ring-offset-2',
+    // No z-index on the open state: the tile must stay under the sticky floor header and section
+    // headings (z-20 / z-10) while scrolling. The tooltip and popover are portaled (see below).
+    'data-[popup-open]:shadow-lg data-[popup-open]:ring-2 data-[popup-open]:ring-primary data-[popup-open]:ring-offset-2',
     'xl:h-[120px] xl:w-[112px] xl:rounded-xl xl:px-[11px] xl:py-2.5',
     colorClasses.bg,
     colorClasses.border,
@@ -292,9 +306,7 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
     assign
       ? cn(
           'select-none ring-offset-2',
-          assign.conflict
-            ? 'ring-2 ring-red-500'
-            : assign.selected && 'ring-2 ring-neutral-900 dark:ring-neutral-100',
+          assign.conflict ? 'ring-2 ring-red-500' : assign.selected && 'ring-2 ring-primary',
           assign.dimmed && 'opacity-40',
           // Touch: keep scrolling, no double-tap zoom delay, no iOS long-press callout.
           assign.drag && 'touch-manipulation [-webkit-touch-callout:none]',
@@ -320,6 +332,7 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
           table.captain ? `captain ${table.captain.name}` : 'no captain'
         }${assign.conflict ? ', not assigned because it was just changed' : ''}`}
         className={tileClassName}
+        data-table-id={table.id}
         ref={assign.drag?.setNodeRef}
         {...assign.drag?.listeners}
         onClick={assign.onToggle}
@@ -342,7 +355,12 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
   if (isPhone) {
     return (
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetTrigger aria-label={ariaLabel} className={tileClassName} style={tileStyle}>
+        <SheetTrigger
+          aria-label={ariaLabel}
+          className={tileClassName}
+          style={tileStyle}
+          data-table-id={table.id}
+        >
           {tileInner}
         </SheetTrigger>
         <SheetContent
@@ -364,14 +382,16 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
           aria-label={ariaLabel}
           className={tileClassName}
           style={tileStyle}
+          data-table-id={table.id}
         >
           {tileInner}
         </Popover.Trigger>
         <Tooltip.Portal>
           <Tooltip.Positioner
-            className="z-50 hidden xl:block"
+            // Below the sticky floor header (z-20), above section headings and the rail (z-10).
+            className="z-[15] hidden xl:block"
             sideOffset={8}
-            collisionPadding={12}
+            collisionPadding={collisionPadding}
             collisionAvoidance={{ side: 'flip', align: 'shift' }}
           >
             <Tooltip.Popup className="w-56 rounded-lg border bg-popover p-3 text-left text-sm text-popover-foreground shadow-lg">
@@ -386,7 +406,7 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
         <Popover.Positioner
           className="z-50"
           sideOffset={12}
-          collisionPadding={12}
+          collisionPadding={collisionPadding}
           collisionAvoidance={{ side: 'flip', align: 'shift' }}
           sticky
         >
@@ -396,7 +416,7 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
                 <path d="M0 7 L7 0 L14 7" className="stroke-border" strokeWidth="1" />
               </svg>
             </Popover.Arrow>
-            <div className="max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-[inherit] p-4">
+            <div className="max-h-[var(--available-height)] overflow-y-auto rounded-[inherit] p-4">
               {popoverBody}
             </div>
           </Popover.Popup>
@@ -557,7 +577,7 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
   }
 
   return (
-    <div className="divide-y divide-neutral-100 dark:divide-neutral-800">
+    <div className="divide-y divide-border">
       {/* Header */}
       <div className="flex items-center gap-3 pb-3">
         <span className="text-[22px] font-bold leading-none">{table.tableNumber}</span>
@@ -642,7 +662,7 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
           <div
             role="radiogroup"
             aria-label="Change table status"
-            className="flex gap-1 rounded-[9px] bg-neutral-100 p-1 dark:bg-neutral-800"
+            className="flex gap-1 rounded-[9px] bg-muted p-1"
           >
             {statuses.map((status) => {
               const active = status.code === statusCode;
@@ -657,7 +677,7 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
                   className={cn(
                     'flex-1 rounded-md px-2 py-1.5 text-xs transition-colors disabled:opacity-50',
                     active
-                      ? 'bg-white font-semibold text-foreground shadow-sm dark:bg-neutral-950'
+                      ? 'bg-card font-semibold text-foreground shadow-sm'
                       : 'text-muted-foreground hover:text-foreground',
                   )}
                 >

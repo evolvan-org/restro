@@ -1,44 +1,30 @@
-'use client';
+import type { Metadata } from 'next';
+import Script from 'next/script';
 
-import { Button } from '@/components/ui/button';
-import { useStatus } from '@/services/api/requests/status';
-import { useShowSampleModal } from '@/store/hooks/modal';
-import { useShowSampleSidePane } from '@/store/hooks/sidepane';
+import Landing from '@/containers/Landing';
+
+export const metadata: Metadata = {
+  title: 'Restro — The restaurant one step ahead',
+  description:
+    'Floor, kitchen, bar, billing and store in one system, with Restro AI watching every table with you.',
+};
+
+/** Inlined at build time; unset in dev and previews, so only production reports traffic. */
+const CF_ANALYTICS_TOKEN = process.env.NEXT_PUBLIC_CF_ANALYTICS_TOKEN?.trim();
 
 export default function HomePage() {
-  const { data, isLoading, isError } = useStatus();
-  const showSampleModal = useShowSampleModal();
-  const showSampleSidePane = useShowSampleSidePane();
-
-  const online = !isError && data?.status === 'online';
-  const label = isLoading ? 'Checking server…' : online ? 'Server is online' : 'Server offline';
-  const dotColor = isLoading ? 'bg-muted-foreground' : online ? 'bg-emerald-500' : 'bg-destructive';
-
   return (
-    <main className="flex min-h-screen w-full flex-col items-center justify-center gap-6 py-16 text-center">
-      <p className="text-sm font-medium uppercase tracking-widest text-muted-foreground">
-        Restaurant Management System
-      </p>
-
-      <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">Ready for development</h1>
-
-      <div className="flex items-center gap-2 rounded-full border border-input px-4 py-2">
-        <span className={`h-2.5 w-2.5 rounded-full ${dotColor}`} aria-hidden />
-        <span className="text-sm font-medium">{label}</span>
-      </div>
-
-      {online && data && (
-        <p className="text-xs text-muted-foreground">
-          {data.service} · v{data.version}
-        </p>
+    <>
+      <Landing />
+      {CF_ANALYTICS_TOKEN && (
+        // Cloudflare Web Analytics (REST-129): cookieless, landing page only.
+        <Script
+          defer
+          strategy="afterInteractive"
+          src="https://static.cloudflareinsights.com/beacon.min.js"
+          data-cf-beacon={JSON.stringify({ token: CF_ANALYTICS_TOKEN })}
+        />
       )}
-
-      <div className="flex flex-wrap items-center justify-center gap-3">
-        <Button variant="outline" onClick={showSampleModal}>
-          Open sample modal
-        </Button>
-        <Button onClick={showSampleSidePane}>Open sample side pane</Button>
-      </div>
-    </main>
+    </>
   );
 }

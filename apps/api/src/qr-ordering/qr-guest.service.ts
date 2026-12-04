@@ -642,7 +642,12 @@ export class QrGuestService {
     if (guest.sessionStatus === 'CLOSED') {
       const expired =
         !guest.closedAt || Date.now() - guest.closedAt.getTime() > CLOSED_SESSION_GRACE_MS;
-      if (!options.allowClosed || expired) throw new GoneException('This visit has ended');
+      // Once staff reset the table (no longer NEEDS_CLEANING) or a newer visit began, the old
+      // receipt must not pin this device to the ended visit.
+      const superseded = table.currentStatus.code !== 'NEEDS_CLEANING';
+      if (!options.allowClosed || expired || superseded) {
+        throw new GoneException('This visit has ended');
+      }
     }
     return { table, guest };
   }
