@@ -89,7 +89,7 @@ async function main(): Promise<void> {
     log(`Loss Detective scenario · ${restaurant.name} · database "${database}" · API ${baseUrl}`);
     log(
       `  ${plan.days.length} days (${plan.days[0]!.date} → ${plan.days.at(-1)!.date}), opening count ${plan.firstCountDate}, ` +
-        `${totals.orders} orders, ${totals.voids} voids, ${totals.deliveries} delivery runs`,
+      `${totals.orders} orders, ${totals.voids} voids, ${totals.deliveries} delivery runs`,
     );
     if (dryRun) {
       for (const day of plan.days.filter(
@@ -123,7 +123,7 @@ async function main(): Promise<void> {
     if (counts.length && !force) {
       throw new Error(
         `${restaurant.name} already has ${counts.length} stock count(s); the scenario may already have run. ` +
-          'Re-run with --force to add another twelve weeks on top.',
+        'Re-run with --force to add another twelve weeks on top.',
       );
     }
 
@@ -182,7 +182,7 @@ async function main(): Promise<void> {
     const calls = Object.values(api).reduce((sum, s) => sum + s.calls, 0);
     log(
       `Done in ${minutes} min · ${runner.stats.orders} orders, ${runner.stats.voids} voids, ${runner.stats.bills} bills, ` +
-        `${runner.stats.deliveries} goods receipts, ${runner.stats.waste} waste entries · ${calls} API calls`,
+      `${runner.stats.deliveries} goods receipts, ${runner.stats.waste} waste entries · ${calls} API calls`,
     );
     log(
       'Next: open Inventory → Stock count as Meera (manager@gmail.com), submit the closing count, then open Loss Detective and press Analyse.',
@@ -274,7 +274,10 @@ async function buildLookup(
           await api.manager.patch(`/tables/${id}/captain`, { captainUserId: captainId[captain] });
         }
         if (existing.currentStatus?.code !== 'AVAILABLE') {
-          await api.manager.patch(`/tables/${id}/status`, { statusCode: 'AVAILABLE' });
+          await api.manager.patch(`/tables/${id}/status`, {
+            statusCode: 'AVAILABLE',
+            reason: 'Scenario setup: reset table',
+          });
         }
       }
       tables[captain].push({ id, number: tableNumber });
