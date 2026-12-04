@@ -39,6 +39,7 @@ export * from './margins';
 export * from './qr-ordering';
 export * from './waste';
 export * from './qr-feedback';
+export * from './demo-request';
 
 export * from './preparation';
 

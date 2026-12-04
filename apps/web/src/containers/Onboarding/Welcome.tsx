@@ -184,7 +184,7 @@ export default function Welcome(): ReactElement | null {
                 <div className="mt-5 flex flex-wrap items-center gap-3">
                   <button
                     type="button"
-                    className={`${btn('default', 'lg')} border-white bg-white px-[22px] text-zinc-900 hover:bg-zinc-100`}
+                    className={`${btn('default', 'lg')} border-primary-foreground bg-primary-foreground px-[22px] text-primary hover:bg-primary-foreground/90`}
                     onClick={() => void startWithPhoto()}
                   >
                     <Camera aria-hidden />
@@ -211,7 +211,7 @@ export default function Welcome(): ReactElement | null {
                       key={meta.step}
                       className="flex min-h-14 items-center gap-2.5 border-b border-border px-3.5 py-2.5 last:border-b-0"
                     >
-                      <span className="flex size-[30px] flex-none items-center justify-center rounded-full border-2 border-zinc-300 text-[13px] font-semibold text-muted-foreground">
+                      <span className="flex size-[30px] flex-none items-center justify-center rounded-full border-2 border-input text-[13px] font-semibold text-muted-foreground">
                         {meta.number}
                       </span>
                       <div className="min-w-0 flex-1">

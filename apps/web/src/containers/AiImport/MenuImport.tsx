@@ -226,7 +226,7 @@ export default function MenuImport(): ReactElement | null {
           }}
         />
       ) : !job ? (
-        <div className="h-40 animate-pulse rounded-xl bg-neutral-100" aria-busy="true" />
+        <div className="h-40 animate-pulse rounded-xl bg-muted" aria-busy="true" />
       ) : isActiveJob(job) && !reviewEarly ? (
         <MenuScanStreaming
           job={job}

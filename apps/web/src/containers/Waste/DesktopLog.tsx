@@ -45,7 +45,7 @@ function Panel({
         <span
           className={cn(
             'flex size-6 items-center justify-center rounded-full text-xs font-semibold',
-            done ? 'bg-emerald-600 text-white' : 'bg-neutral-900 text-white',
+            done ? 'bg-emerald-600 text-white' : 'bg-primary text-primary-foreground',
           )}
           aria-hidden
         >
@@ -113,7 +113,7 @@ export default function DesktopLog({ form }: { form: WasteLogForm }): ReactEleme
             }}
             className={cn(
               'relative flex min-h-64 flex-1 flex-col items-center justify-center gap-3 overflow-hidden rounded-lg border-2 border-dashed p-4 text-center transition-colors',
-              dragging ? 'border-neutral-900 bg-muted' : 'border-neutral-300',
+              dragging ? 'border-primary bg-muted' : 'border-input',
               photo && 'border-solid border-transparent p-0',
             )}
           >

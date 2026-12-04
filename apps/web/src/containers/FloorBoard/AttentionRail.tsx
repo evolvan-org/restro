@@ -136,7 +136,7 @@ function AttentionCard({
   return (
     <div
       className={cn(
-        'flex flex-wrap items-center gap-2 rounded-[10px] border bg-card p-2.5 hover:border-neutral-400',
+        'flex flex-wrap items-center gap-2 rounded-[10px] border bg-card p-2.5 hover:border-input',
         highlighted && 'border-violet-600 ring-2 ring-violet-600 hover:border-violet-600',
       )}
     >
@@ -211,7 +211,7 @@ export default function AttentionRail(props: AttentionRailProps): ReactElement {
               'grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-xs font-bold tabular-nums',
               props.attention.length > 0
                 ? 'bg-amber-500 text-stone-900'
-                : 'bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-200',
+                : 'bg-muted text-foreground',
             )}
           >
             {props.attention.length}
@@ -254,7 +254,7 @@ export default function AttentionRail(props: AttentionRailProps): ReactElement {
             >
               <span className="flex items-center gap-2">
                 Up next · 2 hrs
-                <span className="grid h-5 min-w-5 place-items-center rounded-full bg-neutral-100 px-1.5 text-xs font-bold tabular-nums text-neutral-700 dark:bg-neutral-800 dark:text-neutral-200">
+                <span className="grid h-5 min-w-5 place-items-center rounded-full bg-muted px-1.5 text-xs font-bold tabular-nums text-foreground">
                   {props.upNextTotal}
                 </span>
               </span>

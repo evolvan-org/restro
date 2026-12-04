@@ -33,8 +33,8 @@ function Chip({
         'rounded-full border px-4 text-sm font-medium transition-colors',
         compact ? 'h-9' : 'h-11',
         selected
-          ? 'border-neutral-900 bg-neutral-900 text-white'
-          : 'border-neutral-300 bg-white hover:bg-muted',
+          ? 'border-primary bg-primary text-primary-foreground'
+          : 'border-input bg-card hover:bg-muted',
       )}
     >
       {children}
@@ -120,8 +120,8 @@ export function QuantityField({
                   'min-w-11 rounded-md border px-3 text-sm font-medium',
                   compact ? 'h-10' : 'h-11',
                   form.unit === option.value
-                    ? 'border-neutral-900 bg-neutral-900 text-white'
-                    : 'border-neutral-300 hover:bg-muted',
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'border-input hover:bg-muted',
                 )}
               >
                 {option.label}

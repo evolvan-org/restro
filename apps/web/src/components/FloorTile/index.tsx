@@ -53,7 +53,7 @@ const SYSTEM_STATUS_COLORS: Record<string, StatusColorClasses> = {
     label: 'text-slate-700 dark:text-slate-300',
     dot: 'bg-slate-500',
     strip: 'bg-slate-500',
-    pill: 'bg-slate-200 text-slate-700 dark:bg-slate-400/20 dark:text-slate-300',
+    pill: 'bg-secondary text-secondary-foreground',
   },
   RESERVED: {
     bg: 'bg-blue-50 dark:bg-blue-950/30',
@@ -115,7 +115,7 @@ export function CaptainAvatar({
     <span
       aria-hidden
       className={cn(
-        'grid size-4 shrink-0 place-items-center rounded-full bg-neutral-900 text-[8px] font-bold leading-none text-neutral-50 dark:bg-neutral-100 dark:text-neutral-900',
+        'grid size-4 shrink-0 place-items-center rounded-full bg-primary text-[8px] font-bold leading-none text-primary-foreground',
         className,
       )}
     >
@@ -232,8 +232,8 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
           className={cn(
             'absolute -left-[7px] -top-[7px] grid size-5 place-items-center rounded-full border-2',
             assign.selected
-              ? 'border-neutral-900 bg-neutral-900 text-neutral-50 dark:border-neutral-100 dark:bg-neutral-100 dark:text-neutral-900'
-              : 'border-neutral-400 bg-background',
+              ? 'border-primary bg-primary text-primary-foreground'
+              : 'border-input bg-background',
           )}
         >
           {assign.selected && <Check className="size-3" strokeWidth={3} />}
@@ -260,7 +260,7 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
         <span className="max-w-[70%] truncate text-base font-bold leading-none xl:text-lg">
           {table.tableNumber}
         </span>
-        <span className="flex items-center gap-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+        <span className="flex items-center gap-0.5 text-xs text-muted-foreground">
           <Users className="size-3" aria-hidden />
           {table.capacity}
         </span>
@@ -284,7 +284,7 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
         ) : qrLine ? (
           <QrTileLine marker={props.qr} />
         ) : (
-          <span className="block truncate text-[11px] text-neutral-600 xl:text-xs dark:text-neutral-400">
+          <span className="block truncate text-[11px] text-muted-foreground xl:text-xs dark:text-muted-foreground">
             {subLine}
           </span>
         )}
@@ -301,7 +301,7 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
     'hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-offset-2',
     // No z-index on the open state: the tile must stay under the sticky floor header and section
     // headings (z-20 / z-10) while scrolling. The tooltip and popover are portaled (see below).
-    'data-[popup-open]:shadow-lg data-[popup-open]:ring-2 data-[popup-open]:ring-neutral-900 data-[popup-open]:ring-offset-2',
+    'data-[popup-open]:shadow-lg data-[popup-open]:ring-2 data-[popup-open]:ring-primary data-[popup-open]:ring-offset-2',
     'xl:h-[120px] xl:w-[112px] xl:rounded-xl xl:px-[11px] xl:py-2.5',
     colorClasses.bg,
     colorClasses.border,
@@ -309,9 +309,7 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
     assign
       ? cn(
           'select-none ring-offset-2',
-          assign.conflict
-            ? 'ring-2 ring-red-500'
-            : assign.selected && 'ring-2 ring-neutral-900 dark:ring-neutral-100',
+          assign.conflict ? 'ring-2 ring-red-500' : assign.selected && 'ring-2 ring-primary',
           assign.dimmed && 'opacity-40',
           // Touch: keep scrolling, no double-tap zoom delay, no iOS long-press callout.
           assign.drag && 'touch-manipulation [-webkit-touch-callout:none]',
@@ -606,7 +604,7 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
   }
 
   return (
-    <div className="divide-y divide-neutral-100 dark:divide-neutral-800">
+    <div className="divide-y divide-border">
       {/* Header */}
       <div className="flex items-center gap-3 pb-3">
         <span className="text-[22px] font-bold leading-none">{table.tableNumber}</span>
@@ -691,7 +689,7 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
           <div
             role="radiogroup"
             aria-label="Change table status"
-            className="flex gap-1 rounded-[9px] bg-neutral-100 p-1 dark:bg-neutral-800"
+            className="flex gap-1 rounded-[9px] bg-muted p-1"
           >
             {statuses.map((status) => {
               const active = status.code === statusCode;
@@ -712,7 +710,7 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
                   className={cn(
                     'flex-1 rounded-md px-2 py-1.5 text-xs transition-colors disabled:opacity-50',
                     active
-                      ? 'bg-white font-semibold text-foreground shadow-sm dark:bg-neutral-950'
+                      ? 'bg-card font-semibold text-foreground shadow-sm'
                       : 'text-muted-foreground hover:text-foreground',
                   )}
                 >

@@ -534,9 +534,9 @@ export default function FloorBoard(): ReactElement | null {
           className={cn(
             // Sticky under the app header, full height; its lists scroll on their own.
             // Stops above the bottom nav where it shows (lg up to 80rem, and touch tablets).
-            'sticky top-14 z-10 hidden h-[calc(100svh_-_3.5rem_-_var(--mobile-bottom-bar-height,0px))] w-[300px] shrink-0 flex-col self-start border-l bg-neutral-50 lg:flex xl:w-[320px] dark:bg-neutral-900/40',
+            'sticky top-14 z-10 hidden h-[calc(100svh_-_3.5rem_-_var(--mobile-bottom-bar-height,0px))] w-[300px] shrink-0 flex-col self-start border-l bg-muted/40 lg:flex xl:w-[320px]',
             // Above the drag backdrop; opaque so the faded page doesn't show through.
-            isDragging && 'z-50 dark:bg-neutral-900',
+            isDragging && 'z-50 dark:bg-primary',
           )}
         >
           {assignMode ? (
@@ -555,7 +555,7 @@ export default function FloorBoard(): ReactElement | null {
 
         {/* Smaller screens: the rail remains reachable even when no table needs attention. */}
         <Sheet open={railOpen} onOpenChange={setRailOpen}>
-          <SheetContent side="right" className="w-[320px] gap-0 bg-neutral-50 dark:bg-neutral-900">
+          <SheetContent side="right" className="w-[320px] gap-0 bg-muted/40">
             <SheetHeader className="border-b">
               <SheetTitle>Floor activity</SheetTitle>
             </SheetHeader>

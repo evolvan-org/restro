@@ -105,7 +105,7 @@ export default function FloorSection(props: FloorSectionProps): ReactElement | n
             aria-label={`Select all tables in ${props.name}`}
           />
         )}
-        <h2 className="text-xs font-semibold uppercase tracking-[.12em] text-neutral-600 dark:text-neutral-400">
+        <h2 className="text-xs font-semibold uppercase tracking-[.12em] text-muted-foreground">
           {props.name}
         </h2>
         <span className="text-xs text-muted-foreground">{summary}</span>

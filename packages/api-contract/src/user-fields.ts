@@ -30,7 +30,8 @@ export const userPasswordSchema = z
   )
   .describe(`${PASSWORD_MIN_LENGTH}+ characters, at most ${PASSWORD_MAX_BYTES} UTF-8 bytes`);
 
-export const userPhoneSchema = z
+/** Phone format shared by every phone field; an empty string passes, so callers decide if required. */
+export const phoneNumberSchema = z
   .string()
   .trim()
   .max(30, 'Phone number must be 30 characters or fewer')
@@ -41,6 +42,8 @@ export const userPhoneSchema = z
   .refine(
     (value) => value.length === 0 || value.replace(/\D/g, '').length >= 10,
     'Phone number must contain at least 10 digits',
-  )
+  );
+
+export const userPhoneSchema = phoneNumberSchema
   .nullable()
   .describe('Optional; when non-empty, must contain at least 10 digits');
