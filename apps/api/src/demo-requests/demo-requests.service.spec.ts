@@ -111,13 +111,15 @@ describe('DemoRequestsService.submit', () => {
     expect(email.send).not.toHaveBeenCalled();
   });
 
-  it('saves the lead without emailing when no notify address is configured', async () => {
+  it('saves the lead without emailing the team when no notify address is configured', async () => {
     const { service, repository, email } = setup({});
 
     await expect(service.submit(INPUT, '203.0.113.7')).resolves.toEqual({ ok: true });
 
     expect(repository.create).toHaveBeenCalled();
-    expect(email.send).not.toHaveBeenCalled();
+    expect(email.send).not.toHaveBeenCalledWith(
+      expect.objectContaining({ template: 'DEMO_REQUEST' }),
+    );
     expect(repository.markNotified).not.toHaveBeenCalled();
   });
 
@@ -132,6 +134,36 @@ describe('DemoRequestsService.submit', () => {
 
     expect(repository.create).toHaveBeenCalled();
     expect(repository.markNotified).not.toHaveBeenCalled();
+  });
+
+  it('always emails the requester a confirmation, even with no team notify address', async () => {
+    const { service, email } = setup({});
+
+    await expect(service.submit(INPUT, '203.0.113.7')).resolves.toEqual({ ok: true });
+
+    expect(email.send).toHaveBeenCalledTimes(1);
+    expect(email.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: { email: INPUT.email, name: INPUT.name },
+        template: 'DEMO_REQUEST_CONFIRMATION',
+        idempotencyKey: 'demo-request-confirmation:dr-1',
+        variables: expect.objectContaining({ restaurantName: INPUT.restaurantName, message: '-' }),
+      }),
+    );
+  });
+
+  it('still notifies the team when the requester confirmation fails', async () => {
+    const { service, repository, email } = setup();
+    email.send.mockImplementation(({ template }: { template: string }) =>
+      template === 'DEMO_REQUEST_CONFIRMATION'
+        ? Promise.reject(new EmailDeliveryError(503))
+        : Promise.resolve(),
+    );
+
+    await expect(service.submit(INPUT, '203.0.113.7')).resolves.toEqual({ ok: true });
+
+    expect(email.send).toHaveBeenCalledTimes(2);
+    expect(repository.markNotified).toHaveBeenCalledWith('dr-1', expect.any(Date));
   });
 
   it('still succeeds when marking the lead notified fails', async () => {
