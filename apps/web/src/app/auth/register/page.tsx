@@ -1,4 +1,4 @@
-import { isRegistrationOpen, parseIpWhitelist } from '@rms/shared';
+import { isRegistrationOpen, parseIpWhitelist } from '@rms/shared/server';
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';

@@ -1,6 +1,11 @@
 import { NotFoundException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
-import { isIpAllowed, isRegistrationOpen, isValidIpEntry,parseIpWhitelist } from '@rms/shared';
+import {
+  isIpAllowed,
+  isRegistrationOpen,
+  isValidIpEntry,
+  parseIpWhitelist,
+} from '@rms/shared/server';
 
 import type { AuthRepository } from './auth.repository';
 import { AuthService } from './auth.service';

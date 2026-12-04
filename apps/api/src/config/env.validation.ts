@@ -1,4 +1,4 @@
-import { isValidIpEntry, parseIpWhitelist } from '@rms/shared';
+import { isValidIpEntry, parseIpWhitelist } from '@rms/shared/server';
 import { z } from 'zod';
 
 const emptyToUndefined = (value: unknown): unknown =>

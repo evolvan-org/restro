@@ -23,7 +23,7 @@ import {
   type VerifyEmailResponse,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
-import { isRegistrationOpen, parseIpWhitelist, type RegistrationAccess } from '@rms/shared';
+import { isRegistrationOpen, parseIpWhitelist, type RegistrationAccess } from '@rms/shared/server';
 import { compare, hash } from 'bcrypt';
 
 import { AuthTokenService } from '../auth-tokens/auth-token.service';
