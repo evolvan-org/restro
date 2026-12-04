@@ -210,6 +210,48 @@ enum PaymentStatus {
 }
 
 // ----------------------------------------------------------------------------
+// WhatsApp (REST-119)
+// ----------------------------------------------------------------------------
+
+/// Whether the restaurant has enabled guest WhatsApp receipts.
+enum WhatsAppSender {
+  RESTRO  /// Restro's own platform WABA (default / fallback)
+  OWN     /// The restaurant's own WABA
+}
+
+/// Quality rating reported by Meta for the restaurant's WABA phone number.
+enum WabaQuality {
+  GREEN
+  YELLOW
+  RED
+}
+
+/// Approval state of the display name on Meta's side.
+enum WabaDisplayNameStatus {
+  APPROVED
+  PENDING
+  REJECTED
+}
+
+/// Template lifecycle on Meta (applies to both "bill_paid" and system templates).
+enum WabaTemplateStatus {
+  NONE      /// Not yet submitted
+  PENDING   /// Awaiting Meta review
+  APPROVED
+  REJECTED
+}
+
+/// Delivery status of one outbound WhatsApp message.
+enum WhatsAppMsgStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  READ
+  FAILED
+  NOT_SENT  /// Payment was recorded without requesting a receipt
+}
+
+// ----------------------------------------------------------------------------
 // Tenant
 // ----------------------------------------------------------------------------
 
@@ -246,6 +288,36 @@ model Restaurant {
   wasteDailyThresholdPct Decimal                @default(2) @map("waste_daily_threshold_pct") @db.Decimal(5, 2)
   /// One waste entry costing more than this (beyond buffer) is escalated straight away.
   wasteSingleEntryLimit  Decimal                @default(500) @map("waste_single_entry_limit") @db.Decimal(12, 2)
+
+  // ----- WhatsApp (REST-119) -----
+  /// Master switch: when false, no guest WhatsApp receipts are sent at all.
+  waGuestReceiptsEnabled   Boolean               @default(false) @map("wa_guest_receipts_enabled")
+  /// Which WABA sends guest messages (Restro platform or the restaurant's own). Null = Restro.
+  waSenderType             WhatsAppSender        @default(RESTRO) @map("wa_sender_type")
+  /// Meta WABA ID for this restaurant's own WABA. Null = not connected.
+  wabaId                   String?               @map("waba_id") @db.VarChar(100)
+  /// Meta phone-number object ID (used in Cloud API calls for this restaurant).
+  wabaPhoneNumberId        String?               @map("waba_phone_number_id") @db.VarChar(100)
+  /// Long-lived system-user token granted via Embedded Signup. Treat as a secret.
+  wabaAccessToken          String?               @map("waba_access_token") @db.Text
+  /// WhatsApp display name approved (or pending approval) on Meta.
+  wabaDisplayName          String?               @map("waba_display_name") @db.VarChar(255)
+  /// E.164 phone number, e.g. +919876543210.
+  wabaPhoneNumber          String?               @map("waba_phone_number") @db.VarChar(30)
+  /// "Shared with WhatsApp Business app" (coexistence) or "API-only".
+  wabaNumberType           String?               @map("waba_number_type") @db.VarChar(30)
+  /// Meta quality rating for this phone number.
+  wabaQuality              WabaQuality?          @map("waba_quality")
+  /// Meta daily messaging limit for this phone number.
+  wabaDailyLimit           Int?                  @map("waba_daily_limit")
+  wabaDisplayNameStatus    WabaDisplayNameStatus? @map("waba_display_name_status")
+  wabaDisplayNameRejection String?               @map("waba_display_name_rejection") @db.VarChar(500)
+  waBillTemplateStatus     WabaTemplateStatus    @default(NONE) @map("wa_bill_template_status")
+  waBillTemplateRejection  String?               @map("wa_bill_template_rejection") @db.VarChar(500)
+  /// User who connected the restaurant's WABA.
+  waConnectedByUserId      String?               @map("wa_connected_by_user_id") @db.Uuid
+  waConnectedAt            DateTime?             @map("wa_connected_at") @db.Timestamptz(6)
+
   createdAt              DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -297,6 +369,7 @@ model Restaurant {
   pushSubscriptions       PushSubscription[]
   wasteReasons            WasteReason[]
   wasteEntries            WasteEntry[]
+  whatsAppMessages        WhatsAppMessage[]
 
   @@map("restaurants")
 }
@@ -1296,8 +1369,9 @@ model Bill {
 
   restaurant      Restaurant @relation(fields: [restaurantId], references: [id])
   order           Order      @relation(fields: [orderId], references: [id])
-  generatedByUser User       @relation("BillGeneratedBy", fields: [generatedByUserId], references: [id])
-  payments        Payment[]
+  generatedByUser  User             @relation("BillGeneratedBy", fields: [generatedByUserId], references: [id])
+  payments         Payment[]
+  whatsAppMessages WhatsAppMessage[]
 
   @@unique([restaurantId, billNumber]) // bill number unique per tenant
   @@index([restaurantId])
@@ -2248,6 +2322,46 @@ model WasteEntry {
   @@index([loggedById])
   @@index([reviewedById])
   @@map("waste_entries")
+}
+
+// ----------------------------------------------------------------------------
+// WhatsApp message log (REST-119)
+// ----------------------------------------------------------------------------
+
+/// One outbound WhatsApp message sent for a bill receipt (or any other system template).
+/// Created when a payment is recorded with waPhone, updated as Meta webhooks arrive.
+model WhatsAppMessage {
+  id           String              @id @default(uuid()) @db.Uuid
+  restaurantId String              @map("restaurant_id") @db.Uuid
+  /// The bill this receipt belongs to. Null for system messages (e.g. onboarding welcome).
+  billId       String?             @map("bill_id") @db.Uuid
+  /// Which WABA actually sent this message.
+  sender       WhatsAppSender
+  /// Why Restro was used instead of the restaurant's own number, if applicable.
+  senderReason String?             @map("sender_reason") @db.VarChar(255)
+  /// E.164 recipient phone number.
+  toPhone      String              @map("to_phone") @db.VarChar(30)
+  /// Meta's message ID (returned on send, used to match webhooks).
+  metaMessageId String?            @map("meta_message_id") @db.VarChar(255)
+  /// Template name sent (e.g. "restro_bill_paid", "restro_onboarding_welcome").
+  templateName String              @map("template_name") @db.VarChar(100)
+  status       WhatsAppMsgStatus   @default(QUEUED)
+  failReason   String?             @map("fail_reason") @db.VarChar(500)
+  /// Timestamps for each status transition (null until that event arrives).
+  sentAt       DateTime?           @map("sent_at") @db.Timestamptz(6)
+  deliveredAt  DateTime?           @map("delivered_at") @db.Timestamptz(6)
+  readAt       DateTime?           @map("read_at") @db.Timestamptz(6)
+  failedAt     DateTime?           @map("failed_at") @db.Timestamptz(6)
+  createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
+  bill       Bill?      @relation(fields: [billId], references: [id])
+
+  @@index([restaurantId])
+  @@index([billId])
+  @@index([metaMessageId])
+  @@map("whatsapp_messages")
 }
 
 /// What one waste entry removed from one ingredient (a dish has one line per recipe ingredient).
