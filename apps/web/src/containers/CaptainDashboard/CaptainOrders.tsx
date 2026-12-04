@@ -12,15 +12,10 @@ import Link from 'next/link';
 import type { ReactElement } from 'react';
 
 import { getApiErrorMessage } from '@/lib/api-error';
+import { formatAmount } from '@/lib/format';
 
 import { FloorError, StateShell } from '../FloorBoard/FloorBoardStates';
-import {
-  describeOrderTime,
-  formatAmount,
-  getOrderStatus,
-  ORDER_TONE_CLASS,
-  summariseItems,
-} from './mappers';
+import { describeOrderTime, getOrderStatus, ORDER_TONE_CLASS, summariseItems } from './mappers';
 
 type CaptainOrdersProps = {
   view: CaptainOrderView;
@@ -63,9 +58,7 @@ function OrderCard({
           {status.label}
         </span>
       </div>
-      <p className="mt-2 text-sm text-neutral-700 md:mt-2.5 dark:text-neutral-300">
-        {summariseItems(order)}
-      </p>
+      <p className="mt-2 text-sm text-foreground md:mt-2.5">{summariseItems(order)}</p>
       <div className="mt-3 flex items-center text-[13px] text-muted-foreground md:mt-3.5">
         <span className="tabular-nums">{describeOrderTime(order, nowMs)}</span>
         <span className="ml-auto text-base font-bold text-foreground tabular-nums md:text-[17px]">
@@ -155,10 +148,7 @@ export default function CaptainOrders(props: CaptainOrdersProps): ReactElement {
       return (
         <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-3">
           {[0, 1, 2].map((i) => (
-            <div
-              key={i}
-              className="h-[118px] animate-pulse rounded-xl bg-neutral-100 dark:bg-neutral-800"
-            />
+            <div key={i} className="h-[118px] animate-pulse rounded-xl bg-muted" />
           ))}
         </div>
       );

@@ -7,6 +7,9 @@ import {
   paginationQuerySchema,
 } from './common';
 import { servingTypeSchema } from './serving-types';
+import { kotStatusSchema, preparationSchema } from './preparation';
+import { orderSelectionSnapshotSchema } from './order-selections';
+import { thermalTicketPrintStatusSchema } from './thermal-printing';
 
 export const orderStatusSchema = z.enum(['OPEN', 'SUBMITTED', 'COMPLETED', 'CANCELLED']);
 
@@ -25,10 +28,24 @@ export const orderItemSchema = z
       .int()
       .min(0)
       .describe('Units already on a KOT; the remainder (quantity - sentQuantity) is unsent'),
-    lineTotal: z.string().describe('Quantity times snapshotted unit price, with 2 fraction digits'),
+    voidedQuantity: z
+      .number()
+      .int()
+      .min(0)
+      .default(0)
+      .describe('Sent units voided (REST-115); active units = quantity - voidedQuantity'),
+    /** Active sent units per kitchen stage, for the void dialog and the line's status chip. */
+    kitchen: z
+      .array(z.object({ status: kotStatusSchema, quantity: z.number().int().positive() }).strict())
+      .default([]),
+    lineTotal: z
+      .string()
+      .describe('Active units times snapshotted unit price, with 2 fraction digits'),
     unitPrice: z.string().describe('Price snapshot as a decimal string with 2 fraction digits'),
     specialInstructions: z.string().nullable(),
+    selections: orderSelectionSnapshotSchema.nullable().optional(),
     status: z.enum(['ACTIVE', 'CANCELLED']),
+    stockUsageIssues: z.array(z.string()).optional(),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
   })
@@ -41,6 +58,7 @@ export const orderSchema = z
     table: z.object({ id: z.string().uuid(), tableNumber: z.string() }).strict(),
     reservationId: z.string().uuid().nullable(),
     createdByUserId: z.string().uuid(),
+    guestCount: z.number().int().positive().nullable().default(null),
     status: orderStatusSchema,
     readyToServe: z
       .boolean()
@@ -52,6 +70,8 @@ export const orderSchema = z
     updatedAt: z.string().datetime(),
     items: z.array(orderItemSchema),
     total: z.string().describe('Sum of ACTIVE lines as a decimal string with 2 fraction digits'),
+    /** GST rate and saved discount the bill uses (the restaurant default before a bill exists). */
+    billing: z.object({ gstRate: z.string(), discountAmount: z.string() }).strict().optional(),
   })
   .strict();
 
@@ -59,6 +79,8 @@ export const createOrderRequestSchema = z
   .object({
     tableId: z.string().uuid('Table id must be a UUID'),
     reservationId: z.string().uuid('Select an active reservation'),
+    /** Covers; defaults to the reservation's party size (REST-94 bill-per-cover checks). */
+    guestCount: z.number().int().min(1, 'At least 1 guest').max(99).optional(),
   })
   .strict();
 
@@ -90,6 +112,11 @@ export const addOrderItemRequestSchema = z
     menuItemId: z.string().uuid(),
     /** Required when the item has portions; the line takes that portion's price. */
     variantId: z.string().uuid().optional(),
+    modifierIds: z
+      .array(z.string().uuid())
+      .max(400)
+      .refine((ids) => new Set(ids).size === ids.length, 'Select each option only once')
+      .optional(),
     quantity: z.number().int().min(1).max(2147483647),
     specialInstructions: z.string().max(255).optional(),
   })
@@ -126,7 +153,7 @@ export type UpdateOrderItemInstructionsRequest = z.infer<
 >;
 
 export const kotDestinationSchema = z.enum(['KITCHEN', 'BAR']);
-export const kotStatusSchema = z.enum(['PENDING', 'PREPARING', 'READY', 'COMPLETED']);
+export { kotStatusSchema } from './preparation';
 
 export const kotItemSchema = z
   .object({
@@ -137,6 +164,11 @@ export const kotItemSchema = z
     quantity: z.number().int().positive(),
     specialInstructions: z.string().nullable(),
     status: kotStatusSchema,
+    stockUsageIssue: z.string().nullable().optional(),
+    /** Units voided after sending (REST-115): shown struck through with a VOIDED badge. */
+    voidedQuantity: z.number().int().min(0).default(0),
+    /** Reason of the latest void on this line, for the station screen. */
+    voidReason: z.string().nullable().default(null),
   })
   .strict();
 
@@ -147,6 +179,8 @@ export const kotSchema = z
     kotNumber: z.string().regex(/^KOT-\d{6,}$/),
     destination: kotDestinationSchema,
     status: kotStatusSchema,
+    preparation: preparationSchema.optional(),
+    printStatus: thermalTicketPrintStatusSchema.nullable().optional(),
     createdAt: z.string().datetime(),
     items: z.array(kotItemSchema),
   })

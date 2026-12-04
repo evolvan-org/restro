@@ -1,4 +1,10 @@
-import { ForbiddenException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   type AcceptInviteRequest,
@@ -17,8 +23,8 @@ import {
   type VerifyEmailResponse,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
+import { isRegistrationOpen, parseIpWhitelist, type RegistrationAccess } from '@rms/shared/server';
 import { compare, hash } from 'bcrypt';
-import jwt from 'jsonwebtoken';
 
 import { AuthTokenService } from '../auth-tokens/auth-token.service';
 import { BCRYPT_ROUNDS } from '../common/auth/password';
@@ -28,7 +34,9 @@ import { RateLimitService } from '../common/rate-limit/rate-limit.service';
 import { EmailService } from '../email/email.service';
 import { deliverBestEffort } from '../email/email-delivery';
 import { ProvisioningService } from '../provisioning/provisioning.service';
+import { signAccessToken } from './access-token';
 import { AuthRepository, type AuthUserRecord } from './auth.repository';
+import { AuthenticatorService } from './authenticator.service';
 
 const FORGOT_PASSWORD_MESSAGE =
   'If an active account exists for that email, a password reset link has been sent.';
@@ -44,9 +52,24 @@ export class AuthService {
     private readonly tokens: AuthTokenService,
     private readonly email: EmailService,
     private readonly rateLimit: RateLimitService,
+    private readonly authenticator: AuthenticatorService,
   ) {}
 
-  async register(input: RegisterRequest): Promise<RegisterResponse> {
+  private registrationSettings(): Pick<RegistrationAccess, 'accessKey' | 'whitelist'> {
+    return {
+      accessKey: this.config.get<string>('REGISTRATION_ACCESS_KEY'),
+      whitelist: parseIpWhitelist(this.config.get<string>('REGISTER_IP_WHITELIST')),
+    };
+  }
+
+  async register(
+    input: RegisterRequest,
+    access: Omit<RegistrationAccess, 'accessKey' | 'whitelist'>,
+  ): Promise<RegisterResponse> {
+    // Closed sign-up looks like a missing route, so outsiders cannot tell it exists.
+    if (!isRegistrationOpen({ ...access, ...this.registrationSettings() })) {
+      throw new NotFoundException();
+    }
     const { userId, restaurantId, roleId } = await this.provisioning.provisionOwner(input);
     // The account is committed at this point, so a provider outage must not turn registration into
     // an error: a retry would only hit "Email is already registered". The user can resend later.
@@ -71,7 +94,7 @@ export class AuthService {
       message: emailSent
         ? 'User registered successfully. Check your inbox to verify your email.'
         : "User registered successfully, but we couldn't send the verification email. Use Resend to try again.",
-      accessToken: this.signAccessToken({ userId, restaurantId, roleId, authVersion: 0 }),
+      accessToken: this.signAccessToken({ id: userId, restaurantId, roleId, authVersion: 0 }),
       onboarding: 'PENDING',
       emailSent,
     };
@@ -82,6 +105,7 @@ export class AuthService {
     if (!user?.passwordHash || user.status !== 'ACTIVE') throw invalidCredentials();
     if (!(await compare(input.password, user.passwordHash))) throw invalidCredentials();
 
+    await this.authenticator.verifyLogin(user, input.verificationCode);
     const setupPending = user.restaurant.onboardingCompletedAt === null;
     // Checked after the password so the restaurant name is only revealed to its own staff.
     if (setupPending && !roleCan(user.role, Permission.ONBOARDING_MANAGE)) {
@@ -186,21 +210,19 @@ export class AuthService {
   }
 
   private signAccessToken(payload: {
-    id?: string;
-    userId?: string;
+    id: string;
     restaurantId: string;
     roleId: string;
     authVersion: number;
   }): string {
-    return jwt.sign(
+    return signAccessToken(
       {
-        userId: payload.userId ?? payload.id,
+        userId: payload.id,
         restaurantId: payload.restaurantId,
         roleId: payload.roleId,
         authVersion: payload.authVersion,
       },
       this.config.getOrThrow<string>('JWT_SECRET'),
-      { expiresIn: '1d', algorithm: 'HS256' },
     );
   }
 }

@@ -20,6 +20,18 @@ export type StaffInviteVariables = {
   expiresInDays: number;
 };
 
+export type DemoRequestVariables = {
+  name: string;
+  email: string;
+  phone: string;
+  restaurantName: string;
+  city: string;
+  outletCount: number;
+  message: string;
+  submittedAt: string;
+  requestId: string;
+};
+
 export type EmailRequest =
   | {
       to: { email: string; name: string };
@@ -37,6 +49,12 @@ export type EmailRequest =
       to: { email: string; name: string };
       template: 'STAFF_INVITE';
       variables: StaffInviteVariables;
+      idempotencyKey: string;
+    }
+  | {
+      to: { email: string; name: string };
+      template: 'DEMO_REQUEST' | 'DEMO_REQUEST_CONFIRMATION';
+      variables: DemoRequestVariables;
       idempotencyKey: string;
     };
 

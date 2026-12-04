@@ -273,16 +273,18 @@ export function ItemList({
             </TableCell>
             <TableCell className="px-4 tabular-nums">{item.averageUnitCost ?? '—'}</TableCell>
             <TableCell className="px-4">
-              <Badge attention={!item.openedAt || item.lowStock}>
+              <Badge attention={!item.openedAt || item.lowStock || item.recountNeeded}>
                 {!item.isActive
                   ? 'Archived'
                   : !item.baseUnit
                     ? 'Needs setup'
                     : !item.openedAt
                       ? 'Opening count due'
-                      : item.lowStock
-                        ? 'Low stock'
-                        : 'In stock'}
+                      : item.recountNeeded
+                        ? 'Recount needed'
+                        : item.lowStock
+                          ? 'Low stock'
+                          : 'In stock'}
               </Badge>
             </TableCell>
             <TableCell className="px-4">
@@ -396,6 +398,9 @@ const movementLabels: Record<InventoryMovement['kind'], string> = {
   ADJUSTMENT: 'Adjustment',
   RECEIPT: 'Receipt',
   WASTE: 'Waste',
+  USAGE: 'Recipe usage',
+  SALE: 'Sale',
+  SALE_REVERSAL: 'Sale reversed',
 };
 
 export function MovementList({

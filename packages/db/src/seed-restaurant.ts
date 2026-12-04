@@ -30,10 +30,17 @@ import { DINING_SECTIONS, RESTAURANT_PROFILE } from './seed/catalog';
 import { seedInventoryActivity, seedStockItems, seedSuppliers } from './seed/inventory';
 import { seedMenu } from './seed/menu';
 import { type SeedTable, type SeedUser, seedServiceHistory } from './seed/service-history';
+import { seedWasteLog } from './seed/waste';
 import { assertSafeSeedTarget } from './seed/support';
 import { parseSeedOptions } from './seed/year-config';
 import { assertLegacySeedAllowed, runYearSeed, withRestaurantSeedLock } from './seed/year-seed';
-import { BILL_CANCELLATION_REASONS, SYSTEM_TABLE_STATUSES } from './tenant-defaults';
+import {
+  BILL_CANCELLATION_REASONS,
+  SERVICE_PERIODS,
+  SYSTEM_TABLE_STATUSES,
+  VOID_REASONS,
+  WASTE_REASONS,
+} from './tenant-defaults';
 
 // Matches apps/api BCRYPT_ROUNDS; kept local so @rms/db does not depend on the api app.
 const BCRYPT_ROUNDS = 10;
@@ -102,6 +109,23 @@ async function seedRestaurantProfile(
       restaurantId,
       sortOrder,
     })),
+    skipDuplicates: true,
+  });
+  await tx.wasteReason.createMany({
+    data: WASTE_REASONS.map((reason, sortOrder) => ({
+      ...reason,
+      restaurantId,
+      sortOrder,
+      isSystem: true,
+    })),
+    skipDuplicates: true,
+  });
+  await tx.voidReason.createMany({
+    data: VOID_REASONS.map((reason) => ({ ...reason, restaurantId, isSystem: true })),
+    skipDuplicates: true,
+  });
+  await tx.servicePeriod.createMany({
+    data: SERVICE_PERIODS.map((period) => ({ ...period, restaurantId })),
     skipDuplicates: true,
   });
   return { gstRate: updated.defaultGstRate, maxDiscountPercent: updated.maxDiscountPercent };
@@ -338,6 +362,11 @@ async function main(): Promise<void> {
         TX_OPTIONS,
       );
 
+      const waste = await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'inventory:' + restaurantId}, 0))`;
+        return seedWasteLog(tx, { restaurantId, users, now: new Date() });
+      }, TX_OPTIONS);
+
       const tableCount = DINING_SECTIONS.reduce((sum, section) => sum + section.tables.length, 0);
       console.log(`Seeded "${RESTAURANT_NAME}" (${restaurantId}):`);
       console.log(`  ${setup.roleCount} roles, ${users.length} users`);
@@ -365,6 +394,8 @@ async function main(): Promise<void> {
         );
         for (const line of service.live) console.log(`    live: ${line}`);
       }
+
+      if (!waste.skipped) console.log(`  ${waste.entries} waste entries with photos`);
 
       printCredentials();
     });

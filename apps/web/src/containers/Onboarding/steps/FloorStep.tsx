@@ -9,7 +9,7 @@ import {
   type OnboardingSectionDraft,
   type OnboardingTableDraft,
 } from '@rms/api-contract';
-import { Lock, Plus, Trash2, X } from 'lucide-react';
+import { Lock, Minus, Plus, Trash2, X } from 'lucide-react';
 import { type ReactElement, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -24,7 +24,6 @@ import {
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 
-import { plural } from '../format';
 import { newKey } from '../keys';
 import { useOnboarding } from '../OnboardingProvider';
 import Shell, { Section } from '../Shell';
@@ -45,34 +44,50 @@ const SYSTEM_STATUSES = [
   { name: 'Available', color: 'bg-emerald-600' },
   { name: 'Reserved', color: 'bg-blue-600' },
   { name: 'Occupied', color: 'bg-amber-600' },
-  { name: 'Needs cleaning', color: 'bg-neutral-500' },
+  { name: 'Needs cleaning', color: 'bg-muted/400' },
 ];
 
 function makeTables(
   prefix: string,
   count: number,
   seats: number,
-  from = 1,
+  from = 1n,
 ): OnboardingTableDraft[] {
   return Array.from({ length: count }, (_, index) => ({
     key: newKey(),
-    number: `${prefix}${from + index}`,
+    number: `${prefix}${from + BigInt(index)}`,
     capacity: String(seats),
   }));
 }
 
+function nextTableSuffix({ prefix, tables }: OnboardingSectionDraft): bigint {
+  const normalizedPrefix = prefix.trimStart().toLowerCase();
+  let highest = 0n;
+  for (const table of tables) {
+    const number = table.number.trim().toLowerCase();
+    if (!number.startsWith(normalizedPrefix)) continue;
+
+    const suffix = number.slice(normalizedPrefix.length);
+    if (!/^\d+$/.test(suffix)) continue;
+
+    const value = BigInt(suffix);
+    if (value > highest) highest = value;
+  }
+  return highest + 1n;
+}
+
 function sharedSeats(section: OnboardingSectionDraft): string {
   const [first, ...rest] = section.tables;
-  if (!first) return String(DEFAULT_SEATS);
+  if (!first) return String(section.defaultSeats ?? DEFAULT_SEATS);
   return rest.every((table) => table.capacity === first.capacity) ? first.capacity : '';
 }
 
-function tableSummary(section: OnboardingSectionDraft): string {
-  const seats = section.tables.reduce((total, table) => total + (Number(table.capacity) || 0), 0);
-  const first = section.tables[0]?.number;
-  const last = section.tables.at(-1)?.number;
-  const range = !first ? 'No tables' : first === last ? first : `${first}–${last}`;
-  return `${range} · ${plural(seats, 'seat')}`;
+function defaultSeats(section: OnboardingSectionDraft): number {
+  if (section.defaultSeats !== undefined) return section.defaultSeats;
+  const seats = Number(sharedSeats(section));
+  return Number.isInteger(seats) && seats >= 1 && seats <= ONBOARDING_MAX_TABLE_CAPACITY
+    ? seats
+    : DEFAULT_SEATS;
 }
 
 function clampCount(value: string): number {
@@ -122,14 +137,20 @@ export default function FloorStep(): ReactElement {
     save({
       sections: [
         ...floor.sections,
-        { key: newKey(), name, prefix, tables: makeTables(prefix, DEFAULT_TABLES, DEFAULT_SEATS) },
+        {
+          key: newKey(),
+          name,
+          prefix,
+          defaultSeats: DEFAULT_SEATS,
+          tables: makeTables(prefix, DEFAULT_TABLES, DEFAULT_SEATS),
+        },
       ],
     });
   }
 
   function setCount(section: OnboardingSectionDraft, value: string): void {
     const count = clampCount(value);
-    const seats = Number(sharedSeats(section)) || DEFAULT_SEATS;
+    const seats = defaultSeats(section);
     updateSection(section.key, (current) => ({
       ...current,
       tables:
@@ -141,7 +162,7 @@ export default function FloorStep(): ReactElement {
                 current.prefix,
                 count - current.tables.length,
                 seats,
-                current.tables.length + 1,
+                nextTableSuffix(current),
               ),
             ],
     }));
@@ -155,10 +176,10 @@ export default function FloorStep(): ReactElement {
     }));
   }
 
-  function setSeats(section: OnboardingSectionDraft, seats: string): void {
-    updateSection(section.key, (current) => ({
-      ...current,
-      tables: current.tables.map((table) => ({ ...table, capacity: seats })),
+  function removeTable(sectionKey: string, tableKey: string): void {
+    updateSection(sectionKey, (section) => ({
+      ...section,
+      tables: section.tables.filter((table) => table.key !== tableKey),
     }));
   }
 
@@ -208,7 +229,7 @@ export default function FloorStep(): ReactElement {
             key={quick.name}
             type="button"
             onClick={() => addSection(quick.name, quick.prefix)}
-            className="h-11 rounded-full border border-dashed border-zinc-300 dark:border-zinc-700 bg-card px-4 text-sm font-medium hover:border-neutral-500"
+            className="h-11 rounded-full border border-dashed border-input bg-card px-4 text-sm font-medium hover:border-foreground/40"
           >
             + {quick.name}
           </button>
@@ -216,14 +237,14 @@ export default function FloorStep(): ReactElement {
         <button
           type="button"
           onClick={() => addSection('', 'S')}
-          className="h-11 rounded-full border border-zinc-300 dark:border-zinc-700 bg-card px-4 text-sm font-medium hover:border-neutral-500"
+          className="h-11 rounded-full border border-input bg-card px-4 text-sm font-medium hover:border-foreground/40"
         >
           + Custom section
         </button>
       </div>
 
       {floor.sections.length === 0 && (
-        <p className="rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 bg-card p-6 text-center text-sm text-muted-foreground">
+        <p className="rounded-xl border border-dashed border-input bg-card p-6 text-center text-sm text-muted-foreground">
           Pick a section above to start. Each one generates its tables for you.
         </p>
       )}
@@ -273,25 +294,42 @@ export default function FloorStep(): ReactElement {
                   id={`cnt-${section.key}`}
                   className="h-11"
                   type="number"
+                  inputMode="numeric"
                   min={0}
                   max={ONBOARDING_MAX_TABLES_PER_SECTION}
-                  value={section.tables.length}
-                  onChange={(event) => setCount(section, event.target.value)}
+                  value={section.tables.length || ''}
+                  onKeyDown={(event) => {
+                    if (
+                      event.key.length === 1 &&
+                      !event.ctrlKey &&
+                      !event.metaKey &&
+                      !/^\d$/.test(event.key)
+                    ) {
+                      event.preventDefault();
+                    }
+                  }}
+                  onPaste={(event) => {
+                    if (/\D/.test(event.clipboardData.getData('text'))) event.preventDefault();
+                  }}
+                  onDrop={(event) => {
+                    if (/\D/.test(event.dataTransfer.getData('text'))) event.preventDefault();
+                  }}
+                  onChange={(event) => {
+                    const { value, validity } = event.currentTarget;
+                    if (!validity.badInput && /^\d*$/.test(value)) setCount(section, value);
+                  }}
                 />
               </Field>
-              <Field className="flex-[1_1_90px]">
-                <FieldLabel htmlFor={`seat-${section.key}`}>Seats each</FieldLabel>
-                <Input
-                  id={`seat-${section.key}`}
-                  className="h-11"
-                  type="number"
-                  min={1}
-                  max={ONBOARDING_MAX_TABLE_CAPACITY}
-                  placeholder="Mixed"
-                  value={sharedSeats(section)}
-                  onChange={(event) => setSeats(section, event.target.value)}
-                />
-              </Field>
+              <SeatsEachField
+                section={section}
+                onApply={(seats) =>
+                  updateSection(section.key, (current) => ({
+                    ...current,
+                    defaultSeats: seats,
+                    tables: current.tables.map((table) => ({ ...table, capacity: String(seats) })),
+                  }))
+                }
+              />
               <Button
                 variant="ghost"
                 size="icon-lg"
@@ -307,30 +345,79 @@ export default function FloorStep(): ReactElement {
             {sectionError && <FieldError>{sectionError}</FieldError>}
 
             <div className="flex flex-col gap-2">
-              <span className="text-xs text-muted-foreground">
-                {tableSummary(section)} · tap a table to change its number or seats
-              </span>
               <div className="flex flex-wrap gap-2">
                 {section.tables.map((table, tableIndex) => {
                   const tileError =
                     errors[`sections.${sectionIndex}.tables.${tableIndex}.number`] ??
                     errors[`sections.${sectionIndex}.tables.${tableIndex}.capacity`];
+                  const count = /^\d+$/.test(table.capacity.trim()) ? Number(table.capacity) : NaN;
+                  const validCount = count >= 1 && count <= ONBOARDING_MAX_TABLE_CAPACITY;
+                  const tableLabel = table.number || 'without a number';
+
+                  function adjustSeats(delta: number): void {
+                    const capacity = String(validCount ? count + delta : 1);
+                    updateSection(section.key, (current) => ({
+                      ...current,
+                      tables: current.tables.map((item) =>
+                        item.key === table.key ? { ...item, capacity } : item,
+                      ),
+                    }));
+                  }
+
                   return (
-                    <button
+                    <div
                       key={table.key}
-                      type="button"
-                      title={tileError}
-                      aria-label={`Table ${table.number || 'without a number'}, ${table.capacity || '?'} seats${tileError ? `. ${tileError}` : ''}`}
-                      onClick={() => setEditing({ sectionKey: section.key, table })}
-                      className={`flex h-14 min-w-16 flex-col items-center justify-center gap-0.5 rounded-[10px] border px-2 ${
+                      className={`relative flex h-16 min-w-28 flex-col items-center justify-center rounded-[10px] border px-1 ${
                         tileError
                           ? 'border-red-300 bg-red-50 text-red-800'
                           : 'border-emerald-200 bg-emerald-50 text-emerald-800'
                       }`}
                     >
-                      <span className="text-sm font-bold">{table.number || '—'}</span>
-                      <span className="text-[11px]">{table.capacity || '?'} seats</span>
-                    </button>
+                      <button
+                        type="button"
+                        title={tileError}
+                        aria-label={`Edit table ${tableLabel}`}
+                        onClick={() => setEditing({ sectionKey: section.key, table })}
+                        className="max-w-16 truncate rounded-sm px-1 text-sm font-bold hover:underline focus-visible:outline-2"
+                      >
+                        {table.number || '—'}
+                      </button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        className="absolute top-0.5 right-0.5 cursor-pointer hover:text-destructive"
+                        aria-label={`Remove table ${tableLabel}`}
+                        onClick={() => removeTable(section.key, table.key)}
+                      >
+                        <X aria-hidden />
+                      </Button>
+                      <div className="flex items-center">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="enabled:cursor-pointer disabled:pointer-events-auto disabled:cursor-not-allowed"
+                          aria-label={`Decrease seats for table ${tableLabel}`}
+                          disabled={!validCount || count === 1}
+                          onClick={() => adjustSeats(-1)}
+                        >
+                          <Minus aria-hidden />
+                        </Button>
+                        <output className="min-w-9 text-center text-[11px] tabular-nums">
+                          {validCount ? count : '?'} {count === 1 ? 'seat' : 'seats'}
+                        </output>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="enabled:cursor-pointer disabled:pointer-events-auto disabled:cursor-not-allowed"
+                          aria-label={`Increase seats for table ${tableLabel}`}
+                          disabled={validCount && count === ONBOARDING_MAX_TABLE_CAPACITY}
+                          onClick={() => adjustSeats(1)}
+                        >
+                          <Plus aria-hidden />
+                        </Button>
+                      </div>
+                    </div>
                   );
                 })}
                 <button
@@ -338,7 +425,7 @@ export default function FloorStep(): ReactElement {
                   aria-label={`Add one table to ${section.name || 'this section'}`}
                   disabled={section.tables.length >= ONBOARDING_MAX_TABLES_PER_SECTION}
                   onClick={() => setCount(section, String(section.tables.length + 1))}
-                  className="flex h-14 w-16 items-center justify-center rounded-[10px] border border-dashed border-zinc-300 dark:border-zinc-700 bg-card text-muted-foreground hover:border-neutral-600 disabled:opacity-50"
+                  className="flex h-16 w-16 items-center justify-center rounded-[10px] border border-dashed border-input bg-card text-muted-foreground hover:border-foreground/40 disabled:opacity-50"
                 >
                   <Plus aria-hidden />
                 </button>
@@ -543,14 +630,64 @@ export default function FloorStep(): ReactElement {
         }}
         onRemove={() => {
           if (!editing) return;
-          updateSection(editing.sectionKey, (section) => ({
-            ...section,
-            tables: section.tables.filter((item) => item.key !== editing.table.key),
-          }));
+          removeTable(editing.sectionKey, editing.table.key);
           setEditing(null);
         }}
       />
     </Shell>
+  );
+}
+
+function SeatsEachField({
+  section,
+  onApply,
+}: {
+  section: OnboardingSectionDraft;
+  onApply: (seats: number) => void;
+}): ReactElement {
+  const [pending, setPending] = useState<string | null>(null);
+  const id = `seat-${section.key}`;
+  const value = pending ?? sharedSeats(section);
+  const count = Number(value);
+  const valid = /^\d+$/.test(value) && count >= 1 && count <= ONBOARDING_MAX_TABLE_CAPACITY;
+
+  return (
+    <form
+      className="flex-[1_1_160px]"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!valid) return;
+        onApply(count);
+        setPending(null);
+      }}
+    >
+      <Field>
+        <FieldLabel htmlFor={id}>Seats each</FieldLabel>
+        <div className="flex gap-2">
+          <Input
+            id={id}
+            className="h-11"
+            type="number"
+            min={1}
+            max={ONBOARDING_MAX_TABLE_CAPACITY}
+            step={1}
+            placeholder="Mixed"
+            aria-invalid={pending !== null && !valid}
+            value={value}
+            onChange={(event) => setPending(event.target.value)}
+          />
+          <Button
+            type="submit"
+            variant="outline"
+            className="h-11"
+            disabled={!valid}
+            aria-label={`Apply seat count to all tables in ${section.name || 'this section'}`}
+          >
+            Apply
+          </Button>
+        </div>
+      </Field>
+    </form>
   );
 }
 
@@ -566,12 +703,11 @@ function TileDialog({
   onRemove: () => void;
 }): ReactElement {
   const [number, setNumber] = useState('');
-  const [capacity, setCapacity] = useState('');
   const [openedFor, setOpenedFor] = useState<string | null>(null);
-  if (editing && openedFor !== editing.table.key) {
-    setOpenedFor(editing.table.key);
-    setNumber(editing.table.number);
-    setCapacity(editing.table.capacity);
+  const editingKey = editing?.table.key ?? null;
+  if (openedFor !== editingKey) {
+    setOpenedFor(editingKey);
+    if (editing) setNumber(editing.table.number);
   }
 
   return (
@@ -583,11 +719,9 @@ function TileDialog({
         </DialogHeader>
         <form
           id="tile-form"
-          className="grid grid-cols-2 gap-4"
           onSubmit={(event) => {
             event.preventDefault();
-            if (editing)
-              onSave({ ...editing.table, number: number.trim(), capacity: capacity.trim() });
+            if (editing) onSave({ ...editing.table, number: number.trim() });
           }}
         >
           <Field>
@@ -598,18 +732,6 @@ function TileDialog({
               value={number}
               maxLength={50}
               onChange={(event) => setNumber(event.target.value)}
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="tile-seats">Seats</FieldLabel>
-            <Input
-              id="tile-seats"
-              className="h-11"
-              type="number"
-              min={1}
-              max={ONBOARDING_MAX_TABLE_CAPACITY}
-              value={capacity}
-              onChange={(event) => setCapacity(event.target.value)}
             />
           </Field>
         </form>

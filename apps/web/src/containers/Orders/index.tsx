@@ -23,7 +23,6 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import {
-  formatAmount,
   getOrderStatus,
   ORDER_TONE_CLASS,
   summariseItems,
@@ -31,6 +30,7 @@ import {
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useDebouncedValue from '@/hooks/useDebouncedValue';
+import { formatAmount } from '@/lib/format';
 import { useOrderList } from '@/services/api/requests/orders';
 import { useCaptainOptions } from '@/services/api/requests/tables';
 

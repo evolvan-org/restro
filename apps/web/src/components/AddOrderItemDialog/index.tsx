@@ -3,11 +3,11 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   type AddOrderItemRequest,
-  addOrderItemRequestSchema,
+  emptyMenuCustomizations,
   type MenuItem,
 } from '@rms/api-contract';
-import type { ReactElement } from 'react';
-import { useForm } from 'react-hook-form';
+import { type ReactElement, useEffect } from 'react';
+import { useForm, useWatch } from 'react-hook-form';
 
 import { DietMarker } from '@/components/AiScan/markers';
 import { Button } from '@/components/ui/button';
@@ -23,6 +23,12 @@ import { FieldError } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 
+import {
+  getAddOrderItemDefaults,
+  getAddOrderItemFormSchema,
+  getOrderSelectionPricePreview,
+} from './mappers';
+
 type Props = {
   item: MenuItem;
   isPending: boolean;
@@ -36,36 +42,26 @@ export default function AddOrderItemDialog({
   onAdd,
   onClose,
 }: Props): ReactElement {
-  const portions = item.variants.filter((variant) => variant.isActive);
   const {
     register,
+    control,
     handleSubmit,
-    setValue,
-    watch,
-    setError,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting, isSubmitSuccessful },
   } = useForm<AddOrderItemRequest>({
-    resolver: zodResolver(addOrderItemRequestSchema),
-    defaultValues: {
-      menuItemId: item.id,
-      quantity: 1,
-      specialInstructions: '',
-      ...(portions.length && { variantId: portions[portions.length - 1]!.id }),
-    },
+    resolver: zodResolver(getAddOrderItemFormSchema(item)),
+    defaultValues: getAddOrderItemDefaults(item),
   });
-  const variantId = watch('variantId');
+  const config = item.customizations ?? emptyMenuCustomizations();
+  const variantId = useWatch({ control, name: 'variantId' });
+  const modifierIds = useWatch({ control, name: 'modifierIds' });
+  const quantity = useWatch({ control, name: 'quantity' });
+  const preview = getOrderSelectionPricePreview(item, variantId, modifierIds, quantity);
   const isSaving = isPending || isSubmitting;
+  useEffect(() => {
+    if (isSubmitSuccessful) onClose();
+  }, [isSubmitSuccessful, onClose]);
   const submit = handleSubmit(async (input) => {
-    if (portions.length && !input.variantId) {
-      setError('variantId', { message: 'Choose a portion' });
-      return;
-    }
-    try {
-      await onAdd(input);
-      onClose();
-    } catch {
-      // The request hook reports errors; preserve entered values for correction or retry.
-    }
+    await onAdd(input);
   });
 
   return (
@@ -75,46 +71,70 @@ export default function AddOrderItemDialog({
         if (!open && !isSaving) onClose();
       }}
     >
-      <DialogContent>
+      <DialogContent className="max-h-[90svh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <DietMarker diet={item.dietType} showLabel={false} />
             Add {item.name}
           </DialogTitle>
           <DialogDescription>
-            {portions.length
-              ? `Portions: ${portions.map((portion) => `${portion.name} ${portion.price}`).join(' · ')}.`
-              : `Menu price: ${item.price}.`}{' '}
-            Adding an item already on the order with the same note increases its quantity, and only
-            the new units go to the kitchen. The current menu price is confirmed when added.
+            {item.variants.length
+              ? 'Select a portion and any extras below.'
+              : `Standard price: ${item.price}. Select any extras below.`}{' '}
+            The server confirms the current price and choices before adding. Identical choices and
+            notes share one line.
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={submit} noValidate className="space-y-4">
-          {portions.length > 0 && (
-            <fieldset className="space-y-2">
-              <legend className="text-sm font-medium">Portion</legend>
-              <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Portion">
-                {portions.map((portion) => (
-                  <button
-                    key={portion.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={variantId === portion.id}
-                    disabled={isSaving}
-                    onClick={() => setValue('variantId', portion.id, { shouldValidate: true })}
-                    className={`inline-flex min-h-11 items-center gap-2 rounded-lg border px-4 text-sm font-semibold ${
-                      variantId === portion.id
-                        ? 'border-primary bg-primary text-primary-foreground'
-                        : 'border-border bg-background'
-                    }`}
-                  >
-                    {portion.name}
-                    <span className="font-normal tabular-nums">{portion.price}</span>
-                  </button>
+        <form
+          onSubmit={(event) => {
+            void submit(event).catch(() => {
+              // The mutation hook reports failure. RHF retains drafts and keeps success false.
+            });
+          }}
+          noValidate
+          className="space-y-4"
+        >
+          {item.variants.length > 0 && (
+            <label className="block space-y-2 text-sm font-medium">
+              Portion
+              <select
+                className="w-full rounded border p-2"
+                disabled={isSaving}
+                aria-invalid={Boolean(errors.variantId)}
+                {...register('variantId', { setValueAs: (value: string) => value || undefined })}
+              >
+                {item.variants.map((variant) => (
+                  <option key={variant.id} value={variant.id}>
+                    {variant.name} · {variant.price}
+                  </option>
                 ))}
-              </div>
-              <FieldError id="add-item-variant-error">{errors.variantId?.message}</FieldError>
+              </select>
+              <FieldError>{errors.variantId?.message}</FieldError>
+            </label>
+          )}
+          {config.groups.map((group) => (
+            <fieldset key={group.id} className="space-y-2 rounded border p-3" disabled={isSaving}>
+              <legend className="text-sm font-medium">{group.name}</legend>
+              <p className="text-sm text-muted-foreground">
+                Choose {group.minSelect} to {group.maxSelect}
+              </p>
+              {group.modifiers.map((option) => (
+                <label key={option.id} className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" value={option.id} {...register('modifierIds')} />
+                  <span>
+                    {option.name} ({option.priceAdjustment.startsWith('-') ? '' : '+'}
+                    {option.priceAdjustment})
+                  </span>
+                </label>
+              ))}
             </fieldset>
+          ))}
+          <FieldError>{errors.modifierIds?.message}</FieldError>
+          {config.components.length > 0 && (
+            <p className="text-sm text-muted-foreground">
+              Includes {config.components.reduce((sum, component) => sum + component.quantity, 0)}{' '}
+              combo components in their standard portions. The combo price covers included items.
+            </p>
           )}
           <div className="space-y-2">
             <label htmlFor="add-item-quantity" className="text-sm font-medium">
@@ -134,6 +154,11 @@ export default function AddOrderItemDialog({
             />
             <FieldError id="add-item-quantity-error">{errors.quantity?.message}</FieldError>
           </div>
+          {preview && (
+            <p role="status" className="text-sm">
+              Unit price {preview.unitPrice} · Line total {preview.total}
+            </p>
+          )}
           <div className="space-y-2">
             <label htmlFor="add-item-instructions" className="text-sm font-medium">
               Special instructions (optional)

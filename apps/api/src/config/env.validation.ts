@@ -1,4 +1,8 @@
+import { isValidIpEntry, parseIpWhitelist } from '@rms/shared/server';
 import { z } from 'zod';
+
+const emptyToUndefined = (value: unknown): unknown =>
+  typeof value === 'string' && value.trim() === '' ? undefined : value;
 
 /** Validated environment schema. Fails fast on boot if misconfigured. */
 export const envSchema = z.object({
@@ -6,13 +10,28 @@ export const envSchema = z.object({
   API_PORT: z.coerce.number().int().positive().default(3000),
   DATABASE_URL: z.string().url(),
   JWT_SECRET: z.string().min(1),
+  AUTHENTICATOR_ENCRYPTION_KEY: z.string().min(32).optional(),
   RATE_LIMIT_HASH_SECRET: z.string().min(16),
   EMAIL_PROVIDER_API_KEY: z.string().min(1),
   EMAIL_FROM_ADDRESS: z.string().email(),
   EMAIL_FROM_NAME: z.string().trim().min(1).max(255),
-  EMAIL_TEMPLATE_VERIFY_EMAIL_ID: z.coerce.number().int().positive(),
-  EMAIL_TEMPLATE_RESET_PASSWORD_ID: z.coerce.number().int().positive(),
-  EMAIL_TEMPLATE_STAFF_INVITE_ID: z.coerce.number().int().positive(),
+  /**
+   * Restaurant sign-up gate (REST-129). Unset = /auth/register is closed. The IP whitelist is an
+   * extra layer on top of the key; when set, only listed addresses (IPs or CIDR ranges) may sign up.
+   */
+  REGISTRATION_ACCESS_KEY: z.preprocess(emptyToUndefined, z.string().min(16).optional()),
+  REGISTER_IP_WHITELIST: z
+    .string()
+    .optional()
+    .refine(
+      (value) => parseIpWhitelist(value).every(isValidIpEntry),
+      'REGISTER_IP_WHITELIST must be comma-separated IP addresses or CIDR ranges',
+    ),
+  /**
+   * "Book a demo" team notification (REST-129). Unset, leads are still saved to demo_requests but
+   * the team is not emailed. Empty strings (compose `${X:-}`) count as unset.
+   */
+  DEMO_REQUEST_NOTIFY_EMAIL: z.preprocess(emptyToUndefined, z.string().email().optional()),
   APP_PUBLIC_URL: z.string().url(),
   TRUST_PROXY: z.enum(['true', 'false']).default('false'),
   PUSHER_APP_ID: z.string().min(1),
@@ -40,11 +59,15 @@ export const envSchema = z.object({
   AI_MODEL_MENU: z.string().min(1).default('gemini-3.5-flash-lite'),
   AI_MODEL_INVOICE: z.string().min(1).default('gemini-3.8-flash'),
   AI_MODEL_RECIPES: z.string().min(1).default('gemini-3.5-flash-lite'),
+  AI_MODEL_LOSS: z.string().min(1).default('gemini-3.8-flash'),
   /** Used while the model above is overloaded (Google answers 503 or cuts streams). */
   AI_MODEL_MENU_FALLBACK: z.string().min(1).default('gemini-3.1-flash-lite'),
   AI_MODEL_INVOICE_FALLBACK: z.string().min(1).default('gemini-3.5-flash'),
   AI_MODEL_RECIPES_FALLBACK: z.string().min(1).default('gemini-3.1-flash-lite'),
+  AI_MODEL_LOSS_FALLBACK: z.string().min(1).default('gemini-3.5-flash'),
   AI_UPLOAD_DIR: z.string().min(1).default('./data/ai-uploads'),
+  /** Waste proof photos (REST-102), kept with their entries. */
+  WASTE_PHOTO_DIR: z.string().min(1).default('./data/waste-photos'),
   AI_IMAGE_TTL_HOURS: z.coerce.number().int().positive().default(72),
   AI_DAILY_MENU_SCANS: z.coerce.number().int().nonnegative().default(10),
   AI_DAILY_INVOICE_SCANS: z.coerce.number().int().nonnegative().default(20),

@@ -6,6 +6,7 @@ import type { BillsService } from '../bills/bills.service';
 import type { Actor } from '../common/auth/authenticated-request';
 import type { NotificationsService } from '../notifications/notifications.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
+import type { ThermalPrintingService } from '../thermal-printing/thermal-printing.service';
 import type { QrGuestRepository } from './qr-guest.repository';
 import type { QrNotifier } from './qr-notifier.service';
 import type { QrStaffRepository } from './qr-staff.repository';
@@ -65,6 +66,7 @@ function setup(round: { status: string; ownerCaptainUserId: string | null }) {
     {} as QrRealtimePublisher,
     {} as BillsService,
     notifications as unknown as NotificationsService,
+    { scheduleAutomatic: jest.fn() } as unknown as ThermalPrintingService,
   );
   return { service, repository, notifications, approveRound };
 }
@@ -183,6 +185,7 @@ describe('QrStaffService payments', () => {
         {
           id: 'oi1',
           quantity: 1,
+          voidedQuantity: 0,
           unitPrice: new Prisma.Decimal(380),
           menuItem: { name: 'Dish' },
           qrRoundItems: [],
@@ -203,8 +206,12 @@ describe('QrStaffService payments', () => {
     total,
   });
 
-  function paymentSetup(view: unknown, recordPayment = jest.fn().mockResolvedValue({})) {
+  function paymentSetup(
+    view: unknown,
+    settleQrSession = jest.fn().mockResolvedValue({ tableId: 't7', closedSessions: ['s1'] }),
+  ) {
     const base = setup({ status: 'AWAITING_APPROVAL', ownerCaptainUserId: 'arjun' });
+    const tx = { marker: 'session-tx' };
     const repository = {
       ...base.repository,
       findSessionTable: jest.fn().mockResolvedValue({
@@ -212,55 +219,132 @@ describe('QrStaffService payments', () => {
         status: 'OPEN',
         table: { id: 't7', tableNumber: '7', captainUserId: 'arjun' },
       }),
+      findShare: jest.fn().mockResolvedValue({ id: 'sh1', sessionId: 's1' }),
+      markSharePaid: jest.fn().mockResolvedValue(1),
       withLockedSession: jest.fn(
-        (_r: string, _s: string, run: (tx: unknown, found: boolean) => unknown) => run({}, true),
+        (_r: string, _s: string, run: (tx: unknown, found: boolean) => unknown) => run(tx, true),
       ),
       createPaidShare: jest.fn(),
-      findPaidShares: jest
-        .fn()
-        .mockResolvedValue([{ paymentMethod: 'CASH', paidAmount: new Prisma.Decimal(399) }]),
       hasUpiQr: jest.fn().mockResolvedValue(false),
     };
     const guests = { findSessionView: jest.fn().mockResolvedValue(view) };
-    const bills = {
-      generate: jest.fn().mockResolvedValue({ id: 'b1', totalAmount: '399.00' }),
-      recordPayment,
-    };
+    const bills = { settleQrSession, announceClosedSessions: jest.fn() };
+    const notifier = { live: jest.fn() };
     const service = new QrStaffService(
       repository as unknown as QrStaffRepository,
       guests as unknown as QrGuestRepository,
-      { live: jest.fn() } as unknown as QrNotifier,
+      notifier as unknown as QrNotifier,
       {} as QrRealtimePublisher,
       bills as unknown as BillsService,
       {} as NotificationsService,
+      { scheduleAutomatic: jest.fn() } as unknown as ThermalPrintingService,
     );
-    return { service, repository, guests, bills };
+    const finalBill = { settled: true } as Awaited<ReturnType<QrStaffService['bill']>>;
+    jest.spyOn(service, 'bill').mockResolvedValue(finalBill);
+    return { service, repository, guests, bills, notifier, tx, finalBill };
   }
 
   it('rejects a collection above what is still owed (₹399 payable)', async () => {
-    const { service, repository } = paymentSetup(billView(null));
+    const { service, repository, bills } = paymentSetup(billView(null));
     await expect(
       service.collectAtTable(captain('arjun'), 's1', { method: 'CASH', amount: '424.00' }),
     ).rejects.toThrow(BadRequestException);
     expect(repository.createPaidShare).not.toHaveBeenCalled();
+    expect(bills.settleQrSession).not.toHaveBeenCalled();
   });
 
-  it('treats a bill another captain just settled as success, not a retry-worthy error', async () => {
-    const recordPayment = jest
-      .fn()
-      .mockRejectedValue(new ConflictException('Bill is already paid'));
-    const { service, guests } = paymentSetup(billView(null), recordPayment);
-    // Under the lock: ₹399 still owed. After recording: fully paid, so settlement is attempted.
-    // The other captain's request settles first; the re-read then sees the visit closed.
-    guests.findSessionView
-      .mockResolvedValueOnce(billView(null))
-      .mockResolvedValueOnce(billView('399'))
-      .mockResolvedValue({ ...billView('399'), status: 'CLOSED' });
-    const finalBill = { settled: true } as Awaited<ReturnType<QrStaffService['bill']>>;
-    jest.spyOn(service, 'bill').mockResolvedValue(finalBill);
+  it('records a part payment without settling the bill', async () => {
+    const { service, repository, bills, notifier } = paymentSetup(billView(null));
+    await service.collectAtTable(captain('arjun'), 's1', { method: 'CASH', amount: '200.00' });
+    expect(repository.createPaidShare).toHaveBeenCalled();
+    expect(bills.settleQrSession).not.toHaveBeenCalled();
+    expect(bills.announceClosedSessions).not.toHaveBeenCalled();
+    expect(notifier.live).toHaveBeenCalledWith('r1', ['s1'], { kind: 'bill.changed' });
+  });
+
+  it('settles the bill in the same transaction as the share that clears it', async () => {
+    const { service, repository, bills, tx, finalBill } = paymentSetup(billView(null));
     await expect(
-      service.collectAtTable(captain('arjun'), 's1', { method: 'CASH', amount: '399.00' }),
+      service.recordSharePayment(captain('arjun'), 'sh1', { method: 'UPI', amount: '399.00' }),
     ).resolves.toBe(finalBill);
-    expect(recordPayment).toHaveBeenCalledTimes(1);
+    expect(repository.markSharePaid).toHaveBeenCalledWith(tx, 'sh1', expect.anything());
+    expect(bills.settleQrSession).toHaveBeenCalledWith(captain('arjun'), tx, 'o1', 's1', undefined);
+    // Only after commit: guest phones go to "All paid" and the floor drops "Bill requested".
+    expect(bills.announceClosedSessions).toHaveBeenCalledWith('r1', 't7', ['s1']);
+  });
+
+  it('settles paise totals: ₹250 at 5% GST is due as ₹262.50, not ₹263', async () => {
+    const view = billView(null);
+    view.order.items[0]!.unitPrice = new Prisma.Decimal(250);
+    const { service, bills } = paymentSetup(view);
+    await expect(
+      service.collectAtTable(captain('arjun'), 's1', { method: 'CASH', amount: '263.00' }),
+    ).rejects.toThrow(BadRequestException);
+    await service.collectAtTable(captain('arjun'), 's1', { method: 'CASH', amount: '262.50' });
+    expect(bills.settleQrSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('rolls the share back when the bill cannot be settled, so no guest sees “Paid”', async () => {
+    const settle = jest
+      .fn()
+      .mockRejectedValue(
+        new BadRequestException('The tender amounts must add up to the full amount due'),
+      );
+    const { service, bills, notifier } = paymentSetup(billView(null), settle);
+    const attempt = service.recordSharePayment(captain('arjun'), 'sh1', {
+      method: 'UPI',
+      amount: '399.00',
+    });
+    // The error escapes the locked transaction callback, which makes Prisma roll it back.
+    await expect(attempt).rejects.toBeInstanceOf(ConflictException);
+    await expect(attempt).rejects.toThrow(/payment was not recorded.*full amount due/);
+    expect(notifier.live).not.toHaveBeenCalled();
+    expect(bills.announceClosedSessions).not.toHaveBeenCalled();
+  });
+
+  it('closes a bill stuck with whole-rupee shares, recording the extra paise as a tip', async () => {
+    const view = billView('263.00');
+    view.order.items[0]!.unitPrice = new Prisma.Decimal(250);
+    const { service, bills, tx } = paymentSetup(view);
+    await service.finalizePaidBill(captain('arjun'), 's1');
+    expect(bills.settleQrSession).toHaveBeenCalledWith(
+      captain('arjun'),
+      tx,
+      'o1',
+      's1',
+      new Prisma.Decimal('0.50'),
+    );
+  });
+
+  it('refuses to close a bill the shares do not cover', async () => {
+    const { service, bills } = paymentSetup(billView('200.00'));
+    await expect(service.finalizePaidBill(captain('arjun'), 's1')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(bills.settleQrSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('QrStaffService.floor', () => {
+  it('shows "Bill requested" only for tables the repository reports as still waiting', async () => {
+    const { service, repository } = setup({
+      status: 'AWAITING_APPROVAL',
+      ownerCaptainUserId: 'arjun',
+    });
+    Object.assign(repository, {
+      floor: jest.fn().mockResolvedValue({
+        tables: [
+          { id: 't1', captainUserId: 'arjun' },
+          { id: 't2', captainUserId: 'arjun' },
+        ],
+        waiting: [],
+        billRequested: [{ tableId: 't1' }],
+      }),
+    });
+    const floor = await service.floor(manager);
+    expect(floor.tables.map((table) => [table.tableId, table.billRequested])).toEqual([
+      ['t1', true],
+      ['t2', false],
+    ]);
   });
 });

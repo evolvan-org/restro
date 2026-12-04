@@ -6,6 +6,8 @@ import { Permission } from '@rms/permissions';
 import type { Actor } from '../common/auth/authenticated-request';
 import type { NotificationsService } from '../notifications/notifications.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
+import type { StockConsumptionService } from '../stock/stock-consumption.service';
+import type { ThermalPrintingService } from '../thermal-printing/thermal-printing.service';
 import type { CaptainOrderRecord, OrderListRecord, OrdersRepository } from './orders.repository';
 import { OrdersService } from './orders.service';
 
@@ -37,6 +39,8 @@ function setup(result: unknown) {
     repository,
     {} as NotificationsService,
     { publish: jest.fn() } as unknown as QrRealtimePublisher,
+    { scheduleAutomatic: jest.fn() } as unknown as ThermalPrintingService,
+    { consumeKot: jest.fn() } as unknown as StockConsumptionService,
   );
   return { service, findCaptainOrders };
 }
@@ -116,6 +120,8 @@ describe('OrdersService.list', () => {
       { findOrderList } as unknown as OrdersRepository,
       {} as NotificationsService,
       { publish: jest.fn() } as unknown as QrRealtimePublisher,
+      { scheduleAutomatic: jest.fn() } as unknown as ThermalPrintingService,
+      { consumeKot: jest.fn() } as unknown as StockConsumptionService,
     );
     return { service, findOrderList };
   }
@@ -229,6 +235,8 @@ describe('OrdersService.updateKotStatus · QR tickets (REST-88)', () => {
       repository,
       { ticketReady: jest.fn() } as unknown as NotificationsService,
       { publish } as unknown as QrRealtimePublisher,
+      { scheduleAutomatic: jest.fn() } as unknown as ThermalPrintingService,
+      { consumeKot: jest.fn() } as unknown as StockConsumptionService,
     );
     return { service, publish };
   }
@@ -262,5 +270,61 @@ describe('OrdersService.updateKotStatus · QR tickets (REST-88)', () => {
     });
     await service.updateKotStatus(actor, 'k1', { status: 'READY', expectedStatus: 'PREPARING' });
     expect(publish).not.toHaveBeenCalled();
+  });
+});
+
+describe('OrdersService.updateKotStatus · sales deduction (REST-102)', () => {
+  const actor = { userId: 'chef', restaurantId: 'r1' } as unknown as Actor;
+  function setupConsumption(current: 'PENDING' | 'PREPARING') {
+    const record = {
+      id: 'k1',
+      orderId: 'o1',
+      kotNumber: 'KOT-000042',
+      destination: 'KITCHEN',
+      status: current,
+      controlVersion: 0,
+      acceptedAt: null,
+      heldAt: null,
+      holdReason: null,
+      isPriority: false,
+      targetSeconds: null,
+      createdAt: new Date(),
+      items: [],
+      order: { table: { id: 't1', tableNumber: '1', section: { id: 's', name: 'Main' } } },
+      source: 'STAFF',
+      guestNotifiedAt: null,
+      approvedByUser: null,
+      qrRoundId: null,
+      qrRound: null,
+    };
+    const tx = {};
+    const repository = {
+      withLockedKot: (_r: string, _id: string, run: (c: unknown) => unknown) =>
+        run({ kot: record, tx, setStatus: async () => record }),
+    } as unknown as OrdersRepository;
+    const consumeKot = jest.fn().mockResolvedValue(undefined);
+    const service = new OrdersService(
+      repository,
+      { ticketReady: jest.fn() } as unknown as NotificationsService,
+      { publish: jest.fn() } as unknown as QrRealtimePublisher,
+      { scheduleAutomatic: jest.fn() } as unknown as ThermalPrintingService,
+      { consumeKot } as unknown as StockConsumptionService,
+    );
+    return { service, consumeKot, tx };
+  }
+
+  it('deducts recipe stock when the kitchen starts preparing a ticket', async () => {
+    const { service, consumeKot, tx } = setupConsumption('PENDING');
+    await service.updateKotStatus(actor, 'k1', { status: 'PREPARING', expectedStatus: 'PENDING' });
+    expect(consumeKot).toHaveBeenCalledWith(tx, 'r1', 'chef', {
+      id: 'k1',
+      kotNumber: 'KOT-000042',
+    });
+  });
+
+  it('does not deduct again on later steps', async () => {
+    const { service, consumeKot } = setupConsumption('PREPARING');
+    await service.updateKotStatus(actor, 'k1', { status: 'READY', expectedStatus: 'PREPARING' });
+    expect(consumeKot).not.toHaveBeenCalled();
   });
 });

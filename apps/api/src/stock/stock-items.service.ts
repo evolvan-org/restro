@@ -8,7 +8,12 @@ import { StockItemsRepository } from './stock-items.repository';
 export class StockItemsService {
   constructor(private readonly repository: StockItemsRepository) {}
 
-  list(actor: Actor): Promise<StockItem[]> {
-    return this.repository.findActive(actor.restaurantId);
+  async list(actor: Actor): Promise<StockItem[]> {
+    const rows = await this.repository.findActive(actor.restaurantId);
+    return rows.map(({ wasteBufferPct, openedAt, ...row }) => ({
+      ...row,
+      wasteBufferPct: wasteBufferPct.toFixed(),
+      opened: openedAt !== null,
+    }));
   }
 }

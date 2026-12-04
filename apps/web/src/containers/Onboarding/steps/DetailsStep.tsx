@@ -37,8 +37,8 @@ function timezoneLabel(zone: string): string {
 export default function DetailsStep(): ReactElement {
   const { draft, server, setStepData } = useOnboarding();
   const nav = useStepNavigation('details');
-  // Problems show once the owner starts editing; the hint below lists what is missing from the start.
-  const [edited, setEdited] = useState(false);
+  const [interacted, setInteracted] = useState<ReadonlySet<string>>(() => new Set());
+  const [attemptedContinue, setAttemptedContinue] = useState(false);
   const timezones = useMemo(() => Intl.supportedValuesOf('timeZone'), []);
 
   const value: OnboardingDetailsDraft = draft.data.details ?? {
@@ -51,10 +51,17 @@ export default function DetailsStep(): ReactElement {
     currency: server.restaurant.currency,
     timezone: server.restaurant.timezone,
   };
-  const update = (patch: Partial<OnboardingDetailsDraft>): void => {
-    setEdited(true);
-    setStepData('details', { ...value, ...patch });
-  };
+  function markInteracted(field: keyof OnboardingDetailsDraft): void {
+    setInteracted((previous) => (previous.has(field) ? previous : new Set(previous).add(field)));
+  }
+
+  function update<K extends keyof OnboardingDetailsDraft>(
+    field: K,
+    nextValue: OnboardingDetailsDraft[K],
+  ): void {
+    markInteracted(field);
+    setStepData('details', { ...value, [field]: nextValue });
+  }
   const gstin = checkGstin(value.gstNumber);
 
   // Recommended step: every field must be filled in (and valid) before continuing or exiting.
@@ -63,7 +70,9 @@ export default function DetailsStep(): ReactElement {
   if (gstin.status === 'empty') problems.gstNumber = 'GSTIN is required';
   else if (gstin.status === 'invalid') problems.gstNumber = gstin.message;
   const complete = Object.keys(problems).length === 0;
-  const errors = edited ? problems : {};
+  const errors = Object.fromEntries(
+    Object.entries(problems).filter(([field]) => attemptedContinue || interacted.has(field)),
+  );
   const FIELD_LABELS: Record<string, string> = {
     name: 'restaurant name',
     address: 'address',
@@ -78,6 +87,7 @@ export default function DetailsStep(): ReactElement {
     .join(', ')}. Or choose Skip for now.`;
 
   async function onContinue(): Promise<void> {
+    setAttemptedContinue(true);
     if (!complete) return;
     setStepData('details', value);
     await nav.next();
@@ -89,16 +99,12 @@ export default function DetailsStep(): ReactElement {
       title="Restaurant details"
       description="These appear on your bills and GST invoices. Skip for now and we keep your signup name, INR and IST; change any of it later in Restaurant settings."
       complete={complete}
-      hint={hint}
+      hint={attemptedContinue ? hint : undefined}
       footer={{
         onBack: nav.back,
         onSkip: () => void nav.skip(),
         primary: (
-          <Button
-            className="h-11 px-5"
-            onClick={() => void onContinue()}
-            disabled={!complete || nav.busy}
-          >
+          <Button className="h-11 px-5" onClick={() => void onContinue()} disabled={nav.busy}>
             Save and continue
           </Button>
         ),
@@ -114,7 +120,8 @@ export default function DetailsStep(): ReactElement {
             className="h-11"
             value={value.name}
             aria-invalid={Boolean(errors.name)}
-            onChange={(event) => update({ name: event.target.value })}
+            onBlur={() => markInteracted('name')}
+            onChange={(event) => update('name', event.target.value)}
           />
           {errors.name ? (
             <FieldError>{errors.name}</FieldError>
@@ -131,7 +138,8 @@ export default function DetailsStep(): ReactElement {
             rows={2}
             value={value.address}
             aria-invalid={Boolean(errors.address)}
-            onChange={(event) => update({ address: event.target.value })}
+            onBlur={() => markInteracted('address')}
+            onChange={(event) => update('address', event.target.value)}
           />
           <FieldError>{errors.address}</FieldError>
         </Field>
@@ -151,7 +159,8 @@ export default function DetailsStep(): ReactElement {
             autoComplete="off"
             aria-invalid={Boolean(errors.gstNumber)}
             aria-describedby="r-gst-status"
-            onChange={(event) => update({ gstNumber: event.target.value.toUpperCase() })}
+            onBlur={() => markInteracted('gstNumber')}
+            onChange={(event) => update('gstNumber', event.target.value.toUpperCase())}
           />
           <span id="r-gst-status" aria-live="polite">
             {gstin.status === 'valid' && (
@@ -160,10 +169,10 @@ export default function DetailsStep(): ReactElement {
                 Valid format · state code {gstin.stateCode} ({gstin.state})
               </span>
             )}
-            {(errors.gstNumber || (gstin.status === 'invalid' && value.gstNumber.length >= 15)) && (
+            {errors.gstNumber && (
               <span className="flex items-center gap-1.5 text-xs text-red-700">
                 <CircleAlert className="size-3.5" aria-hidden />
-                {errors.gstNumber ?? (gstin.status === 'invalid' ? gstin.message : '')}
+                {errors.gstNumber}
               </span>
             )}
           </span>
@@ -171,7 +180,12 @@ export default function DetailsStep(): ReactElement {
 
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-2 text-sm font-medium">Default GST rate on food</legend>
-          <div role="radiogroup" aria-label="Default GST rate" className="flex flex-wrap gap-2">
+          <div
+            role="radiogroup"
+            aria-label="Default GST rate"
+            aria-invalid={Boolean(errors.defaultGstRate)}
+            className="flex flex-wrap gap-2 aria-invalid:rounded-lg aria-invalid:ring-2 aria-invalid:ring-destructive"
+          >
             {ONBOARDING_GST_RATES.map((rate) => {
               const checked = value.defaultGstRate === rate;
               return (
@@ -180,11 +194,11 @@ export default function DetailsStep(): ReactElement {
                   type="button"
                   role="radio"
                   aria-checked={checked}
-                  onClick={() => update({ defaultGstRate: rate })}
+                  onClick={() => update('defaultGstRate', rate)}
                   className={`h-11 min-w-16 rounded-full border px-4 text-sm transition-colors ${
                     checked
                       ? 'border-primary bg-primary font-semibold text-white'
-                      : 'border-zinc-300 dark:border-zinc-700 bg-card font-medium hover:border-zinc-300 dark:border-zinc-700'
+                      : 'border-input bg-card font-medium hover:border-input'
                   }`}
                 >
                   {rate}%
@@ -192,6 +206,7 @@ export default function DetailsStep(): ReactElement {
               );
             })}
           </div>
+          <FieldError>{errors.defaultGstRate}</FieldError>
           <p className="text-xs text-muted-foreground">
             Most standalone restaurants charge 5%. You can override it per bill.
           </p>
@@ -207,7 +222,8 @@ export default function DetailsStep(): ReactElement {
                 inputMode="decimal"
                 value={value.maxDiscountPercent}
                 aria-invalid={Boolean(errors.maxDiscountPercent)}
-                onChange={(event) => update({ maxDiscountPercent: event.target.value })}
+                onBlur={() => markInteracted('maxDiscountPercent')}
+                onChange={(event) => update('maxDiscountPercent', event.target.value)}
               />
               <span className="absolute top-1/2 right-3 -translate-y-1/2 text-sm text-muted-foreground">
                 %
@@ -221,7 +237,9 @@ export default function DetailsStep(): ReactElement {
               className="w-full [&_select]:h-11"
               id="r-cur"
               value={value.currency}
-              onChange={(event) => update({ currency: event.target.value })}
+              aria-invalid={Boolean(errors.currency)}
+              onBlur={() => markInteracted('currency')}
+              onChange={(event) => update('currency', event.target.value)}
             >
               {CURRENCIES.some(({ code }) => code === value.currency) ? null : (
                 <option value={value.currency}>{value.currency}</option>
@@ -247,7 +265,9 @@ export default function DetailsStep(): ReactElement {
             className="w-full [&_select]:h-11"
             id="r-tz"
             value={value.timezone}
-            onChange={(event) => update({ timezone: event.target.value })}
+            aria-invalid={Boolean(errors.timezone)}
+            onBlur={() => markInteracted('timezone')}
+            onChange={(event) => update('timezone', event.target.value)}
           >
             {timezones.map((zone) => (
               <option key={zone} value={zone}>

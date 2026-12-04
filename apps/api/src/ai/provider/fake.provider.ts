@@ -384,6 +384,226 @@ const RECIPE_HINTS: [RegExp, [string, string, string][]][] = [
   ],
 ];
 
+type NarrativeFindings = {
+  ingredient: { name: string; baseUnit: 'G' | 'ML' | 'UNIT' };
+  window: { days: number };
+  gap: { quantity: string; pct: string | null; amount: string | null };
+  steps: {
+    id: string;
+    type: string;
+    numbers: Record<string, unknown>;
+    records: { type: string; id: string; label: string }[];
+  }[];
+};
+
+function formatFindingQty(raw: unknown, unit: 'G' | 'ML' | 'UNIT'): string {
+  const n = Number(raw ?? 0);
+  if (!Number.isFinite(n)) return '0';
+  if (unit === 'G' || unit === 'ML') {
+    const bigUnit = unit === 'G' ? 'kg' : 'L';
+    const smallUnit = unit === 'G' ? 'g' : 'ml';
+    const scaled = Number((n / 1000).toFixed(3));
+    if (Math.abs(n) >= 1000 && Math.abs(scaled * 1000 - n) < 1e-6) {
+      return `${scaled} ${bigUnit}`;
+    }
+    return `${Number(n.toFixed(3))} ${smallUnit}`;
+  }
+  return `${Number(n.toFixed(3))} ${Math.abs(n) === 1 ? 'unit' : 'units'}`;
+}
+
+function lossNarrative(prompt: string): Record<string, unknown> {
+  const start = prompt.indexOf('{');
+  const findings = (start >= 0 ? JSON.parse(prompt.slice(start)) : {}) as NarrativeFindings;
+  const unit = findings.ingredient?.baseUnit ?? 'G';
+  const name = findings.ingredient?.name ?? 'Ingredient';
+  const fmt = (value: unknown) => formatFindingQty(value, unit);
+  const byType = new Map((findings.steps ?? []).map((s) => [s.type, s]));
+
+  const f1 = byType.get('stockMath');
+  const f4 = byType.get('voidsAfterCooking');
+  const f5 = byType.get('voidShareOfGap');
+  const f6 = byType.get('shiftConcentration');
+  const f7 = byType.get('staffConcentration');
+  const f11 = byType.get('residualSpread');
+  const f12 = byType.get('ruledOut');
+
+  const suspiciousVoids = Number(f5?.numbers.suspiciousVoids ?? 0);
+  const sharePct = Number(f5?.numbers.sharePct ?? 0);
+  const staff = Array.isArray(f7?.numbers.staff)
+    ? (f7.numbers.staff as {
+        person: { name: string };
+        sharePct: number;
+        windowPerWeek: number;
+        baselinePerWeek: number;
+      }[])
+    : [];
+  const topSlots = Array.isArray(f6?.numbers.topSlots)
+    ? (f6.numbers.topSlots as {
+        weekday: string;
+        period: string;
+        usage: string;
+        sharePct: number;
+      }[])
+    : [];
+
+  const gapText = `${fmt(findings.gap?.quantity)} short${findings.gap?.pct ? ` (${findings.gap.pct}%)` : ''}`;
+  const slotSummary = topSlots.length
+    ? ` on ${topSlots.map((s) => `${s.weekday} ${s.period}`).join(' and ')}`
+    : '';
+  const headline =
+    suspiciousVoids > 0 && staff[0]
+      ? `${name} is ${gapText}; ${suspiciousVoids} post-cooking voids (${sharePct}% of the gap) show a pattern linked to ${staff[0].person.name}${slotSummary}, for your review.`
+      : suspiciousVoids > 0
+        ? `${name} is ${gapText}; ${suspiciousVoids} post-cooking voids account for ${sharePct}% of the gap, for your review.`
+        : `${name} is ${gapText} over ${findings.window?.days ?? 0} days, for your review.`;
+
+  const steps = (findings.steps ?? []).map((step) => {
+    const n = step.numbers;
+    switch (step.type) {
+      case 'stockMath': {
+        const prev = step.records[0]?.label ?? '';
+        const curr = step.records[1]?.label ?? '';
+        const countRange = prev && curr ? `Count ${prev} to ${curr}: ` : '';
+        return {
+          findingId: step.id,
+          sentence: `${countRange}opening ${fmt(n.opening)} + received ${fmt(n.received)} - waste ${fmt(n.waste)} - closing ${fmt(n.closing)} = ${fmt(n.actual)} actual vs ${fmt(n.theoretical)} theoretical (${fmt(n.gap)} shortage${n.gapAmount ? `, ₹${n.gapAmount}` : ''}).`,
+        };
+      }
+      case 'salesJustify':
+        return {
+          findingId: step.id,
+          sentence: `Recorded sales used ${fmt(n.theoretical)} across ${n.kots} KOTs, ${n.orders} orders and ${n.bills} bills.`,
+        };
+      case 'supplierMatch': {
+        const labels = step.records.map((r) => r.label).join(', ');
+        if (Number(n.receipts ?? 0) === 0) {
+          return {
+            findingId: step.id,
+            sentence: 'No supplier receipts were recorded in this window.',
+          };
+        }
+        return {
+          findingId: step.id,
+          sentence: n.ruledOut
+            ? `All ${n.receipts} supplier receipts (${labels}) matched their purchase orders for ${fmt(n.received)} received.`
+            : `${n.receipts} supplier receipts (${labels}) brought ${fmt(n.received)}: ${n.matched} matched, ${n.short} short, ${n.over} over, ${n.noPo} without a PO.`,
+        };
+      }
+      case 'voidsAfterCooking': {
+        const voids = Array.isArray(n.voids)
+          ? (n.voids as { kot: string; dish: string; usage: string }[])
+          : [];
+        if (Number(n.count ?? 0) === 0) {
+          return {
+            findingId: step.id,
+            sentence: `No voids after cooking touched ${name} in this window.`,
+          };
+        }
+        const sample = voids
+          .slice(0, 3)
+          .map((v) => `${v.kot} (${v.dish}, ${fmt(v.usage)})`)
+          .join(', ');
+        return {
+          findingId: step.id,
+          sentence: `${n.count} voids after cooking touched ${name} (${fmt(n.usage)} total)${sample ? `, including ${sample}` : ''}.`,
+        };
+      }
+      case 'voidShareOfGap':
+        return {
+          findingId: step.id,
+          sentence: `${n.suspiciousVoids} unresolved or served-elsewhere voids total ${fmt(n.suspiciousUsage)}, representing ${n.sharePct}% of the ${fmt(n.gap)} gap.`,
+        };
+      case 'shiftConcentration':
+        return {
+          findingId: step.id,
+          sentence: topSlots.length
+            ? `Suspicious voids were concentrated in ${topSlots.map((s) => `${s.weekday} ${s.period} (${fmt(s.usage)}, ${s.sharePct}%)`).join(' and ')}, accounting for ${n.topSlotsSharePct}% of voided usage.`
+            : 'No shift concentration in suspicious voids was observed.',
+        };
+      case 'staffConcentration':
+        return {
+          findingId: step.id,
+          sentence: staff[0]
+            ? `Highest share is linked to ${staff[0].person.name} (${staff[0].sharePct}% of suspicious usage; ${staff[0].windowPerWeek}/week vs ${staff[0].baselinePerWeek}/week over the ${n.baselineWeeks}-week baseline).`
+            : 'No staff voids after cooking were recorded for this ingredient.',
+        };
+      case 'billPatterns': {
+        const cookedNotPaid = Array.isArray(n.cookedNotPaid)
+          ? (n.cookedNotPaid as { bill: string }[])
+          : [];
+        const perCover = n.perCoverFlagged
+          ? `; ₹${n.perCoverFlagged} per cover vs ₹${n.perCoverWindow ?? n.perCoverFlagged} window average`
+          : '';
+        const unpaid = cookedNotPaid.length
+          ? `; unpaid cooked bills: ${cookedNotPaid.map((b) => b.bill).join(', ')}`
+          : '';
+        return {
+          findingId: step.id,
+          sentence: `${n.flaggedBills} flagged bills (${n.cashSharePct}% cash)${perCover}${unpaid}.`,
+        };
+      }
+      case 'discounts': {
+        const byActor = Array.isArray(n.byActor)
+          ? (n.byActor as { name: string; count: number; amount: string }[])
+          : [];
+        return {
+          findingId: step.id,
+          sentence:
+            Number(n.events ?? 0) === 0
+              ? `No discount events were recorded on orders using ${name}.`
+              : `${n.events} discount events occurred on orders using ${name} (${byActor.map((a) => `${a.name}: ${a.count} totaling ₹${a.amount}`).join(', ')}).`,
+        };
+      }
+      case 'resolutions': {
+        const outcomes = (n.usageByOutcome ?? {}) as Record<string, string>;
+        return {
+          findingId: step.id,
+          sentence: `Post-cooking void outcomes: ${fmt(outcomes.unresolved)} unresolved, ${fmt(outcomes.servedElsewhere)} served elsewhere, ${fmt(outcomes.loggedAsWaste)} logged as waste, ${fmt(outcomes.returned)} returned to stock.`,
+        };
+      }
+      case 'residualSpread':
+        return {
+          findingId: step.id,
+          sentence: `Remaining unexplained variance after suspicious voids is ${fmt(n.residual)} (${n.residualPct}% of the gap) across ${n.shifts} shifts.`,
+        };
+      case 'ruledOut':
+        return {
+          findingId: step.id,
+          sentence: `Supplier status: ${String(n.supplier).toLowerCase().replace(/_/g, ' ')}; waste logged: ${fmt(n.wasteLogged)}; recount status: ${String(n.countError).toLowerCase().replace(/_/g, ' ')}.`,
+        };
+      default:
+        return {
+          findingId: step.id,
+          sentence: `Recorded finding ${step.type} for your review.`,
+        };
+    }
+  });
+
+  const innocentExplanations: string[] = [];
+  if (f11) {
+    innocentExplanations.push(
+      `Portioning drift or prep trim yield may explain the remaining ${fmt(f11.numbers.residual)} (${f11.numbers.residualPct}% of the gap).`,
+    );
+  }
+  if (f12?.numbers.countError === 'NOT_YET_CHECKED' && f1?.records.length === 2) {
+    innocentExplanations.push(
+      `A counting or unit entry error on ${f1.records[0]!.label} or ${f1.records[1]!.label} has not yet been ruled out by a recount.`,
+    );
+  }
+  if (Number(f4?.numbers.count ?? 0) > 0) {
+    innocentExplanations.push(
+      'Voids after cooking may reflect genuine guest changes or busy kitchen delays, for your review.',
+    );
+  }
+  if (innocentExplanations.length === 0) {
+    innocentExplanations.push(
+      'Routine portioning variation or unrecorded kitchen waste could contribute to the variance, for your review.',
+    );
+  }
+
+  return { headline, steps, innocentExplanations };
+}
+
 function recipes(prompt: string): Record<string, unknown> {
   const dishes = [...prompt.matchAll(/- ref (\S+): ([^(\n]+)/g)].map((match) => ({
     ref: match[1]!,
@@ -469,7 +689,9 @@ export class FakeProvider implements AiProvider {
         ? menuPage(request.prompt, this.scenario)
         : request.task === 'invoice-page'
           ? invoicePage(request.prompt, this.scenario)
-          : recipes(request.prompt);
+          : request.task === 'loss-narrative'
+            ? lossNarrative(request.prompt)
+            : recipes(request.prompt);
     const text = JSON.stringify(request.imageDetail === 'ultra' ? readCloser(body) : body);
     // Roughly one row per ~400 ms, like a real streamed read.
     const chunkSize = 90;

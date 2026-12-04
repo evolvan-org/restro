@@ -44,11 +44,18 @@ export const Permission = {
   /** Read a paper menu from photos (AI); results still need menu:write to save. */
   MENU_SCAN: 'menu:scan',
 
+  // Daily operating checks. Existing roles receive these only through explicit role configuration.
+  TASK_READ: 'task:read',
+  TASK_MANAGE: 'task:manage',
+  TASK_COMPLETE: 'task:complete',
+
   // Stock
   STOCK_READ: 'stock:read',
   INVENTORY_MANAGE: 'inventory:manage',
   /** Read a supplier invoice from photos (AI) into a purchase receipt. */
   INVENTORY_SCAN_INVOICE: 'inventory:scan-invoice',
+  /** Run physical stock counts (blind by default) and apply them to stock. */
+  STOCK_COUNT_WRITE: 'stock-count:write',
 
   // Reservations
   RESERVATION_READ: 'reservation:read',
@@ -59,6 +66,10 @@ export const Permission = {
   ORDER_READ: 'order:read',
   ORDER_WRITE: 'order:write',
   ORDER_UPDATE: 'order:update',
+  /** Void a whole order before prep, and void unsent or still-pending items (with a reason). */
+  ORDER_VOID: 'order:void',
+  /** Void items the kitchen or bar has started (preparing, ready or served). */
+  ORDER_VOID_SENT: 'order:void-sent',
 
   // Kitchen order tickets
   KOT_READ: 'kot:read',
@@ -86,6 +97,22 @@ export const Permission = {
   QR_ORDER_MANAGE: 'qr-order:manage',
   /** QR ordering settings, the UPI QR image, table cards and token rotation. */
   QR_SETTINGS_WRITE: 'qr-settings:write',
+
+  // Waste management
+  /** Log waste with one photo; without `waste:read` a user sees only their own entries. */
+  WASTE_LOG: 'waste:log',
+  /** See every waste entry, the log and the overview. */
+  WASTE_READ: 'waste:read',
+  /** Acknowledge or dispute escalated entries. Holders receive the escalations. */
+  WASTE_REVIEW: 'waste:review',
+  /** Edit the waste policy, waste reasons and buffer percentages. */
+  WASTE_SETTINGS: 'waste:settings',
+
+  // Loss Detective (case files name staff, so these stay with owners and managers)
+  /** See variance reports, case files, evidence and live flags. */
+  LOSS_READ: 'loss:read',
+  /** Change case status, assignee, notes and actions; edit Loss Detective settings. Receives alerts. */
+  LOSS_MANAGE: 'loss:manage',
 } as const;
 
 export type Permission = (typeof Permission)[keyof typeof Permission];

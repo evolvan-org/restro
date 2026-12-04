@@ -13,6 +13,14 @@ import type { QrGuestRepository, QrTableContext } from './qr-guest.repository';
 import { hashGuestSecret, QrGuestService } from './qr-guest.service';
 import type { QrNotifier } from './qr-notifier.service';
 
+/** A dish that can be ordered (REST-102): reviewed recipe whose ingredients have opening stock. */
+const SET_UP = {
+  recipeRequired: true,
+  recipeSource: 'MANUAL' as const,
+  recipeReviewedAt: null,
+  recipeItems: [{ stockItem: { openedAt: new Date('2026-11-01T00:00:00Z') } }],
+};
+
 const TOKEN = 'a'.repeat(64);
 const SECRET = 's'.repeat(43);
 
@@ -73,6 +81,7 @@ function setup(context: QrTableContext = table()) {
           isActive: true,
           name: 'Paneer Tikka',
           restaurantId: 'r1',
+          ...SET_UP,
         },
       },
     ]),
@@ -285,6 +294,7 @@ describe('QrGuestService.submitRound', () => {
           isActive: true,
           name: 'Hara Bhara Kebab',
           restaurantId: 'r1',
+          ...SET_UP,
         },
       },
     ]);
@@ -299,6 +309,34 @@ describe('QrGuestService.submitRound', () => {
         idempotencyKey: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
       }),
     ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('refuses a dish that is not set up yet (REST-102)', async () => {
+    const { service, repository } = setup();
+    repository.findCartForSubmit.mockResolvedValue([
+      {
+        id: 'c1',
+        menuItemId: 'm1',
+        quantity: 1,
+        specialInstructions: null,
+        addedByGuestId: 'g1',
+        menuItem: {
+          price: new Prisma.Decimal('240'),
+          isAvailable: true,
+          isActive: true,
+          name: 'Chef Special',
+          restaurantId: 'r1',
+          ...SET_UP,
+          recipeSource: 'AI_DRAFT' as const,
+        },
+      },
+    ]);
+    await expect(
+      service.submitRound(TOKEN, SECRET, {
+        idempotencyKey: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
+      }),
+    ).rejects.toThrow('Chef Special is sold out today');
+    expect(repository.createRound).not.toHaveBeenCalled();
   });
 });
 
@@ -334,5 +372,106 @@ describe('QrGuestService.requestPayment', () => {
         body: 'Riya wants to pay ₹491 by UPI.',
       }),
     );
+  });
+});
+
+describe('QrGuestService.split (paise-exact shares)', () => {
+  const ids = [
+    '00000000-0000-4000-8000-00000000000a',
+    '00000000-0000-4000-8000-00000000000b',
+    '00000000-0000-4000-8000-00000000000c',
+  ] as const;
+  const line = (id: string, price: string) => ({
+    id,
+    quantity: 1,
+    unitPrice: new Prisma.Decimal(price),
+    menuItem: { name: `Dish ${id.slice(-1)}` },
+    qrRoundItems: [],
+  });
+  const view = (items: ReturnType<typeof line>[], shares: unknown[] = []) => ({
+    id: 's1',
+    status: 'OPEN',
+    splitMode: null,
+    guests: [
+      { id: 'g1', displayName: 'Riya' },
+      { id: 'g2', displayName: 'Kabir' },
+    ],
+    order: { id: 'o1', items, bill: null },
+    shares,
+  });
+
+  function splitSetup(session: unknown) {
+    const base = setup();
+    Object.assign(base.repository, {
+      findSessionView: jest.fn().mockResolvedValue(session),
+      replaceMyShare: jest.fn(),
+      replaceUnpaidShares: jest.fn(),
+    });
+    return base as typeof base & {
+      repository: { replaceMyShare: jest.Mock; replaceUnpaidShares: jest.Mock };
+    };
+  }
+
+  it('splits ₹262.50 equally into ₹131.25 shares, not whole rupees', async () => {
+    const { service, repository } = splitSetup(view([line(ids[0], '250')]));
+    await service.split(TOKEN, SECRET, { mode: 'EQUAL', people: 2 }).catch(() => undefined);
+    const shares = repository.replaceUnpaidShares.mock.calls[0]?.[4] as {
+      amount: Prisma.Decimal;
+    }[];
+    expect(shares.map((share) => share.amount.toFixed(2))).toEqual(['131.25', '131.25']);
+  });
+
+  it('gives the last by-item claim what is left, so shares add up to the bill', async () => {
+    // 3 × ₹33.33 = ₹99.99 + 5% GST ₹5.00 = ₹104.99. Each dish alone scales to ₹35.00, so three
+    // proportional shares would come to ₹105.00 and the bill could never be settled.
+    const claimed = (id: string, guestId: string) => ({
+      id: `sh-${guestId}`,
+      guestId,
+      status: 'UNPAID',
+      amount: new Prisma.Decimal('35.00'),
+      paidAmount: null,
+      claimedItems: [{ orderItemId: id, quantity: 1 }],
+    });
+    const { service, repository } = splitSetup(
+      view(
+        ids.map((id) => line(id, '33.33')),
+        [claimed(ids[0], 'g2'), claimed(ids[1], 'g3')],
+      ),
+    );
+    await service
+      .split(TOKEN, SECRET, { mode: 'BY_ITEM', items: [{ orderItemId: ids[2], quantity: 1 }] })
+      .catch(() => undefined);
+    const share = repository.replaceMyShare.mock.calls[0]?.[5] as { amount: Prisma.Decimal };
+    expect(share.amount.toFixed(2)).toBe('34.99');
+  });
+
+  it('will not let a guest claim units that were voided after sending (REST-115)', async () => {
+    const voided = { ...line(ids[0], '100'), quantity: 2, voidedQuantity: 1 };
+    const { service, repository } = splitSetup(view([voided]));
+    await expect(
+      service.split(TOKEN, SECRET, {
+        mode: 'BY_ITEM',
+        items: [{ orderItemId: ids[0], quantity: 2 }],
+      }),
+    ).rejects.toThrow('Someone else already picked');
+    expect(repository.replaceMyShare).not.toHaveBeenCalled();
+  });
+
+  it('lets a guest claim the remaining active unit of a partly voided dish', async () => {
+    const voided = { ...line(ids[0], '100'), quantity: 2, voidedQuantity: 1 };
+    const { service, repository } = splitSetup(view([voided]));
+    await service
+      .split(TOKEN, SECRET, { mode: 'BY_ITEM', items: [{ orderItemId: ids[0], quantity: 1 }] })
+      .catch(() => undefined);
+    expect(repository.replaceMyShare).toHaveBeenCalled();
+  });
+
+  it('keeps a proportional by-item amount while dishes are still unclaimed', async () => {
+    const { service, repository } = splitSetup(view(ids.map((id) => line(id, '33.33'))));
+    await service
+      .split(TOKEN, SECRET, { mode: 'BY_ITEM', items: [{ orderItemId: ids[0], quantity: 1 }] })
+      .catch(() => undefined);
+    const share = repository.replaceMyShare.mock.calls[0]?.[5] as { amount: Prisma.Decimal };
+    expect(share.amount.toFixed(2)).toBe('35.00');
   });
 });

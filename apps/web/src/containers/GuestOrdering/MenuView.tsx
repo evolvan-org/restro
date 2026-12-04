@@ -12,6 +12,7 @@ import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
 import { QrStatusPill, VegMark } from '@/components/QrStatus';
 import { formatRupees } from '@/lib/qr';
 
+import GuestFeedback from './GuestFeedback';
 import { type Brand, BrandHeader, DishTile, Stepper } from './parts';
 
 /**
@@ -22,6 +23,7 @@ import { type Brand, BrandHeader, DishTile, Stepper } from './parts';
 export default function MenuView({
   brand,
   tableNumber,
+  token,
   captainName,
   menu,
   session,
@@ -38,6 +40,7 @@ export default function MenuView({
 }: {
   brand: Brand;
   tableNumber: string;
+  token: string;
   captainName: string | null;
   menu: QrMenuResponse;
   session: QrSessionResponse | null;
@@ -121,6 +124,10 @@ export default function MenuView({
           )
         }
       />
+
+      <div className="px-4">
+        <GuestFeedback token={token} />
+      </div>
 
       {mode === 'order' && onTrackOrder && session && session.rounds.length > 0 && (
         <OrderStrip
@@ -210,7 +217,7 @@ export default function MenuView({
         </>
       )}
 
-      {mode !== 'blocked' && (
+      {
         <div style={{ padding: '0 16px 12px' }}>
           <label className="gin">
             <Search size={18} aria-hidden />
@@ -223,9 +230,9 @@ export default function MenuView({
             />
           </label>
         </div>
-      )}
+      }
 
-      {mode !== 'blocked' && categories.length > 0 && (
+      {categories.length > 0 && (
         <div className="tabs" role="tablist" aria-label="Menu sections">
           {categories.map((category) => (
             <button
@@ -259,11 +266,9 @@ export default function MenuView({
             style={{ scrollMarginTop: 72 }}
             aria-label={category.name}
           >
-            {mode !== 'blocked' && (
-              <h2 className="fr" style={{ fontSize: 22, marginTop: 14 }}>
-                {category.name}
-              </h2>
-            )}
+            <h2 className="fr" style={{ fontSize: 22, marginTop: 14 }}>
+              {category.name}
+            </h2>
             {category.items.map((item) => {
               const line = myLines.get(item.id);
               const dim = !item.available || mode === 'blocked';

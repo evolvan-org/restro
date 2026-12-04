@@ -106,7 +106,7 @@ export function DragPill({ count }: { count: number }): ReactElement {
   return (
     <div
       aria-hidden
-      className="pointer-events-none w-max rounded-full bg-neutral-900 px-3 py-1.5 text-sm font-semibold text-neutral-50 shadow-lg dark:bg-neutral-100 dark:text-neutral-900"
+      className="pointer-events-none w-max rounded-full bg-primary px-3 py-1.5 text-sm font-semibold text-primary-foreground shadow-lg"
     >
       {plural(Math.max(count, 1))}
     </div>

@@ -97,3 +97,108 @@ not healthy. Pending migrations apply on api startup.
   Chat space. Setup: `ops/n8n/README.md`.
 - **Security:** only `deploy.yml` may use `runs-on: [self-hosted, vps-prod]`.
   Never target this runner from a `pull_request` workflow.
+
+### Restricting registration
+
+Sign-up is closed by default. The app enforces it (REST-129), in every environment:
+
+- `REGISTRATION_ACCESS_KEY` (16+ characters): the internal team opens `/auth/register?key=…`. The
+  key is sent with the sign-up request and checked by the API. Unset = sign-up is closed.
+- `REGISTER_IP_WHITELIST` (optional): comma-separated IPs or CIDR ranges, for example
+  `203.0.113.7,198.51.100.0/24`. When set, the visitor must also come from a listed address.
+
+Anyone who fails a check is sent to `/book-demo` (page) or gets a 404 (API). Set both in the
+environment's env file; production and previews need `TRUST_PROXY=true` for the IP check to see
+real visitor addresses.
+
+The host nginx rules below are an optional extra layer for production. The nginx config is not in
+this repo, so apply this on the VPS if you want it:
+
+```nginx
+# http {} context, e.g. /etc/nginx/conf.d/restro-register-allowlist.conf
+geo $restro_register_allowed {
+    default          0;
+    203.0.113.10     1;   # office
+    198.51.100.0/24  1;   # VPN range
+}
+
+# Inside the site's server {} block. Regex locations win over plain prefix locations,
+# and they also match Next.js client navigations (`/auth/register?_rsc=...`).
+location ~ ^/auth/register/?$ {
+    if ($restro_register_allowed = 0) { return 302 /book-demo; }
+    proxy_pass http://127.0.0.1:3001;          # same upstream as `location /`
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+location ~ ^/api/auth/register/?$ {
+    if ($restro_register_allowed = 0) { return 404; }
+    rewrite ^/api/(.*)$ /$1 break;             # strip /api like the existing /api/ block
+    proxy_pass http://127.0.0.1:8000;          # same upstream as `location /api/`
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+- Copy the upstreams and headers from the site's existing `location /` and `location /api/`
+  blocks. If those use `^~`, they beat regex locations: use `location = /auth/register` and
+  `location = /api/auth/register` (plus the trailing-slash variants) instead.
+- **Behind Cloudflare's proxy,** `$remote_addr` is a Cloudflare IP. Add
+  `set_real_ip_from <Cloudflare ranges>;` and `real_ip_header CF-Connecting-IP;` first, or the
+  allow-list (and the API's per-IP rate limits) see the wrong address.
+- Set `TRUST_PROXY=true` in `/opt/restro/.env` so the API reads the client IP from
+  `X-Forwarded-For`. Without it every visitor shares one rate-limit bucket, including the
+  5/hour limit on `POST /demo-requests`.
+- `/book-demo` and `POST /api/demo-requests` stay public.
+- Check with `sudo nginx -t && sudo systemctl reload nginx`, then from a non-listed IP:
+  `curl -sI https://<host>/auth/register` (expect `302` to `/book-demo`) and
+  `curl -s -o /dev/null -w '%{http_code}' -X POST https://<host>/api/auth/register` (expect `404`).
+
+## PR previews
+
+A PR into `development` that carries the `preview` or `preview:ai` label gets its own copy of the production
+stack. It runs on a GitHub-hosted runner (`.github/workflows/preview.yml`), never on the VPS.
+The URL is a random `https://<name>.trycloudflare.com` published by a Cloudflare Quick Tunnel,
+and it is posted in one sticky PR comment (marker `<!-- rms-preview -->`, edited in place).
+
+| What              | Where                                                                                     |
+| ----------------- | ----------------------------------------------------------------------------------------- |
+| Workflow          | `.github/workflows/preview.yml` (runs on `ubuntu-latest`)                                 |
+| Stack             | `docker-compose.prod.yml` + `docker-compose.preview.yml` (adds `proxy`, api `env_file`)   |
+| Proxy routes      | `ops/preview/Caddyfile`: `/api/*` → api (prefix stripped), else web                       |
+| Non-secret config | `ops/preview/preview.env` (committed)                                                     |
+| Env renderer      | `ops/preview/render-env.mjs` writes `ops/preview/generated.env` (git- and docker-ignored) |
+| Comment upsert    | `ops/preview/sticky-comment.sh`                                                           |
+
+**Lifecycle.** Adding the label or pushing starts a preview; each push restarts it with a
+fresh database. Removing the preview labels, closing or merging the PR removes it. The
+GitHub job limit (6 hours) ends older previews; re-label to restart. At most 5 run at once.
+
+**Labels.** Either label starts a preview. `preview` runs with `AI_PROVIDER=fake` and no AI key.
+`preview:ai` runs with Gemini (`PREVIEW_AI_GEMINI_API_KEY`). With both, Gemini wins. Adding or removing any `preview*` label restarts the preview.
+
+**Secrets (outside the code).** GitHub → repo → Settings → Environments → `preview`:
+
+- `PREVIEW_API_<NAME>` → the api variable `<NAME>`. Add one for each new required api variable.
+  Required now: `PREVIEW_API_PUSHER_APP_ID`, `PREVIEW_API_PUSHER_KEY`,
+  `PREVIEW_API_PUSHER_SECRET`, `PREVIEW_API_PUSHER_CLUSTER`,
+  `PREVIEW_API_EMAIL_PROVIDER_API_KEY` (Brevo template IDs are in code, not secrets).
+  Optional: `PREVIEW_API_DEMO_REQUEST_NOTIFY_EMAIL` for the "Book a demo" team email.
+- `PREVIEW_AI_GEMINI_API_KEY`, used only with the `preview:ai` label.
+- `PREVIEW_WEB_NEXT_PUBLIC_<NAME>` for browser-visible values. Replace `<NAME>` with a real name, e.g. `PREVIEW_WEB_NEXT_PUBLIC_FEATURE_FLAG`. Names may only use letters, digits and `_`. The `<` and `>` in the docs are placeholders, never part of the name. Web values are build-time, so
+  each one also needs a line in `docker-compose.preview.yml` (`args`) and in `docker/Dockerfile`.
+
+Apply a new secret by re-adding the label or pushing. Use the web page, or
+`gh secret set <NAME> --env preview --repo <owner>/restro` (prompts for the value).
+
+**Rules.**
+
+- Fork PRs never start a preview: fork runs get no secrets.
+- Only `preview.yml` uses the `preview` environment. `deploy.yml` never runs a preview.
+- Do not put secrets in `preview.env`; it is committed and public.
+- The preview is public and seeded with demo accounts (password in the seed script).
+  Use only the `preview` secrets, never production keys, except the Gemini key reused on purpose
+  with the `preview:ai` label, which keeps `AI_DAILY_*` low.

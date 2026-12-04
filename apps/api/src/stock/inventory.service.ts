@@ -34,12 +34,14 @@ import type {
   OpeningInventoryStock,
   ReceiptChecksRequest,
   ReceiptChecksResponse,
+  SupplierPrice,
+  SupplierPriceQuery,
   UpdateInventoryItem,
   UpdateInventoryPurchaseStatus,
   UpdateInventorySupplier,
 } from '@rms/api-contract';
 import { API_ERROR_CODES, inventorySupplyMeasures, priceJumpPercent } from '@rms/api-contract';
-import { Prisma, type StockBatch, type StockItem } from '@rms/db';
+import { Prisma, type StockItem } from '@rms/db';
 import { buildPageMeta, type Paginated } from '@rms/shared';
 
 import type { Actor } from '../common/auth/authenticated-request';
@@ -66,21 +68,19 @@ import {
   matchesInventorySupply,
   resolveInventorySupply,
 } from './inventory-supply';
+import { addStock, Decimal, removeStock } from './stock-ledger';
 
 type Page = { page: number; pageSize: number };
-type Inbound = {
-  quantity: Prisma.Decimal;
-  unitCost: Prisma.Decimal;
-  kind: 'OPENING' | 'ADJUSTMENT' | 'RECEIPT';
-  reason: string;
-  batchNumber: string;
-  expiryDate?: Date;
-  receiptLineId?: string;
-  receiptId?: string;
-};
-const Decimal = Prisma.Decimal.clone({ precision: 50 });
-const ZERO = new Decimal(0);
-const MAX_STOCK = new Decimal('999999999.999');
+
+/** A bottle size only makes sense for liquids (stocked in ml or as units). */
+function assertUnitVolume(
+  baseUnit: StockItem['baseUnit'] | undefined,
+  unitVolumeMl?: string | null,
+) {
+  if (unitVolumeMl && baseUnit === 'G') {
+    throw new BadRequestException('Only liquids (ml or unit) can have a size per unit');
+  }
+}
 
 function paginate<T, U>(
   [rows, total]: [T[], number],
@@ -286,6 +286,7 @@ export class InventoryService {
   ): Promise<StockItem> {
     if (await inventory.itemByName(input.name))
       throw new ConflictException('Ingredient name is already in use');
+    assertUnitVolume(input.baseUnit, input.unitVolumeMl);
     return inventory.createItem({ ...input, sku: input.sku || null });
   }
 
@@ -307,6 +308,7 @@ export class InventoryService {
     if (item.baseUnit && input.baseUnit !== item.baseUnit) {
       throw new ConflictException('The base unit cannot change after an ingredient is configured');
     }
+    assertUnitVolume(input.baseUnit, input.unitVolumeMl);
     const recipes = await inventory.recipeUnits(item.id);
     if (
       input.baseUnit &&
@@ -344,7 +346,7 @@ export class InventoryService {
     if (!item.isActive || !item.baseUnit)
       throw new ConflictException('Configure an active ingredient before opening stock');
     if (item.openedAt) throw new ConflictException('Opening stock has already been recorded');
-    await this.addStock(inventory, actorId, item, {
+    await addStock(inventory, actorId, item, {
       quantity: new Decimal(input.quantity),
       unitCost: new Decimal(input.unitCost),
       kind: 'OPENING',
@@ -364,28 +366,80 @@ export class InventoryService {
         if (unitCost === null)
           throw new BadRequestException('Enter a unit cost when there is no average cost');
         return toInventoryItem(
-          await this.addStock(inventory, actor.userId, item, {
-            quantity,
-            unitCost,
-            kind: 'ADJUSTMENT',
-            reason: input.reason,
-            batchNumber: `ADJ-${randomUUID()}`,
-          }),
+          await this.clearRecount(
+            inventory,
+            await addStock(inventory, actor.userId, item, {
+              quantity,
+              unitCost,
+              kind: 'ADJUSTMENT',
+              reason: input.reason,
+              batchNumber: `ADJ-${randomUUID()}`,
+            }),
+          ),
         );
       }
       if (input.unitCost !== undefined)
         throw new BadRequestException('Negative adjustments use batch costs');
-      return toInventoryItem(
-        await this.removeStock(
-          inventory,
-          actor.userId,
-          item,
-          quantity.abs(),
-          input.reason,
-          'ADJUSTMENT',
-        ),
-      );
+      const { item: updated } = await removeStock(inventory, actor.userId, item, {
+        quantity: quantity.abs(),
+        reason: input.reason,
+        kind: 'ADJUSTMENT',
+      });
+      return toInventoryItem(await this.clearRecount(inventory, updated));
     });
+  }
+
+  /**
+   * "Apply counts to stock" (REST-94): moves each counted ingredient by `delta` (counted minus the
+   * system quantity when it was counted, so later sales still count) inside the caller's
+   * transaction, with the same ADJUSTMENT movements and recount clearing as a manual adjustment.
+   * A count is the truth on the shelf, so a removal may take the balance below zero.
+   */
+  async applyCountInTransaction(
+    tx: Prisma.TransactionClient,
+    restaurantId: string,
+    actorId: string,
+    rows: readonly { stockItemId: string; delta: Prisma.Decimal }[],
+    reason: string,
+  ): Promise<void> {
+    await lockRestaurantInventory(tx, restaurantId);
+    const inventory = new InventoryWriteContext(tx, restaurantId);
+    for (const row of rows) {
+      const item = await this.requireReadyItem(inventory, row.stockItemId);
+      const delta = new Decimal(row.delta);
+      let updated = item;
+      if (delta.gt(0)) {
+        if (item.averageUnitCost === null) {
+          throw new ConflictException(
+            `“${item.name}” has no average cost yet; adjust it in Inventory with a unit cost`,
+          );
+        }
+        updated = await addStock(inventory, actorId, item, {
+          quantity: delta,
+          unitCost: item.averageUnitCost,
+          kind: 'ADJUSTMENT',
+          reason,
+          batchNumber: `CNT-${randomUUID()}`,
+        });
+      } else if (delta.lt(0)) {
+        ({ item: updated } = await removeStock(inventory, actorId, item, {
+          quantity: delta.abs(),
+          reason,
+          kind: 'ADJUSTMENT',
+          allowNegative: true,
+        }));
+      }
+      await this.clearRecount(inventory, updated);
+    }
+  }
+
+  /** A counted adjustment settles a "Recount needed" flag (a disputed waste entry sets it). */
+  private async clearRecount(
+    inventory: InventoryWriteContext,
+    item: StockItem,
+  ): Promise<StockItem> {
+    if (!item.recountFlaggedAt) return item;
+    return inventory.updateItem(item.id, { recountFlaggedAt: null });
   }
 
   waste(actor: Actor, id: string, input: LogInventoryWaste): Promise<InventoryItem> {
@@ -393,17 +447,13 @@ export class InventoryService {
       const batch = await inventory.batch(id);
       if (!batch) throw new NotFoundException('Stock batch not found');
       const item = await this.requireReadyItem(inventory, batch.stockItemId);
-      return toInventoryItem(
-        await this.removeStock(
-          inventory,
-          actor.userId,
-          item,
-          new Decimal(input.quantity),
-          input.reason,
-          'WASTE',
-          batch,
-        ),
-      );
+      const result = await removeStock(inventory, actor.userId, item, {
+        quantity: new Decimal(input.quantity),
+        reason: input.reason,
+        kind: 'WASTE',
+        batch,
+      });
+      return toInventoryItem(result.item);
     });
   }
 
@@ -563,7 +613,7 @@ export class InventoryService {
       for (const line of receipt.lines) {
         const item = await this.requireReadyItem(inventory, line.stockItem.id);
         const { factor } = resolveInventorySupply(item.baseUnit, inventorySupplyTerms(line));
-        await this.addStock(inventory, actor.userId, item, {
+        await addStock(inventory, actor.userId, item, {
           quantity: inventoryStockQuantity(line.quantity, factor),
           unitCost: inventoryStockUnitCost(line.unitCost, factor),
           kind: 'RECEIPT',
@@ -698,81 +748,27 @@ export class InventoryService {
     return totals;
   }
 
-  private async addStock(
-    inventory: InventoryWriteContext,
-    actorId: string,
-    item: StockItem,
-    input: Inbound,
-  ): Promise<StockItem> {
-    const quantity = new Decimal(input.quantity);
-    const balance = quantity.plus(item.currentStock);
-    if (balance.gt(MAX_STOCK))
-      throw new ConflictException('The resulting stock balance exceeds the supported range');
-    const unitCost = input.unitCost.toDecimalPlaces(8, Decimal.ROUND_HALF_UP);
-    const batch = quantity.gt(0)
-      ? await inventory.createBatch({
-          stockItemId: item.id,
-          quantityReceived: quantity,
-          quantityRemaining: quantity,
-          unitCost,
-          batchNumber: input.batchNumber,
-          expiryDate: input.expiryDate,
-          receiptLineId: input.receiptLineId,
-        })
-      : null;
-    await inventory.addMovement({
-      actorId,
-      stockItemId: item.id,
-      batchId: batch?.id,
-      receiptId: input.receiptId,
-      quantity,
-      unitCost,
-      kind: input.kind,
-      reason: input.reason,
-    });
-    const averageUnitCost = balance.isZero()
-      ? item.averageUnitCost
-      : new Decimal(item.currentStock)
-          .mul(item.averageUnitCost ?? ZERO)
-          .plus(quantity.mul(input.unitCost))
-          .div(balance)
-          .toDecimalPlaces(8, Decimal.ROUND_HALF_UP);
-    return inventory.updateItem(item.id, { currentStock: balance, averageUnitCost });
-  }
-
-  private async removeStock(
-    inventory: InventoryWriteContext,
-    actorId: string,
-    item: StockItem,
-    quantity: Prisma.Decimal,
-    reason: string,
-    kind: 'ADJUSTMENT' | 'WASTE',
-    batch?: StockBatch,
-  ): Promise<StockItem> {
-    if (quantity.gt(item.currentStock) || (batch && quantity.gt(batch.quantityRemaining))) {
-      throw new ConflictException('Quantity exceeds the stock available');
-    }
-    const batches = batch ? [batch] : await inventory.onHandBatches(item.id);
-    let remaining = quantity;
-    for (const lot of batches) {
-      if (remaining.isZero()) break;
-      const used = Decimal.min(remaining, lot.quantityRemaining);
-      await inventory.updateBatch(lot.id, new Decimal(lot.quantityRemaining).minus(used));
-      await inventory.addMovement({
-        actorId,
-        stockItemId: item.id,
-        batchId: lot.id,
-        kind,
-        reason,
-        quantity: used.negated(),
-        unitCost: lot.unitCost,
-      });
-      remaining = remaining.minus(used);
-    }
-    if (!remaining.isZero())
-      throw new ConflictException('Batch quantities do not reconcile with the stock balance');
-    return inventory.updateItem(item.id, {
-      currentStock: new Decimal(item.currentStock).minus(quantity),
+  async latestSupplierPrices(actor: Actor, query: SupplierPriceQuery): Promise<SupplierPrice[]> {
+    const lines = await this.repository.latestSupplierPrices(
+      actor.restaurantId,
+      query.supplierId,
+      query.stockItemIds,
+    );
+    return lines.flatMap((line) => {
+      const unit = line.unit ?? line.stockItem.baseUnit;
+      if (!unit) return [];
+      return [
+        {
+          stockItemId: line.stockItemId,
+          unitCost: line.unitCost.toFixed(),
+          unit,
+          packageSize:
+            line.packageQuantity && line.packageUnit
+              ? { quantity: line.packageQuantity.toFixed(), unit: line.packageUnit }
+              : null,
+          receivedAt: line.receipt.createdAt.toISOString(),
+        },
+      ];
     });
   }
 

@@ -12,7 +12,8 @@
     "lint:fix": "eslint \"{src,test}/**/*.ts\" --fix --max-warnings 0",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "jest --passWithNoTests",
-    "clean": "rm -rf dist"
+    "clean": "rm -rf dist",
+    "scenario:loss": "node --conditions=source -r ts-node/register src/scripts/loss-scenario/main.ts"
   },
   "dependencies": {
     "@google/genai": "^1.30.0",
@@ -26,8 +27,10 @@
     "@rms/permissions": "workspace:*",
     "@rms/shared": "workspace:*",
     "bcrypt": "^6.0.0",
+    "iconv-lite": "^0.7.2",
     "jsonwebtoken": "^9.0.3",
     "nestjs-zod": "^5.5.0",
+    "otpauth": "^9.6.0",
     "pusher": "^5.3.4",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",

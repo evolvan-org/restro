@@ -30,8 +30,10 @@ import {
 import { Prisma } from '@rms/db';
 import { formatRupees, readableBrandColor } from '@rms/shared';
 
+import { isOrderable } from '../common/database/menu-setup';
 import { RateLimitService } from '../common/rate-limit/rate-limit.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
+import { activeQuantity } from '../orders/orders.mapper';
 import {
   claimedUnits,
   computeTotals,
@@ -130,7 +132,8 @@ export class QrGuestService {
           description: item.description,
           price: item.price.toFixed(2),
           isVeg: item.isVeg,
-          available: item.isAvailable,
+          // A dish that isn't set up yet (REST-102) shows as unavailable to guests.
+          available: item.isAvailable && isOrderable(item),
           servingType: item.itemType,
         })),
       })),
@@ -179,7 +182,8 @@ export class QrGuestService {
     const { restaurantId, sessionId, guestId } = context.guest;
     const menuItem = await this.repository.findAvailableMenuItem(restaurantId, input.menuItemId);
     if (!menuItem) throw new NotFoundException('This dish is no longer on the menu');
-    if (!menuItem.isAvailable) throw new ConflictException('This dish is sold out today');
+    if (!menuItem.isAvailable || !isOrderable(menuItem))
+      throw new ConflictException('This dish is sold out today');
     const instructions = input.specialInstructions?.trim() || null;
 
     await this.repository.withLockedSession(restaurantId, sessionId, async (tx, session) => {
@@ -265,7 +269,8 @@ export class QrGuestService {
         const cart = await this.repository.findCartForSubmit(tx, restaurantId, sessionId);
         if (cart.length === 0) throw new BadRequestException('Your order is empty');
         const unavailable = cart.find(
-          (line) => !line.menuItem.isActive || !line.menuItem.isAvailable,
+          (line) =>
+            !line.menuItem.isActive || !line.menuItem.isAvailable || !isOrderable(line.menuItem),
         );
         if (unavailable) {
           throw new ConflictException(
@@ -489,15 +494,33 @@ export class QrGuestService {
           const line = lines.get(item.orderItemId);
           if (!line)
             throw new BadRequestException({ message: ['items: That dish isn’t on this bill'] });
-          const free = line.quantity - (claimed.get(item.orderItemId) ?? 0);
+          const free = activeQuantity(line) - (claimed.get(item.orderItemId) ?? 0);
           if (item.quantity > free) {
             throw new ConflictException(`Someone else already picked ${line.menuItem.name}`);
           }
           subtotal = subtotal.plus(line.unitPrice.mul(item.quantity));
         }
+        // The claim that takes the last unclaimed units pays what's left, so by-item shares add
+        // up to the bill to the paisa (proportional amounts alone can be a paisa off).
+        const claimedNow = new Map(claimed);
+        for (const item of input.items) {
+          claimedNow.set(item.orderItemId, (claimedNow.get(item.orderItemId) ?? 0) + item.quantity);
+        }
+        const everythingClaimed =
+          others.every((share) => share.claimedItems !== null) &&
+          session.order.items.every(
+            (line) => (claimedNow.get(line.id) ?? 0) >= activeQuantity(line),
+          );
+        const othersTotal = others.reduce(
+          (sum, share) => sum.plus(share.paidAmount ?? share.amount),
+          new Prisma.Decimal(0),
+        );
+        const amount = everythingClaimed
+          ? Prisma.Decimal.max(bill.totals.payable.minus(othersTotal), 0)
+          : itemShareAmount(subtotal, bill.totals);
         await this.repository.replaceMyShare(tx, restaurantId, sessionId, guestId, 'BY_ITEM', {
           label: displayName,
-          amount: itemShareAmount(subtotal, bill.totals),
+          amount,
           claimedItems: input.items,
         });
         return;
@@ -622,7 +645,12 @@ export class QrGuestService {
     if (guest.sessionStatus === 'CLOSED') {
       const expired =
         !guest.closedAt || Date.now() - guest.closedAt.getTime() > CLOSED_SESSION_GRACE_MS;
-      if (!options.allowClosed || expired) throw new GoneException('This visit has ended');
+      // Once staff reset the table (no longer NEEDS_CLEANING) or a newer visit began, the old
+      // receipt must not pin this device to the ended visit.
+      const superseded = table.currentStatus.code !== 'NEEDS_CLEANING';
+      if (!options.allowClosed || expired || superseded) {
+        throw new GoneException('This visit has ended');
+      }
     }
     return { table, guest };
   }

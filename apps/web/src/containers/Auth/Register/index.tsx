@@ -19,9 +19,14 @@ const registerFormSchema = registerRequestSchema
     path: ['confirmPassword'],
   });
 
-export default function Register(): ReactElement {
+export type RegisterProps = {
+  /** Sign-up access key from the page URL (`?key=`); sent with the request. */
+  accessKey?: string;
+};
+
+export default function Register({ accessKey }: RegisterProps): ReactElement {
   const router = useRouter();
-  const registerUser = useRegister();
+  const registerUser = useRegister(accessKey);
   const form = useForm<RegisterFormValues>({
     resolver: zodResolver(registerFormSchema),
     defaultValues: {

@@ -53,9 +53,9 @@ services:
       EMAIL_PROVIDER_API_KEY: ${EMAIL_PROVIDER_API_KEY}
       EMAIL_FROM_ADDRESS: ${EMAIL_FROM_ADDRESS:-sabarjits@evolvan.com}
       EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-Restaurant Management System}
-      EMAIL_TEMPLATE_VERIFY_EMAIL_ID: ${EMAIL_TEMPLATE_VERIFY_EMAIL_ID}
-      EMAIL_TEMPLATE_RESET_PASSWORD_ID: ${EMAIL_TEMPLATE_RESET_PASSWORD_ID}
-      EMAIL_TEMPLATE_STAFF_INVITE_ID: ${EMAIL_TEMPLATE_STAFF_INVITE_ID}
+      DEMO_REQUEST_NOTIFY_EMAIL: ${DEMO_REQUEST_NOTIFY_EMAIL:-}
+      REGISTRATION_ACCESS_KEY: ${REGISTRATION_ACCESS_KEY:-}
+      REGISTER_IP_WHITELIST: ${REGISTER_IP_WHITELIST:-}
       APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:3001}
       TRUST_PROXY: ${TRUST_PROXY:-false}
       PUSHER_APP_ID: ${PUSHER_APP_ID}
@@ -68,15 +68,20 @@ services:
       AI_MODEL_MENU: ${AI_MODEL_MENU:-gemini-3.5-flash-lite}
       AI_MODEL_INVOICE: ${AI_MODEL_INVOICE:-gemini-3.8-flash}
       AI_MODEL_RECIPES: ${AI_MODEL_RECIPES:-gemini-3.5-flash-lite}
+      AI_MODEL_LOSS: ${AI_MODEL_LOSS:-gemini-3.8-flash}
       AI_MODEL_MENU_FALLBACK: ${AI_MODEL_MENU_FALLBACK:-gemini-3.1-flash-lite}
       AI_MODEL_INVOICE_FALLBACK: ${AI_MODEL_INVOICE_FALLBACK:-gemini-3.5-flash}
       AI_MODEL_RECIPES_FALLBACK: ${AI_MODEL_RECIPES_FALLBACK:-gemini-3.1-flash-lite}
+      AI_MODEL_LOSS_FALLBACK: ${AI_MODEL_LOSS_FALLBACK:-gemini-3.5-flash}
       AI_UPLOAD_DIR: /app/data/ai-uploads
+      # Waste proof photos (REST-102), kept with their entries.
+      WASTE_PHOTO_DIR: /app/data/waste-photos
       AI_DAILY_MENU_SCANS: ${AI_DAILY_MENU_SCANS:-10}
       AI_DAILY_INVOICE_SCANS: ${AI_DAILY_INVOICE_SCANS:-20}
       WEB_ORIGIN: http://localhost:3001
     volumes:
       - ai-uploads:/app/data/ai-uploads
+      - waste-photos:/app/data/waste-photos
     ports:
       - '3000:3000'
     healthcheck:
@@ -108,6 +113,8 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: production
+      REGISTRATION_ACCESS_KEY: ${REGISTRATION_ACCESS_KEY:-}
+      REGISTER_IP_WHITELIST: ${REGISTER_IP_WHITELIST:-}
       WEB_PORT: 3001
     ports:
       - '3001:3001'
@@ -125,3 +132,4 @@ services:
 volumes:
   pgdata:
   ai-uploads:
+  waste-photos:

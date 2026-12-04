@@ -11,6 +11,14 @@ type PermissionGroup = { label: string; items: readonly PermissionItem[] };
  */
 export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
   {
+    label: 'Operating checks',
+    items: [
+      { permission: Permission.TASK_READ, label: 'View assigned operating checks' },
+      { permission: Permission.TASK_COMPLETE, label: 'Record check completion or exceptions' },
+      { permission: Permission.TASK_MANAGE, label: 'Assign, edit and review all operating checks' },
+    ],
+  },
+  {
     label: 'Dashboard & reports',
     items: [
       { permission: Permission.DASHBOARD_READ, label: 'View dashboard' },
@@ -44,6 +52,8 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
       { permission: Permission.ORDER_READ, label: 'View orders' },
       { permission: Permission.ORDER_WRITE, label: 'Place orders' },
       { permission: Permission.ORDER_UPDATE, label: 'Change orders' },
+      { permission: Permission.ORDER_VOID, label: 'Void orders and items before cooking' },
+      { permission: Permission.ORDER_VOID_SENT, label: 'Void items after cooking started' },
     ],
   },
   {
@@ -97,6 +107,23 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
       { permission: Permission.STOCK_READ, label: 'View stock' },
       { permission: Permission.INVENTORY_MANAGE, label: 'Manage inventory' },
       { permission: Permission.INVENTORY_SCAN_INVOICE, label: 'Scan supplier invoices (AI)' },
+      { permission: Permission.STOCK_COUNT_WRITE, label: 'Run stock counts' },
+    ],
+  },
+  {
+    label: 'Waste',
+    items: [
+      { permission: Permission.WASTE_LOG, label: 'Log waste with a photo' },
+      { permission: Permission.WASTE_READ, label: 'See the waste log and overview' },
+      { permission: Permission.WASTE_REVIEW, label: 'Acknowledge or dispute escalations' },
+      { permission: Permission.WASTE_SETTINGS, label: 'Edit waste policy and reasons' },
+    ],
+  },
+  {
+    label: 'Loss Detective',
+    items: [
+      { permission: Permission.LOSS_READ, label: 'See variance reports and case files' },
+      { permission: Permission.LOSS_MANAGE, label: 'Manage cases and receive loss alerts' },
     ],
   },
   {

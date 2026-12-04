@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { paginatedResponseSchema, paginationQuerySchema } from './common';
+import { okResponseSchema, paginatedResponseSchema, paginationQuerySchema } from './common';
 
 export const notificationTypeSchema = z.enum([
   'kot.sent',
@@ -12,6 +12,12 @@ export const notificationTypeSchema = z.enum([
   'qr.bill.requested',
   'qr.call-server',
   'qr.payment.requested',
+  'waste.needs-review',
+  'waste.reviewed',
+  'kot.item-voided',
+  'loss.case-opened',
+  'loss.flag',
+  'stock-count.recount-requested',
 ]);
 /** Low-key notification types: shown in the bell, but no chime or vibration. */
 export const SILENT_NOTIFICATION_TYPES = ['qr.no-captain'] as const;
@@ -21,7 +27,18 @@ export const notificationSchema = z
     type: notificationTypeSchema,
     title: z.string(),
     body: z.string(),
-    entity: z.enum(['order', 'reservation', 'qr-round', 'qr-session', 'table']),
+    entity: z.enum([
+      'order',
+      'reservation',
+      'qr-round',
+      'qr-session',
+      'table',
+      'waste-entry',
+      'kot-item-void',
+      'loss-case',
+      'loss-flag',
+      'stock-count',
+    ]),
     entityId: z.string().uuid(),
     tableId: z.string().uuid().nullable(),
     readAt: z.string().datetime().nullable(),
@@ -33,7 +50,7 @@ export const notificationListQuerySchema = paginationQuerySchema.strict();
 export const notificationListResponseSchema = paginatedResponseSchema(notificationSchema).extend({
   unreadCount: z.number().int().nonnegative(),
 });
-export const markNotificationsReadResponseSchema = z.object({ ok: z.literal(true) }).strict();
+export const markNotificationsReadResponseSchema = okResponseSchema;
 export const notificationRealtimeConfigSchema = z
   .object({ key: z.string().min(1), cluster: z.string().min(1), channel: z.string().min(1) })
   .strict();

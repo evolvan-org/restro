@@ -38,12 +38,27 @@ import { roleCan } from '../common/auth/role-access';
 import { errorDiagnostics } from '../common/logging/error-diagnostics';
 import { NotificationsService } from '../notifications/notifications.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
-import { computeTotals, dominantMethod, lineSubtotal, toTotalsDto } from './qr-billing';
+import { ThermalPrintingService } from '../thermal-printing/thermal-printing.service';
+import { computeTotals, lineSubtotal, toTotalsDto } from './qr-billing';
 import { QrGuestRepository } from './qr-guest.repository';
 import { QrNotifier } from './qr-notifier.service';
 import { type QrRoundCardRecord, QrStaffRepository } from './qr-staff.repository';
 import { isCaptainAvailable, roundDisplayStatus } from './qr-status';
 import { computeSessionBill, queueCard, shareDtos } from './qr-views';
+
+type QrSettlement = { tableId: string; closedSessions: string[] };
+
+/** The human-readable reason of a failed settlement, for the captain's error message. */
+function errorReason(error: unknown): string {
+  if (!(error instanceof HttpException)) return 'Try again.';
+  const response = error.getResponse();
+  if (typeof response === 'object' && response !== null && 'message' in response) {
+    const { message } = response as { message: unknown };
+    if (Array.isArray(message)) return message.join('; ');
+    if (typeof message === 'string') return message;
+  }
+  return error.message;
+}
 
 /** How long approved/rejected rounds stay on the queue. */
 const QUEUE_HISTORY_MS = 3 * 60 * 60_000;
@@ -60,6 +75,7 @@ export class QrStaffService {
     private readonly realtime: QrRealtimePublisher,
     private readonly bills: BillsService,
     private readonly notifications: NotificationsService,
+    private readonly printing: ThermalPrintingService,
   ) {}
 
   /** Owner captain of the round, or anyone who can manage QR ordering (managers). */
@@ -193,6 +209,7 @@ export class QrStaffService {
       }
       throw error;
     }
+    this.printing.scheduleAutomatic(actor.restaurantId, outcome.kotIds);
     await this.notifications.ticketSent(actor.restaurantId, outcome.kotIds);
     await this.notifier.live(actor.restaurantId, [outcome.sessionId], {
       kind: 'round.approved',
@@ -266,6 +283,34 @@ export class QrStaffService {
     };
   }
 
+  /**
+   * "Close paid bill": settles a visit whose shares already cover the bill but whose bill is still
+   * open (e.g. left behind before settlement became atomic). A small overpayment under one rupee,
+   * from the old whole-rupee shares, is recorded as a tip so the payment still adds up.
+   */
+  async finalizePaidBill(actor: Actor, sessionId: string): Promise<QrStaffBill> {
+    await this.requireSessionActor(actor, sessionId);
+    const settlement = await this.repository.withLockedSession(
+      actor.restaurantId,
+      sessionId,
+      async (tx, found) => {
+        if (!found) throw new NotFoundException('Bill not found');
+        const restaurant = await this.restaurant(actor);
+        const session = await this.guests.findSessionView(actor.restaurantId, sessionId);
+        if (!session) throw new NotFoundException('Bill not found');
+        const computed = computeSessionBill(session, restaurant.defaultGstRate);
+        if (computed.settled) return null;
+        const excess = computed.paid.minus(computed.totals.payable);
+        if (!session.order || !computed.paid.gt(0) || excess.lt(0) || excess.gte(1)) {
+          throw new ConflictException('The recorded QR payments must match the amount due');
+        }
+        return this.settle(actor, tx, session.order.id, sessionId, excess);
+      },
+      true,
+    );
+    return this.afterPayment(actor, sessionId, settlement);
+  }
+
   /** Staff confirm a share they have verified (UPI against the restaurant QR, cash or card). */
   async recordSharePayment(
     actor: Actor,
@@ -276,18 +321,24 @@ export class QrStaffService {
     if (!share) throw new NotFoundException('Share not found');
     await this.requireSessionActor(actor, share.sessionId);
     const amount = this.positiveAmount(input.amount);
-    await this.repository.withLockedSession(actor.restaurantId, share.sessionId, async (tx) => {
-      await this.assertWithinRemaining(actor, share.sessionId, amount);
-      const count = await this.repository.markSharePaid(tx, shareId, {
-        method: input.method,
-        amount,
-        referenceNumber: input.referenceNumber?.trim() || null,
-        userId: actor.userId,
-        now: new Date(),
-      });
-      if (!count) throw new ConflictException('This share is already paid');
-    });
-    return this.afterPayment(actor, share.sessionId);
+    const settlement = await this.repository.withLockedSession(
+      actor.restaurantId,
+      share.sessionId,
+      async (tx) => {
+        const due = await this.assertWithinRemaining(actor, share.sessionId, amount);
+        const count = await this.repository.markSharePaid(tx, shareId, {
+          method: input.method,
+          amount,
+          referenceNumber: input.referenceNumber?.trim() || null,
+          userId: actor.userId,
+          now: new Date(),
+        });
+        if (!count) throw new ConflictException('This share is already paid');
+        return this.settleIfFullyPaid(actor, tx, share.sessionId, due, amount);
+      },
+      true,
+    );
+    return this.afterPayment(actor, share.sessionId, settlement);
   }
 
   /** "Collect at table": record a payment that no guest share covers. */
@@ -298,21 +349,27 @@ export class QrStaffService {
   ): Promise<QrStaffBill> {
     await this.requireSessionActor(actor, sessionId);
     const amount = this.positiveAmount(input.amount);
-    await this.repository.withLockedSession(actor.restaurantId, sessionId, async (tx, found) => {
-      if (!found) throw new NotFoundException('Bill not found');
-      await this.assertWithinRemaining(actor, sessionId, amount);
-      await this.repository.createPaidShare(tx, {
-        restaurantId: actor.restaurantId,
-        sessionId,
-        label: 'Collected at table',
-        method: input.method,
-        amount,
-        referenceNumber: input.referenceNumber?.trim() || null,
-        userId: actor.userId,
-        now: new Date(),
-      });
-    });
-    return this.afterPayment(actor, sessionId);
+    const settlement = await this.repository.withLockedSession(
+      actor.restaurantId,
+      sessionId,
+      async (tx, found) => {
+        if (!found) throw new NotFoundException('Bill not found');
+        const due = await this.assertWithinRemaining(actor, sessionId, amount);
+        await this.repository.createPaidShare(tx, {
+          restaurantId: actor.restaurantId,
+          sessionId,
+          label: 'Collected at table',
+          method: input.method,
+          amount,
+          referenceNumber: input.referenceNumber?.trim() || null,
+          userId: actor.userId,
+          now: new Date(),
+        });
+        return this.settleIfFullyPaid(actor, tx, sessionId, due, amount);
+      },
+      true,
+    );
+    return this.afterPayment(actor, sessionId, settlement);
   }
 
   async captainOptions(actor: Actor, tableId?: string): Promise<QrCaptainOptionsResponse> {
@@ -533,53 +590,52 @@ export class QrStaffService {
   }
 
   /**
-   * Once paid shares cover the rounded total, settle the staff bill with one COMPLETED payment
-   * (the bill model holds one settlement), which completes the order, schedules the table for
-   * cleaning and closes the QR session.
+   * The payment that clears the balance settles the staff bill in the same transaction: one
+   * COMPLETED payment built from the paid shares, which completes the order, schedules the table
+   * for cleaning and closes the QR visit. If the bill cannot be settled the whole transaction rolls
+   * back, so the share is not marked paid and the guest never sees "Paid" on an open bill.
    */
-  private async afterPayment(actor: Actor, sessionId: string): Promise<QrStaffBill> {
-    const restaurant = await this.restaurant(actor);
-    const session = await this.guests.findSessionView(actor.restaurantId, sessionId);
-    if (!session) throw new NotFoundException('Bill not found');
-    const computed = computeSessionBill(session, restaurant.defaultGstRate);
-    await this.notifier.live(actor.restaurantId, [sessionId], { kind: 'bill.changed' });
-    if (computed.settled || !session.order || computed.remaining.gt(0)) {
-      return this.bill(actor, sessionId);
-    }
+  private async settleIfFullyPaid(
+    actor: Actor,
+    tx: Prisma.TransactionClient,
+    sessionId: string,
+    due: { remaining: Prisma.Decimal; orderId: string | null },
+    amount: Prisma.Decimal,
+  ): Promise<QrSettlement | null> {
+    if (!due.orderId || !amount.equals(due.remaining)) return null;
+    return this.settle(actor, tx, due.orderId, sessionId);
+  }
+
+  private async settle(
+    actor: Actor,
+    tx: Prisma.TransactionClient,
+    orderId: string,
+    sessionId: string,
+    tip?: Prisma.Decimal,
+  ): Promise<QrSettlement> {
     try {
-      const bill = await this.bills.generate(actor, session.order.id);
-      const paid = await this.repository.findPaidShares(sessionId);
-      const method =
-        dominantMethod(
-          paid
-            .filter((share) => share.paymentMethod && share.paidAmount)
-            .map((share) => ({
-              method: share.paymentMethod as 'CASH' | 'CARD' | 'UPI',
-              amount: share.paidAmount as Prisma.Decimal,
-            })),
-        ) ?? 'CASH';
-      const breakdown = paid
-        .map(
-          (share) => `${share.paymentMethod} ${formatRupees((share.paidAmount ?? 0).toString())}`,
-        )
-        .join(', ');
-      await this.bills.recordPayment(actor, bill.id, {
-        paymentMethod: method,
-        amount: bill.totalAmount,
-        referenceNumber: `QR split: ${breakdown} (collected ${formatRupees(
-          computed.paid.toFixed(2),
-        )})`.slice(0, 255),
-      });
+      return await this.bills.settleQrSession(actor, tx, orderId, sessionId, tip);
     } catch (error) {
-      // Two captains confirming the last shares at once: the other request already settled the
-      // bill. That is success, not an error to retry.
-      const latest = await this.guests.findSessionView(actor.restaurantId, sessionId);
-      if (latest && computeSessionBill(latest, restaurant.defaultGstRate).settled) {
-        return this.bill(actor, sessionId);
-      }
-      this.logger.warn('QR bill could not be settled automatically', errorDiagnostics(error));
-      const reason = error instanceof HttpException ? error.message : 'Try again from Billing.';
-      throw new ConflictException(`Payment recorded, but the bill couldn’t be closed: ${reason}`);
+      this.logger.warn('QR bill could not be settled', errorDiagnostics(error));
+      throw new ConflictException(
+        `The bill couldn’t be closed, so the payment was not recorded: ${errorReason(error)}`,
+      );
+    }
+  }
+
+  /** After the payment commits: refresh guest phones and staff screens, return the staff bill. */
+  private async afterPayment(
+    actor: Actor,
+    sessionId: string,
+    settlement: QrSettlement | null,
+  ): Promise<QrStaffBill> {
+    await this.notifier.live(actor.restaurantId, [sessionId], { kind: 'bill.changed' });
+    if (settlement) {
+      await this.bills.announceClosedSessions(
+        actor.restaurantId,
+        settlement.tableId,
+        settlement.closedSessions,
+      );
     }
     return this.bill(actor, sessionId);
   }
@@ -592,7 +648,7 @@ export class QrStaffService {
     actor: Actor,
     sessionId: string,
     amount: Prisma.Decimal,
-  ): Promise<void> {
+  ): Promise<{ remaining: Prisma.Decimal; orderId: string | null }> {
     const restaurant = await this.restaurant(actor);
     const session = await this.guests.findSessionView(actor.restaurantId, sessionId);
     if (!session) throw new NotFoundException('Bill not found');
@@ -603,6 +659,7 @@ export class QrStaffService {
         message: [`amount: Only ${formatRupees(remaining.toFixed(2))} is left to pay`],
       });
     }
+    return { remaining, orderId: session.order?.id ?? null };
   }
 
   private async restaurant(actor: Actor): Promise<{

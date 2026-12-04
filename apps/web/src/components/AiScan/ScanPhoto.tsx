@@ -50,14 +50,14 @@ export function ScanPhoto({
 }): ReactElement {
   if (!url) {
     return (
-      <div className="flex aspect-[3/4] w-full flex-col items-center justify-center gap-2 rounded-lg bg-neutral-100 text-sm text-neutral-500">
+      <div className="flex aspect-[3/4] w-full flex-col items-center justify-center gap-2 rounded-lg bg-muted text-sm text-muted-foreground">
         <ImageOff className="size-6" aria-hidden />
         Photo not available
       </div>
     );
   }
   return (
-    <div className="relative w-full overflow-hidden rounded-lg bg-neutral-100 shadow-sm">
+    <div className="relative w-full overflow-hidden rounded-lg bg-muted shadow-sm">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={url} alt={alt} className="block w-full" />
       {highlight && (

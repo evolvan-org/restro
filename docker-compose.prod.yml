@@ -28,8 +28,8 @@
 # Uses its own project name, image tags and volume, so it never collides with
 # the local stack on the same machine.
 #
-# NEXT_PUBLIC_API_URL is baked into the web bundle at BUILD time: after changing
-# it, rebuild (`docker compose up -d --build`); recreating is not enough.
+# NEXT_PUBLIC_API_URL and NEXT_PUBLIC_CF_ANALYTICS_TOKEN are baked into the web
+# bundle at BUILD time: after changing either, rebuild (`docker compose up -d --build`); recreating is not enough.
 # -----------------------------------------------------------------------------
 
 name: rms-prod
@@ -73,9 +73,9 @@ services:
       EMAIL_PROVIDER_API_KEY: ${EMAIL_PROVIDER_API_KEY}
       EMAIL_FROM_ADDRESS: ${EMAIL_FROM_ADDRESS:-sabarjits@evolvan.com}
       EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-Restaurant Management System}
-      EMAIL_TEMPLATE_VERIFY_EMAIL_ID: ${EMAIL_TEMPLATE_VERIFY_EMAIL_ID}
-      EMAIL_TEMPLATE_RESET_PASSWORD_ID: ${EMAIL_TEMPLATE_RESET_PASSWORD_ID}
-      EMAIL_TEMPLATE_STAFF_INVITE_ID: ${EMAIL_TEMPLATE_STAFF_INVITE_ID}
+      DEMO_REQUEST_NOTIFY_EMAIL: ${DEMO_REQUEST_NOTIFY_EMAIL:-}
+      REGISTRATION_ACCESS_KEY: ${REGISTRATION_ACCESS_KEY:-}
+      REGISTER_IP_WHITELIST: ${REGISTER_IP_WHITELIST:-}
       # Public URL of the web app (used in emailed links).
       APP_PUBLIC_URL: ${APP_PUBLIC_URL:?APP_PUBLIC_URL is required (public web URL)}
       # true when nginx sits in front of the API (real client IPs for rate limiting).
@@ -90,16 +90,21 @@ services:
       AI_MODEL_MENU: ${AI_MODEL_MENU:-gemini-3.5-flash-lite}
       AI_MODEL_INVOICE: ${AI_MODEL_INVOICE:-gemini-3.8-flash}
       AI_MODEL_RECIPES: ${AI_MODEL_RECIPES:-gemini-3.5-flash-lite}
+      AI_MODEL_LOSS: ${AI_MODEL_LOSS:-gemini-3.8-flash}
       AI_MODEL_MENU_FALLBACK: ${AI_MODEL_MENU_FALLBACK:-gemini-3.1-flash-lite}
       AI_MODEL_INVOICE_FALLBACK: ${AI_MODEL_INVOICE_FALLBACK:-gemini-3.5-flash}
       AI_MODEL_RECIPES_FALLBACK: ${AI_MODEL_RECIPES_FALLBACK:-gemini-3.1-flash-lite}
+      AI_MODEL_LOSS_FALLBACK: ${AI_MODEL_LOSS_FALLBACK:-gemini-3.5-flash}
       AI_UPLOAD_DIR: /app/data/ai-uploads
+      # Waste proof photos (REST-102), kept with their entries.
+      WASTE_PHOTO_DIR: /app/data/waste-photos
       AI_DAILY_MENU_SCANS: ${AI_DAILY_MENU_SCANS:-10}
       AI_DAILY_INVOICE_SCANS: ${AI_DAILY_INVOICE_SCANS:-20}
       # CORS: the origin browsers load the web app from.
       WEB_ORIGIN: ${WEB_ORIGIN:?WEB_ORIGIN is required (public web origin, for CORS)}
     volumes:
       - ai-uploads:/app/data/ai-uploads
+      - waste-photos:/app/data/waste-photos
     ports:
       - '${HOST_BIND_IP:-127.0.0.1}:${API_HOST_PORT:-8000}:3000'
     healthcheck:
@@ -122,12 +127,15 @@ services:
       target: web
       args:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?NEXT_PUBLIC_API_URL is required (browser-facing API URL)}
+        NEXT_PUBLIC_CF_ANALYTICS_TOKEN: ${NEXT_PUBLIC_CF_ANALYTICS_TOKEN:-}
     restart: unless-stopped
     depends_on:
       api:
         condition: service_healthy
     environment:
       NODE_ENV: production
+      REGISTRATION_ACCESS_KEY: ${REGISTRATION_ACCESS_KEY:-}
+      REGISTER_IP_WHITELIST: ${REGISTER_IP_WHITELIST:-}
       WEB_PORT: 3001
     ports:
       - '${HOST_BIND_IP:-127.0.0.1}:${WEB_HOST_PORT:-3001}:3001'
@@ -145,3 +153,4 @@ services:
 volumes:
   pgdata:
   ai-uploads:
+  waste-photos:

@@ -56,7 +56,7 @@ export class AiJobRunner implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(AiJobRunner.name);
   private readonly maxConcurrent: number;
   private readonly running = new Map<string, AbortController>();
-  private handlers = new Map<AiJobKind, AiJobHandler>();
+  private readonly handlers = new Map<AiJobKind, AiJobHandler>();
   private timer: NodeJS.Timeout | null = null;
   private draining = false;
   private stopped = false;
@@ -70,8 +70,9 @@ export class AiJobRunner implements OnApplicationBootstrap, OnModuleDestroy {
     this.maxConcurrent = config.get<number>('AI_MAX_CONCURRENT_JOBS') ?? 3;
   }
 
+  /** Adds handlers; other modules (Loss Detective) register their own kinds. */
   register(handlers: readonly AiJobHandler[]): void {
-    this.handlers = new Map(handlers.map((handler) => [handler.kind, handler]));
+    for (const handler of handlers) this.handlers.set(handler.kind, handler);
   }
 
   async onApplicationBootstrap(): Promise<void> {

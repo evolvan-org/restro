@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@rms/db';
 import { RESERVATION_DURATION_MINUTES } from '@rms/shared';
 
+import { type MenuSetupRecord, menuSetupSelect } from '../common/database/menu-setup';
 import { PrismaService } from '../common/database/prisma.service';
 
 const tableContextSelect = {
@@ -50,6 +51,7 @@ const menuSelect = {
       isVeg: true,
       isAvailable: true,
       itemType: true,
+      ...menuSetupSelect,
     },
     orderBy: [{ name: 'asc' }, { id: 'asc' }],
   },
@@ -127,6 +129,7 @@ const sessionViewSelect = {
         select: {
           id: true,
           quantity: true,
+          voidedQuantity: true,
           unitPrice: true,
           menuItem: { select: { name: true } },
           qrRoundItems: { select: { addedBy: { select: { displayName: true } } }, take: 1 },
@@ -317,10 +320,10 @@ export class QrGuestRepository {
   findAvailableMenuItem(
     restaurantId: string,
     menuItemId: string,
-  ): Promise<{ id: string; isAvailable: boolean } | null> {
+  ): Promise<(MenuSetupRecord & { id: string; isAvailable: boolean }) | null> {
     return this.prisma.menuItem.findFirst({
       where: { id: menuItemId, restaurantId, isActive: true, category: { isActive: true } },
-      select: { id: true, isAvailable: true },
+      select: { id: true, isAvailable: true, ...menuSetupSelect },
     });
   }
 
@@ -420,7 +423,7 @@ export class QrGuestRepository {
       quantity: number;
       specialInstructions: string | null;
       addedByGuestId: string;
-      menuItem: {
+      menuItem: MenuSetupRecord & {
         price: Prisma.Decimal;
         isAvailable: boolean;
         isActive: boolean;
@@ -444,6 +447,7 @@ export class QrGuestRepository {
             isActive: true,
             name: true,
             restaurantId: true,
+            ...menuSetupSelect,
           },
         },
       },

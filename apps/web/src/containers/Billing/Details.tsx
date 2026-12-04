@@ -17,6 +17,7 @@ import Link from 'next/link';
 import { type ReactElement, useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 
+import { useStaffLanguage } from '@/components/StaffPreferences';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { FieldError } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -47,33 +48,52 @@ import {
   paymentFormSchema,
   type PaymentFormValues,
   paymentNeedsReference,
+  paymentTotalWithTip,
+  splitPaymentFields,
+  summarizeSplitPayment,
   toCancellationRequest,
   toDiscountRequest,
   toPaymentRequest,
 } from './mappers';
+import { withBillingReturnTo } from './navigation';
 import QueryState from './QueryState';
 
-export default function BillDetails({ id }: { id: string }): ReactElement | null {
+export default function BillDetails({
+  id,
+  returnTo,
+}: {
+  id: string;
+  returnTo?: string;
+}): ReactElement | null {
   const allowed = usePermissionGuard([Permission.BILL_READ]);
   const bill = useBill(id, allowed);
   if (!allowed) return null;
+  const data = bill.isError ? undefined : bill.data;
+  const backHref = returnTo ?? (data ? `/orders/tables/${data.table.id}` : undefined);
   return (
     <section className={`${styles.screen} ${styles.detailScreen}`}>
       <div className={styles.content}>
-        {bill.data && !bill.isError && (
-          <Link href={`/orders/tables/${bill.data.table.id}`} className={styles.backLink}>
-            <ArrowLeft className="size-4" aria-hidden /> Back to order menu
+        {backHref && (
+          <Link href={backHref} className={styles.backLink}>
+            <ArrowLeft className="size-4" aria-hidden />
+            {returnTo ? 'Back to table billing' : 'Back to order menu'}
           </Link>
         )}
         <QueryState pending={bill.isPending} error={bill.error} retry={() => void bill.refetch()} />
-        {bill.data && !bill.isError && <BillContent bill={bill.data} />}
+        {data && (
+          <BillContent
+            bill={data}
+            invoiceHref={withBillingReturnTo(`/billing/${data.id}/invoice`, returnTo)}
+          />
+        )}
       </div>
     </section>
   );
 }
 
-function BillContent({ bill }: { bill: Bill }): ReactElement {
+function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string }): ReactElement {
   const { can } = usePermissions();
+  const t = useStaffLanguage();
   const { mutateAsync: updateBill, isPending: updating } = useUpdateBill();
   const { mutateAsync: cancelBill, isPending: cancelling } = useCancelBill();
   const { mutateAsync: reopenBill, isPending: reopening } = useGenerateBill();
@@ -100,7 +120,12 @@ function BillContent({ bill }: { bill: Bill }): ReactElement {
     resolver: zodResolver(paymentFormSchema),
     defaultValues: paymentDefaults(),
   });
-  const paymentMethod = useWatch({ control: payment.control, name: 'paymentMethod' });
+  const paymentValues = useWatch({ control: payment.control });
+  const paymentMethod = paymentValues.paymentMethod ?? 'CASH';
+  const checkoutTotal = paymentTotalWithTip(bill.totalAmount, paymentValues.tip ?? '');
+  const mixedPayment = paymentMethod === 'MIXED';
+  const split =
+    mixedPayment && checkoutTotal ? summarizeSplitPayment(checkoutTotal, paymentValues) : null;
   const needsReference = paymentNeedsReference(paymentMethod);
   const { reset: resetDiscount } = discount;
   const { reset: resetCancellation } = cancellation;
@@ -189,10 +214,7 @@ function BillContent({ bill }: { bill: Bill }): ReactElement {
               </dd>
             </dl>
             {bill.status !== 'CANCELLED' && (
-              <Link
-                href={`/billing/${bill.id}/invoice`}
-                className={`${buttonVariants()} ${styles.summaryAction}`}
-              >
+              <Link href={invoiceHref} className={`${buttonVariants()} ${styles.summaryAction}`}>
                 <FileText aria-hidden /> View / print invoice
               </Link>
             )}
@@ -236,20 +258,35 @@ function BillContent({ bill }: { bill: Bill }): ReactElement {
               className={`${styles.panel} ${styles.form}`}
               noValidate
               onSubmit={payment.handleSubmit(async (values) => {
+                const total = paymentTotalWithTip(bill.totalAmount, values.tip);
+                if (total === null) {
+                  payment.setError('tip', { message: 'Total with tip exceeds the payment limit' });
+                  return;
+                }
+                if (
+                  values.paymentMethod === 'MIXED' &&
+                  !summarizeSplitPayment(total, values)?.ready
+                ) {
+                  payment.setError('root', {
+                    message: 'Enter amounts for at least two methods that add up to the total.',
+                  });
+                  return;
+                }
                 if (!confirmingPayment) {
                   setPaymentConfirmation(paymentVersion);
                   return;
                 }
                 setPaymentConfirmation(null);
                 try {
-                  await recordPayment({ id: bill.id, input: toPaymentRequest(bill, values) });
+                  await recordPayment({ id: bill.id, input: toPaymentRequest(values, total) });
                 } catch {
                   /* Hook owns the error; retain form values. */
                 }
               })}
             >
               <h2 className={styles.sectionTitle}>
-                <Banknote className="size-4 text-muted-foreground" aria-hidden /> Record payment
+                <Banknote className="size-4 text-muted-foreground" aria-hidden />{' '}
+                {t('Record payment')}
               </h2>
               <div className={styles.formFields}>
                 <label>
@@ -263,13 +300,71 @@ function BillContent({ bill }: { bill: Bill }): ReactElement {
                     <NativeSelectOption value="CASH">Cash</NativeSelectOption>
                     <NativeSelectOption value="CARD">Card</NativeSelectOption>
                     <NativeSelectOption value="UPI">UPI</NativeSelectOption>
+                    <NativeSelectOption value="MIXED">Split payment</NativeSelectOption>
                   </NativeSelect>
                 </label>
                 <label>
-                  Amount
-                  <Input value={bill.totalAmount} readOnly disabled />
+                  {t('Amount to collect')}
+                  <Input value={checkoutTotal ?? ''} readOnly />
+                </label>
+                <label>
+                  {t('Optional tip')}
+                  <Input
+                    inputMode="decimal"
+                    {...payment.register('tip', {
+                      onChange: () => setPaymentConfirmation(null),
+                    })}
+                    disabled={busy}
+                    aria-invalid={Boolean(payment.formState.errors.tip)}
+                    aria-describedby="bill-tip-error"
+                  />
+                  <FieldError id="bill-tip-error">
+                    {payment.formState.errors.tip?.message}
+                  </FieldError>
                 </label>
               </div>
+              {mixedPayment && (
+                <>
+                  <div className={styles.formFields}>
+                    {splitPaymentFields.map(({ label, amount, reference }) => (
+                      <div className="space-y-2" key={amount}>
+                        <label>
+                          {label} amount
+                          <Input
+                            inputMode="decimal"
+                            {...payment.register(amount, {
+                              onChange: () => setPaymentConfirmation(null),
+                            })}
+                            disabled={busy}
+                            aria-invalid={Boolean(payment.formState.errors[amount])}
+                          />
+                          <FieldError>{payment.formState.errors[amount]?.message}</FieldError>
+                        </label>
+                        {reference && (
+                          <label>
+                            {label} reference (optional)
+                            <Input
+                              maxLength={255}
+                              {...payment.register(reference, {
+                                onChange: () => setPaymentConfirmation(null),
+                              })}
+                              disabled={busy}
+                            />
+                          </label>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                  <p
+                    aria-live="polite"
+                    className={split?.overpaid ? 'text-sm text-destructive' : 'text-sm font-medium'}
+                  >
+                    {split &&
+                      `${split.overpaid ? 'Over by' : 'Balance due'} ${bill.currency} ${split.balance}`}
+                  </p>
+                  <FieldError>{payment.formState.errors.root?.message}</FieldError>
+                </>
+              )}
               {needsReference && (
                 <label>
                   {paymentMethod === 'CARD' ? 'Card slip reference' : 'UPI transaction id'}{' '}
@@ -290,12 +385,18 @@ function BillContent({ bill }: { bill: Bill }): ReactElement {
               </FieldError>
               <p className="text-xs leading-relaxed text-muted-foreground">
                 {confirmingPayment
-                  ? `Confirm receiving ${bill.currency} ${bill.totalAmount} by ${paymentMethod}. A recorded payment cannot be edited, and the bill and order will be closed.`
-                  : 'The full bill total is settled in one payment. Split payments are not supported.'}
+                  ? `Confirm receiving ${bill.currency} ${checkoutTotal}${mixedPayment ? ' across the selected methods' : ` by ${paymentMethod}`}. This closes the bill and order.`
+                  : mixedPayment
+                    ? 'Enter the amounts received using at least two methods.'
+                    : null}
               </p>
               <div className="flex gap-2">
                 <Button type="submit" className={`${styles.touchButton} flex-1`} disabled={busy}>
-                  {paying ? 'Recording…' : confirmingPayment ? 'Confirm payment' : 'Mark as paid'}
+                  {paying
+                    ? 'Recording…'
+                    : confirmingPayment
+                      ? 'Confirm payment'
+                      : t('Mark as paid')}
                 </Button>
                 {confirmingPayment && !paying && (
                   <Button
@@ -348,8 +449,19 @@ function BillContent({ bill }: { bill: Bill }): ReactElement {
                   />
                 </label>
               </div>
+              <label className="flex flex-col gap-1 text-sm">
+                Reason (optional)
+                <Input
+                  {...discount.register('reason')}
+                  disabled={busy}
+                  maxLength={255}
+                  placeholder="e.g. Regular guest"
+                  aria-invalid={Boolean(discount.formState.errors.reason)}
+                />
+              </label>
               <FieldError id="bill-discount-error">
-                {discount.formState.errors.value?.message}
+                {discount.formState.errors.value?.message ??
+                  discount.formState.errors.reason?.message}
               </FieldError>
               <Button
                 type="submit"
@@ -457,10 +569,7 @@ function BillContent({ bill }: { bill: Bill }): ReactElement {
               {bill.currency} {bill.totalAmount}
             </p>
           </div>
-          <Link
-            href={`/billing/${bill.id}/invoice`}
-            className={`${buttonVariants()} ${styles.touchButton}`}
-          >
+          <Link href={invoiceHref} className={`${buttonVariants()} ${styles.touchButton}`}>
             <FileText aria-hidden /> View invoice
           </Link>
         </div>

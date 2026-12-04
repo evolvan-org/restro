@@ -18,6 +18,8 @@ export const API_ERROR_CODES = {
   ONBOARDING_STAGE_FAILED: 'ONBOARDING_STAGE_FAILED',
   /** The account still has its one-time password (403). */
   PASSWORD_CHANGE_REQUIRED: 'PASSWORD_CHANGE_REQUIRED',
+  AUTHENTICATOR_REQUIRED: 'AUTHENTICATOR_REQUIRED',
+  AUTHENTICATOR_INVALID: 'AUTHENTICATOR_INVALID',
   /** The restaurant used today's AI scans (429, `limit` / `used` attached). */
   AI_QUOTA_EXCEEDED: 'AI_QUOTA_EXCEEDED',
   /** No AI provider is configured or reachable (503): fall back to CSV / manual entry. */
@@ -72,3 +74,7 @@ export const dateOnlySchema = z
   .string({ required_error: 'Choose a date' })
   .regex(/^(?!0000)\d{4}-\d{2}-\d{2}$/, 'Enter a date in YYYY-MM-DD format')
   .date('Enter a valid date');
+
+/** Bare acknowledgement for commands with nothing else to return. */
+export const okResponseSchema = z.object({ ok: z.literal(true) }).strict();
+export type OkResponse = z.infer<typeof okResponseSchema>;

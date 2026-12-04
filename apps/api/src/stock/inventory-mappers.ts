@@ -30,6 +30,12 @@ export function toInventoryItem(row: StockItem): InventoryItem {
     openedAt: row.openedAt?.toISOString() ?? null,
     isActive: row.isActive,
     lowStock: row.isActive && row.openedAt !== null && row.currentStock.lte(row.reorderLevel),
+    wasteBufferPct: row.wasteBufferPct.toFixed(),
+    unitVolumeMl: row.unitVolumeMl?.toFixed() ?? null,
+    recountNeeded: row.currentStock.isNegative() || row.recountFlaggedAt !== null,
+    storageArea: row.storageArea,
+    lossTolerancePct: row.lossTolerancePct?.toFixed() ?? null,
+    spotCountUntil: row.spotCountUntil?.toISOString().slice(0, 10) ?? null,
   };
 }
 
@@ -58,6 +64,7 @@ export function toInventoryMovement(row: InventoryMovementRecord): InventoryMove
     reason: row.reason,
     actorName: row.actor.name,
     receiptId: row.receiptId,
+    kotItemId: row.kotItemId,
     createdAt: row.createdAt.toISOString(),
   };
 }

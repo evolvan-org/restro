@@ -12,15 +12,24 @@ import {
   QrCode,
   Timer,
 } from 'lucide-react';
-import { memo, type ReactElement } from 'react';
+import { memo, type ReactElement, useState } from 'react';
 import { toast } from 'sonner';
 
+import ThermalPrint from '@/components/ThermalPrint';
 import { useTransitionKot } from '@/services/api/requests/kots';
 import { KotQueryKey } from '@/services/api/types/KotQueryKey';
 
 import { type ActiveKotStatus, LANES, type StationConfig } from './config';
 import { useNow } from './hooks';
 import { formatClock, formatElapsed, type Urgency } from './mapper';
+import PreparationDialog from './PreparationDialog';
+
+const PRINT_STATUS = {
+  QUEUED: 'Print queued',
+  PRINTING: 'Sending to printer',
+  SENT: 'Sent to printer',
+  UNCONFIRMED: 'Print unconfirmed',
+} as const;
 
 const TIMER_CLASS: Record<Urgency, string> = {
   ok: 'bg-[var(--surface2)] text-[var(--text)]',
@@ -66,6 +75,8 @@ function TicketCard({
   animateIn: boolean;
 }): ReactElement {
   const { destination } = station;
+  // This flag only tracks the operator opening and closing the preparation dialog.
+  const [controlsOpen, setControlsOpen] = useState(false);
   const { mutateAsync: advanceTicket } = useTransitionKot(destination, ticket.id);
   const isPending =
     useIsMutating({ mutationKey: [KotQueryKey.Transition, destination, ticket.id] }) > 0;
@@ -75,12 +86,16 @@ function TicketCard({
 
   async function advance(): Promise<void> {
     try {
-      await advanceTicket({
+      const updated = await advanceTicket({
         id: ticket.id,
         input: { expectedStatus: ticket.status, status: lane.next },
       });
-      if (ticket.qr && lane.next === 'READY') {
+      if (updated.qr?.guestNotifiedAt && lane.next === 'READY') {
         toast.success(`Guest notified · Table ${tableNumber} sees “Your food is on its way”`);
+      }
+      const stockIssue = updated.items.find((item) => item.stockUsageIssue)?.stockUsageIssue;
+      if (stockIssue) {
+        toast.warning('Ticket completed with a stock exception', { description: stockIssue });
       }
     } catch {
       // The request hook restores the ticket and owns the shared error toast.
@@ -111,6 +126,8 @@ function TicketCard({
         </div>
         <div className="flex flex-col items-end gap-2">
           <ElapsedTimer createdAt={ticket.createdAt} urgency={urgency} />
+          {ticket.preparation?.isPriority && <strong className="text-sm">Priority</strong>}
+          {ticket.preparation?.heldAt && <strong className="text-sm">On hold</strong>}
           <span className="rounded-full bg-[var(--s)] px-2.5 py-[3px] text-xs font-extrabold tracking-[0.08em] text-[var(--s-fg)] uppercase">
             {lane.label}
           </span>
@@ -131,14 +148,38 @@ function TicketCard({
       <ul className="m-0 flex list-none flex-col gap-2.5 px-4 pt-3 pb-3.5">
         {ticket.items.map((item) => (
           <li key={item.id}>
-            <div className="flex items-start gap-3">
-              <span className="grid h-[30px] min-w-[34px] shrink-0 place-items-center rounded-lg bg-[var(--surface2)] px-1.5 text-[17px] font-extrabold">
-                {item.quantity}×
-              </span>
-              <span className="text-[19px] leading-[30px] font-semibold text-pretty">
-                {item.name}
-              </span>
-            </div>
+            {item.quantity - (item.voidedQuantity ?? 0) > 0 && (
+              <div className="flex items-start gap-3">
+                <span className="grid h-[30px] min-w-[34px] shrink-0 place-items-center rounded-lg bg-[var(--surface2)] px-1.5 text-[17px] font-extrabold">
+                  {item.quantity - (item.voidedQuantity ?? 0)}×
+                </span>
+                <span className="text-[19px] leading-[30px] font-semibold text-pretty">
+                  {item.name}
+                </span>
+              </div>
+            )}
+            {(item.voidedQuantity ?? 0) > 0 && (
+              // REST-115: the big screen shows the void only, no waste or stock prompts.
+              <div className="mt-1.5 flex flex-col gap-1">
+                <span className="inline-flex h-6 w-fit items-center rounded-md bg-red-600 px-2 text-xs font-extrabold tracking-wide text-white">
+                  VOIDED
+                </span>
+                <div className="flex items-start gap-3 opacity-70">
+                  <span className="grid h-[30px] min-w-[34px] shrink-0 place-items-center rounded-lg bg-[var(--surface2)] px-1.5 text-[17px] font-extrabold line-through">
+                    {item.voidedQuantity}×
+                  </span>
+                  <span className="text-[19px] leading-[30px] font-semibold text-pretty line-through">
+                    <span className="sr-only">Voided: </span>
+                    {item.name}
+                  </span>
+                </div>
+                {item.voidReason && (
+                  <p className="ml-[46px] text-[15px] leading-5 font-semibold text-red-700 dark:text-red-400">
+                    Voided: {item.voidReason}
+                  </p>
+                )}
+              </div>
+            )}
             {Boolean(item.specialInstructions) && (
               <p className="mt-1.5 ml-[46px] flex items-start gap-2 rounded-lg bg-[var(--note-bg)] px-2.5 py-[7px] text-[15px] leading-5 font-semibold text-[var(--note-fg)]">
                 <CircleAlert className="mt-0.5 size-4 shrink-0" strokeWidth={2.4} aria-hidden />
@@ -151,6 +192,21 @@ function TicketCard({
           </li>
         ))}
       </ul>
+      {ticket.preparation?.heldAt && (
+        <p className="px-4 pb-3 text-sm">{ticket.preparation.holdReason}</p>
+      )}
+      {ticket.preparation?.targetSeconds != null && (
+        <p className="px-4 pb-3 text-sm">
+          Target: {ticket.preparation.targetSeconds / 60} minutes from send
+        </p>
+      )}
+      <button
+        type="button"
+        className="mx-3 mb-3 min-h-11 rounded-xl border border-[var(--border)] px-3 font-semibold"
+        onClick={() => setControlsOpen(true)}
+      >
+        Preparation and history
+      </button>
       {ticket.qr?.guestNotifiedAt && (
         <div
           className="kds-pop mx-3.5 mt-auto mb-2.5 flex items-center gap-2 rounded-[9px] bg-[var(--qrn-b)] px-3 py-2.5 text-base font-bold text-[var(--qrn-f)]"
@@ -160,11 +216,17 @@ function TicketCard({
           Guest notified · {formatClock(ticket.qr.guestNotifiedAt)}
         </div>
       )}
+      <div className="px-3 pb-3">
+        {ticket.printStatus && (
+          <p className="mb-2 text-sm font-medium">{PRINT_STATUS[ticket.printStatus]}</p>
+        )}
+        <ThermalPrint id={ticket.id} kind="ticket" printStatus={ticket.printStatus} />
+      </div>
       {canAdvance && (
         <div className={`${ticket.qr?.guestNotifiedAt ? '' : 'mt-auto '}px-3 pb-3`}>
           <button
             type="button"
-            disabled={disabled || isPending}
+            disabled={disabled || isPending || Boolean(ticket.preparation?.heldAt)}
             onClick={advance}
             aria-label={`${lane.action}, table ${tableNumber}, ${ticket.kotNumber}`}
             className={`flex min-h-14 w-full items-center justify-center gap-2.5 rounded-xl text-lg font-bold ${ticket.status === 'PENDING' ? 'bg-[var(--primary)] text-[var(--primary-fg)]' : 'bg-[var(--s)] text-[var(--s-fg)]'}`}
@@ -179,6 +241,13 @@ function TicketCard({
             {isPending ? 'Updating…' : lane.action}
           </button>
         </div>
+      )}
+      {controlsOpen && (
+        <PreparationDialog
+          ticket={ticket}
+          canControl={canAdvance && !disabled}
+          onClose={() => setControlsOpen(false)}
+        />
       )}
     </article>
   );

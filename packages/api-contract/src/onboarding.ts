@@ -186,6 +186,7 @@ export const onboardingSectionDraftSchema = z
     key: rowKey,
     name: draftText,
     prefix: draftText,
+    defaultSeats: z.number().int().min(1).max(ONBOARDING_MAX_TABLE_CAPACITY).optional(),
     tables: z.array(onboardingTableDraftSchema).max(ONBOARDING_MAX_TABLES_PER_SECTION),
   })
   .strict();

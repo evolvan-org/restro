@@ -12,17 +12,26 @@ import type {
   BillInvoice,
   BillListQuery,
   BillListResponse,
+  BillSectionTotals,
+  BillTableTotalsResponse,
+  BillTimeline,
+  BillTimelineQuery,
+  BillTotals,
+  BillTotalsQuery,
   CancelBillRequest,
+  PaymentTender,
   RecordPaymentRequest,
   RecordPaymentResponse,
   UpdateBillRequest,
 } from '@rms/api-contract';
+import { paymentTendersSchema } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 import { Permission } from '@rms/permissions';
 import { buildPageMeta } from '@rms/shared';
 
 import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
+import { LossFlagService } from '../loss/loss-flag.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import { billingSubtotal, calculateBill, financialYear, roundMoney } from './billing-calc';
 import { toBill, toPayment } from './bills.mapper';
@@ -31,6 +40,7 @@ import {
   BillsRepository,
   type LockedBillingContext,
   PaymentConflictError,
+  type TableTotalsRow,
 } from './bills.repository';
 
 @Injectable()
@@ -40,45 +50,68 @@ export class BillsService {
   constructor(
     private readonly repository: BillsRepository,
     private readonly qrRealtime: QrRealtimePublisher,
+    private readonly flags: LossFlagService,
   ) {}
 
   cancellationReasons(actor: Actor): Promise<BillCancellationReasonsResponse> {
     return this.repository.cancellationReasons(actor.restaurantId);
   }
 
-  generate(actor: Actor, orderId: string): Promise<Bill> {
-    return this.repository.withLockedOrder(actor.restaurantId, { orderId }, async (context) => {
-      if (!context.order) throw new NotFoundException('Order not found');
-      if (context.order.status !== 'SUBMITTED')
-        throw new ConflictException('Only a submitted order can be billed');
-      this.requireSentItems(context.order);
-      if (context.bill?.status === 'PAID')
-        throw new ConflictException('Paid bills cannot be regenerated');
-      if (context.bill?.status === 'OPEN') return toBill(context.bill);
-      const restaurant = await context.restaurant();
-      const gstRate = context.bill?.gstRate ?? restaurant.defaultGstRate;
-      const amounts = calculateBill({
-        subtotal: billingSubtotal(context.order.items),
-        gstRate,
-        savedDiscount: new Prisma.Decimal(0),
-        maxDiscountPercent: restaurant.maxDiscountPercent,
-      });
-      if (context.bill)
-        return toBill(
-          await context.update({ ...amounts, status: 'OPEN', cancellationReason: null }),
+  generate(actor: Actor, orderId: string, outer?: Prisma.TransactionClient): Promise<Bill> {
+    return this.repository.withLockedOrder(
+      actor.restaurantId,
+      { orderId },
+      async (context) => {
+        if (!context.order) throw new NotFoundException('Order not found');
+        if (context.order.status !== 'SUBMITTED')
+          throw new ConflictException('Only a submitted order can be billed');
+        this.requireSentItems(context.order);
+        if (context.bill?.status === 'PAID')
+          throw new ConflictException('Paid bills cannot be regenerated');
+        if (context.bill?.status === 'OPEN') return toBill(context.bill);
+        const restaurant = await context.restaurant();
+        const gstRate = context.bill?.gstRate ?? restaurant.defaultGstRate;
+        const amounts = calculateBill({
+          subtotal: billingSubtotal(context.order.items),
+          gstRate,
+          savedDiscount: new Prisma.Decimal(0),
+          maxDiscountPercent: restaurant.maxDiscountPercent,
+        });
+        if (context.bill) {
+          const regenerated = await context.update({
+            ...amounts,
+            status: 'OPEN',
+            cancellationReason: null,
+          });
+          await context.addEvent({
+            kind: 'REGENERATED',
+            actorId: actor.userId,
+            data: { totalAmount: amounts.totalAmount.toFixed(2) },
+          });
+          return toBill(regenerated);
+        }
+        const generatedAt = new Date();
+        const billNumber = await context.nextNumber(
+          financialYear(generatedAt, restaurant.timezone),
         );
-      const generatedAt = new Date();
-      const billNumber = await context.nextNumber(financialYear(generatedAt, restaurant.timezone));
-      return toBill(
-        await context.create({
+        const created = await context.create({
           ...amounts,
           gstRate,
           billNumber,
           generatedAt,
           generatedByUserId: actor.userId,
-        }),
-      );
-    });
+        });
+        await context.addEvent({
+          kind: 'GENERATED',
+          actorId: actor.userId,
+          billId: created.id,
+          data: { totalAmount: amounts.totalAmount.toFixed(2) },
+        });
+        return toBill(created);
+      },
+      false,
+      outer,
+    );
   }
 
   async get(actor: Actor, target: { id: string } | { orderId: string }): Promise<Bill> {
@@ -87,107 +120,307 @@ export class BillsService {
 
   async list(actor: Actor, query: BillListQuery): Promise<BillListResponse> {
     const { items, total } = await this.repository.list(actor.restaurantId, query);
-    return { data: items.map(toBill), meta: buildPageMeta(query.page, query.pageSize, total) };
+    return {
+      data: items.map((bill) => ({
+        ...toBill(bill),
+        ...(query.includePaymentMethod
+          ? { paymentMethod: bill.payments?.[0]?.paymentMethod ?? null }
+          : {}),
+      })),
+      meta: buildPageMeta(query.page, query.pageSize, total),
+    };
   }
 
-  update(actor: Actor, billId: string, input: UpdateBillRequest): Promise<Bill> {
+  timeline(actor: Actor, query: BillTimelineQuery): Promise<BillTimeline> {
+    return this.repository.timeline(actor.restaurantId, query);
+  }
+
+  async tableTotals(actor: Actor, query: BillTotalsQuery): Promise<BillTableTotalsResponse> {
+    const { range, rows } = await this.repository.tableTotals(actor.restaurantId, query);
+    if (query.tableId && rows.length === 0) throw new NotFoundException('Table not found');
+    const sections: BillSectionTotals[] = [];
+    for (const row of rows) {
+      let section = sections.at(-1);
+      if (section?.id !== row.sectionId) {
+        section = {
+          id: row.sectionId,
+          name: row.sectionName,
+          sortOrder: row.sectionSortOrder,
+          totals: zeroTotals(),
+          tables: [],
+        };
+        sections.push(section);
+      }
+      const totals = rowTotals(row);
+      section.tables.push({
+        id: row.tableId,
+        tableNumber: row.tableNumber,
+        isActive: row.isActive,
+        capacity: row.capacity,
+        totals,
+      });
+      section.totals = addTotals(section.totals, totals);
+    }
+    return {
+      range: {
+        from: range.from,
+        to: range.to,
+        allTime: query.preset === undefined && query.from === undefined && query.to === undefined,
+      },
+      timezone: range.timezone,
+      currency: range.currency,
+      totals: sections.reduce((sum, section) => addTotals(sum, section.totals), zeroTotals()),
+      sections,
+    };
+  }
+
+  async update(actor: Actor, billId: string, input: UpdateBillRequest): Promise<Bill> {
     if (input.discount && !actorCan(actor, Permission.BILL_DISCOUNT))
       throw new ForbiddenException('Missing bill discount permission');
-    return this.repository.withLockedOrder(actor.restaurantId, { billId }, async (context) => {
-      const bill = this.requireOpen(context.bill);
-      const restaurant = await context.restaurant();
-      const amounts = calculateBill({
-        subtotal: input.resyncItems ? billingSubtotal(bill.order.items) : bill.subtotal,
-        gstRate: bill.gstRate,
-        savedDiscount: bill.discountAmount,
-        maxDiscountPercent: restaurant.maxDiscountPercent,
-        discount: input.discount,
-      });
-      return toBill(await context.update(amounts));
-    });
+    const { bill, discountChanged } = await this.repository.withLockedOrder(
+      actor.restaurantId,
+      { billId },
+      async (context) => {
+        const current = this.requireOpen(context.bill);
+        const restaurant = await context.restaurant();
+        const amounts = calculateBill({
+          subtotal: input.resyncItems ? billingSubtotal(current.order.items) : current.subtotal,
+          gstRate: current.gstRate,
+          savedDiscount: current.discountAmount,
+          maxDiscountPercent: restaurant.maxDiscountPercent,
+          discount: input.discount,
+        });
+        const updated = await context.update(amounts);
+        const changed = !amounts.discountAmount.equals(current.discountAmount);
+        if (changed) {
+          await context.addEvent({
+            kind: 'DISCOUNT_CHANGED',
+            actorId: actor.userId,
+            reason: input.discountReason || null,
+            data: {
+              subtotal: amounts.subtotal.toFixed(2),
+              discountBefore: current.discountAmount.toFixed(2),
+              discountAfter: amounts.discountAmount.toFixed(2),
+            },
+          });
+        }
+        return { bill: toBill(updated), discountChanged: changed };
+      },
+    );
+    if (discountChanged) {
+      await this.flags.onDiscount(actor.restaurantId, bill.id, actor.userId);
+    }
+    return bill;
   }
 
-  cancel(actor: Actor, billId: string, input: CancelBillRequest): Promise<Bill> {
-    return this.repository.withLockedOrder(actor.restaurantId, { billId }, async (context) => {
-      this.requireOpen(context.bill);
-      return toBill(
-        await context.update({ status: 'CANCELLED', cancellationReason: input.reason || null }),
-      );
-    });
+  async cancel(actor: Actor, billId: string, input: CancelBillRequest): Promise<Bill> {
+    const cancelled = await this.repository.withLockedOrder(
+      actor.restaurantId,
+      { billId },
+      async (context) => {
+        const bill = this.requireOpen(context.bill);
+        const updated = await context.update({
+          status: 'CANCELLED',
+          cancellationReason: input.reason || null,
+        });
+        await context.addEvent({
+          kind: 'CANCELLED',
+          actorId: actor.userId,
+          reason: input.reason || null,
+          data: { totalAmount: bill.totalAmount.toFixed(2) },
+        });
+        return toBill(updated);
+      },
+    );
+    await this.flags.onBillCancelled(actor.restaurantId, cancelled.id, actor.userId);
+    return cancelled;
   }
 
   async recordPayment(
     actor: Actor,
     billId: string,
     input: RecordPaymentRequest,
+    qrSessionId?: string,
   ): Promise<RecordPaymentResponse> {
-    const { response, closedSessions } = await this.settle(actor, billId, input);
-    if (closedSessions.length) {
-      // Guest phones at a QR table move to "All paid"; the table session is over.
-      await this.qrRealtime.publish(actor.restaurantId, closedSessions, {
-        kind: 'session.closed',
-        tableId: response.bill.table.id,
-      });
-    }
+    const { response, closedSessions } = await this.settle(actor, billId, input, qrSessionId);
+    await this.announceClosedSessions(actor.restaurantId, response.bill.table.id, closedSessions);
     return response;
+  }
+
+  /**
+   * Settles a QR table's bill from its paid shares inside the caller's transaction, so the last
+   * share payment and the settlement commit or roll back together: a guest never sees "Paid" while
+   * the bill stays open. Generates the bill first when there is none. Call
+   * `announceClosedSessions` with the result once the transaction has committed.
+   */
+  async settleQrSession(
+    actor: Actor,
+    tx: Prisma.TransactionClient,
+    orderId: string,
+    qrSessionId: string,
+    tip?: Prisma.Decimal,
+  ): Promise<{ tableId: string; closedSessions: string[] }> {
+    const bill = await this.generate(actor, orderId, tx);
+    const tipAmount = tip?.gt(0) ? tip.toFixed(2) : undefined;
+    const { response, closedSessions } = await this.settle(
+      actor,
+      bill.id,
+      // The settlement derives the method and allocations from the paid shares.
+      {
+        paymentMethod: 'CASH',
+        amount: new Prisma.Decimal(bill.totalAmount).plus(tip ?? 0).toFixed(2),
+        ...(tipAmount && { tipAmount }),
+      },
+      qrSessionId,
+      tx,
+    );
+    return { tableId: response.bill.table.id, closedSessions };
+  }
+
+  /**
+   * After a settlement commits: guest phones at a QR table move to "All paid", and staff screens
+   * (floor board, QR orders) drop the table's "Bill requested" badge.
+   */
+  async announceClosedSessions(
+    restaurantId: string,
+    tableId: string,
+    closedSessions: readonly string[],
+  ): Promise<void> {
+    if (!closedSessions.length) return;
+    await this.qrRealtime.publish(restaurantId, closedSessions, {
+      kind: 'session.closed',
+      tableId,
+    });
   }
 
   private settle(
     actor: Actor,
     billId: string,
     input: RecordPaymentRequest,
+    qrSessionId?: string,
+    outer?: Prisma.TransactionClient,
   ): Promise<{ response: RecordPaymentResponse; closedSessions: string[] }> {
-    return this.repository.withLockedOrder(actor.restaurantId, { billId }, async (context) => {
-      const bill = this.requireBill(context.bill);
-      if (bill.status === 'PAID') throw new ConflictException('Bill is already paid');
-      if (bill.status !== 'OPEN')
-        throw new ConflictException('Payments can only be recorded against open bills');
-      const { order } = context;
-      if (order?.status !== 'SUBMITTED')
-        throw new ConflictException('Only a submitted order can be settled');
-      this.requireSentItems(order);
-      if (!billingSubtotal(order.items).equals(bill.subtotal))
-        throw new ConflictException(
-          'Order items have changed. Resync the bill before recording payment.',
-        );
-      if (!new Prisma.Decimal(input.amount).equals(bill.totalAmount))
-        throw new BadRequestException({
-          message: ['amount: Payment must equal the bill total; split payments are not supported'],
+    return this.repository.withLockedOrder(
+      actor.restaurantId,
+      { billId },
+      async (context) => {
+        const bill = this.requireBill(context.bill);
+        if (bill.status === 'PAID') throw new ConflictException('Bill is already paid');
+        if (bill.status !== 'OPEN')
+          throw new ConflictException('Payments can only be recorded against open bills');
+        const { order } = context;
+        if (order?.status !== 'SUBMITTED')
+          throw new ConflictException('Only a submitted order can be settled');
+        this.requireSentItems(order);
+        if (!billingSubtotal(order.items).equals(bill.subtotal))
+          throw new ConflictException(
+            'Order items have changed. Resync the bill before recording payment.',
+          );
+        const tip = new Prisma.Decimal(input.tipAmount ?? '0.00');
+        const paymentTotal = bill.totalAmount.plus(tip);
+        if (paymentTotal.greaterThan('9999999999.99')) {
+          throw new BadRequestException({
+            message: ['tipAmount: Total with tip exceeds the payment limit'],
+          });
+        }
+        if (!new Prisma.Decimal(input.amount).equals(paymentTotal))
+          throw new BadRequestException({
+            message: ['amount: Payment must equal the bill total plus the optional tip'],
+          });
+        const paidShares = await context.paidQrShares(qrSessionId);
+        if (!qrSessionId && paidShares.length) {
+          throw new ConflictException('This bill has QR payments. Finish collecting in QR orders.');
+        }
+        const tenders: PaymentTender[] | undefined = qrSessionId
+          ? paidShares.map((share) => {
+              if (!share.paymentMethod || !share.paidAmount?.gt(0)) {
+                throw new ConflictException(
+                  'A recorded QR payment is missing its amount or method',
+                );
+              }
+              return {
+                method: share.paymentMethod,
+                amount: share.paidAmount.toFixed(2),
+                referenceNumber: share.paymentMethod === 'CASH' ? null : share.referenceNumber,
+                qrShareId: share.id,
+                ...(share.recordedByUserId && { recordedByUserId: share.recordedByUserId }),
+                ...(share.paidAt && { paidAt: share.paidAt.toISOString() }),
+              };
+            })
+          : input.tenders?.map((line) => ({
+              method: line.method,
+              amount: new Prisma.Decimal(line.amount).toFixed(2),
+              referenceNumber: line.method === 'CASH' ? null : line.referenceNumber || null,
+            }));
+        let paymentMethod = input.paymentMethod;
+        if (tenders) {
+          const totals = new Map<PaymentTender['method'], Prisma.Decimal>();
+          for (const { amount, method } of tenders) {
+            totals.set(method, (totals.get(method) ?? new Prisma.Decimal(0)).plus(amount));
+          }
+          if (!qrSessionId && totals.size !== tenders.length) {
+            throw new BadRequestException('Choose each payment method only once');
+          }
+          const sum = [...totals.values()].reduce(
+            (total, amount) => total.plus(amount),
+            new Prisma.Decimal(0),
+          );
+          if (!tenders.length || !sum.equals(paymentTotal)) {
+            throw new BadRequestException('The tender amounts must add up to the full amount due');
+          }
+          let largest = new Prisma.Decimal(0);
+          for (const [method, amount] of totals) {
+            if (amount.gt(largest)) {
+              largest = amount;
+              paymentMethod = method;
+            }
+          }
+        }
+        const paidAt = new Date();
+        let payment: RecordPaymentResponse['payment'];
+        try {
+          payment = toPayment(
+            await context.createPayment({
+              paymentMethod,
+              ...(tenders && { tenders }),
+              amount: paymentTotal,
+              ...(input.tipAmount !== undefined && { tipAmount: tip }),
+              referenceNumber:
+                tenders || paymentMethod === 'CASH' ? null : input.referenceNumber || null,
+              recordedByUserId: actor.userId,
+              status: 'COMPLETED',
+              paidAt,
+            }),
+          );
+        } catch (error) {
+          if (error instanceof PaymentConflictError) throw new ConflictException(error.message);
+          throw error;
+        }
+        const updated = await context.update({ status: 'PAID', paidAt });
+        await context.addEvent({
+          kind: 'PAID',
+          actorId: actor.userId,
+          data: { amount: paymentTotal.toFixed(2), method: paymentMethod },
         });
-      const paidAt = new Date();
-      let payment: RecordPaymentResponse['payment'];
-      try {
-        payment = toPayment(
-          await context.createPayment({
-            paymentMethod: input.paymentMethod,
-            amount: bill.totalAmount,
-            referenceNumber: input.paymentMethod === 'CASH' ? null : input.referenceNumber || null,
-            recordedByUserId: actor.userId,
-            status: 'COMPLETED',
-            paidAt,
-          }),
-        );
-      } catch (error) {
-        if (error instanceof PaymentConflictError) throw new ConflictException(error.message);
-        throw error;
-      }
-      const updated = await context.update({ status: 'PAID', paidAt });
-      const completedAt = new Date();
-      if (!(await context.completeOrder(order.status, completedAt))) {
-        throw new ConflictException('Order status changed. Refresh the bill and try again.');
-      }
-      if (order.reservationId) await context.completeReservation(order.reservationId, 'SEATED');
-      await this.markTableForCleaning(context, order.table.id);
-      const closedSessions = await context.closeQrSessions(completedAt);
-      return {
-        response: {
-          payment,
-          bill: toBill(updated),
-          order: { id: order.id, status: 'COMPLETED', completedAt: completedAt.toISOString() },
-        },
-        closedSessions,
-      };
-    });
+        const completedAt = new Date();
+        if (!(await context.completeOrder(order.status, completedAt))) {
+          throw new ConflictException('Order status changed. Refresh the bill and try again.');
+        }
+        if (order.reservationId) await context.completeReservation(order.reservationId, 'SEATED');
+        await this.markTableForCleaning(context, order.table.id);
+        const closedSessions = await context.closeQrSessions(completedAt);
+        return {
+          response: {
+            payment,
+            bill: toBill(updated),
+            order: { id: order.id, status: 'COMPLETED', completedAt: completedAt.toISOString() },
+          },
+          closedSessions,
+        };
+      },
+      true,
+      outer,
+    );
   }
 
   private async markTableForCleaning(
@@ -231,6 +464,9 @@ export class BillsService {
       payment: payment
         ? {
             method: payment.paymentMethod,
+            ...(payment.tenders && { tenders: paymentTendersSchema.parse(payment.tenders) }),
+            tipAmount: payment.tipAmount?.toFixed(2) ?? '0.00',
+            amount: payment.amount?.toFixed(2) ?? bill.totalAmount.toFixed(2),
             referenceNumber: payment.referenceNumber,
             paidAt: payment.paidAt?.toISOString() ?? null,
           }
@@ -241,7 +477,9 @@ export class BillsService {
   private requireSentItems(order: LockedBillingContext['order']): void {
     if (
       order?.items.some(
-        (item) => item.quantity > item.kotItems.reduce((total, sent) => total + sent.quantity, 0),
+        (item) =>
+          item.quantity >
+          (item.sentQuantity ?? item.kotItems.reduce((total, sent) => total + sent.quantity, 0)),
       )
     ) {
       throw new ConflictException(
@@ -260,4 +498,35 @@ export class BillsService {
     if (bill.status !== 'OPEN') throw new ConflictException('Only open bills can be changed');
     return bill;
   }
+}
+
+function zeroTotals(): BillTotals {
+  return {
+    paidTotal: '0.00',
+    paidCount: 0,
+    pendingTotal: '0.00',
+    pendingCount: 0,
+    cancelledCount: 0,
+  };
+}
+
+function rowTotals(row: TableTotalsRow): BillTotals {
+  return {
+    paidTotal: row.paidTotal,
+    paidCount: row.paidCount,
+    pendingTotal: row.pendingTotal,
+    pendingCount: row.pendingCount,
+    cancelledCount: row.cancelledCount,
+  };
+}
+
+/** Sums totals with Decimal arithmetic so money never passes through binary floats. */
+function addTotals(left: BillTotals, right: BillTotals): BillTotals {
+  return {
+    paidTotal: new Prisma.Decimal(left.paidTotal).plus(right.paidTotal).toFixed(2),
+    paidCount: left.paidCount + right.paidCount,
+    pendingTotal: new Prisma.Decimal(left.pendingTotal).plus(right.pendingTotal).toFixed(2),
+    pendingCount: left.pendingCount + right.pendingCount,
+    cancelledCount: left.cancelledCount + right.cancelledCount,
+  };
 }

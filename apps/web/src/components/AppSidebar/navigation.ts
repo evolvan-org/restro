@@ -6,10 +6,13 @@ import {
   LayoutDashboard,
   LayoutGrid,
   type LucideIcon,
+  MessageSquare,
   PieChart,
   QrCode,
   Receipt,
+  SearchCheck,
   Soup,
+  Trash2,
 } from 'lucide-react';
 
 export type NavItem = {
@@ -23,9 +26,12 @@ export type NavItem = {
   permission?: Permission;
   /**
    * A count badge: `missing-recipes` from the setup checklist (owners and managers);
-   * `qr-waiting` = guest QR orders awaiting the viewer's approval (live).
+   * `qr-waiting` = guest QR orders awaiting the viewer's approval (live);
+   * `waste-review` = waste entries waiting for the viewer's review.
    */
-  badge?: 'missing-recipes' | 'qr-waiting';
+  badge?: 'missing-recipes' | 'qr-waiting' | 'waste-review' | 'new';
+  /** Shown when the role holds any of these (instead of a single `permission`). */
+  anyPermission?: readonly Permission[];
 };
 
 export type NavGroup = {
@@ -76,11 +82,24 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         href: '/billing',
         permission: Permission.BILL_READ,
       },
+      {
+        label: 'Waste',
+        icon: Trash2,
+        href: '/waste',
+        anyPermission: [Permission.WASTE_LOG, Permission.WASTE_READ],
+        badge: 'waste-review',
+      },
     ],
   },
   {
     label: 'MANAGE',
     items: [
+      {
+        label: 'Operating checks',
+        icon: ClipboardList,
+        href: '/operating-tasks',
+        permission: Permission.TASK_READ,
+      },
       {
         label: 'Menu items',
         icon: Soup,
@@ -96,10 +115,23 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         permission: Permission.INVENTORY_MANAGE,
       },
       {
+        label: 'Loss Detective',
+        icon: SearchCheck,
+        href: '/inventory/loss',
+        permission: Permission.LOSS_READ,
+        badge: 'new',
+      },
+      {
         label: 'Margins',
         icon: PieChart,
         href: '/margins',
         permission: Permission.REPORT_READ,
+      },
+      {
+        label: 'Guest feedback',
+        icon: MessageSquare,
+        href: '/guest-feedback',
+        permission: Permission.QR_SETTINGS_WRITE,
       },
     ],
   },

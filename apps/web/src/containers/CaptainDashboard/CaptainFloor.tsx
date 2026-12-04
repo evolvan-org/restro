@@ -47,16 +47,14 @@ function StatusTile({
       onClick={onClick}
       className={cn(
         'flex h-[68px] min-w-0 items-center gap-3 rounded-xl border bg-background px-4 text-left transition-colors md:px-[14px]',
-        active
-          ? 'border-neutral-900 ring-1 ring-neutral-900 dark:border-neutral-100 dark:ring-neutral-100'
-          : 'hover:bg-muted/50',
+        active ? 'border-primary ring-1 ring-primary' : 'hover:bg-muted/50',
       )}
     >
       <span className={cn('size-2.5 shrink-0 rounded-full', dot)} aria-hidden />
       <span className="text-[28px] font-bold leading-none tabular-nums xl:text-[26px]">
         {count}
       </span>
-      <span className="min-w-0 text-[15px] font-semibold leading-tight text-neutral-700 xl:text-sm dark:text-neutral-300">
+      <span className="min-w-0 text-[15px] font-semibold leading-tight text-foreground xl:text-sm">
         {label}
       </span>
     </button>
@@ -81,7 +79,7 @@ function Segment({
         'h-11 flex-1 shrink-0 whitespace-nowrap rounded-lg px-4 text-[15px] font-semibold transition-colors md:flex-none md:px-7 xl:text-sm',
         active
           ? 'bg-background text-foreground shadow-sm'
-          : 'text-neutral-600 hover:text-foreground dark:text-neutral-400',
+          : 'text-muted-foreground hover:text-foreground dark:text-muted-foreground',
       )}
     >
       {children}
@@ -89,15 +87,9 @@ function Segment({
   );
 }
 
-/** Mobile: three columns filling the width. Tablet and up: the design's 128x104 tiles, wrapping. */
-const GRID_CLASS = 'grid grid-cols-3 gap-2.5 md:flex md:gap-3 xl:gap-3';
-const TILE_CLASS =
-  'h-[96px] w-full px-2.5 py-2.5 md:h-[104px] md:w-[128px] md:px-3 md:py-3 xl:h-[104px] xl:w-[128px] xl:rounded-[10px] xl:px-3 xl:py-3';
-
 /**
  * The captain's Floor tab: status tiles (tap to filter, tap again to clear) and a section switch
- * over the captain's own tables, grouped by section with the floor tiles (same content and
- * behaviour, sized to the captain layout). No title, search or walk-in button by design.
+ * over the captain's own tables, grouped by section using the shared floor tiles.
  */
 export default function CaptainFloor(props: CaptainFloorProps): ReactElement {
   const [statusCode, setStatusCode] = useState('');
@@ -215,8 +207,8 @@ export default function CaptainFloor(props: CaptainFloorProps): ReactElement {
                 nowMs={props.nowMs}
                 statuses={statuses}
                 permissions={props.permissions}
-                gridClassName={GRID_CLASS}
-                tileClassName={TILE_CLASS}
+                // The sticky app header (h-14, 56px): tile popups flip below it instead.
+                popupTopInset={56}
                 qrMarkers={qrMarkers}
                 onWalkInClick={(table) =>
                   showWalkInForm({

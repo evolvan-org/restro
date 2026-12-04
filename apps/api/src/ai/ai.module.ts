@@ -49,7 +49,7 @@ function createProvider(config: ConfigService): AiProvider {
     InvoiceScanHandler,
     RecipeDraftHandler,
   ],
-  exports: [AiJobsService, IngredientCatalogService],
+  exports: [AI_PROVIDER, AiJobsService, AiJobRunner, IngredientCatalogService],
 })
 export class AiModule implements OnModuleInit {
   constructor(

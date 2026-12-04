@@ -1,11 +1,14 @@
 'use client';
 
+import { cn } from 'cn';
 import { usePathname, useRouter } from 'next/navigation';
-import { type ReactElement, type ReactNode, useEffect, useState } from 'react';
+import { type ReactElement, type ReactNode, Suspense, useEffect, useState } from 'react';
 
 import AppHeader from '@/components/AppHeader';
 import AppSidebar from '@/components/AppSidebar';
 import EmailVerificationBanner from '@/components/EmailVerificationBanner';
+import MobileBottomNavigation from '@/components/MobileBottomNavigation';
+import navigationStyles from '@/components/MobileBottomNavigation/navigation.module.css';
 import QrOrdersWatcher from '@/components/QrOrdersWatcher';
 import useAccessibleHome from '@/hooks/auth/useAccessibleHome';
 import usePermissions from '@/hooks/auth/usePermissions';
@@ -20,8 +23,7 @@ import { useAccessToken } from '@/store/hooks/auth';
  * (the axios interceptor clears the token) and a refresh after logout, since the persisted
  * auth state is restored before rendering.
  *
- * `useAppLayout` decides whether the route gets the full app shell (sidebar + header) or renders
- * bare (e.g. `/forbidden`). The decision lives in that hook, not here — see its `BARE_ROUTES`.
+ * `useAppLayout` selects the regular shell, station display chrome, or a bare account flow.
  */
 export default function ProtectedLayout({
   children,
@@ -86,15 +88,36 @@ export default function ProtectedLayout({
     return null;
   }
 
+  const tableOrder = /^\/orders\/tables\/[^/]+$/.test(pathname);
+
   return (
-    <div className="flex min-h-svh">
-      <AppSidebar mobileOpen={mobileNavOpen} onMobileOpenChange={setMobileNavOpen} />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <AppHeader onMenuClick={() => setMobileNavOpen(true)} />
-        <EmailVerificationBanner />
-        <QrOrdersWatcher />
-        <main className="flex-1">{children}</main>
-      </div>
+    <div className={cn('flex', tableOrder ? 'h-dvh' : 'min-h-svh', navigationStyles.shell)}>
+      {variant === 'station' ? (
+        <div className={cn('min-w-0 flex-1', navigationStyles.contentWithBottomBar)}>
+          {children}
+        </div>
+      ) : (
+        <>
+          <AppSidebar mobileOpen={mobileNavOpen} onMobileOpenChange={setMobileNavOpen} />
+          <div className="flex min-w-0 flex-1 flex-col">
+            <AppHeader onMenuClick={() => setMobileNavOpen(true)} />
+            <EmailVerificationBanner />
+            <QrOrdersWatcher />
+            <main
+              className={cn(
+                'flex-1',
+                tableOrder && 'min-h-0 overflow-y-auto',
+                navigationStyles.contentWithBottomBar,
+              )}
+            >
+              {children}
+            </main>
+          </div>
+        </>
+      )}
+      <Suspense fallback={null}>
+        <MobileBottomNavigation />
+      </Suspense>
     </div>
   );
 }

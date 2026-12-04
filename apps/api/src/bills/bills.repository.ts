@@ -1,8 +1,15 @@
 import { Injectable } from '@nestjs/common';
-import type { BillCancellationReasonsResponse, BillListQuery } from '@rms/api-contract';
-import { Prisma, type ReservationStatus } from '@rms/db';
+import type {
+  BillCancellationReasonsResponse,
+  BillListQuery,
+  BillTimeline,
+  BillTimelineQuery,
+  BillTotalsQuery,
+} from '@rms/api-contract';
+import { type BillEventKind, Prisma, type ReservationStatus } from '@rms/db';
+import { resolveDateRangePreset, todayInTimeZone } from '@rms/shared';
 
-import { lockOrderLifecycle } from '../common/database/order-lifecycle';
+import { lockOrderLifecycle, lockRestaurantPayments } from '../common/database/order-lifecycle';
 import { PrismaService } from '../common/database/prisma.service';
 import { updateTableStatusIfCurrent } from '../common/database/table-lifecycle';
 
@@ -25,6 +32,9 @@ const orderSelect = {
     select: {
       id: true,
       quantity: true,
+      voidedQuantity: true,
+      sentQuantity: true,
+      nameSnapshot: true,
       kotItems: { select: { quantity: true } },
       unitPrice: true,
       variantName: true,
@@ -41,13 +51,21 @@ const invoiceInclude = {
   ...billInclude,
   payments: {
     where: { status: 'COMPLETED' as const },
-    select: { paymentMethod: true, referenceNumber: true, paidAt: true },
+    select: {
+      paymentMethod: true,
+      amount: true,
+      tipAmount: true,
+      tenders: true,
+      referenceNumber: true,
+      paidAt: true,
+    },
     take: 1,
   },
 } satisfies Prisma.BillInclude;
 
 export type BillRecord = Prisma.BillGetPayload<{ include: typeof billInclude }>;
 type InvoiceRecord = Prisma.BillGetPayload<{ include: typeof invoiceInclude }>;
+type BillListRecord = BillRecord & { payments?: InvoiceRecord['payments'] };
 type OrderRecord = Prisma.OrderGetPayload<{ select: typeof orderSelect }>;
 type RestaurantRecord = Prisma.RestaurantGetPayload<{ select: typeof restaurantSelect }>;
 type BillAmounts = Pick<
@@ -62,8 +80,41 @@ type BillChanges = Partial<BillAmounts> &
 export type PaymentRecord = Prisma.PaymentGetPayload<object>;
 export type NewPayment = Pick<
   Prisma.PaymentUncheckedCreateInput,
-  'paymentMethod' | 'amount' | 'referenceNumber' | 'recordedByUserId' | 'status' | 'paidAt'
+  | 'paymentMethod'
+  | 'amount'
+  | 'tipAmount'
+  | 'tenders'
+  | 'referenceNumber'
+  | 'recordedByUserId'
+  | 'status'
+  | 'paidAt'
 >;
+
+/** An inclusive restaurant-local date range and its half-open UTC bounds. */
+export type ResolvedLocalRange = {
+  from: string;
+  to: string;
+  startAt: Date;
+  endAt: Date;
+  timezone: string;
+  currency: string;
+};
+
+/** One table's aggregated bills for a range. Money is a 2-decimal string. */
+export type TableTotalsRow = {
+  tableId: string;
+  tableNumber: string;
+  capacity: number;
+  isActive: boolean;
+  sectionId: string;
+  sectionName: string;
+  sectionSortOrder: number;
+  paidTotal: string;
+  paidCount: number;
+  pendingTotal: string;
+  pendingCount: number;
+  cancelledCount: number;
+};
 
 /** Raised when the database rejects a duplicate payment. */
 export class PaymentConflictError extends Error {
@@ -72,7 +123,18 @@ export class PaymentConflictError extends Error {
   }
 }
 
+const paidShareSelect = {
+  id: true,
+  paymentMethod: true,
+  paidAmount: true,
+  referenceNumber: true,
+  recordedByUserId: true,
+  paidAt: true,
+} satisfies Prisma.QrBillShareSelect;
+type PaidShare = Prisma.QrBillShareGetPayload<{ select: typeof paidShareSelect }>;
+
 export type LockedBillingContext = {
+  paidQrShares: (sessionId?: string) => Promise<PaidShare[]>;
   createPayment: (data: NewPayment) => Promise<PaymentRecord>;
   completeOrder: (
     expectedOrderStatus: OrderRecord['status'],
@@ -90,6 +152,14 @@ export type LockedBillingContext = {
   nextNumber: (year: number) => Promise<string>;
   create: (data: NewBill) => Promise<BillRecord>;
   update: (data: BillChanges) => Promise<BillRecord>;
+  /** Appends to the bill's history (REST-94); `billId` defaults to the locked bill. */
+  addEvent: (event: {
+    kind: BillEventKind;
+    actorId: string;
+    reason?: string | null;
+    data?: Record<string, string | null>;
+    billId?: string;
+  }) => Promise<void>;
 };
 
 @Injectable()
@@ -104,132 +174,175 @@ export class BillsRepository {
     });
   }
 
+  /**
+   * Locks the order (and its bill) and runs `run` against it. With `outer`, runs inside that
+   * transaction instead of opening one, so a caller can commit its own writes together with the
+   * billing change (e.g. the last QR share payment and the bill settlement). The caller must already
+   * hold the payments lock and must not hold row locks the lifecycle order takes later.
+   */
   withLockedOrder<T>(
     restaurantId: string,
     target: { orderId: string } | { billId: string },
     run: (context: LockedBillingContext) => Promise<T>,
+    settlement = false,
+    outer?: Prisma.TransactionClient,
   ): Promise<T> {
+    if (outer) return this.runLocked(outer, restaurantId, target, run, settlement);
     return this.prisma.$transaction(
-      async (tx) => {
-        const candidate =
-          'orderId' in target
-            ? target.orderId
-            : (
-                await tx.bill.findFirst({
-                  where: { id: target.billId, restaurantId },
-                  select: { orderId: true },
-                })
-              )?.orderId;
-        const lockedOrder = candidate
-          ? await lockOrderLifecycle(tx, restaurantId, candidate)
-          : null;
-        const orderId = lockedOrder?.id;
-        if (orderId)
-          await tx.$queryRaw`SELECT id FROM bills WHERE order_id = ${orderId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
-        const order = orderId
-          ? await tx.order.findFirst({ where: { id: orderId, restaurantId }, select: orderSelect })
-          : null;
-        const bill = orderId
-          ? await tx.bill.findFirst({ where: { orderId, restaurantId }, include: billInclude })
-          : null;
-        return run({
-          order,
-          bill,
-          restaurant: async () => {
-            await tx.$queryRaw`SELECT id FROM restaurants WHERE id = ${restaurantId}::uuid FOR UPDATE`;
-            return tx.restaurant.findUniqueOrThrow({
-              where: { id: restaurantId },
-              select: restaurantSelect,
-            });
-          },
-          nextNumber: async (year) => {
-            const prefix = `INV-${year}-`;
-            const pattern = `^INV-${year}-[0-9]+$`;
-            const numbers = await tx.$queryRaw<
-              { next: string }[]
-            >`SELECT (COALESCE(MAX(SUBSTRING(bill_number FROM ${prefix.length + 1}::integer)::numeric), 0) + 1)::text AS next FROM bills WHERE restaurant_id = ${restaurantId}::uuid AND bill_number ~ ${pattern}`;
-            return `${prefix}${(numbers[0]?.next ?? '1').padStart(6, '0')}`;
-          },
-          create: (data) =>
-            tx.bill.create({
-              data: { ...data, restaurantId, orderId: orderId!, status: 'OPEN' },
-              include: billInclude,
-            }),
-          createPayment: async (data) => {
-            try {
-              return await tx.payment.create({ data: { ...data, billId: bill!.id } });
-            } catch (error) {
-              if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')
-                throw new PaymentConflictError();
-              throw error;
-            }
-          },
-          completeOrder: async (expectedStatus, completedAt) => {
-            const { count } = await tx.order.updateMany({
-              where: { id: orderId!, restaurantId, status: expectedStatus },
-              data: { status: 'COMPLETED', completedAt },
-            });
-            return count > 0;
-          },
-          completeReservation: async (id, expectedStatus) => {
-            await tx.reservation.updateMany({
-              where: { id, restaurantId, status: expectedStatus },
-              data: { status: 'COMPLETED' },
-            });
-          },
-          getTableStatus: async () => {
-            const table = await tx.restaurantTable.findFirst({
-              where: {
-                id: lockedOrder!.tableId,
-                restaurantId,
-                isActive: true,
-                currentStatus: { restaurantId },
-              },
-              select: { currentStatus: { select: { id: true, code: true } } },
-            });
-            return table?.currentStatus ?? null;
-          },
-          updateTableStatus: async (expectedStatusId, code) => {
-            const targetStatus = await tx.tableStatus.findFirst({
-              where: { restaurantId, code, isActive: true },
-              select: { id: true },
-            });
-            if (!targetStatus) throw new Error(`Active table status ${code} is not configured`);
-            return updateTableStatusIfCurrent(
-              tx,
-              restaurantId,
-              lockedOrder!.tableId,
-              expectedStatusId,
-              targetStatus.id,
-            );
-          },
-          withTableStatusSavepoint: (change) => this.withTableStatusSavepoint(tx, change),
-          closeQrSessions: async (closedAt) => {
-            // Every open QR visit on the table ends with the bill, including guests who only
-            // joined while staff took the order (their visit is never linked to it); otherwise the
-            // next party would join the same visit and see the previous guests.
-            const sessions = await tx.qrSession.findMany({
-              where: {
-                restaurantId,
-                status: 'OPEN',
-                OR: [{ orderId: orderId! }, { tableId: lockedOrder!.tableId }],
-              },
-              select: { id: true },
-            });
-            if (sessions.length) {
-              await tx.qrSession.updateMany({
-                where: { id: { in: sessions.map((session) => session.id) } },
-                data: { status: 'CLOSED', closedAt },
-              });
-            }
-            return sessions.map((session) => session.id);
-          },
-          update: (data) =>
-            tx.bill.update({ where: { id: bill!.id, restaurantId }, data, include: billInclude }),
-        });
-      },
+      (tx) => this.runLocked(tx, restaurantId, target, run, settlement),
       { timeout: 15_000 },
     );
+  }
+
+  private async runLocked<T>(
+    tx: Prisma.TransactionClient,
+    restaurantId: string,
+    target: { orderId: string } | { billId: string },
+    run: (context: LockedBillingContext) => Promise<T>,
+    settlement: boolean,
+  ): Promise<T> {
+    if (settlement) await lockRestaurantPayments(tx, restaurantId);
+    const candidate =
+      'orderId' in target
+        ? target.orderId
+        : (
+            await tx.bill.findFirst({
+              where: { id: target.billId, restaurantId },
+              select: { orderId: true },
+            })
+          )?.orderId;
+    const lockedOrder = candidate ? await lockOrderLifecycle(tx, restaurantId, candidate) : null;
+    const orderId = lockedOrder?.id;
+    if (orderId)
+      await tx.$queryRaw`SELECT id FROM bills WHERE order_id = ${orderId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
+    const order = orderId
+      ? await tx.order.findFirst({ where: { id: orderId, restaurantId }, select: orderSelect })
+      : null;
+    const bill = orderId
+      ? await tx.bill.findFirst({ where: { orderId, restaurantId }, include: billInclude })
+      : null;
+    return run({
+      order,
+      bill,
+      restaurant: async () => {
+        await tx.$queryRaw`SELECT id FROM restaurants WHERE id = ${restaurantId}::uuid FOR UPDATE`;
+        return tx.restaurant.findUniqueOrThrow({
+          where: { id: restaurantId },
+          select: restaurantSelect,
+        });
+      },
+      nextNumber: async (year) => {
+        const prefix = `INV-${year}-`;
+        const pattern = `^INV-${year}-[0-9]+$`;
+        const numbers = await tx.$queryRaw<
+          { next: string }[]
+        >`SELECT (COALESCE(MAX(SUBSTRING(bill_number FROM ${prefix.length + 1}::integer)::numeric), 0) + 1)::text AS next FROM bills WHERE restaurant_id = ${restaurantId}::uuid AND bill_number ~ ${pattern}`;
+        return `${prefix}${(numbers[0]?.next ?? '1').padStart(6, '0')}`;
+      },
+      create: (data) =>
+        tx.bill.create({
+          data: { ...data, restaurantId, orderId: orderId!, status: 'OPEN' },
+          include: billInclude,
+        }),
+      paidQrShares: (id) =>
+        tx.qrBillShare.findMany({
+          where: {
+            restaurantId,
+            status: 'PAID',
+            session: { id, restaurantId, orderId, status: 'OPEN' },
+          },
+          select: paidShareSelect,
+          orderBy: [{ paidAt: 'asc' }, { id: 'asc' }],
+        }),
+      createPayment: async (data) => {
+        try {
+          return await tx.payment.create({ data: { ...data, billId: bill!.id } });
+        } catch (error) {
+          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')
+            throw new PaymentConflictError();
+          throw error;
+        }
+      },
+      completeOrder: async (expectedStatus, completedAt) => {
+        const { count } = await tx.order.updateMany({
+          where: { id: orderId!, restaurantId, status: expectedStatus },
+          data: { status: 'COMPLETED', completedAt },
+        });
+        return count > 0;
+      },
+      completeReservation: async (id, expectedStatus) => {
+        await tx.reservation.updateMany({
+          where: { id, restaurantId, status: expectedStatus },
+          data: { status: 'COMPLETED' },
+        });
+      },
+      getTableStatus: async () => {
+        const table = await tx.restaurantTable.findFirst({
+          where: {
+            id: lockedOrder!.tableId,
+            restaurantId,
+            isActive: true,
+            currentStatus: { restaurantId },
+          },
+          select: { currentStatus: { select: { id: true, code: true } } },
+        });
+        return table?.currentStatus ?? null;
+      },
+      updateTableStatus: async (expectedStatusId, code) => {
+        const targetStatus = await tx.tableStatus.findFirst({
+          where: { restaurantId, code, isActive: true },
+          select: { id: true },
+        });
+        if (!targetStatus) throw new Error(`Active table status ${code} is not configured`);
+        return updateTableStatusIfCurrent(
+          tx,
+          restaurantId,
+          lockedOrder!.tableId,
+          expectedStatusId,
+          targetStatus.id,
+        );
+      },
+      withTableStatusSavepoint: (change) => this.withTableStatusSavepoint(tx, change),
+      closeQrSessions: async (closedAt) => {
+        // Every open QR visit on the table ends with the bill, including guests who only
+        // joined while staff took the order (their visit is never linked to it); otherwise the
+        // next party would join the same visit and see the previous guests.
+        // Visits on any table whose order is already paid (this one, or one an earlier
+        // settlement left open) end too, so no table stays on "Bill requested" once paid.
+        const sessions = await tx.qrSession.findMany({
+          where: {
+            restaurantId,
+            status: 'OPEN',
+            OR: [
+              { orderId: orderId! },
+              { tableId: lockedOrder!.tableId },
+              { order: { is: { status: 'COMPLETED' } } },
+            ],
+          },
+          select: { id: true },
+        });
+        if (sessions.length) {
+          await tx.qrSession.updateMany({
+            where: { id: { in: sessions.map((session) => session.id) } },
+            data: { status: 'CLOSED', closedAt },
+          });
+        }
+        return sessions.map((session) => session.id);
+      },
+      update: (data) =>
+        tx.bill.update({ where: { id: bill!.id, restaurantId }, data, include: billInclude }),
+      addEvent: async ({ billId, reason, data, ...event }) => {
+        await tx.billEvent.create({
+          data: {
+            ...event,
+            restaurantId,
+            billId: billId ?? bill!.id,
+            reason: reason ?? null,
+            data: data ?? {},
+          },
+        });
+      },
+    });
   }
 
   private async withTableStatusSavepoint(
@@ -262,14 +375,27 @@ export class BillsRepository {
   list(
     restaurantId: string,
     query: BillListQuery,
-  ): Promise<{ items: BillRecord[]; total: number }> {
-    const where: Prisma.BillWhereInput = { restaurantId, status: query.status };
+  ): Promise<{ items: BillListRecord[]; total: number }> {
     return this.prisma.$transaction(
       async (tx) => {
+        const where: Prisma.BillWhereInput = { restaurantId, status: query.status };
+        if (query.tableId) where.order = { tableId: query.tableId };
+        if (query.from !== undefined && query.to !== undefined) {
+          const range = await this.resolveLocalRange(tx, restaurantId, query.from, query.to);
+          const window = { gte: range.startAt, lt: range.endAt };
+          // Same dating rule as tableTotals: PAID by paidAt, everything else by generatedAt.
+          where.OR = [
+            { status: 'PAID', paidAt: window },
+            { status: { not: 'PAID' }, generatedAt: window },
+          ];
+        }
         const total = await tx.bill.count({ where });
         const items = await tx.bill.findMany({
           where,
-          include: billInclude,
+          include: {
+            ...billInclude,
+            payments: query.includePaymentMethod ? invoiceInclude.payments : undefined,
+          },
           orderBy: [{ generatedAt: 'desc' }, { id: 'desc' }],
           skip: (query.page - 1) * query.pageSize,
           take: query.pageSize,
@@ -278,6 +404,164 @@ export class BillsRepository {
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
+  }
+
+  /**
+   * Per-table PAID and OPEN bill totals for an inclusive local range, given as dates or as a preset
+   * resolved against the restaurant-local today. Omitted dates resolve to
+   * "All time": the restaurant's first bill (local date) through today. Tables with no bills in
+   * the range are included with zero totals; inactive tables only when they have bills (or are
+   * requested by id).
+   */
+  tableTotals(
+    restaurantId: string,
+    query: BillTotalsQuery,
+  ): Promise<{ range: ResolvedLocalRange; rows: TableTotalsRow[] }> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        let { from, to } = query;
+        if (query.preset) {
+          const { timezone } = await tx.restaurant.findUniqueOrThrow({
+            where: { id: restaurantId },
+            select: { timezone: true },
+          });
+          const resolved = resolveDateRangePreset(query.preset, todayInTimeZone(timezone));
+          from = resolved?.from;
+          to = resolved?.to;
+        }
+        const range = await this.resolveLocalRange(tx, restaurantId, from, to);
+        const tableId = query.tableId ?? null;
+        const rows = await tx.$queryRaw<TableTotalsRow[]>`
+          WITH bill_totals AS (
+            SELECT o.table_id,
+              COALESCE(SUM(b.total_amount) FILTER (WHERE b.status = 'PAID'), 0) AS paid_total,
+              COUNT(*) FILTER (WHERE b.status = 'PAID')::integer AS paid_count,
+              COALESCE(SUM(b.total_amount) FILTER (WHERE b.status = 'OPEN'), 0) AS pending_total,
+              COUNT(*) FILTER (WHERE b.status = 'OPEN')::integer AS pending_count,
+              COUNT(*) FILTER (WHERE b.status = 'CANCELLED')::integer AS cancelled_count
+            FROM bills b
+            JOIN orders o ON o.id = b.order_id AND o.restaurant_id = b.restaurant_id
+            WHERE b.restaurant_id = ${restaurantId}::uuid
+              AND (${tableId}::uuid IS NULL OR o.table_id = ${tableId}::uuid)
+              AND (
+                (b.status = 'PAID' AND b.paid_at >= ${range.startAt} AND b.paid_at < ${range.endAt})
+                OR (b.status IN ('OPEN', 'CANCELLED') AND b.generated_at >= ${range.startAt}
+                  AND b.generated_at < ${range.endAt})
+              )
+            GROUP BY o.table_id
+          )
+          SELECT t.id AS "tableId",
+            t.table_number AS "tableNumber",
+            t.is_active AS "isActive",
+            t.capacity,
+            s.id AS "sectionId",
+            s.name AS "sectionName",
+            s.sort_order AS "sectionSortOrder",
+            COALESCE(bt.paid_total, 0)::decimal(20, 2)::text AS "paidTotal",
+            COALESCE(bt.paid_count, 0) AS "paidCount",
+            COALESCE(bt.pending_total, 0)::decimal(20, 2)::text AS "pendingTotal",
+            COALESCE(bt.pending_count, 0) AS "pendingCount",
+            COALESCE(bt.cancelled_count, 0) AS "cancelledCount"
+          FROM restaurant_tables t
+          JOIN dining_sections s ON s.id = t.section_id
+          LEFT JOIN bill_totals bt ON bt.table_id = t.id
+          WHERE t.restaurant_id = ${restaurantId}::uuid
+            AND (${tableId}::uuid IS NULL OR t.id = ${tableId}::uuid)
+            AND (t.is_active OR bt.table_id IS NOT NULL OR ${tableId}::uuid IS NOT NULL)
+          ORDER BY s.sort_order, s.name, s.id, length(t.table_number), t.table_number, t.id
+        `;
+        return { range, rows };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
+  async timeline(
+    restaurantId: string,
+    { from, to, unit, tableId }: BillTimelineQuery,
+  ): Promise<BillTimeline> {
+    const rows = await this.prisma.$queryRaw<
+      Array<{ currency: string; from: string; to: string; paidTotal: string }>
+    >`
+      WITH bounds AS (
+        SELECT timezone, currency, ${from}::date AS start_day, ${to}::date AS last_day,
+          ${unit}::text AS bucket_unit, ('1 ' || ${unit}::text)::interval AS bucket_size
+        FROM restaurants WHERE id = ${restaurantId}::uuid
+      ), revenue AS (
+        SELECT date_trunc(bounds.bucket_unit, b.paid_at AT TIME ZONE bounds.timezone) AS bucket_start,
+          SUM(b.total_amount) AS paid_total
+        FROM bills b CROSS JOIN bounds
+        WHERE b.restaurant_id = ${restaurantId}::uuid AND b.status = 'PAID'
+          AND (${tableId ?? null}::uuid IS NULL OR EXISTS (
+            SELECT 1 FROM orders o
+            WHERE o.id = b.order_id AND o.restaurant_id = b.restaurant_id
+              AND o.table_id = ${tableId ?? null}::uuid
+          ))
+          AND b.paid_at >= (bounds.start_day::timestamp AT TIME ZONE bounds.timezone)
+          AND b.paid_at < ((bounds.last_day + 1)::timestamp AT TIME ZONE bounds.timezone)
+        GROUP BY 1
+      )
+      SELECT bounds.currency,
+        to_char(GREATEST(buckets.bucket_start::date, bounds.start_day), 'YYYY-MM-DD') AS "from",
+        to_char(LEAST((buckets.bucket_start + bounds.bucket_size)::date - 1, bounds.last_day),
+          'YYYY-MM-DD') AS "to",
+        COALESCE(revenue.paid_total, 0)::decimal(20, 2)::text AS "paidTotal"
+      FROM bounds
+      CROSS JOIN LATERAL generate_series(
+        date_trunc(bounds.bucket_unit, bounds.start_day::timestamp),
+        date_trunc(bounds.bucket_unit, bounds.last_day::timestamp),
+        bounds.bucket_size
+      ) AS buckets(bucket_start)
+      LEFT JOIN revenue USING (bucket_start)
+      ORDER BY buckets.bucket_start
+    `;
+    const first = rows[0];
+    if (!first) throw new Error('Restaurant not found');
+    return {
+      unit,
+      currency: first.currency,
+      buckets: rows.map(({ from, to, paidTotal }) => ({ from, to, paidTotal })),
+    };
+  }
+
+  /**
+   * Resolves an inclusive local date range to half-open UTC bounds in the restaurant timezone.
+   * Missing dates fall back to the first bill's local date and to today.
+   */
+  private async resolveLocalRange(
+    tx: Prisma.TransactionClient,
+    restaurantId: string,
+    from: string | undefined,
+    to: string | undefined,
+  ): Promise<ResolvedLocalRange> {
+    const [range] = await tx.$queryRaw<ResolvedLocalRange[]>`
+      WITH ctx AS (
+        SELECT r.timezone, r.currency,
+          (CURRENT_TIMESTAMP AT TIME ZONE r.timezone)::date AS today,
+          (
+            SELECT (MIN(b.generated_at) AT TIME ZONE r.timezone)::date
+            FROM bills b
+            WHERE b.restaurant_id = r.id
+          ) AS first_bill_day
+        FROM restaurants r
+        WHERE r.id = ${restaurantId}::uuid
+      ),
+      bounds AS (
+        SELECT timezone, currency,
+          COALESCE(${from ?? null}::date, LEAST(first_bill_day, today), today) AS first_day,
+          COALESCE(${to ?? null}::date, today) AS last_day
+        FROM ctx
+      )
+      SELECT TO_CHAR(first_day, 'YYYY-MM-DD') AS "from",
+        TO_CHAR(last_day, 'YYYY-MM-DD') AS "to",
+        first_day::timestamp AT TIME ZONE timezone AS "startAt",
+        (last_day + 1)::timestamp AT TIME ZONE timezone AS "endAt",
+        timezone,
+        currency
+      FROM bounds
+    `;
+    if (!range) throw new Error(`Restaurant ${restaurantId} not found`);
+    return range;
   }
 
   invoice(restaurantId: string, id: string): Promise<InvoiceRecord | null> {
