@@ -92,7 +92,7 @@ function AttentionCard({
   if (level === 'cleaning-overdue') {
     title = `${table.tableNumber} cleaning ${Math.round(elapsedMinutes(table.statusChangedAt, nowMs))}m`;
     reason = 'Cleaning overdue';
-    if (canTransitionStatus) {
+    if (canTransitionStatus && table.canUpdateStatus) {
       action = (
         <Button
           variant="outline"

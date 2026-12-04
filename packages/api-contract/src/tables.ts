@@ -86,9 +86,29 @@ export const tableLifecycleStatusSchema = z
 
 export const tableLifecycleStatusListResponseSchema = z.array(tableLifecycleStatusSchema);
 
+export const TABLE_STATUS_REASON_REQUIRED =
+  'A reason (5-255 characters) is required for manual table status changes';
+
+export const tableStatusReasonSchema = z
+  .string()
+  .trim()
+  .min(5, 'Reason must be at least 5 characters')
+  .max(255, 'Reason cannot exceed 255 characters');
+
+export function getTableStatusTransition(
+  from: string,
+  to: string,
+): 'RESERVATION' | 'WALK_IN' | 'DIRECT' | 'REASON' {
+  if (from === 'AVAILABLE' && to === 'RESERVED') return 'RESERVATION';
+  if (from === 'AVAILABLE' && to === 'OCCUPIED') return 'WALK_IN';
+  if (from === 'NEEDS_CLEANING' && to === 'AVAILABLE') return 'DIRECT';
+  return 'REASON';
+}
+
 export const transitionTableStatusRequestSchema = z
   .object({
     statusCode: tableLifecycleStatusCodeSchema,
+    reason: tableStatusReasonSchema.optional(),
   })
   .strict();
 
@@ -100,6 +120,7 @@ export const restaurantTableSchema = z
     isActive: z.boolean(),
     section: tableSectionSchema,
     currentStatus: tableStatusSummarySchema,
+    canUpdateStatus: z.boolean(),
     captainUserId: z.string().uuid().nullable(),
     captain: tableCaptainSchema.nullable(),
     // UTC timestamp used by the floor-board elapsed timer.
