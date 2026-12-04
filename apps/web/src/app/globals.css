@@ -119,25 +119,6 @@
   --color-rs-od-soft: var(--rs-od-soft);
 }
 /*
- * Brown app chrome (header). Re-points the surface and text tokens so anything rendered inside it
- * (page title tabs, segmented controls, buttons) reads as light-on-brown without per-class edits.
- */
-.app-chrome {
-  --background: var(--espresso);
-  --foreground: var(--cream);
-  --card: color-mix(in oklab, var(--cream) 8%, var(--espresso));
-  --card-foreground: var(--cream);
-  --muted: color-mix(in oklab, var(--cream) 12%, var(--espresso));
-  --muted-foreground: color-mix(in oklab, var(--cream) 68%, var(--espresso));
-  --accent: color-mix(in oklab, var(--cream) 12%, var(--espresso));
-  --accent-foreground: var(--cream);
-  --border: color-mix(in srgb, var(--cream) 12%, transparent);
-  --input: color-mix(in srgb, var(--cream) 18%, transparent);
-  --ring: var(--amber);
-  color: var(--cream);
-}
-
-/*
  * The landing page shows no scrollbars (the page's own, or any inside it), but still scrolls by
  * wheel, touch, keyboard and trackpad. Scoped with :has so the app's scrollbars are untouched.
  * `scrollbar-width` covers Firefox and Chrome 121+; the pseudo-element covers Safari.
