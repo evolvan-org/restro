@@ -3,6 +3,7 @@ import { billListQuerySchema, billTotalsQuerySchema } from '@rms/api-contract';
 import { resolveDateRangePreset, todayInTimeZone } from '@rms/shared';
 
 import type { Actor } from '../common/auth/authenticated-request';
+import type { LossFlagService } from '../loss/loss-flag.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import type { BillsRepository, ResolvedLocalRange, TableTotalsRow } from './bills.repository';
 import { BillsService } from './bills.service';
@@ -39,7 +40,8 @@ function setup(rows: TableTotalsRow[]): { service: BillsService; tableTotals: je
   const tableTotals = jest.fn().mockResolvedValue({ range, rows });
   const repository = { tableTotals } as unknown as BillsRepository;
   const qrRealtime = { publish: jest.fn() } as unknown as QrRealtimePublisher;
-  return { service: new BillsService(repository, qrRealtime), tableTotals };
+  const flags = {} as unknown as LossFlagService;
+  return { service: new BillsService(repository, qrRealtime, flags), tableTotals };
 }
 
 describe('BillsService.tableTotals', () => {

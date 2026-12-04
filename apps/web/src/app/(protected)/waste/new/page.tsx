@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { type ReactElement, Suspense } from 'react';
 
 import QuickLog from '@/containers/Waste/QuickLog';
 
@@ -7,4 +8,11 @@ export const metadata: Metadata = {
   description: 'Log waste with one photo.',
 };
 
-export default QuickLog;
+/** Suspense: the log reads `?void=` (a dish voided after cooking, REST-115). */
+export default function LogWastePage(): ReactElement {
+  return (
+    <Suspense>
+      <QuickLog />
+    </Suspense>
+  );
+}

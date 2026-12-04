@@ -148,14 +148,38 @@ function TicketCard({
       <ul className="m-0 flex list-none flex-col gap-2.5 px-4 pt-3 pb-3.5">
         {ticket.items.map((item) => (
           <li key={item.id}>
-            <div className="flex items-start gap-3">
-              <span className="grid h-[30px] min-w-[34px] shrink-0 place-items-center rounded-lg bg-[var(--surface2)] px-1.5 text-[17px] font-extrabold">
-                {item.quantity}×
-              </span>
-              <span className="text-[19px] leading-[30px] font-semibold text-pretty">
-                {item.name}
-              </span>
-            </div>
+            {item.quantity - (item.voidedQuantity ?? 0) > 0 && (
+              <div className="flex items-start gap-3">
+                <span className="grid h-[30px] min-w-[34px] shrink-0 place-items-center rounded-lg bg-[var(--surface2)] px-1.5 text-[17px] font-extrabold">
+                  {item.quantity - (item.voidedQuantity ?? 0)}×
+                </span>
+                <span className="text-[19px] leading-[30px] font-semibold text-pretty">
+                  {item.name}
+                </span>
+              </div>
+            )}
+            {(item.voidedQuantity ?? 0) > 0 && (
+              // REST-115: the big screen shows the void only, no waste or stock prompts.
+              <div className="mt-1.5 flex flex-col gap-1">
+                <span className="inline-flex h-6 w-fit items-center rounded-md bg-red-600 px-2 text-xs font-extrabold tracking-wide text-white">
+                  VOIDED
+                </span>
+                <div className="flex items-start gap-3 opacity-70">
+                  <span className="grid h-[30px] min-w-[34px] shrink-0 place-items-center rounded-lg bg-[var(--surface2)] px-1.5 text-[17px] font-extrabold line-through">
+                    {item.voidedQuantity}×
+                  </span>
+                  <span className="text-[19px] leading-[30px] font-semibold text-pretty line-through">
+                    <span className="sr-only">Voided: </span>
+                    {item.name}
+                  </span>
+                </div>
+                {item.voidReason && (
+                  <p className="ml-[46px] text-[15px] leading-5 font-semibold text-red-700 dark:text-red-400">
+                    Voided: {item.voidReason}
+                  </p>
+                )}
+              </div>
+            )}
             {Boolean(item.specialInstructions) && (
               <p className="mt-1.5 ml-[46px] flex items-start gap-2 rounded-lg bg-[var(--note-bg)] px-2.5 py-[7px] text-[15px] leading-5 font-semibold text-[var(--note-fg)]">
                 <CircleAlert className="mt-0.5 size-4 shrink-0" strokeWidth={2.4} aria-hidden />

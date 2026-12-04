@@ -449,8 +449,19 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
                   />
                 </label>
               </div>
+              <label className="flex flex-col gap-1 text-sm">
+                Reason (optional)
+                <Input
+                  {...discount.register('reason')}
+                  disabled={busy}
+                  maxLength={255}
+                  placeholder="e.g. Regular guest"
+                  aria-invalid={Boolean(discount.formState.errors.reason)}
+                />
+              </label>
               <FieldError id="bill-discount-error">
-                {discount.formState.errors.value?.message}
+                {discount.formState.errors.value?.message ??
+                  discount.formState.errors.reason?.message}
               </FieldError>
               <Button
                 type="submit"

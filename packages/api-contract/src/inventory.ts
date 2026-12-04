@@ -32,6 +32,7 @@ export const inventoryMovementKindSchema = z.enum([
   'WASTE',
   'USAGE',
   'SALE',
+  'SALE_REVERSAL',
 ]);
 export const inventoryItemFilterSchema = z.object({
   q: z.string().trim().max(150).optional(),
@@ -63,6 +64,16 @@ const itemFields = {
     .refine((value) => Number(value) > 0, 'Size must be greater than zero')
     .nullable()
     .optional(),
+  /** Where it is kept ("Walk-in"); the stock count sheet groups by it. Blank or null clears it. */
+  storageArea: z
+    .string()
+    .trim()
+    .max(60, 'Use at most 60 characters')
+    .nullable()
+    .optional()
+    .transform((value) => (value === '' ? null : value)),
+  /** Loss Detective tolerance override (percent); null uses the restaurant default. */
+  lossTolerancePct: wasteBufferPctSchema.nullable().optional(),
 };
 export const createInventoryItemSchema = z.object(itemFields).strict();
 export const updateInventoryItemSchema = z
@@ -88,13 +99,18 @@ export const inventoryItemSchema = z.object({
   unitVolumeMl: decimal.nullable(),
   /** Stock went below zero or a waste entry was disputed; cleared by a stock adjustment. */
   recountNeeded: z.boolean(),
+  storageArea: z.string().nullable(),
+  /** null = the restaurant's Loss Detective tolerance. */
+  lossTolerancePct: decimal.nullable(),
+  /** Daily spot count asked for until this local date (YYYY-MM-DD). */
+  spotCountUntil: z.string().nullable(),
 });
 export const inventoryItemsSchema = paginatedResponseSchema(inventoryItemSchema);
 
 export const INVENTORY_CSV_MAX_BYTES = 256 * 1024;
 export const INVENTORY_CSV_MAX_ROWS = 200;
 export const inventoryCsvItemSchema = createInventoryItemSchema
-  .omit({ wasteBufferPct: true, unitVolumeMl: true })
+  .omit({ wasteBufferPct: true, unitVolumeMl: true, storageArea: true, lossTolerancePct: true })
   .extend({
     id: id.optional(),
     sku: itemFields.sku.optional(),

@@ -5,7 +5,7 @@ import { Tooltip } from '@base-ui/react/tooltip';
 import type { DraggableSyntheticListeners } from '@dnd-kit/core';
 import { getTableStatusTransition, type RestaurantTable } from '@rms/api-contract';
 import { cn } from 'cn';
-import { Calendar, Check, Clock, TriangleAlert, Users, X } from 'lucide-react';
+import { Calendar, Check, Clock, Trash2, TriangleAlert, Users, X } from 'lucide-react';
 import Link from 'next/link';
 import { type MouseEvent, type ReactElement, type ReactNode, useState } from 'react';
 import { toast } from 'sonner';
@@ -14,6 +14,7 @@ import TableCaptainAction from '@/components/TableCaptainAction';
 import TableStatusDialog, { type StatusChange } from '@/components/TableStatusDialog';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
+import VoidOrderDialog from '@/components/VoidDialogs/VoidOrderDialog';
 import useMediaQuery from '@/hooks/useMediaQuery';
 import useTableStatusTransition from '@/hooks/useTableStatusTransition';
 import { firstNameOf, initialsOf } from '@/lib/qr';
@@ -151,6 +152,8 @@ type FloorTileProps = {
   canReadBill: boolean;
   canAssignCaptain: boolean;
   canTransitionStatus: boolean;
+  /** REST-115: offers "Void order" while the open order has nothing being prepared. */
+  canVoidOrder?: boolean;
   statuses: readonly { id: string; code: string; name: string }[];
   onWalkInClick: (table: RestaurantTable) => void;
   /** Optional size overrides (merged last); omitted by the floor board, which keeps its sizes. */
@@ -169,6 +172,7 @@ type FloorTileProps = {
 export default function FloorTile(props: FloorTileProps): ReactElement {
   const { table, colorClasses, nowMs, statuses } = props;
   const [open, setOpen] = useState(false);
+  const [voiding, setVoiding] = useState(false);
   const [statusChange, setStatusChange] = useState<StatusChange | null>(null);
   const statusTransition = useTableStatusTransition();
   const isPhone = useMediaQuery('(max-width: 767px)');
@@ -351,6 +355,10 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
       attention={attention}
       elapsed={elapsed}
       onClose={() => setOpen(false)}
+      onVoidOrder={() => {
+        setOpen(false);
+        setVoiding(true);
+      }}
       statusChangePending={statusTransition.isPending}
       onRequestStatusChange={(change) => {
         if (statusTransition.isPending) return;
@@ -361,6 +369,14 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
       }}
     />
   );
+  const voidDialog =
+    voiding && table.openOrderId ? (
+      <VoidOrderDialog
+        orderId={table.openOrderId}
+        tableNumber={table.tableNumber}
+        onClose={() => setVoiding(false)}
+      />
+    ) : null;
 
   const statusDialog = statusChange && (
     <TableStatusDialog table={table} change={statusChange} onClose={() => setStatusChange(null)} />
@@ -388,6 +404,7 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
           </SheetContent>
         </Sheet>
         {statusDialog}
+        {voidDialog}
       </>
     );
   }
@@ -443,6 +460,7 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
         </Popover.Portal>
       </Popover.Root>
       {statusDialog}
+      {voidDialog}
     </>
   );
 }
@@ -491,6 +509,7 @@ type TablePopoverBodyProps = FloorTileProps & {
   attention: ReturnType<typeof getTableAttention>;
   elapsed: number;
   onClose: () => void;
+  onVoidOrder: () => void;
   onRequestStatusChange: (change: StatusChange) => void;
   statusChangePending: boolean;
 };
@@ -679,6 +698,20 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
         <div className="space-y-2 py-3">
           {primary}
           {secondary.length > 0 && <div className="grid grid-cols-2 gap-2">{secondary}</div>}
+        </div>
+      )}
+
+      {/* REST-115: only while no line of the open order is being prepared. */}
+      {props.canVoidOrder && table.openOrderId && !table.openOrderStarted && (
+        <div className="py-2">
+          <Button
+            variant="ghost"
+            className="h-11 w-full justify-start gap-2.5 px-3 text-[15px] text-red-700 hover:bg-red-50 hover:text-red-800 dark:text-red-400 dark:hover:bg-red-950/40 xl:h-9"
+            onClick={props.onVoidOrder}
+          >
+            <Trash2 className="size-4" aria-hidden />
+            Void order
+          </Button>
         </div>
       )}
 

@@ -1,7 +1,7 @@
 import type { Bill, Payment } from '@rms/api-contract';
 import { paymentTendersSchema } from '@rms/api-contract';
 
-import { lineName } from '../orders/orders.mapper';
+import { activeQuantity, lineName } from '../orders/orders.mapper';
 import type { BillRecord, PaymentRecord } from './bills.repository';
 
 export function toBill(record: BillRecord): Bill {
@@ -27,9 +27,9 @@ export function toBill(record: BillRecord): Bill {
     lines: record.order.items.map((line) => ({
       id: line.id,
       name: line.nameSnapshot ?? lineName(line.menuItem.name, line.variantName),
-      quantity: line.quantity,
+      quantity: activeQuantity(line),
       unitPrice: line.unitPrice.toFixed(2),
-      amount: line.unitPrice.mul(line.quantity).toFixed(2),
+      amount: line.unitPrice.mul(activeQuantity(line)).toFixed(2),
     })),
   };
 }

@@ -11,6 +11,7 @@ import { buttonVariants } from '@/components/ui/button';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { useProfile } from '@/services/api/requests/profile';
+import { usePendingVoids } from '@/services/api/requests/voids';
 import {
   useWasteEntries,
   useWasteOverview,
@@ -81,6 +82,24 @@ export default function WasteHome(): ReactElement | null {
   return can(Permission.WASTE_READ) ? <ManagerOverview /> : <StaffHome />;
 }
 
+/** REST-115: dishes voided after cooking started that still need an answer from the station. */
+function PendingVoidsBanner(): ReactElement | null {
+  const pending = usePendingVoids(undefined);
+  const count = pending.data?.length ?? 0;
+  if (!count) return null;
+  return (
+    <Link
+      href="/waste/voids"
+      className="flex items-center gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-medium text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
+    >
+      <span className="flex-1">
+        {count} voided dish{count === 1 ? '' : 'es'} need{count === 1 ? 's' : ''} an answer
+      </span>
+      <span aria-hidden>›</span>
+    </Link>
+  );
+}
+
 // ---- Staff: my logs today ------------------------------------------------------
 
 function StaffHome(): ReactElement {
@@ -99,6 +118,7 @@ function StaffHome(): ReactElement {
           <h1 className="font-heading text-2xl font-semibold tracking-tight">Waste</h1>
           {profile.data && <p className="text-sm text-muted-foreground">{profile.data.name}</p>}
         </div>
+        <PendingVoidsBanner />
         {today.data && (
           <div className="rounded-xl border bg-card p-4">
             <WasteMeter day={today.data} />

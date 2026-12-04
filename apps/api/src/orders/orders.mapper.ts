@@ -25,9 +25,14 @@ export function lineName(name: string, variantName: string | null | undefined): 
 }
 
 export function toOrder(record: OrderRecord): Order {
-  const { kots, ...order } = record;
+  const { kots, restaurant, bill, ...order } = record;
+  const openBill = bill && bill.status !== 'CANCELLED' ? bill : null;
   return {
     ...order,
+    billing: {
+      gstRate: (openBill?.gstRate ?? restaurant.defaultGstRate).toFixed(2),
+      discountAmount: (openBill?.discountAmount ?? 0).toFixed(2),
+    },
     readyToServe: kots.length > 0 && kots.every((ticket) => ticket.status === 'COMPLETED'),
     total: orderTotal(record.items),
     openedAt: record.openedAt.toISOString(),
@@ -38,6 +43,7 @@ export function toOrder(record: OrderRecord): Order {
       ({ menuItem, kotItems, nameSnapshot, itemTypeSnapshot, selectionSnapshot, ...item }) => ({
         ...item,
         sentQuantity: sentQuantity(kotItems, item.sentQuantity),
+        kitchen: kitchenStages(kotItems, selectionSnapshot),
         stockUsageIssues: [
           ...new Set(
             kotItems.flatMap(({ stockUsageIssue }) => (stockUsageIssue ? [stockUsageIssue] : [])),
@@ -56,6 +62,11 @@ export function toOrder(record: OrderRecord): Order {
   };
 }
 
+/** "Guest changed mind", or "Other · spilt on the way" when text was typed. */
+export function voidReasonText(reason: { reasonName: string; note: string | null }): string {
+  return reason.note ? `${reason.reasonName} · ${reason.note}` : reason.reasonName;
+}
+
 export function toKot(record: KotRecord): Kot {
   return {
     id: record.id,
@@ -67,8 +78,9 @@ export function toKot(record: KotRecord): Kot {
     printStatus: ticketPrintStatus(record),
     createdAt: record.createdAt.toISOString(),
     items: record.items.map(
-      ({ orderItem, componentMenuItemId, nameSnapshot, instructionsSnapshot, ...item }) => ({
+      ({ orderItem, componentMenuItemId, nameSnapshot, instructionsSnapshot, voids, ...item }) => ({
         ...item,
+        voidReason: voids[0] ? voidReasonText(voids[0]) : null,
         menuItemId: componentMenuItemId ?? orderItem.menuItemId,
         name: nameSnapshot ?? lineName(orderItem.menuItem.name, orderItem.variantName),
         specialInstructions: instructionsSnapshot ?? orderItem.specialInstructions,
@@ -128,6 +140,33 @@ export function firstName(name: string): string {
   return name.trim().split(/\s+/)[0] ?? name;
 }
 
+const STAGES = ['PENDING', 'PREPARING', 'READY', 'COMPLETED'] as const;
+
+/**
+ * Active sent units of a line per kitchen stage. A combo is counted through its first component
+ * (all components are voided in step), divided by that component's per-unit quantity.
+ */
+export function kitchenStages(
+  kotItems: OrderRecord['items'][number]['kotItems'],
+  selectionSnapshot: Prisma.JsonValue,
+): Order['items'][number]['kitchen'] {
+  const selection =
+    selectionSnapshot == null ? null : orderSelectionSnapshotSchema.safeParse(selectionSnapshot);
+  const components = selection?.success ? selection.data.components : [];
+  const key = components[0]?.menuItemId ?? null;
+  const perUnit = components[0]?.quantity ?? 1;
+  const totals = new Map<string, number>();
+  for (const item of kotItems) {
+    if (key && item.componentMenuItemId !== key) continue;
+    const units = Math.floor((item.quantity - item.voidedQuantity) / perUnit);
+    if (units > 0) totals.set(item.status, (totals.get(item.status) ?? 0) + units);
+  }
+  return STAGES.flatMap((status) => {
+    const quantity = totals.get(status);
+    return quantity ? [{ status, quantity }] : [];
+  });
+}
+
 export function sentQuantity(kotItems: { quantity: number }[], recorded?: number | null): number {
   return recorded ?? kotItems.reduce((total, kotItem) => total + kotItem.quantity, 0);
 }
@@ -142,10 +181,15 @@ export function orderTotal(items: OrderRecord['items']): string {
     .toFixed(2);
 }
 
+/** Units still being charged for: ordered minus voided after sending (REST-115). */
+export function activeQuantity(item: { quantity: number; voidedQuantity?: number }): number {
+  return item.quantity - (item.voidedQuantity ?? 0);
+}
+
 export function orderItemTotal(
-  item: Pick<OrderRecord['items'][number], 'quantity' | 'unitPrice'>,
+  item: Pick<OrderRecord['items'][number], 'quantity' | 'unitPrice'> & { voidedQuantity?: number },
 ): Prisma.Decimal {
-  return item.unitPrice.mul(item.quantity);
+  return item.unitPrice.mul(activeQuantity(item));
 }
 
 /** A compact order card for the captain dashboard; a paid bill's total wins over the line sum. */
@@ -168,7 +212,7 @@ export function toCaptainOrderSummary(record: CaptainOrderRecord): CaptainOrderS
     table: record.table,
     status: record.status,
     bill: record.bill ? { billNumber: record.bill.billNumber, status: record.bill.status } : null,
-    itemCount: active.reduce((count, item) => count + item.quantity, 0),
+    itemCount: active.reduce((count, item) => count + activeQuantity(item), 0),
     itemNames: [
       ...new Set(
         active.map((item) => item.nameSnapshot ?? lineName(item.menuItem.name, item.variantName)),

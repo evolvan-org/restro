@@ -445,6 +445,27 @@ describe('QrGuestService.split (paise-exact shares)', () => {
     expect(share.amount.toFixed(2)).toBe('34.99');
   });
 
+  it('will not let a guest claim units that were voided after sending (REST-115)', async () => {
+    const voided = { ...line(ids[0], '100'), quantity: 2, voidedQuantity: 1 };
+    const { service, repository } = splitSetup(view([voided]));
+    await expect(
+      service.split(TOKEN, SECRET, {
+        mode: 'BY_ITEM',
+        items: [{ orderItemId: ids[0], quantity: 2 }],
+      }),
+    ).rejects.toThrow('Someone else already picked');
+    expect(repository.replaceMyShare).not.toHaveBeenCalled();
+  });
+
+  it('lets a guest claim the remaining active unit of a partly voided dish', async () => {
+    const voided = { ...line(ids[0], '100'), quantity: 2, voidedQuantity: 1 };
+    const { service, repository } = splitSetup(view([voided]));
+    await service
+      .split(TOKEN, SECRET, { mode: 'BY_ITEM', items: [{ orderItemId: ids[0], quantity: 1 }] })
+      .catch(() => undefined);
+    expect(repository.replaceMyShare).toHaveBeenCalled();
+  });
+
   it('keeps a proportional by-item amount while dishes are still unclaimed', async () => {
     const { service, repository } = splitSetup(view(ids.map((id) => line(id, '33.33'))));
     await service

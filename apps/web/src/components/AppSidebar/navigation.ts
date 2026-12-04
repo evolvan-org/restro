@@ -10,6 +10,7 @@ import {
   PieChart,
   QrCode,
   Receipt,
+  SearchCheck,
   Soup,
   Trash2,
 } from 'lucide-react';
@@ -28,7 +29,7 @@ export type NavItem = {
    * `qr-waiting` = guest QR orders awaiting the viewer's approval (live);
    * `waste-review` = waste entries waiting for the viewer's review.
    */
-  badge?: 'missing-recipes' | 'qr-waiting' | 'waste-review';
+  badge?: 'missing-recipes' | 'qr-waiting' | 'waste-review' | 'new';
   /** Shown when the role holds any of these (instead of a single `permission`). */
   anyPermission?: readonly Permission[];
 };
@@ -112,6 +113,13 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         icon: Box,
         href: '/inventory',
         permission: Permission.INVENTORY_MANAGE,
+      },
+      {
+        label: 'Loss Detective',
+        icon: SearchCheck,
+        href: '/inventory/loss',
+        permission: Permission.LOSS_READ,
+        badge: 'new',
       },
       {
         label: 'Margins',

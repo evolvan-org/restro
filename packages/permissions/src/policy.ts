@@ -34,6 +34,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.ORDER_READ,
     Permission.ORDER_WRITE,
     Permission.ORDER_UPDATE,
+    Permission.ORDER_VOID,
     Permission.KOT_READ,
     Permission.BILL_READ,
     Permission.BILL_GENERATE,

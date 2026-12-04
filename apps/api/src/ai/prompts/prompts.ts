@@ -277,3 +277,77 @@ export const RECIPE_SCHEMA = {
   },
   required: ['recipes'],
 };
+
+// ---------------------------------------------------------------------------------------------
+// Loss narrative (REST-94)
+// ---------------------------------------------------------------------------------------------
+
+export const LOSS_NARRATIVE_SYSTEM = `You are a restaurant operations analyst explaining stock variance findings to a manager.
+You only explain the findings JSON provided — you never invent, estimate or round numbers beyond what is given, and you never mention any staff name, dish, time, date or record label not present in the JSON.
+Tone:
+- Strictly investigative and factual: use phrasing such as "pattern linked to", "for your review", "coincides with", "associated with".
+- Never accuse anyone of theft, fraud, dishonesty, or wrongdoing. Always frame findings as patterns to review alongside innocent operational causes.
+Rules:
+- headline: one concise sentence summarising the main variance and pattern for review, citing only numbers, record labels and staff names present in the JSON.
+- steps: one entry per findingId in the JSON (e.g. "F1" .. "F12"), each with a concise sentence using only numbers, record labels and staff names from the findings. You may convert base grams/ml to kg/L when exact (e.g. 3200 g = 3.2 kg). Do not invent clock times (such as "8:30 pm").
+- innocentExplanations: 2 or 3 plausible non-malicious operational explanations grounded in the findings (e.g. portioning drift, counting or unit entry mistakes, service delays, unrecorded waste).
+- Write in sentence case: capitalise only the first word of a sentence, staff names and record labels from the JSON. Never capitalise ordinary words mid-sentence (no Title Case).`;
+
+export function lossNarrativePrompt(findings: unknown): string {
+  return `Explain these Loss Detective findings as structured JSON:\n${JSON.stringify(findings)}`;
+}
+
+export const LOSS_NARRATIVE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    headline: str('One concise investigative summary sentence'),
+    steps: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          findingId: str('Exact finding id from the JSON, e.g. F1'),
+          sentence: str('One concise factual sentence for this finding'),
+        },
+        required: ['findingId', 'sentence'],
+        propertyOrdering: ['findingId', 'sentence'],
+      },
+    },
+    innocentExplanations: {
+      type: 'ARRAY',
+      items: str(),
+      description: 'Plausible non-malicious operational explanations grounded in the findings',
+    },
+  },
+  required: ['headline', 'steps', 'innocentExplanations'],
+  propertyOrdering: ['headline', 'steps', 'innocentExplanations'],
+};
+
+export function lossCountSummaryPrompt(input: {
+  countLabel: string;
+  criticalCount: number;
+  totalCriticalLoss: string;
+  cases: Array<{
+    caseNumber: string;
+    ingredient: string;
+    lossAmount: string | null;
+    headline: string | null;
+    findings: unknown;
+  }>;
+}): string {
+  return (
+    'Write one concise paragraph (2–3 sentences) combining all critical Loss Detective cases for ' +
+    `${input.countLabel} for the manager. Cite only numbers, record labels, ingredients, and staff ` +
+    'names present in this JSON, using sentence case and neutral investigative tone:\n' +
+    JSON.stringify(input)
+  );
+}
+
+export const LOSS_COUNT_SUMMARY_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    summary: str('One concise 2-3 sentence investigative summary across all critical cases'),
+  },
+  required: ['summary'],
+  propertyOrdering: ['summary'],
+};
