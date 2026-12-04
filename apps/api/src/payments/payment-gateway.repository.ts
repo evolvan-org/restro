@@ -209,6 +209,21 @@ export class PaymentGatewayRepository {
     });
   }
 
+  /** The latest payment link (QR) for a guest share that is still waiting to be paid. */
+  findOpenShareLink(restaurantId: string, qrShareId: string): Promise<GatewayTransaction | null> {
+    return this.prisma.paymentGatewayTransaction.findFirst({
+      where: {
+        restaurantId,
+        qrShareId,
+        source: 'QR_GUEST',
+        razorpayPaymentLinkId: { not: null },
+        status: 'CREATED',
+      },
+      select: transactionSelect,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+  }
+
   /** An unexpired checkout for the same share and amounts, to reuse on a retried "Pay". */
   findReusableGuestOrder(input: {
     restaurantId: string;
@@ -223,6 +238,7 @@ export class PaymentGatewayRepository {
         restaurantId: input.restaurantId,
         qrShareId: input.qrShareId,
         source: 'QR_GUEST',
+        razorpayOrderId: { not: null },
         status: { in: ['CREATED', 'FAILED'] },
         tipAmount: input.tipAmount,
         tipRecipientUserId: input.tipRecipientUserId,

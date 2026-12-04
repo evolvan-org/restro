@@ -171,6 +171,14 @@ export class RazorpayPaymentsService {
       },
     );
 
+    // Paying in the app replaces a QR someone showed for this share, so it can't be paid twice.
+    const openLink = await this.repository.findOpenShareLink(context.restaurantId, share.id);
+    if (openLink) {
+      const latest = await this.reconcileLink(openLink);
+      if (latest.status === 'CAPTURED') throw new ConflictException('This share was just paid');
+      if (latest.status === 'CREATED') await this.cancelLink(latest);
+    }
+
     const totalAmount = share.amount.plus(tipAmount);
     const reusable = await this.repository.findReusableGuestOrder({
       restaurantId: context.restaurantId,
@@ -210,6 +218,127 @@ export class RazorpayPaymentsService {
     );
     if (!valid) throw new BadRequestException('Payment signature is invalid');
     await this.capture(transaction, { razorpayPaymentId: input.razorpayPaymentId, method: null });
+  }
+
+  /**
+   * A payment link (the guest app shows it as a QR) for an unpaid share, so someone without the app
+   * open, usually the tablemate the share is for, can scan it and pay by UPI. Asking again reuses
+   * the open link once it's checked with Razorpay, so a paid link is never replaced by a new one.
+   * The payment settles through `capture` like any other: the share is marked paid, and the bill
+   * settles once every share is.
+   */
+  async createGuestShareLink(context: GuestPaymentContext, shareId: string): Promise<RazorpayLink> {
+    this.requireEnabled();
+    const share = await this.lockPayableShare(context, shareId);
+
+    const current = await this.repository.findOpenShareLink(context.restaurantId, share.id);
+    if (current) {
+      const latest = await this.reconcileLink(current);
+      if (latest.status === 'CAPTURED') return toLink(latest);
+      const reusable =
+        latest.status === 'CREATED' &&
+        latest.totalAmount.equals(share.amount) &&
+        (!latest.expiresAt || latest.expiresAt.getTime() > Date.now() + 60_000);
+      if (reusable) return toLink(latest);
+      if (latest.status === 'CREATED') await this.cancelLink(latest);
+    }
+
+    const generator = await this.repository.findSettlementUserId(
+      context.restaurantId,
+      context.tableId,
+    );
+    if (!generator) throw new ConflictException('Online payment isn’t available right now');
+    const bill = await this.bills.ensureOpenBill(context.restaurantId, share.orderId, generator);
+    if (bill.status !== 'OPEN') throw new ConflictException('This bill is already paid');
+    const expiresAt = new Date(Date.now() + LINK_TTL_MS);
+    const link = await this.callGateway(() =>
+      this.gateway.createPaymentLink({
+        amountPaise: toPaise(share.amount),
+        currency: context.currency,
+        description: `${context.restaurantName} · Table ${context.tableNumber} · ${share.label}`,
+        referenceId: `${bill.billNumber}-${share.id.slice(0, 8)}-${Date.now().toString(36)}`,
+        expireBy: expiresAt,
+        notes: {
+          restaurant_id: context.restaurantId,
+          bill_id: bill.id,
+          qr_share_id: share.id,
+          table: context.tableNumber,
+        },
+      }),
+    );
+    const created = await this.repository.create({
+      restaurantId: context.restaurantId,
+      billId: bill.id,
+      qrSessionId: context.sessionId,
+      qrShareId: share.id,
+      razorpayPaymentLinkId: link.id,
+      paymentLinkUrl: link.shortUrl,
+      baseAmount: share.amount,
+      tipAmount: ZERO,
+      tipRecipientUserId: null,
+      tipRecipientName: null,
+      totalAmount: share.amount,
+      currency: context.currency,
+      source: 'QR_GUEST',
+      provider: this.gateway.provider,
+      expiresAt,
+    });
+    return toLink(created);
+  }
+
+  /** Fake mode only: stands in for someone scanning the share's QR and paying it. */
+  async simulateGuestShareLinkPaid(
+    context: GuestPaymentContext,
+    shareId: string,
+  ): Promise<RazorpayLink> {
+    if (!(this.gateway instanceof FakeRazorpayGateway) || !this.enabled) {
+      throw new NotFoundException('Not available');
+    }
+    const link = await this.repository.findOpenShareLink(context.restaurantId, shareId);
+    if (!link || link.qrSessionId !== context.sessionId) {
+      throw new ConflictException('No open payment link');
+    }
+    await this.capture(link, { razorpayPaymentId: this.gateway.newPaymentId(), method: 'upi' });
+    return toLink((await this.repository.findById(context.restaurantId, link.id))!);
+  }
+
+  /** Checks an unpaid share at this visit against the live bill, under the session lock. */
+  private lockPayableShare(
+    context: GuestPaymentContext,
+    shareId: string,
+  ): Promise<{ id: string; amount: Prisma.Decimal; label: string; orderId: string }> {
+    return this.qrGuests.withLockedSession(
+      context.restaurantId,
+      context.sessionId,
+      async (tx, locked) => {
+        if (locked?.status !== 'OPEN') throw new GoneException('This visit has ended');
+        const found = await this.qrGuests.findShareForGuest(
+          tx,
+          context.restaurantId,
+          context.sessionId,
+          shareId,
+        );
+        if (!found) throw new NotFoundException('Share not found');
+        if (found.status === 'PAID') throw new ConflictException('This share is already paid');
+        const session = await this.qrGuests.findSessionView(
+          context.restaurantId,
+          context.sessionId,
+        );
+        if (!session?.order) throw new ConflictException('There is no bill yet');
+        const bill = computeSessionBill(session, context.defaultGstRate);
+        if (bill.settled || bill.remaining.lte(0)) {
+          throw new ConflictException('This bill is already paid');
+        }
+        if (found.amount.lte(0)) throw new BadRequestException('Nothing to pay on this share');
+        if (found.amount.gt(bill.remaining)) {
+          throw new ConflictException(
+            `Only ${formatRupees(bill.remaining.toFixed(2))} is left to pay. Split again.`,
+          );
+        }
+        const label = session.shares.find((item) => item.id === found.id)?.label ?? 'Share';
+        return { id: found.id, amount: found.amount, label, orderId: session.order.id };
+      },
+    );
   }
 
   // ---------------------------------------------------------------------------

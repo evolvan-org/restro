@@ -88,6 +88,14 @@ export const qrRazorpayVerifyRequestSchema = z
   .strict();
 export type QrRazorpayVerifyRequest = z.infer<typeof qrRazorpayVerifyRequestSchema>;
 
+/**
+ * A Razorpay payment link (shown as a QR) for an unpaid share at the table, so someone else, such
+ * as a tablemate without the app open, can scan it and pay that share by UPI. Answered with a
+ * `RazorpayLink`; asking again reuses the open link, after checking it with Razorpay.
+ */
+export const qrRazorpayShareLinkRequestSchema = z.object({ shareId: z.string().uuid() }).strict();
+export type QrRazorpayShareLinkRequest = z.infer<typeof qrRazorpayShareLinkRequestSchema>;
+
 // ----- Staff POS payment link / dynamic QR -----
 
 export const createRazorpayLinkRequestSchema = z

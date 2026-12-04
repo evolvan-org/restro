@@ -414,6 +414,9 @@ function OrderingApp({
             setCheckout(null);
             go('order');
           }}
+          shareQr={
+            options?.enabled ? { token, secret, fake: options.provider === 'fake' } : undefined
+          }
         />
       );
     }

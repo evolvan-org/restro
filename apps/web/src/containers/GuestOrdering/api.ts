@@ -21,6 +21,9 @@ import {
   type QrSessionResponse,
   qrSessionResponseSchema,
   type QrSplitRequest,
+  type QrRazorpayShareLinkRequest,
+  type RazorpayLink,
+  razorpayLinkSchema,
 } from '@rms/api-contract';
 import {
   useMutation,
@@ -357,6 +360,37 @@ export function useVerifyRazorpay(token: string, secret: string | null) {
         await guestApi.post(`/qr/${token}/payments/razorpay/verify`, input, {
           headers,
           timeout: 30_000,
+        })
+      ).data,
+  );
+}
+
+/** A Razorpay QR for an unpaid share, for a tablemate to scan (REST-121). Re-asking re-checks it. */
+export function useRazorpayShareLink(
+  token: string,
+  secret: string | null,
+): UseMutationResult<RazorpayLink, unknown, QrRazorpayShareLinkRequest> {
+  return useMutation({
+    mutationFn: async (input) =>
+      razorpayLinkSchema.parse(
+        (
+          await guestApi.post(`/qr/${token}/payments/razorpay/share-link`, input, {
+            headers: { [GUEST_SECRET_HEADER]: secret ?? '' },
+          })
+        ).data,
+      ),
+  });
+}
+
+/** Fake mode only: pretend the share's QR was scanned and paid. */
+export function useSimulateShareLink(token: string, secret: string | null) {
+  return useSessionMutation<QrRazorpayShareLinkRequest>(
+    token,
+    secret,
+    async (input, headers) =>
+      (
+        await guestApi.post(`/qr/${token}/payments/razorpay/share-link/simulate`, input, {
+          headers,
         })
       ).data,
   );

@@ -44,6 +44,17 @@ export const qrDisplayStatusSchema = z.enum([
 ]);
 export type QrDisplayStatus = z.infer<typeof qrDisplayStatusSchema>;
 
+/**
+ * Guests can ask for the bill only once everything they ordered has been served: at least one round
+ * is served, and every round that wasn't rejected is served. A round still awaiting approval or in
+ * the kitchen would add to the bill, so it holds the request back. Shared by the guest app (when to
+ * show "Request bill") and the API (which refuses an early request).
+ */
+export function canRequestQrBill(statuses: readonly QrDisplayStatus[]): boolean {
+  const live = statuses.filter((status) => status !== 'rejected');
+  return live.length > 0 && live.every((status) => status === 'served');
+}
+
 export const qrRoundStatusSchema = z.enum(['AWAITING_APPROVAL', 'APPROVED', 'REJECTED']);
 export const qrShareStatusSchema = z.enum(['UNPAID', 'PAYMENT_REQUESTED', 'PAID']);
 export const qrSplitModeSchema = z.enum(['FULL', 'EQUAL', 'BY_ITEM', 'CUSTOM']);

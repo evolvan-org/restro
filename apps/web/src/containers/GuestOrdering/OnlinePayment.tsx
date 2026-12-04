@@ -1,6 +1,11 @@
 'use client';
 
-import type { QrGuestBill, QrPaymentOptionsResponse, QrShare } from '@rms/api-contract';
+import type {
+  QrGuestBill,
+  QrPaymentOptionsResponse,
+  QrShare,
+  RazorpayLink,
+} from '@rms/api-contract';
 import {
   AlertCircle,
   AlertTriangle,
@@ -9,11 +14,18 @@ import {
   Download,
   LoaderCircle,
   Lock,
+  QrCode,
   ShieldCheck,
 } from 'lucide-react';
-import type { ReactElement } from 'react';
+import { toDataURL } from 'qrcode';
+import { type ReactElement, useEffect, useState } from 'react';
 
 import { formatClockTime, formatRupees } from '@/lib/qr';
+
+import { guestErrorMessage, useRazorpayShareLink, useSimulateShareLink } from './api';
+
+/** Lets the paid screen show a Razorpay QR for shares still open (online payment is on). */
+export type ShareQrAccess = { token: string; secret: string | null; fake: boolean };
 
 /** A tip choice on the guest checkout (REST-121): none, a preset (₹) or a custom amount. */
 export type TipChoice = 'none' | 'custom' | number;
@@ -345,6 +357,7 @@ export function PaidOnlineSummary({
   tableNumber,
   allPaid,
   onBack,
+  shareQr,
 }: {
   bill: QrGuestBill;
   share: QrShare;
@@ -352,7 +365,11 @@ export function PaidOnlineSummary({
   tableNumber: string;
   allPaid: boolean;
   onBack?: () => void;
+  /** Set when online payment is on: unpaid shares get a "Show QR" to pay them by Razorpay. */
+  shareQr?: ShareQrAccess;
 }): ReactElement {
+  const [qrShareId, setQrShareId] = useState<string | null>(null);
+  const qrShare = bill.shares.find((s) => s.id === qrShareId) ?? null;
   const base = Number(share.paidAmount ?? share.amount);
   const tip = Number(share.tipAmount);
   const paidShares = bill.shares.filter((s) => s.status === 'PAID');
@@ -552,6 +569,22 @@ export function PaidOnlineSummary({
                   >
                     {s.status === 'PAID' ? 'Paid' : 'Unpaid'}
                   </span>
+                  {shareQr && !allPaid && s.status !== 'PAID' && (
+                    <button
+                      type="button"
+                      className="row"
+                      style={{
+                        gap: 5,
+                        marginTop: 2,
+                        fontSize: 13,
+                        fontWeight: 600,
+                        color: 'var(--brand)',
+                      }}
+                      onClick={() => setQrShareId(s.id)}
+                    >
+                      <QrCode size={15} aria-hidden /> Show QR
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
@@ -579,7 +612,174 @@ export function PaidOnlineSummary({
             : 'Your receipt covers your share and tip. You can close this page.'}
         </p>
       </div>
+      {shareQr && qrShare && (
+        <ShareQrSheet
+          key={qrShare.id}
+          access={shareQr}
+          share={qrShare}
+          tableNumber={tableNumber}
+          onClose={() => setQrShareId(null)}
+        />
+      )}
     </div>
+  );
+}
+
+/**
+ * A Razorpay payment QR for one unpaid share, for the tablemate it belongs to (or anyone) to scan
+ * with a UPI app. The share is marked paid when Razorpay confirms; this sheet follows the live bill,
+ * so it turns to "Paid" on its own. "Check payment" asks Razorpay directly in case that is slow.
+ */
+function ShareQrSheet({
+  access,
+  share,
+  tableNumber,
+  onClose,
+}: {
+  access: ShareQrAccess;
+  share: QrShare;
+  tableNumber: string;
+  onClose: () => void;
+}): ReactElement {
+  const create = useRazorpayShareLink(access.token, access.secret);
+  const simulate = useSimulateShareLink(access.token, access.secret);
+  const [link, setLink] = useState<RazorpayLink | null>(null);
+  const [image, setImage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const paid = share.status === 'PAID' || link?.status === 'CAPTURED';
+  const expired = link?.expiresAt ? new Date(link.expiresAt).getTime() <= Date.now() : false;
+  const { mutate } = create;
+
+  function load(): void {
+    setError(null);
+    mutate(
+      { shareId: share.id },
+      {
+        onSuccess: setLink,
+        onError: (err) => setError(guestErrorMessage(err, 'We couldn’t make the QR. Try again.')),
+      },
+    );
+  }
+
+  useEffect(() => {
+    mutate(
+      { shareId: share.id },
+      {
+        onSuccess: setLink,
+        onError: (err) => setError(guestErrorMessage(err, 'We couldn’t make the QR. Try again.')),
+      },
+    );
+  }, [mutate, share.id]);
+
+  useEffect(() => {
+    if (!link?.paymentLinkUrl) return;
+    let cancelled = false;
+    void toDataURL(link.paymentLinkUrl, { margin: 1, width: 480, errorCorrectionLevel: 'M' }).then(
+      (url) => !cancelled && setImage(url),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [link?.paymentLinkUrl]);
+
+  const amount = Number(share.amount);
+
+  return (
+    <>
+      <div className="scrim" onClick={onClose} aria-hidden />
+      <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="share-qr-title">
+        <div className="col" style={{ padding: '18px 20px 22px', gap: 12, alignItems: 'center' }}>
+          <h2 id="share-qr-title" className="fr" style={{ fontSize: 20, textAlign: 'center' }}>
+            {paid ? `${share.label} has paid` : `${share.label} · ${formatRupees(amount)}`}
+          </h2>
+          {paid ? (
+            <>
+              <div
+                aria-hidden
+                style={{
+                  width: 72,
+                  height: 72,
+                  borderRadius: '50%',
+                  background: 'var(--qs-rd)',
+                  color: '#fff',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Check size={40} strokeWidth={3} />
+              </div>
+              <p className="gm" style={{ fontSize: 14, textAlign: 'center' }}>
+                Paid via Razorpay. Table {tableNumber}’s bill updates for everyone.
+              </p>
+            </>
+          ) : error ? (
+            <p
+              role="alert"
+              className="row"
+              style={{ gap: 8, color: 'var(--qs-rj-f)', fontSize: 14 }}
+            >
+              <AlertCircle size={18} aria-hidden /> {error}
+            </p>
+          ) : !image || create.isPending ? (
+            <div
+              className="qr-skeleton"
+              style={{ width: 240, height: 240, borderRadius: 12 }}
+              aria-label="Making the QR"
+            />
+          ) : (
+            <>
+              {/* eslint-disable-next-line @next/next/no-img-element -- a data: URL, not an asset */}
+              <img
+                src={image}
+                alt={`Razorpay QR to pay ${formatRupees(amount)} for ${share.label}`}
+                width={240}
+                height={240}
+                style={{ borderRadius: 12, background: '#fff', opacity: expired ? 0.25 : 1 }}
+              />
+              <p className="gm" style={{ fontSize: 14, textAlign: 'center' }}>
+                {expired
+                  ? 'This QR has expired. Make a new one.'
+                  : `Scan with any UPI app to pay ${share.label}’s share.${
+                      link?.expiresAt ? ` Valid until ${formatClockTime(link.expiresAt)}.` : ''
+                    }`}
+              </p>
+            </>
+          )}
+          {!paid && (
+            <button
+              type="button"
+              className="gb"
+              style={{ width: '100%' }}
+              disabled={create.isPending}
+              onClick={load}
+            >
+              {create.isPending ? (
+                <LoaderCircle size={18} className="animate-spin" aria-hidden />
+              ) : expired || error ? (
+                'Make a new QR'
+              ) : (
+                'Check payment'
+              )}
+            </button>
+          )}
+          {!paid && access.fake && link && !expired && (
+            <button
+              type="button"
+              className="gb o"
+              style={{ width: '100%' }}
+              disabled={simulate.isPending}
+              onClick={() => simulate.mutate({ shareId: share.id })}
+            >
+              Test mode: simulate a scan and payment
+            </button>
+          )}
+          <button type="button" className="gb o s" style={{ width: '100%' }} onClick={onClose}>
+            {paid ? 'Done' : 'Close'}
+          </button>
+        </div>
+      </div>
+    </>
   );
 }
 

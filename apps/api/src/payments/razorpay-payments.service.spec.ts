@@ -109,6 +109,9 @@ function setup(options: { stored?: GatewayTransaction; nodeEnv?: string } = {}) 
     findReusableGuestOrder: jest.fn().mockResolvedValue(null),
     findByOrderId: jest.fn(async (id: string) => (id === stored.razorpayOrderId ? stored : null)),
     findByLinkId: jest.fn().mockResolvedValue(null),
+    findOpenShareLink: jest.fn().mockResolvedValue(null),
+    findById: jest.fn(async () => stored),
+    markCancelled: jest.fn(),
     create: jest.fn(async (data: Partial<GatewayTransaction>) => {
       stored = transaction({ ...data, id: 'tx-new' } as Partial<GatewayTransaction>);
       return stored;
@@ -267,6 +270,99 @@ describe('RazorpayPaymentsService', () => {
         tipAmount: '50.00',
       });
       expect(order.razorpayOrderId).toBe('order_1');
+      expect(repository.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('guest share QR (a tablemate scans to pay their share)', () => {
+    const openLink = (over: Partial<GatewayTransaction> = {}) =>
+      transaction({
+        razorpayOrderId: null,
+        razorpayPaymentLinkId: 'plink_open',
+        paymentLinkUrl: 'https://rzp.io/fake/open',
+        baseAmount: D('640.00'),
+        tipAmount: D('0'),
+        tipRecipientUserId: null,
+        tipRecipientName: null,
+        totalAmount: D('640.00'),
+        expiresAt: new Date(Date.now() + 10 * 60_000),
+        ...over,
+      });
+
+    it('makes a link for the unpaid share amount, with no tip', async () => {
+      const { service, repository, qrGuests } = setup();
+      qrGuests.findSessionView.mockResolvedValue(sessionView([]));
+      const link = await service.createGuestShareLink(context, SHARE_ID);
+      expect(repository.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          source: 'QR_GUEST',
+          qrSessionId: 's1',
+          qrShareId: SHARE_ID,
+          razorpayPaymentLinkId: expect.stringMatching(/^plink_/),
+          baseAmount: D('640.00'),
+          tipAmount: D('0'),
+          totalAmount: D('640.00'),
+        }),
+      );
+      expect(link.paymentLinkUrl).toMatch(/^https:\/\/rzp\.io\//);
+      expect(link.status).toBe('CREATED');
+    });
+
+    it('reuses the open QR while Razorpay says it is still unpaid', async () => {
+      const { service, repository, qrGuests } = setup({ stored: openLink() });
+      qrGuests.findSessionView.mockResolvedValue(sessionView([]));
+      repository.findOpenShareLink.mockResolvedValue(openLink());
+      const link = await service.createGuestShareLink(context, SHARE_ID);
+      expect(link.paymentLinkUrl).toBe('https://rzp.io/fake/open');
+      expect(repository.create).not.toHaveBeenCalled();
+    });
+
+    it('settles a QR that was already paid instead of making a new one', async () => {
+      const { service, gateway, repository, qrGuests } = setup({ stored: openLink() });
+      qrGuests.findSessionView.mockResolvedValue(sessionView([]));
+      repository.findOpenShareLink.mockResolvedValue(openLink());
+      jest
+        .spyOn(gateway, 'fetchPaymentLink')
+        .mockResolvedValue({ status: 'paid', paymentId: 'pay_qr', method: 'upi' });
+      const link = await service.createGuestShareLink(context, SHARE_ID);
+      expect(link.status).toBe('CAPTURED');
+      expect(repository.markSharePaidOnline).toHaveBeenCalledWith(
+        {},
+        SHARE_ID,
+        expect.objectContaining({ razorpayPaymentId: 'pay_qr', tipAmount: D('0') }),
+      );
+      expect(repository.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses a share that is already paid', async () => {
+      const { service, qrGuests } = setup();
+      qrGuests.findSessionView.mockResolvedValue(sessionView([]));
+      qrGuests.findShareForGuest.mockResolvedValue({
+        id: SHARE_ID,
+        status: 'PAID',
+        guestId: null,
+        amount: D('640.00'),
+      });
+      await expect(service.createGuestShareLink(context, SHARE_ID)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+    });
+
+    it('cancels an open QR for the share when someone starts paying it in the app', async () => {
+      const { service, gateway, repository, qrGuests } = setup({ stored: openLink() });
+      qrGuests.findSessionView.mockResolvedValue(sessionView([]));
+      repository.findOpenShareLink.mockResolvedValue(openLink());
+      const cancel = jest.spyOn(gateway, 'cancelPaymentLink');
+      await service.createGuestOrder(context, { shareId: SHARE_ID, tipAmount: '0.00' });
+      expect(cancel).toHaveBeenCalledWith('plink_open');
+      expect(repository.markCancelled).toHaveBeenCalledWith('tx1');
+    });
+
+    it('is refused while online payment is off (production on the fake gateway)', async () => {
+      const { service, repository } = setup({ nodeEnv: 'production' });
+      await expect(service.createGuestShareLink(context, SHARE_ID)).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
       expect(repository.create).not.toHaveBeenCalled();
     });
   });

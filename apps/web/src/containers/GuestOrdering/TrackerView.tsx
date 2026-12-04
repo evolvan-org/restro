@@ -1,6 +1,6 @@
 'use client';
 
-import type { QrGuestRound, QrSessionResponse } from '@rms/api-contract';
+import { canRequestQrBill, type QrGuestRound, type QrSessionResponse } from '@rms/api-contract';
 import {
   Bell,
   Check,
@@ -213,10 +213,10 @@ export default function TrackerView({
   const steps = stepsFor(current);
   const captain = current.captainName ?? 'your server';
   const pendingCart = session.cart.itemCount;
-  const anyApproved = session.rounds.some(
-    (round) =>
-      round.status !== 'rejected' && round.status !== 'awaiting' && round.status !== 'escalated',
-  );
+  // "Request bill" appears once everything ordered has been served; "View bill" stays once asked.
+  const showBillButton =
+    session.billRequestedAt !== null ||
+    canRequestQrBill(session.rounds.map((round) => round.status));
 
   return (
     <div style={{ paddingBottom: 24 }}>
@@ -464,7 +464,7 @@ export default function TrackerView({
               </button>
             )}
           </div>
-          {anyApproved && (
+          {showBillButton && (
             <button
               type="button"
               className="gb o s"
