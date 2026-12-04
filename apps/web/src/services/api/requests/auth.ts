@@ -43,12 +43,14 @@ const useLogin = () => {
   });
 };
 
-const useRegister = () => {
+const useRegister = (accessKey?: string) => {
   const dispatch = useAppDispatch();
 
   return useMutation({
     mutationFn: async (registerRequest: RegisterRequest): Promise<RegisterResponse> => {
-      const response = await api.post('/auth/register', registerRequest);
+      const response = await api.post('/auth/register', registerRequest, {
+        headers: accessKey ? { 'x-registration-key': accessKey } : undefined,
+      });
       return registerResponseSchema.parse(response.data);
     },
     onSuccess: (response) => {

@@ -48,20 +48,17 @@ export function FloorLoading(): ReactElement {
     <div className="space-y-6">
       <div className="flex gap-2">
         {[0, 1, 2].map((i) => (
-          <div
-            key={i}
-            className="h-9 w-28 animate-pulse rounded-full bg-neutral-100 dark:bg-neutral-800"
-          />
+          <div key={i} className="h-9 w-28 animate-pulse rounded-full bg-muted" />
         ))}
       </div>
       {[0, 1].map((section) => (
         <div key={section} className="space-y-3">
-          <div className="h-3 w-40 animate-pulse rounded bg-neutral-100 dark:bg-neutral-800" />
+          <div className="h-3 w-40 animate-pulse rounded bg-muted" />
           <div className="flex flex-wrap gap-2.5 xl:gap-3">
             {Array.from({ length: 6 }).map((_, i) => (
               <div
                 key={i}
-                className="h-[100px] w-[88px] animate-pulse rounded-[10px] bg-neutral-100 xl:h-[120px] xl:w-[112px] dark:bg-neutral-800"
+                className="h-[100px] w-[88px] animate-pulse rounded-[10px] bg-muted xl:h-[120px] xl:w-[112px]"
               />
             ))}
           </div>

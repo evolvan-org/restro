@@ -27,7 +27,7 @@ const STATIONS: readonly { station: StationConfig; href: string }[] = [
 
 const STATUS_TONE: Record<ActiveKotStatus, string> = {
   PENDING: 'bg-violet-100 text-violet-800 dark:bg-violet-950/50 dark:text-violet-300',
-  PREPARING: 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-200',
+  PREPARING: 'bg-secondary text-secondary-foreground',
   READY: 'bg-green-100 text-green-700 dark:bg-green-950/50 dark:text-green-300',
 };
 
@@ -77,8 +77,8 @@ function StationSummary({ station, href }: { station: StationConfig; href: strin
 
   return (
     <section aria-label={`${station.name} station`} className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-4 rounded-2xl border bg-neutral-50 px-5 py-4 dark:bg-neutral-900/40">
-        <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900">
+      <div className="flex flex-wrap items-center gap-4 rounded-2xl border bg-muted/40 px-5 py-4">
+        <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground">
           <Icon className="size-5" aria-hidden />
         </span>
         <div className="min-w-0 flex-[1_1_220px]">
@@ -106,9 +106,7 @@ function StationSummary({ station, href }: { station: StationConfig; href: strin
       </div>
 
       <div className="overflow-hidden rounded-xl border">
-        <h3 className="border-b bg-neutral-50 px-3.5 py-3 text-sm font-semibold dark:bg-neutral-900/40">
-          Oldest waiting
-        </h3>
+        <h3 className="border-b bg-muted/40 px-3.5 py-3 text-sm font-semibold">Oldest waiting</h3>
         {queue.isError ? (
           <p className="px-3.5 py-6 text-center text-sm text-muted-foreground">
             Couldn&apos;t load tickets. Retrying…

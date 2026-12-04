@@ -187,8 +187,8 @@ export default function EntryDetail({
                   className={cn(
                     'h-11 rounded-full border px-4 text-sm font-medium',
                     reason === option
-                      ? 'border-neutral-900 bg-neutral-900 text-white'
-                      : 'border-neutral-300 bg-white',
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-input bg-card',
                   )}
                 >
                   {option}

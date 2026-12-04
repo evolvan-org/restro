@@ -43,7 +43,7 @@ export function FilterChip({
       className={cn(
         'inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-3.5 text-sm font-medium transition-colors xl:h-9 xl:px-3 xl:text-[13px]',
         active
-          ? 'border-neutral-900 bg-neutral-900 text-neutral-50 dark:border-neutral-100 dark:bg-neutral-100 dark:text-neutral-900'
+          ? 'border-primary bg-primary text-primary-foreground'
           : 'border-border bg-background hover:bg-muted',
       )}
     >
@@ -52,9 +52,7 @@ export function FilterChip({
       <span
         className={cn(
           'rounded-full px-1.5 text-xs font-semibold tabular-nums',
-          active
-            ? 'bg-neutral-700 text-neutral-50 dark:bg-neutral-300 dark:text-neutral-900'
-            : 'bg-neutral-100 dark:bg-neutral-800',
+          active ? 'bg-primary-foreground text-primary' : 'bg-muted',
         )}
       >
         {count}

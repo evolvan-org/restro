@@ -120,13 +120,13 @@ export function WastePolicySettings(): ReactElement | null {
               }}
               className={cn(
                 'rounded-xl border p-4 text-left transition-colors',
-                selected ? 'border-neutral-900 ring-1 ring-neutral-900' : 'hover:bg-muted/50',
+                selected ? 'border-primary ring-1 ring-primary' : 'hover:bg-muted/50',
               )}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-semibold">{preset.label}</span>
                 {'recommended' in preset && preset.recommended && (
-                  <span className="rounded-full bg-neutral-900 px-2 py-0.5 text-[11px] font-medium text-white">
+                  <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground">
                     Recommended
                   </span>
                 )}

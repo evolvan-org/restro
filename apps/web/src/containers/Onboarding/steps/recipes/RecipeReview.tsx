@@ -381,7 +381,7 @@ function DishEditor({
                       value={line.quantity}
                       onChange={(event) => updateLine(line.key, { quantity: event.target.value })}
                       className={cn(
-                        'h-9 w-[84px] rounded-md border border-zinc-300 bg-background px-2.5 text-right text-sm tabular-nums outline-none focus:border-foreground focus:shadow-[0_0_0_3px_var(--border)] dark:border-zinc-700',
+                        'h-9 w-[84px] rounded-md border border-input bg-background px-2.5 text-right text-sm tabular-nums outline-none focus:border-foreground focus:shadow-[0_0_0_3px_var(--border)]',
                         line.edited && 'border-foreground',
                       )}
                     />

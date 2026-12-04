@@ -33,9 +33,7 @@ function Badge({ value, tone }: { value: number; tone: 'alert' | 'count' }): Rea
     <span
       className={cn(
         'grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-xs font-bold tabular-nums',
-        tone === 'alert'
-          ? 'bg-red-600 text-white'
-          : 'bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-200',
+        tone === 'alert' ? 'bg-red-600 text-white' : 'bg-muted text-foreground',
       )}
     >
       {value}
@@ -165,7 +163,7 @@ export default function CaptainDashboard(): ReactElement {
                   // Shifted 1px down so the active underline sits on the header's bottom border.
                   'relative top-px flex h-full items-center gap-2 border-b-2 px-3.5 text-sm font-semibold transition-colors',
                   active
-                    ? 'border-neutral-900 text-foreground dark:border-neutral-100'
+                    ? 'border-primary text-foreground'
                     : 'border-transparent text-muted-foreground hover:text-foreground',
                 )}
               >

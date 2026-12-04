@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { paginatedResponseSchema, paginationQuerySchema } from './common';
+import { okResponseSchema, paginatedResponseSchema, paginationQuerySchema } from './common';
 
 export const notificationTypeSchema = z.enum([
   'kot.sent',
@@ -50,7 +50,7 @@ export const notificationListQuerySchema = paginationQuerySchema.strict();
 export const notificationListResponseSchema = paginatedResponseSchema(notificationSchema).extend({
   unreadCount: z.number().int().nonnegative(),
 });
-export const markNotificationsReadResponseSchema = z.object({ ok: z.literal(true) }).strict();
+export const markNotificationsReadResponseSchema = okResponseSchema;
 export const notificationRealtimeConfigSchema = z
   .object({ key: z.string().min(1), cluster: z.string().min(1), channel: z.string().min(1) })
   .strict();

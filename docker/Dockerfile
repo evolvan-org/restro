@@ -51,6 +51,9 @@ FROM source AS build-web
 # browser's API base URL must be known here (defaults to the host-exposed API).
 ARG NEXT_PUBLIC_API_URL=http://localhost:3000
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+# Cloudflare Web Analytics token for the landing page (REST-129). Empty = no beacon.
+ARG NEXT_PUBLIC_CF_ANALYTICS_TOKEN=
+ENV NEXT_PUBLIC_CF_ANALYTICS_TOKEN=$NEXT_PUBLIC_CF_ANALYTICS_TOKEN
 RUN yarn turbo run build --filter=@rms/web...
 
 # ---- api: NestJS runtime ----------------------------------------------------
