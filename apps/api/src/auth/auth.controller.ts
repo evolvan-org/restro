@@ -1,4 +1,13 @@
-import { Body, Controller, HttpCode, HttpStatus, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Headers,
+  HttpCode,
+  HttpStatus,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -47,6 +56,9 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { apiError, zodOpenApiSchema } from '../common/swagger/zod-openapi';
 import { AuthService } from './auth.service';
 
+/** Carries the sign-up access key from the register page (REST-129). */
+export const REGISTRATION_KEY_HEADER = 'x-registration-key';
+
 @ApiTags('authentication')
 @Controller('auth')
 export class AuthController {
@@ -63,8 +75,13 @@ export class AuthController {
   )
   register(
     @Body(new ZodValidationPipe(registerRequestSchema)) body: RegisterRequest,
+    @Headers(REGISTRATION_KEY_HEADER) registrationKey: string | undefined,
+    @Req() request: Request,
   ): Promise<RegisterResponse> {
-    return this.authService.register(body);
+    return this.authService.register(body, {
+      ip: clientIp(request),
+      providedKey: registrationKey,
+    });
   }
 
   @Post('login')

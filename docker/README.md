@@ -98,12 +98,21 @@ not healthy. Pending migrations apply on api startup.
 - **Security:** only `deploy.yml` may use `runs-on: [self-hosted, vps-prod]`.
   Never target this runner from a `pull_request` workflow.
 
-### Restricting registration (host nginx, REST-129)
+### Restricting registration
 
-Self-serve signup is closed before launch. The app still serves `/auth/register` and
-`POST /auth/register`; the host nginx lets only allow-listed IPs reach them. Everyone else is sent
-to `/book-demo` (page) or gets a 404 (API). Nothing links to register any more. The nginx config
-is not in this repo, so apply this on the VPS:
+Sign-up is closed by default. The app enforces it (REST-129), in every environment:
+
+- `REGISTRATION_ACCESS_KEY` (16+ characters): the internal team opens `/auth/register?key=…`. The
+  key is sent with the sign-up request and checked by the API. Unset = sign-up is closed.
+- `REGISTER_IP_WHITELIST` (optional): comma-separated IPs or CIDR ranges, for example
+  `203.0.113.7,198.51.100.0/24`. When set, the visitor must also come from a listed address.
+
+Anyone who fails a check is sent to `/book-demo` (page) or gets a 404 (API). Set both in the
+environment's env file; production and previews need `TRUST_PROXY=true` for the IP check to see
+real visitor addresses.
+
+The host nginx rules below are an optional extra layer for production. The nginx config is not in
+this repo, so apply this on the VPS if you want it:
 
 ```nginx
 # http {} context, e.g. /etc/nginx/conf.d/restro-register-allowlist.conf
