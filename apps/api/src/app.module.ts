@@ -6,6 +6,8 @@ import { AuthModule } from './auth/auth.module';
 import { BillsModule } from './bills/bills.module';
 import { validateEnv } from './config/env.validation';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { DemoRequestsModule } from './demo-requests/demo-requests.module';
+import { LossModule } from './loss/loss.module';
 import { MenuModule } from './menu/menu.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
@@ -18,9 +20,11 @@ import { RestaurantModule } from './restaurant/restaurant.module';
 import { RolesModule } from './roles/roles.module';
 import { StatusModule } from './status/status.module';
 import { StockModule } from './stock/stock.module';
+import { StockCountsModule } from './stock-counts/stock-counts.module';
 import { TableModule } from './table/table.module';
 import { ThermalPrintingModule } from './thermal-printing/thermal-printing.module';
 import { UsersModule } from './users/users.module';
+import { VoidsModule } from './voids/voids.module';
 import { WasteModule } from './waste/waste.module';
 
 @Module({
@@ -47,10 +51,14 @@ import { WasteModule } from './waste/waste.module';
     ThermalPrintingModule,
     StockModule,
     WasteModule,
+    VoidsModule,
+    LossModule,
+    StockCountsModule,
     ReservationsModule,
     OnboardingModule,
     AiModule,
     QrOrderingModule,
+    DemoRequestsModule,
   ],
 })
 export class AppModule {}

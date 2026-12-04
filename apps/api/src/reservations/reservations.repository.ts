@@ -57,7 +57,9 @@ export type WalkInDetails = {
   tableId: string;
 };
 
-export type BookingDetails = Omit<WalkInDetails, 'tableId'> & { tableId: string | null };
+export type BookingDetails = Omit<WalkInDetails, 'tableId'> & {
+  tableId: string | null;
+};
 
 export type ReservationUpdateDetails = {
   captainUserId?: string | null;
@@ -357,7 +359,7 @@ export class ReservationsRepository {
         details.phoneNumber,
       );
 
-      await setTableLifecycleStatus(tx, restaurantId, details.tableId, 'OCCUPIED');
+      await setTableLifecycleStatus(tx, restaurantId, details.tableId, 'OCCUPIED', createdByUserId);
 
       const reservation = await tx.reservation.create({
         data: {

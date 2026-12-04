@@ -1,6 +1,7 @@
 'use client';
 
 import type {
+  ItemVoid,
   WasteEntry,
   WasteEstimateRequest,
   WasteItem,
@@ -85,10 +86,13 @@ export type CatalogEntry = {
 export default function useWasteLogForm({
   enabled,
   estimating,
+  fromVoid = null,
 }: {
   enabled: boolean;
   /** Whether the current layout shows the estimate (phones: on the quantity step). */
   estimating: (step: Step) => boolean;
+  /** REST-115: logging a dish voided after cooking started; dish and quantity come from it. */
+  fromVoid?: ItemVoid | null;
 }) {
   const options = useWasteOptions(enabled);
   const [step, setStep] = useState<Step>('camera');
@@ -134,6 +138,23 @@ export default function useWasteLogForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // A voided dish arrives pre-filled: its dish, portion and quantity, and the "Order voided" reason.
+  const prefilled = useRef(false);
+  useEffect(() => {
+    if (!fromVoid || !options.data || prefilled.current) return;
+    prefilled.current = true;
+    const dish = options.data.dishes.find((entry) => entry.id === fromVoid.menuItemId);
+    if (dish) {
+      setPicked({ kind: 'DISH', dish });
+      setVariantId(fromVoid.variantId ?? dish.variants.at(-1)?.id);
+      setQuantity(String(fromVoid.quantity));
+    }
+    const reason =
+      options.data.reasons.find((entry) => entry.isActive && entry.name === 'Order voided') ??
+      options.data.reasons.find((entry) => entry.isActive);
+    if (reason) setReasonId(reason.id);
+  }, [fromVoid, options.data]);
+
   const item: WasteItem | null = useMemo(() => {
     if (!picked || !validQuantity(quantity)) return null;
     if (picked.kind === 'DISH') {
@@ -143,7 +164,9 @@ export default function useWasteLogForm({
     return { subject: 'INGREDIENT', stockItemId: picked.ingredient.id, quantity, unit };
   }, [picked, quantity, variantId, unit]);
   const request: WasteEstimateRequest | null =
-    estimating(step) && item && reasonId && !result ? { item, reasonId } : null;
+    estimating(step) && item && reasonId && !result
+      ? { item, reasonId, ...(fromVoid && { kotItemVoidId: fromVoid.id }) }
+      : null;
   const debounced = useDebouncedValue(request, 300);
   const estimate = useWasteEstimate(debounced);
 
@@ -197,7 +220,10 @@ export default function useWasteLogForm({
   const submit = async () => {
     if (!photo || !item || !reasonId) return;
     try {
-      const entry = await logWaste.mutateAsync({ entry: { item, reasonId }, photo: photo.blob });
+      const entry = await logWaste.mutateAsync({
+        entry: { item, reasonId, ...(fromVoid && { kotItemVoidId: fromVoid.id }) },
+        photo: photo.blob,
+      });
       setResult(entry);
       setStep('result');
     } catch {
@@ -214,6 +240,7 @@ export default function useWasteLogForm({
     picked?.kind === 'DISH' ? 1 : unit === 'KG' || unit === 'L' ? 0.5 : unit === 'UNIT' ? 1 : 100;
 
   return {
+    fromVoid,
     options,
     catalog,
     step,

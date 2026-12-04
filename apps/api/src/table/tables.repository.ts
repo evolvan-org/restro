@@ -60,6 +60,12 @@ const restaurantTableSelect = (restaurantId: string, completedOrderIds: string[]
         completedAt: true,
         bill: { select: { id: true, billNumber: true, status: true } },
         _count: { select: { kots: { where: { restaurantId, status: 'READY' } } } },
+        // Any ticket the kitchen started blocks voiding the whole order (REST-115).
+        kots: {
+          where: { restaurantId, voidedAt: null, status: { not: 'PENDING' } },
+          select: { id: true },
+          take: 1,
+        },
       },
       orderBy: [{ openedAt: 'desc' }, { id: 'desc' }],
     },
@@ -518,16 +524,52 @@ export class TablesRepository {
   async updateStatus(
     restaurantId: string,
     tableId: string,
-    expectedCurrentStatusId: string,
-    targetStatusId: string,
-  ): Promise<TableRecord | null> {
-    const updated = await updateTableStatusIfCurrent(
-      this.prisma,
-      restaurantId,
-      tableId,
-      expectedCurrentStatusId,
-      targetStatusId,
-    );
-    return updated ? this.findById(restaurantId, tableId) : null;
+    input: {
+      fromStatusId: string;
+      toStatusId: string;
+      actorUserId: string;
+      reason: string | null;
+      captainUserId?: string;
+    },
+  ): Promise<'updated' | 'missing' | 'stale' | 'forbidden'> {
+    return this.prisma.$transaction(async (tx) => {
+      // Read the current assignment under the same lock used for the status write.
+      const [current] = await tx.$queryRaw<
+        { currentStatusId: string; captainUserId: string | null }[]
+      >`
+        SELECT current_status_id AS "currentStatusId", captain_user_id AS "captainUserId"
+        FROM restaurant_tables
+        WHERE id = ${tableId}::uuid AND restaurant_id = ${restaurantId}::uuid
+        FOR UPDATE
+      `;
+      if (!current) return 'missing';
+      if (input.captainUserId && current.captainUserId !== input.captainUserId) return 'forbidden';
+      if (current.currentStatusId !== input.fromStatusId) return 'stale';
+
+      const changedAt = new Date();
+      const updated = await updateTableStatusIfCurrent(
+        tx,
+        restaurantId,
+        tableId,
+        input.fromStatusId,
+        input.toStatusId,
+        changedAt,
+      );
+      if (!updated) return 'stale';
+
+      await tx.tableStatusAuditLog.create({
+        data: {
+          restaurantId,
+          tableId,
+          fromStatusId: input.fromStatusId,
+          toStatusId: input.toStatusId,
+          actorUserId: input.actorUserId,
+          isManual: true,
+          reason: input.reason,
+          createdAt: changedAt,
+        },
+      });
+      return 'updated';
+    });
   }
 }

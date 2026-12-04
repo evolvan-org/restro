@@ -478,8 +478,16 @@ export class RazorpayPaymentsService {
     try {
       const generator = await this.repository.findSettlementUserId(restaurantId, session.tableId);
       if (!generator) throw new Error('No active user to generate the bill');
-      const bill = await this.bills.ensureOpenBill(restaurantId, session.order.id, generator);
-      await this.bills.settleQrSession({ restaurantId, userId: null }, bill.id, sessionId);
+      const orderId = session.order.id;
+      await this.bills.ensureOpenBill(restaurantId, orderId, generator);
+      const settlement = await this.repository.transaction((tx) =>
+        this.bills.settleQrSession({ restaurantId, userId: null }, tx, orderId, sessionId),
+      );
+      await this.bills.announceClosedSessions(
+        restaurantId,
+        settlement.tableId,
+        settlement.closedSessions,
+      );
     } catch (error) {
       const latest = await this.qrGuests.findSessionView(restaurantId, sessionId);
       if (latest && computeSessionBill(latest, restaurant.defaultGstRate).settled) return;

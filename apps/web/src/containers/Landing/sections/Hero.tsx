@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 
 import {
   ASK_TILES,
-  CONTACT_EMAIL,
+  BOOK_DEMO_HREF,
   LEGEND,
   MARQUEE,
   ROTATING_PHRASES,
@@ -194,15 +194,15 @@ export function Hero() {
         </div>
 
         <div className="flex items-center gap-2.5 sm:gap-3">
-          <a
+          <Link
+            href={BOOK_DEMO_HREF}
             className={cx(
               btn('primary', 'lg'),
               'min-w-0 flex-1 sm:flex-none max-[380px]:px-3 max-[380px]:text-sm',
             )}
-            href={`mailto:${CONTACT_EMAIL}`}
           >
-            Book a walkthrough <ArrowIcon />
-          </a>
+            Book a demo <ArrowIcon />
+          </Link>
           <Link
             className={cx(
               btn('outlineClear', 'lg'),

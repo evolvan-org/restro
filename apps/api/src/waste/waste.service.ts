@@ -29,6 +29,8 @@ import { detectImageType, type ScanImageType } from '../ai/storage/scan-image.st
 import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
 import { NotificationsService } from '../notifications/notifications.service';
+import { lineName } from '../orders/orders.mapper';
+import { moveSaleToWaste, type SaleShare, sharesCost } from '../stock/sale-reversal';
 import { toBaseDecimal } from '../stock/stock-consumption.service';
 import { removeStock } from '../stock/stock-ledger';
 import { type DayContext, WasteRepository, type WasteWriteContext } from './waste.repository';
@@ -71,8 +73,17 @@ type PlannedLine = {
   stockAfter: Prisma.Decimal;
 };
 
+/** A dish voided after cooking started, being logged as waste (REST-115). */
+type VoidSource = {
+  voidId: string;
+  kotItemId: string;
+  kotNumber: string;
+  shares: SaleShare[];
+};
+
 type Plan = {
   day: DayContext;
+  voidSource: VoidSource | null;
   reason: { id: string; name: string; coveredByBuffer: boolean };
   target: Target;
   lines: PlannedLine[];
@@ -200,7 +211,7 @@ export class WasteService {
     let record;
     try {
       record = await this.repository.withWrite(actor.restaurantId, async (context) => {
-        const plan = await this.plan(context, actor, input);
+        const plan = await this.plan(context, actor, input, true);
         await context.createEntry({
           id: entryId,
           loggedById: actor.userId,
@@ -226,13 +237,15 @@ export class WasteService {
         let cost = ZERO;
         let counted = ZERO;
         for (const line of plan.lines) {
-          const removed = await removeStock(context.inventory, actor.userId, line.stockItem, {
-            quantity: line.quantity,
-            reason: `Waste · ${plan.reason.name}`,
-            kind: 'WASTE',
-            allowNegative: true,
-            wasteEntryId: entryId,
-          });
+          const removed = plan.voidSource
+            ? await this.moveVoidedSale(context, actor, plan.voidSource, line, entryId, plan.reason)
+            : await removeStock(context.inventory, actor.userId, line.stockItem, {
+                quantity: line.quantity,
+                reason: `Waste · ${plan.reason.name}`,
+                kind: 'WASTE',
+                allowNegative: true,
+                wasteEntryId: entryId,
+              });
           const lineCost = round2(removed.cost);
           const covered = coveredShare(lineCost, line.quantity, line.coveredQuantity);
           cost = cost.plus(lineCost);
@@ -258,6 +271,12 @@ export class WasteService {
             escalation: decision.escalation,
           });
         }
+        if (
+          plan.voidSource &&
+          !(await context.markVoidWasted(plan.voidSource.voidId, entryId, actor.userId))
+        ) {
+          throw new ConflictException('A teammate already resolved this void');
+        }
         const saved = await context.entry(entryId);
         if (!saved) throw new NotFoundException('Waste entry not found');
         return saved;
@@ -275,20 +294,35 @@ export class WasteService {
     context: WasteWriteContext,
     actor: Actor,
     input: WasteEstimateRequest,
+    writing = false,
   ): Promise<Plan> {
     const day = await context.dayContext();
     const reason = await context.reason(input.reasonId);
     if (!reason || !reason.isActive) throw new BadRequestException('Pick a reason');
-    const target = await this.resolve(context, actor, input.item);
+    const fromVoid = input.kotItemVoidId
+      ? await this.voidTarget(context, input, input.kotItemVoidId, writing)
+      : null;
+    const target = fromVoid?.target ?? (await this.resolve(context, actor, input.item));
+    const voidSource = fromVoid?.source ?? null;
     const ids = target.needs.map((need) => need.stockItem.id);
     const [allowances, covered] = reason.coveredByBuffer
       ? await Promise.all([context.allowances(day, ids), context.coveredToday(day, ids)])
       : [new Map<string, Prisma.Decimal>(), new Map<string, Prisma.Decimal>()];
     const lines: PlannedLine[] = [];
     for (const { stockItem, quantity } of target.needs) {
-      const batches = await context.onHandBatches(stockItem.id);
-      const fallback = stockItem.averageUnitCost ?? (await context.latestBatchCost(stockItem.id));
-      const preview = previewFifo(batches, quantity, fallback);
+      // A voided dish is valued at what its sale deducted; nothing new comes off the shelf.
+      const preview = voidSource
+        ? {
+            cost: sharesCost(
+              voidSource.shares.filter((share) => share.stockItemId === stockItem.id),
+            ),
+            batchNumbers: [] as string[],
+          }
+        : previewFifo(
+            await context.onHandBatches(stockItem.id),
+            quantity,
+            stockItem.averageUnitCost ?? (await context.latestBatchCost(stockItem.id)),
+          );
       const cost = round2(preview.cost);
       const coveredQty = reason.coveredByBuffer
         ? coveredQuantity(
@@ -304,7 +338,9 @@ export class WasteService {
         coveredQuantity: coveredQty,
         coveredCost: coveredShare(cost, quantity, coveredQty),
         batchNumbers: preview.batchNumbers,
-        stockAfter: new Decimal(stockItem.currentStock).minus(quantity),
+        stockAfter: voidSource
+          ? new Decimal(stockItem.currentStock)
+          : new Decimal(stockItem.currentStock).minus(quantity),
       });
     }
     const cost = lines.reduce((sum, line) => sum.plus(line.cost), ZERO);
@@ -318,6 +354,7 @@ export class WasteService {
     ]);
     const plan = {
       day,
+      voidSource,
       reason,
       target,
       lines,
@@ -340,6 +377,86 @@ export class WasteService {
       countedBefore: plan.countedBefore,
       thresholdPct: plan.day.thresholdPct,
     });
+  }
+
+  /**
+   * The dish and ingredients of a void still waiting for a resolution: the voided share of what its
+   * sale deducted, per ingredient. The picked dish must be the voided one.
+   */
+  private async voidTarget(
+    context: WasteWriteContext,
+    input: WasteEstimateRequest,
+    voidId: string,
+    writing: boolean,
+  ): Promise<{ target: Target; source: VoidSource }> {
+    const record = await context.voidForWaste(voidId, writing);
+    if (!record) throw new NotFoundException('Void not found');
+    if (record.resolutionStatus !== 'PENDING_RESOLUTION' || !record.kotItemId || !record.kotItem) {
+      throw new ConflictException('A teammate already resolved this void');
+    }
+    const line = record.orderItem;
+    const menuItemId = record.kotItem.componentMenuItemId ?? line.menuItemId;
+    if (input.item.subject !== 'DISH' || input.item.menuItemId !== menuItemId) {
+      throw new BadRequestException('Log the dish that was voided');
+    }
+    const isComponent = menuItemId !== line.menuItemId;
+    const shares = await context.voidShares(
+      record.kotItemId,
+      record.quantity,
+      record.kotItem.quantity,
+    );
+    const totals = new Map<string, Prisma.Decimal>();
+    for (const share of shares) {
+      totals.set(share.stockItemId, (totals.get(share.stockItemId) ?? ZERO).plus(share.quantity));
+    }
+    const needs: Target['needs'] = [];
+    for (const [stockItemId, quantity] of totals) {
+      const stockItem = await context.stockItem(stockItemId);
+      if (stockItem) needs.push({ stockItem, quantity });
+    }
+    return {
+      target: {
+        subject: 'DISH',
+        itemName:
+          record.kotItem.nameSnapshot ??
+          line.nameSnapshot ??
+          lineName(line.menuItem.name, line.variantName),
+        menuItemId,
+        variantId: isComponent ? null : line.variantId,
+        variantName: isComponent ? null : line.variantName,
+        stockItemId: null,
+        quantity: String(record.quantity),
+        unit: null,
+        station: record.kotItem.kot.destination,
+        needs,
+      },
+      source: {
+        voidId: record.id,
+        kotItemId: record.kotItemId,
+        kotNumber: record.kotItem.kot.kotNumber,
+        shares,
+      },
+    };
+  }
+
+  /** Moves a voided dish's sale into this waste entry; returns what `removeStock` would. */
+  private async moveVoidedSale(
+    context: WasteWriteContext,
+    actor: Actor,
+    source: VoidSource,
+    line: PlannedLine,
+    wasteEntryId: string,
+    reason: { name: string },
+  ): Promise<{ cost: Prisma.Decimal; batchNumbers: string[]; item: StockItem }> {
+    const shares = source.shares.filter((share) => share.stockItemId === line.stockItem.id);
+    await moveSaleToWaste(
+      context.inventory,
+      actor.userId,
+      shares,
+      { kotItemId: source.kotItemId, wasteEntryId },
+      { reversal: `Voided ${source.kotNumber} · moved to waste`, waste: `Waste · ${reason.name}` },
+    );
+    return { cost: sharesCost(shares), batchNumbers: [], item: line.stockItem };
   }
 
   /** Turns the picked dish or ingredient into the ingredient quantities it removes. */

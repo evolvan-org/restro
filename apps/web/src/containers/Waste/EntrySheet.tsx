@@ -38,10 +38,7 @@ export default function EntrySheet({
         )}
       >
         {!wide && (
-          <div
-            className="mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full bg-neutral-300"
-            aria-hidden
-          />
+          <div className="mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full bg-muted" aria-hidden />
         )}
         <SheetHeader className={cn(!wide && 'pt-0')}>
           <SheetTitle>Waste entry</SheetTitle>

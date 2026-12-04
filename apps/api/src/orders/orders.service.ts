@@ -106,6 +106,7 @@ export class OrdersService {
         const created = await create({
           createdByUserId: actor.userId,
           reservationId: input.reservationId,
+          guestCount: input.guestCount ?? reservation.partySize,
           status: 'OPEN',
           openedAt: new Date(),
         });
@@ -152,6 +153,7 @@ export class OrdersService {
       kotId,
       async (context) => {
         if (!context.kot) throw new NotFoundException('KOT not found');
+        if (context.kot.voidedAt) throw new ConflictException('This ticket was voided');
         if (context.kot.status !== input.expectedStatus) {
           throw new ConflictException(
             'This ticket has changed on another screen. Refresh and try again.',

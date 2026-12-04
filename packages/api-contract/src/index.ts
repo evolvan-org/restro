@@ -38,7 +38,12 @@ export * from './ingredient-matching';
 export * from './margins';
 export * from './qr-ordering';
 export * from './waste';
+export * from './voids';
+export * from './loss';
+export * from './loss-detective';
+export * from './stock-counts';
 export * from './qr-feedback';
+export * from './demo-request';
 
 export * from './preparation';
 

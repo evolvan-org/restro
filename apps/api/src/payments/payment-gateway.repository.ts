@@ -74,6 +74,11 @@ export type BillPaymentContext = {
 export class PaymentGatewayRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  /** Runs `run` in one transaction (e.g. settling a QR bill through `BillsService`). */
+  transaction<T>(run: (tx: Tx) => Promise<T>): Promise<T> {
+    return this.prisma.$transaction(run, { timeout: 15_000 });
+  }
+
   /** Active staff whose role really grants `table:be-captain` (eligibility is never implied). */
   findTipRecipients(restaurantId: string): Promise<{ id: string; name: string }[]> {
     return this.prisma.user.findMany({

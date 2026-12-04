@@ -51,22 +51,35 @@ const orderSelect = {
     take: 1,
   },
   createdByUserId: true,
+  guestCount: true,
   status: true,
   notes: true,
   openedAt: true,
   completedAt: true,
   createdAt: true,
   updatedAt: true,
-  kots: { select: { status: true } },
+  kots: { where: { voidedAt: null }, select: { status: true } },
+  restaurant: { select: { defaultGstRate: true } },
+  bill: { select: { status: true, gstRate: true, discountAmount: true } },
   items: {
     select: {
       id: true,
       menuItemId: true,
       variantId: true,
       variantName: true,
-      kotItems: { select: { quantity: true, stockUsageIssue: true } },
+      kotItems: {
+        select: {
+          quantity: true,
+          voidedQuantity: true,
+          stockUsageIssue: true,
+          status: true,
+          componentMenuItemId: true,
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      },
       menuItem: { select: { name: true, itemType: true } },
       quantity: true,
+      voidedQuantity: true,
       unitPrice: true,
       nameSnapshot: true,
       itemTypeSnapshot: true,
@@ -87,6 +100,7 @@ const kotSelect = {
   kotNumber: true,
   destination: true,
   status: true,
+  voidedAt: true,
   printStatus: true,
   printAttemptAt: true,
   controlVersion: true,
@@ -106,6 +120,13 @@ const kotSelect = {
       instructionsSnapshot: true,
       stockUsageIssue: true,
       status: true,
+      voidedQuantity: true,
+      voids: {
+        where: { kotItemId: { not: null } },
+        select: { reasonName: true, note: true },
+        orderBy: [{ voidedAt: 'desc' }, { id: 'desc' }],
+        take: 1,
+      },
       orderItem: {
         select: {
           menuItemId: true,
@@ -165,10 +186,11 @@ const captainOrderSelect = {
     take: 1,
   },
   bill: { select: { billNumber: true, status: true, totalAmount: true } },
-  kots: { select: { status: true } },
+  kots: { where: { voidedAt: null }, select: { status: true } },
   items: {
     select: {
       quantity: true,
+      voidedQuantity: true,
       unitPrice: true,
       status: true,
       nameSnapshot: true,
@@ -263,13 +285,14 @@ export type NewKotLine = {
 type NewOrder = {
   createdByUserId: string;
   reservationId: string | null;
+  guestCount: number | null;
   status: 'OPEN';
   openedAt: Date;
 };
 
 export type OrderOpeningContext = {
   table: { id: string; isActive: boolean; currentStatus: { code: string } } | null;
-  reservation: { id: string; tableId: string | null; status: string } | null;
+  reservation: { id: string; tableId: string | null; status: string; partySize: number } | null;
   existingOrder: OrderRecord | null;
   /** True when this reservation is the only party SEATED at the table. */
   isOnlySeatedParty: boolean;
@@ -286,6 +309,7 @@ export type LockedOrderContext = {
     id: string;
     status: OrderRecord['items'][number]['status'];
     quantity: number;
+    voidedQuantity: number;
     sentQuantity: number | null;
     selectionSnapshot: Prisma.JsonValue;
     kotItems: { quantity: number }[];
@@ -387,6 +411,7 @@ export class OrdersRepository {
                 id: true,
                 status: true,
                 quantity: true,
+                voidedQuantity: true,
                 sentQuantity: true,
                 selectionSnapshot: true,
                 kotItems: { select: { quantity: true } },
@@ -579,6 +604,8 @@ export class OrdersRepository {
         const where: Prisma.OrderWhereInput = {
           restaurantId,
           ...(filters.status && { status: filters.status }),
+          // Voided orders are archived: listed only when cancelled orders are asked for.
+          ...(filters.status !== 'CANCELLED' && { deletedAt: null }),
           ...((context.fromStart || context.toEnd) && {
             openedAt: {
               ...(context.fromStart && { gte: context.fromStart }),
@@ -617,7 +644,7 @@ export class OrdersRepository {
     statuses: readonly KotStatus[],
   ): Promise<KotQueueRecord[]> {
     return this.prisma.kot.findMany({
-      where: { restaurantId, destination, status: { in: [...statuses] } },
+      where: { restaurantId, destination, status: { in: [...statuses] }, voidedAt: null },
       select: kotQueueSelect,
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
@@ -631,6 +658,7 @@ export class OrdersRepository {
       restaurantId,
       destination: query.destination,
       status: { in: [...query.status] },
+      voidedAt: null,
     };
     const [items, total] = await this.prisma.$transaction(
       [
@@ -815,7 +843,7 @@ export class OrdersRepository {
       });
       const reservation = await tx.reservation.findFirst({
         where: { id: reservationId, restaurantId },
-        select: { id: true, tableId: true, status: true },
+        select: { id: true, tableId: true, status: true, partySize: true },
       });
       const existingOrder = await tx.order.findFirst({
         where: {

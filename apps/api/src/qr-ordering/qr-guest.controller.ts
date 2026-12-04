@@ -64,6 +64,7 @@ import {
 } from '@rms/api-contract';
 import type { Request } from 'express';
 
+import { clientIp } from '../common/http/client-ip';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { apiError, zodOpenApiSchema } from '../common/swagger/zod-openapi';
 import { QrFeedbackService } from './qr-feedback.service';
@@ -332,8 +333,4 @@ export class QrGuestController {
   ): Promise<QrSessionResponse> {
     return this.service.verifyRazorpayPayment(token, secret, input);
   }
-}
-
-function clientIp(request: Request): string {
-  return request.ip ?? request.socket.remoteAddress ?? 'unknown';
 }

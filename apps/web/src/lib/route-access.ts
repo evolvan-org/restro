@@ -25,8 +25,11 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { path: '/margins', permissions: [Permission.REPORT_READ] },
   { path: '/inventory', permissions: [Permission.INVENTORY_MANAGE] },
   { path: '/inventory/scan-invoice', permissions: [Permission.INVENTORY_SCAN_INVOICE] },
+  { path: '/inventory/stock-count', permissions: [Permission.STOCK_COUNT_WRITE] },
+  { path: '/inventory/loss', permissions: [Permission.LOSS_READ] },
   { path: '/waste', permissions: [Permission.WASTE_LOG, Permission.WASTE_READ] },
   { path: '/waste/new', permissions: [Permission.WASTE_LOG] },
+  { path: '/waste/voids', permissions: [Permission.WASTE_LOG] },
   {
     path: '/waste/log',
     permissions: [Permission.WASTE_LOG, Permission.WASTE_READ, Permission.WASTE_REVIEW],
@@ -45,6 +48,7 @@ export const ROUTE_RULES: readonly RouteRule[] = [
       Permission.USER_READ,
       Permission.ROLE_READ,
       Permission.WASTE_SETTINGS,
+      Permission.LOSS_READ,
     ],
   },
   { path: '/restaurant/settings/general', permissions: [Permission.SETTINGS_READ] },
@@ -58,6 +62,8 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { path: '/restaurant/settings/tax-discounts', permissions: [Permission.SETTINGS_READ] },
   { path: '/restaurant/settings/cancellation-reasons', permissions: [Permission.SETTINGS_READ] },
   { path: '/restaurant/settings/qr-ordering', permissions: [Permission.SETTINGS_READ] },
+  { path: '/restaurant/settings/void-reasons', permissions: [Permission.SETTINGS_READ] },
+  { path: '/restaurant/settings/loss-detective', permissions: [Permission.LOSS_READ] },
   { path: '/restaurant/settings/waste-policy', permissions: [Permission.WASTE_SETTINGS] },
   { path: '/restaurant/settings/waste-reasons', permissions: [Permission.WASTE_SETTINGS] },
 ];

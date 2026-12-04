@@ -21,6 +21,6 @@ import { OrdersService } from './orders.service';
   ],
   controllers: [OrdersController, KotsController],
   providers: [OrdersService, OrdersRepository, OrderItemsService],
-  exports: [OrdersService],
+  exports: [OrdersService, OrdersRepository],
 })
 export class OrdersModule {}

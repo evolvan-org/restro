@@ -25,6 +25,7 @@ export class EmailService {
       VERIFY_EMAIL: 'EMAIL_TEMPLATE_VERIFY_EMAIL_ID',
       RESET_PASSWORD: 'EMAIL_TEMPLATE_RESET_PASSWORD_ID',
       STAFF_INVITE: 'EMAIL_TEMPLATE_STAFF_INVITE_ID',
+      DEMO_REQUEST: 'EMAIL_TEMPLATE_DEMO_REQUEST_ID',
     }[template];
     return this.config.getOrThrow<number>(key);
   }

@@ -3,20 +3,22 @@
 import { Popover } from '@base-ui/react/popover';
 import { Tooltip } from '@base-ui/react/tooltip';
 import type { DraggableSyntheticListeners } from '@dnd-kit/core';
-import type { RestaurantTable } from '@rms/api-contract';
+import { getTableStatusTransition, type RestaurantTable } from '@rms/api-contract';
 import { cn } from 'cn';
-import { Calendar, Check, Clock, TriangleAlert, Users, X } from 'lucide-react';
+import { Calendar, Check, Clock, Trash2, TriangleAlert, Users, X } from 'lucide-react';
 import Link from 'next/link';
 import { type MouseEvent, type ReactElement, type ReactNode, useState } from 'react';
 import { toast } from 'sonner';
 
 import TableCaptainAction from '@/components/TableCaptainAction';
+import TableStatusDialog, { type StatusChange } from '@/components/TableStatusDialog';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
+import VoidOrderDialog from '@/components/VoidDialogs/VoidOrderDialog';
 import useMediaQuery from '@/hooks/useMediaQuery';
+import useTableStatusTransition from '@/hooks/useTableStatusTransition';
 import { firstNameOf, initialsOf } from '@/lib/qr';
 import { getReservation } from '@/services/api/requests/reservations';
-import { useTransitionTableStatus } from '@/services/api/requests/tables';
 import { useShowSidePane } from '@/store/hooks/sidepane';
 import { SidePaneType } from '@/store/types/sidepane';
 
@@ -52,7 +54,7 @@ const SYSTEM_STATUS_COLORS: Record<string, StatusColorClasses> = {
     label: 'text-slate-700 dark:text-slate-300',
     dot: 'bg-slate-500',
     strip: 'bg-slate-500',
-    pill: 'bg-slate-200 text-slate-700 dark:bg-slate-400/20 dark:text-slate-300',
+    pill: 'bg-secondary text-secondary-foreground',
   },
   RESERVED: {
     bg: 'bg-blue-50 dark:bg-blue-950/30',
@@ -114,7 +116,7 @@ export function CaptainAvatar({
     <span
       aria-hidden
       className={cn(
-        'grid size-4 shrink-0 place-items-center rounded-full bg-neutral-900 text-[8px] font-bold leading-none text-neutral-50 dark:bg-neutral-100 dark:text-neutral-900',
+        'grid size-4 shrink-0 place-items-center rounded-full bg-primary text-[8px] font-bold leading-none text-primary-foreground',
         className,
       )}
     >
@@ -150,6 +152,8 @@ type FloorTileProps = {
   canReadBill: boolean;
   canAssignCaptain: boolean;
   canTransitionStatus: boolean;
+  /** REST-115: offers "Void order" while the open order has nothing being prepared. */
+  canVoidOrder?: boolean;
   statuses: readonly { id: string; code: string; name: string }[];
   onWalkInClick: (table: RestaurantTable) => void;
   /** Optional size overrides (merged last); omitted by the floor board, which keeps its sizes. */
@@ -158,11 +162,19 @@ type FloorTileProps = {
   qr?: QrTileMarker;
   /** Set while the floor board is in assign-captains mode; replaces the actions popover. */
   assign?: TileAssignState;
+  /**
+   * Height of the sticky bars above the tile (px). Used as the popups' top collision padding, so
+   * Base UI flips them below the tile instead of drawing them over those bars.
+   */
+  popupTopInset?: number;
 };
 
 export default function FloorTile(props: FloorTileProps): ReactElement {
   const { table, colorClasses, nowMs, statuses } = props;
   const [open, setOpen] = useState(false);
+  const [voiding, setVoiding] = useState(false);
+  const [statusChange, setStatusChange] = useState<StatusChange | null>(null);
+  const statusTransition = useTableStatusTransition();
   const isPhone = useMediaQuery('(max-width: 767px)');
 
   const statusCode = table.currentStatus.code;
@@ -172,6 +184,13 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
   const attention = getTableAttention(table, nowMs);
   const hasReadyTickets = table.readyKotCount > 0;
   const elapsed = elapsedMinutes(table.statusChangedAt, nowMs);
+  // Base UI flips a popup to the other side when it would cross this padding.
+  const collisionPadding = {
+    top: 12 + (props.popupTopInset ?? 0),
+    right: 12,
+    bottom: 12,
+    left: 12,
+  };
 
   const showsTimer = statusCode === 'OCCUPIED' || statusCode === 'NEEDS_CLEANING';
   const tileTime = showsTimer
@@ -221,8 +240,8 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
           className={cn(
             'absolute -left-[7px] -top-[7px] grid size-5 place-items-center rounded-full border-2',
             assign.selected
-              ? 'border-neutral-900 bg-neutral-900 text-neutral-50 dark:border-neutral-100 dark:bg-neutral-100 dark:text-neutral-900'
-              : 'border-neutral-400 bg-background',
+              ? 'border-primary bg-primary text-primary-foreground'
+              : 'border-input bg-background',
           )}
         >
           {assign.selected && <Check className="size-3" strokeWidth={3} />}
@@ -249,7 +268,7 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
         <span className="max-w-[70%] truncate text-base font-bold leading-none xl:text-lg">
           {table.tableNumber}
         </span>
-        <span className="flex items-center gap-0.5 text-xs text-neutral-600 dark:text-neutral-400">
+        <span className="flex items-center gap-0.5 text-xs text-muted-foreground">
           <Users className="size-3" aria-hidden />
           {table.capacity}
         </span>
@@ -273,7 +292,7 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
         ) : qrLine ? (
           <QrTileLine marker={props.qr} />
         ) : (
-          <span className="block truncate text-[11px] text-neutral-600 xl:text-xs dark:text-neutral-400">
+          <span className="block truncate text-[11px] text-muted-foreground xl:text-xs dark:text-muted-foreground">
             {subLine}
           </span>
         )}
@@ -288,7 +307,9 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
   const tileClassName = cn(
     'relative flex h-[100px] w-[88px] cursor-pointer flex-col rounded-[10px] border px-[9px] py-2 text-left transition-transform',
     'hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-offset-2',
-    'data-[popup-open]:z-50 data-[popup-open]:shadow-lg data-[popup-open]:ring-2 data-[popup-open]:ring-neutral-900 data-[popup-open]:ring-offset-2',
+    // No z-index on the open state: the tile must stay under the sticky floor header and section
+    // headings (z-20 / z-10) while scrolling. The tooltip and popover are portaled (see below).
+    'data-[popup-open]:shadow-lg data-[popup-open]:ring-2 data-[popup-open]:ring-primary data-[popup-open]:ring-offset-2',
     'xl:h-[120px] xl:w-[112px] xl:rounded-xl xl:px-[11px] xl:py-2.5',
     colorClasses.bg,
     colorClasses.border,
@@ -296,9 +317,7 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
     assign
       ? cn(
           'select-none ring-offset-2',
-          assign.conflict
-            ? 'ring-2 ring-red-500'
-            : assign.selected && 'ring-2 ring-neutral-900 dark:ring-neutral-100',
+          assign.conflict ? 'ring-2 ring-red-500' : assign.selected && 'ring-2 ring-primary',
           assign.dimmed && 'opacity-40',
           // Touch: keep scrolling, no double-tap zoom delay, no iOS long-press callout.
           assign.drag && 'touch-manipulation [-webkit-touch-callout:none]',
@@ -324,6 +343,7 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
           table.captain ? `captain ${table.captain.name}` : 'no captain'
         }${assign.conflict ? ', not assigned because it was just changed' : ''}`}
         className={tileClassName}
+        data-table-id={table.id}
         ref={assign.drag?.setNodeRef}
         {...assign.drag?.listeners}
         onClick={assign.onToggle}
@@ -339,74 +359,113 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
       attention={attention}
       elapsed={elapsed}
       onClose={() => setOpen(false)}
+      onVoidOrder={() => {
+        setOpen(false);
+        setVoiding(true);
+      }}
+      statusChangePending={statusTransition.isPending}
+      onRequestStatusChange={(change) => {
+        if (statusTransition.isPending) return;
+        setOpen(false);
+        void statusTransition.request(table, change, setStatusChange).catch(() => {
+          // The mutation hook reports API failures.
+        });
+      }}
     />
+  );
+  const voidDialog =
+    voiding && table.openOrderId ? (
+      <VoidOrderDialog
+        orderId={table.openOrderId}
+        tableNumber={table.tableNumber}
+        onClose={() => setVoiding(false)}
+      />
+    ) : null;
+
+  const statusDialog = statusChange && (
+    <TableStatusDialog table={table} change={statusChange} onClose={() => setStatusChange(null)} />
   );
 
   // Phone: the actions render in a bottom Sheet instead of an anchored popover.
   if (isPhone) {
     return (
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetTrigger aria-label={ariaLabel} className={tileClassName} style={tileStyle}>
-          {tileInner}
-        </SheetTrigger>
-        <SheetContent
-          side="bottom"
-          showCloseButton={false}
-          className="max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-t-2xl p-4"
-        >
-          {popoverBody}
-        </SheetContent>
-      </Sheet>
+      <>
+        <Sheet open={open} onOpenChange={setOpen}>
+          <SheetTrigger
+            aria-label={ariaLabel}
+            className={tileClassName}
+            style={tileStyle}
+            data-table-id={table.id}
+          >
+            {tileInner}
+          </SheetTrigger>
+          <SheetContent
+            side="bottom"
+            showCloseButton={false}
+            className="max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-t-2xl p-4"
+          >
+            {popoverBody}
+          </SheetContent>
+        </Sheet>
+        {statusDialog}
+        {voidDialog}
+      </>
     );
   }
 
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Tooltip.Root>
-        <Popover.Trigger
-          render={<Tooltip.Trigger delay={300} closeOnClick />}
-          aria-label={ariaLabel}
-          className={tileClassName}
-          style={tileStyle}
-        >
-          {tileInner}
-        </Popover.Trigger>
-        <Tooltip.Portal>
-          <Tooltip.Positioner
-            className="z-50 hidden xl:block"
-            sideOffset={8}
-            collisionPadding={12}
-            collisionAvoidance={{ side: 'flip', align: 'shift' }}
+    <>
+      <Popover.Root open={open} onOpenChange={setOpen}>
+        <Tooltip.Root>
+          <Popover.Trigger
+            render={<Tooltip.Trigger delay={300} closeOnClick />}
+            aria-label={ariaLabel}
+            className={tileClassName}
+            style={tileStyle}
+            data-table-id={table.id}
           >
-            <Tooltip.Popup className="w-56 rounded-lg border bg-popover p-3 text-left text-sm text-popover-foreground shadow-lg">
-              <TileTooltip table={table} colorClasses={colorClasses} nowMs={nowMs} />
-            </Tooltip.Popup>
-          </Tooltip.Positioner>
-        </Tooltip.Portal>
-      </Tooltip.Root>
-      {/* Touch-only scrim; desktop (xl) relies on outside-press without dimming. */}
-      <Popover.Backdrop className="z-40 bg-black/20 xl:hidden" />
-      <Popover.Portal>
-        <Popover.Positioner
-          className="z-50"
-          sideOffset={12}
-          collisionPadding={12}
-          collisionAvoidance={{ side: 'flip', align: 'shift' }}
-          sticky
-        >
-          <Popover.Popup className="relative w-[360px] rounded-xl border bg-popover text-sm text-popover-foreground shadow-xl focus:outline-none">
-            <Popover.Arrow className="size-3.5 data-[side=bottom]:-top-[7px] data-[side=top]:-bottom-[7px] data-[side=top]:rotate-180 data-[side=left]:-right-[7px] data-[side=left]:rotate-90 data-[side=right]:-left-[7px] data-[side=right]:-rotate-90">
-              <svg width="14" height="14" viewBox="0 0 14 14" className="fill-popover">
-                <path d="M0 7 L7 0 L14 7" className="stroke-border" strokeWidth="1" />
-              </svg>
-            </Popover.Arrow>
-            <div className="max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-[inherit] p-4">
-              {popoverBody}
-            </div>
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
-    </Popover.Root>
+            {tileInner}
+          </Popover.Trigger>
+          <Tooltip.Portal>
+            <Tooltip.Positioner
+              // Below the sticky floor header (z-20), above section headings and the rail (z-10).
+              className="z-[15] hidden xl:block"
+              sideOffset={8}
+              collisionPadding={collisionPadding}
+              collisionAvoidance={{ side: 'flip', align: 'shift' }}
+            >
+              <Tooltip.Popup className="w-56 rounded-lg border bg-popover p-3 text-left text-sm text-popover-foreground shadow-lg">
+                <TileTooltip table={table} colorClasses={colorClasses} nowMs={nowMs} />
+              </Tooltip.Popup>
+            </Tooltip.Positioner>
+          </Tooltip.Portal>
+        </Tooltip.Root>
+        {/* Touch-only scrim; desktop (xl) relies on outside-press without dimming. */}
+        <Popover.Backdrop className="z-40 bg-black/20 xl:hidden" />
+        <Popover.Portal>
+          <Popover.Positioner
+            className="z-50"
+            sideOffset={12}
+            collisionPadding={collisionPadding}
+            collisionAvoidance={{ side: 'flip', align: 'shift' }}
+            sticky
+          >
+            <Popover.Popup className="relative w-[360px] rounded-xl border bg-popover text-sm text-popover-foreground shadow-xl focus:outline-none">
+              <Popover.Arrow className="size-3.5 data-[side=bottom]:-top-[7px] data-[side=top]:-bottom-[7px] data-[side=top]:rotate-180 data-[side=left]:-right-[7px] data-[side=left]:rotate-90 data-[side=right]:-left-[7px] data-[side=right]:-rotate-90">
+                <svg width="14" height="14" viewBox="0 0 14 14" className="fill-popover">
+                  <path d="M0 7 L7 0 L14 7" className="stroke-border" strokeWidth="1" />
+                </svg>
+              </Popover.Arrow>
+              <div className="max-h-[var(--available-height)] overflow-y-auto rounded-[inherit] p-4">
+                {popoverBody}
+              </div>
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>
+      {statusDialog}
+      {voidDialog}
+    </>
   );
 }
 
@@ -465,16 +524,17 @@ type TablePopoverBodyProps = FloorTileProps & {
   attention: ReturnType<typeof getTableAttention>;
   elapsed: number;
   onClose: () => void;
+  onVoidOrder: () => void;
+  onRequestStatusChange: (change: StatusChange) => void;
+  statusChangePending: boolean;
 };
 
 function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
   const { table, colorClasses, nowMs, attention, elapsed, statuses } = props;
   const showSidePane = useShowSidePane();
-  const transitionStatus = useTransitionTableStatus();
 
   const statusCode = table.currentStatus.code;
   const reservation = table.activeReservation;
-  const isBusy = transitionStatus.isPending;
 
   async function editReservation(): Promise<void> {
     if (!reservation) return;
@@ -489,7 +549,13 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
 
   function changeStatus(code: string): void {
     if (code === statusCode) return;
-    void transitionStatus.mutateAsync({ id: table.id, input: { statusCode: code } });
+    const target = statuses.find((status) => status.code === code);
+    if (!target) return;
+    props.onRequestStatusChange({
+      fromName: table.currentStatus.name,
+      toName: target.name,
+      toCode: target.code,
+    });
   }
 
   // Status row (§1.4): a pill plus a state-specific timer / time and a muted since/until line.
@@ -531,10 +597,10 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
       <Button className="h-11 w-full xl:h-9" onClick={() => props.onWalkInClick(table)}>
         Create walk-in
       </Button>
-    ) : statusCode === 'NEEDS_CLEANING' && props.canTransitionStatus ? (
+    ) : statusCode === 'NEEDS_CLEANING' && props.canTransitionStatus && table.canUpdateStatus ? (
       <Button
         className="h-11 w-full xl:h-9"
-        disabled={isBusy}
+        disabled={props.statusChangePending}
         onClick={() => changeStatus('AVAILABLE')}
       >
         Mark available
@@ -581,7 +647,7 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
   }
 
   return (
-    <div className="divide-y divide-neutral-100 dark:divide-neutral-800">
+    <div className="divide-y divide-border">
       {/* Header */}
       <div className="flex items-center gap-3 pb-3">
         <span className="text-[22px] font-bold leading-none">{table.tableNumber}</span>
@@ -671,14 +737,28 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
         </div>
       )}
 
+      {/* REST-115: only while no line of the open order is being prepared. */}
+      {props.canVoidOrder && table.openOrderId && !table.openOrderStarted && (
+        <div className="py-2">
+          <Button
+            variant="ghost"
+            className="h-11 w-full justify-start gap-2.5 px-3 text-[15px] text-red-700 hover:bg-red-50 hover:text-red-800 dark:text-red-400 dark:hover:bg-red-950/40 xl:h-9"
+            onClick={props.onVoidOrder}
+          >
+            <Trash2 className="size-4" aria-hidden />
+            Void order
+          </Button>
+        </div>
+      )}
+
       {/* Status radiogroup */}
-      {props.canTransitionStatus && statuses.length > 0 && (
+      {props.canTransitionStatus && table.canUpdateStatus && statuses.length > 0 && (
         <div className="py-3">
           <p className="mb-1.5 text-[13px] text-muted-foreground">Status</p>
           <div
             role="radiogroup"
             aria-label="Change table status"
-            className="flex gap-1 rounded-[9px] bg-neutral-100 p-1 dark:bg-neutral-800"
+            className="flex gap-1 rounded-[9px] bg-muted p-1"
           >
             {statuses.map((status) => {
               const active = status.code === statusCode;
@@ -688,12 +768,18 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
                   type="button"
                   role="radio"
                   aria-checked={active}
-                  disabled={isBusy}
+                  disabled={
+                    props.statusChangePending ||
+                    (!props.canReserve &&
+                      ['RESERVATION', 'WALK_IN'].includes(
+                        getTableStatusTransition(statusCode, status.code),
+                      ))
+                  }
                   onClick={() => changeStatus(status.code)}
                   className={cn(
                     'flex-1 rounded-md px-2 py-1.5 text-xs transition-colors disabled:opacity-50',
                     active
-                      ? 'bg-white font-semibold text-foreground shadow-sm dark:bg-neutral-950'
+                      ? 'bg-card font-semibold text-foreground shadow-sm'
                       : 'text-muted-foreground hover:text-foreground',
                   )}
                 >

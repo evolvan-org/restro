@@ -389,6 +389,8 @@ describe('OrdersService.current QR guest details', () => {
       updatedAt: now,
       kots: [{ status: 'PENDING' }],
       items: [],
+      restaurant: { defaultGstRate: new Prisma.Decimal('5.00') },
+      bill: null,
     });
     const service = new OrdersService(
       { findCurrent } as unknown as OrdersRepository,
@@ -478,6 +480,8 @@ describe('OrdersService.create · one party per table visit', () => {
       updatedAt: now,
       kots: [],
       items: [],
+      restaurant: { defaultGstRate: new Prisma.Decimal('5.00') },
+      bill: null,
     };
   }
 

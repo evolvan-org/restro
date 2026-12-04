@@ -19,11 +19,19 @@ import type { RestaurantTable } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 import { MAX_PAGE_SIZE } from '@rms/shared';
 import { cn } from 'cn';
-import { type ReactElement, useEffect, useMemo, useState } from 'react';
+import {
+  type CSSProperties,
+  type ReactElement,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 
 import { buildStatusColorMap, type TileAssignState } from '@/components/FloorTile';
-import { getTableAttention } from '@/components/FloorTile/attention';
+import { compareUrgency, getTableAttention } from '@/components/FloorTile/attention';
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useDebouncedValue from '@/hooks/useDebouncedValue';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -42,6 +50,7 @@ import {
   ReconnectingBanner,
 } from './FloorBoardStates';
 import FloorHeader from './FloorHeader';
+import FloorMeta from './FloorMeta';
 import FloorSection, { type TilePermissions } from './FloorSection';
 import { type FloorBoardFilters, getFloorBoardFilterDefaults } from './mapper';
 import QrFloorBanner, {
@@ -96,6 +105,7 @@ export default function FloorBoard(): ReactElement | null {
     canReadBill: can(Permission.BILL_READ),
     canAssignCaptain: can(Permission.TABLE_ASSIGN_CAPTAIN),
     canTransitionStatus: can(Permission.TABLE_UPDATE_STATUS),
+    canVoidOrder: can(Permission.ORDER_VOID),
   };
   // Captain-eligible callers get a board scoped to their own tables, so bulk assignment (and its
   // per-captain counts) is offered only to staff who see the whole floor.
@@ -109,6 +119,16 @@ export default function FloorBoard(): ReactElement | null {
   const search = useWatch({ control, name: 'search' });
   const noCaptain = useWatch({ control, name: 'noCaptain' });
   const debouncedSearch = useDebouncedValue(search, SEARCH_DEBOUNCE_MS);
+  const [railOpen, setRailOpen] = useState(false);
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  // Height of the sticky floor header, so section headings stick just below it.
+  const [stackHeight, setStackHeight] = useState(0);
+  const measureStack = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    const observer = new ResizeObserver(() => setStackHeight(node.offsetHeight));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -223,7 +243,8 @@ export default function FloorBoard(): ReactElement | null {
       const level = getTableAttention(table, nowMs);
       return level ? { table, level } : null;
     })
-    .filter((entry): entry is AttentionEntry => entry !== null);
+    .filter((entry): entry is AttentionEntry => entry !== null)
+    .sort(compareUrgency);
   const upNext = [...(upcoming.data?.data ?? [])].sort(
     (a, b) => new Date(a.reservationAt).getTime() - new Date(b.reservationAt).getTime(),
   );
@@ -256,6 +277,17 @@ export default function FloorBoard(): ReactElement | null {
     .filter(Boolean)
     .join(' ');
 
+  const locateTable = (tableId: string): void => {
+    const next = highlightedId === tableId ? null : tableId;
+    setHighlightedId(next);
+    setRailOpen(false);
+    if (next) {
+      document
+        .querySelector(`[data-table-id="${next}"]`)
+        ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+  };
+
   const rail = (
     <AttentionRail
       attention={attention}
@@ -266,6 +298,8 @@ export default function FloorBoard(): ReactElement | null {
       canTransitionStatus={permissions.canTransitionStatus}
       canEditReservation={permissions.canEditReservation}
       canReadReservations={canReadReservations}
+      highlightedId={highlightedId}
+      onLocate={locateTable}
     />
   );
 
@@ -339,7 +373,7 @@ export default function FloorBoard(): ReactElement | null {
       );
     }
     return (
-      <div className="space-y-6">
+      <div className="space-y-4">
         {renderedSections.map((s) => (
           <FloorSection
             key={s.id}
@@ -352,6 +386,10 @@ export default function FloorBoard(): ReactElement | null {
             statuses={statuses}
             permissions={permissions}
             qrMarkers={qr.markers}
+            stickyHeading
+            // App header (h-14, 56px) plus the sticky floor header above the board.
+            popupTopInset={56 + stackHeight}
+            highlightedId={assignMode ? null : highlightedId}
             assign={
               assignMode
                 ? {
@@ -391,17 +429,31 @@ export default function FloorBoard(): ReactElement | null {
       onDragEnd={onDragEnd}
       onDragCancel={assignment.endDrag}
     >
-      <div className="flex">
+      <div className="flex" style={{ '--floor-stack-h': `${stackHeight}px` } as CSSProperties}>
         <div className="flex min-w-0 flex-1 flex-col">
-          <div className="shrink-0 border-b">
+          {/* Sticky under the app header: sections, search, actions and status filters. */}
+          <div
+            ref={measureStack}
+            className="sticky top-14 z-20 shrink-0 border-b bg-background shadow-[0_10px_14px_-12px_rgb(0_0_0/0.22)]"
+          >
             <FloorHeader
-              updatedLabel={formatAgo(age)}
-              isReconnecting={isReconnecting}
+              sectionTabs={
+                sectionsWithCounts.length > 0 && (
+                  <SectionTabs
+                    sections={sectionsWithCounts}
+                    total={rows.length}
+                    activeSectionId={sectionId}
+                    onChange={(id) => setValue('sectionId', id)}
+                  />
+                )
+              }
               searchField={register('search')}
               hasSearch={Boolean(search)}
               onClearSearch={clearSearch}
               onSeatWalkIn={onSeatWalkIn}
               canReserve={permissions.canReserve}
+              attentionCount={attention.length}
+              onOpenAttention={() => setRailOpen(true)}
               canAssignCaptains={canAssignCaptains}
               assignMode={assignMode}
               onToggleAssignMode={toggleAssignMode}
@@ -423,7 +475,6 @@ export default function FloorBoard(): ReactElement | null {
                   setValue('statusCode', '');
                   setValue('noCaptain', false);
                 }}
-                coversLabel={`${occupiedCovers}/${totalCapacity}`}
                 noCaptain={
                   assignMode
                     ? {
@@ -436,18 +487,17 @@ export default function FloorBoard(): ReactElement | null {
                       }
                     : undefined
                 }
-              />
-            )}
-            {sectionsWithCounts.length > 0 && (
-              <SectionTabs
-                sections={sectionsWithCounts}
-                total={rows.length}
-                activeSectionId={sectionId}
-                onChange={(id) => setValue('sectionId', id)}
-              />
+              >
+                <FloorMeta
+                  updatedLabel={formatAgo(age)}
+                  isReconnecting={isReconnecting}
+                  coversLabel={`${occupiedCovers}/${totalCapacity}`}
+                  qrEnabled={Boolean(qr.data?.enabled)}
+                />
+              </StatusFilterChips>
             )}
           </div>
-          <div className="flex-1 px-6 py-[18px] xl:px-8">
+          <div className="flex-1 px-4 pt-3.5 pb-[18px] sm:px-6 xl:px-8">
             {assignMode && rows.length > 0 && (
               <AssignInfoBar
                 assignment={assignment}
@@ -464,7 +514,13 @@ export default function FloorBoard(): ReactElement | null {
                 isRefreshing={tables.isFetching}
               />
             )}
-            {rows.length > 0 && <QrFloorBanner data={qr.data} tableNumbers={tableNumbers} />}
+            {rows.length > 0 && (
+              <QrFloorBanner
+                data={qr.data}
+                tableNumbers={tableNumbers}
+                onAssign={canAssignCaptains && !assignMode ? toggleAssignMode : undefined}
+              />
+            )}
             {renderBody()}
             {assignMode && <SelectionBar cards={captainCards} assignment={assignment} />}
           </div>
@@ -480,9 +536,11 @@ export default function FloorBoard(): ReactElement | null {
 
         <aside
           className={cn(
-            'hidden w-[300px] shrink-0 border-l bg-neutral-50 p-4 lg:block xl:w-[320px] xl:p-5 dark:bg-neutral-900/40',
+            // Sticky under the app header, full height; its lists scroll on their own.
+            // Stops above the bottom nav where it shows (lg up to 80rem, and touch tablets).
+            'sticky top-14 z-10 hidden h-[calc(100svh_-_3.5rem_-_var(--mobile-bottom-bar-height,0px))] w-[300px] shrink-0 flex-col self-start border-l bg-muted/40 lg:flex xl:w-[320px]',
             // Above the drag backdrop; opaque so the faded page doesn't show through.
-            isDragging && 'relative z-50 dark:bg-neutral-900',
+            isDragging && 'z-50 dark:bg-primary',
           )}
         >
           {assignMode ? (
@@ -498,6 +556,16 @@ export default function FloorBoard(): ReactElement | null {
             rail
           )}
         </aside>
+
+        {/* Smaller screens: the rail remains reachable even when no table needs attention. */}
+        <Sheet open={railOpen} onOpenChange={setRailOpen}>
+          <SheetContent side="right" className="w-[320px] gap-0 bg-muted/40">
+            <SheetHeader className="border-b">
+              <SheetTitle>Floor activity</SheetTitle>
+            </SheetHeader>
+            {rail}
+          </SheetContent>
+        </Sheet>
 
         {isDragging && (
           // Fades the page while dragging so only the captains list (the drop zone) stands out.

@@ -169,6 +169,7 @@ function SidebarNav({
             ) : null}
             <div className="flex flex-col gap-1">
               {group.items.map(({ label, icon: Icon, href, activePaths, badge }) => {
+                const isNew = badge === 'new';
                 const count =
                   badge === 'missing-recipes'
                     ? missingRecipes
@@ -179,8 +180,9 @@ function SidebarNav({
                         : (attention[href] ?? 0);
                 const badgeColor = badge === 'waste-review' ? '#b45309' : 'var(--qs-es)';
                 const active =
-                  isActiveRoute(pathname, href) ||
-                  Boolean(activePaths?.some((path) => isActiveRoute(pathname, path)));
+                  (isActiveRoute(pathname, href) ||
+                    Boolean(activePaths?.some((path) => isActiveRoute(pathname, path)))) &&
+                  !(href === '/inventory' && isActiveRoute(pathname, '/inventory/loss'));
                 return (
                   <Link
                     key={href}
@@ -219,6 +221,11 @@ function SidebarNav({
                         </span>
                       )}
                     </span>
+                    {isNew && !collapsed && (
+                      <span className="ml-auto rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase dark:bg-indigo-500">
+                        NEW
+                      </span>
+                    )}
                     {count > 0 && !collapsed && (
                       <span
                         className="ml-auto flex h-[22px] min-w-[22px] items-center justify-center rounded-full px-2 text-[11px] font-semibold text-white"

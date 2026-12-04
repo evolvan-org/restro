@@ -36,6 +36,7 @@ const recipeMenuSelect = {
 const kotItemSelect = {
   id: true,
   quantity: true,
+  voidedQuantity: true,
   componentMenuItemId: true,
   componentMenuItem: { select: recipeMenuSelect },
   orderItem: {
@@ -80,8 +81,9 @@ export class StockConsumptionService {
       const isComboComponent =
         line.componentMenuItemId !== null && line.componentMenuItemId !== line.orderItem.menuItemId;
       const portionFactor = isComboComponent ? 1 : (line.orderItem.variant?.portionFactor ?? 1);
-      const portions = new Decimal(line.quantity).mul(portionFactor);
-      if (menuItem.recipeRequired) {
+      // Units voided while the ticket was still pending were never cooked (REST-115).
+      const portions = new Decimal(line.quantity - line.voidedQuantity).mul(portionFactor);
+      if (menuItem.recipeRequired && portions.gt(ZERO)) {
         for (const recipe of menuItem.recipeItems) {
           if (!recipe.stockItem.baseUnit) continue;
           const quantity = toBaseDecimal(recipe.quantity, recipe.unit)

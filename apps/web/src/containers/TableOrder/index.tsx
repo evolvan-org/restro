@@ -4,7 +4,7 @@ import { Dialog as SheetPrimitive } from '@base-ui/react/dialog';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { currentOrderQuerySchema, type MenuItem } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
-import { ArrowLeft, ShoppingCart, Users, Utensils } from 'lucide-react';
+import { ArrowLeft, ShoppingCart, Trash2, Users, Utensils } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { type ReactElement, useCallback, useEffect, useRef, useState } from 'react';
@@ -16,12 +16,17 @@ import OrderItemEditors, { type OrderItemEditorsHandle } from '@/components/Orde
 import SendOrderDialog from '@/components/SendOrderDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Sheet, SheetClose, SheetPortal, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+import { KitchenChip } from '@/components/VoidDialogs/KitchenChip';
+import VoidItemDialog from '@/components/VoidDialogs/VoidItemDialog';
+import VoidOrderDialog from '@/components/VoidDialogs/VoidOrderDialog';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useMobileLayout from '@/hooks/useMobileLayout';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { activeUnits, kitchenChip, unstartedUnits } from '@/lib/voids';
 import { useGenerateBill, useOrderBill } from '@/services/api/requests/bills';
 import {
   useAddOrderItem,
@@ -82,6 +87,8 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
     useUpdateOrderItemInstructions();
   const { mutateAsync: sendOrder, ...fireOrder } = useFireOrder();
   const [isSendDialogOpen, setIsSendDialogOpen] = useState(false);
+  const [voidingItemId, setVoidingItemId] = useState<string | null>(null);
+  const [isVoidOrderOpen, setIsVoidOrderOpen] = useState(false);
   const isMutating =
     addItem.isPending ||
     removeItem.isPending ||
@@ -115,6 +122,7 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
   const {
     register,
     handleSubmit,
+    watch,
     formState: { errors },
   } = useForm<OpenOrderFormValues>({
     resolver: zodResolver(openOrderFormSchema),
@@ -170,6 +178,19 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
     .filter((item) => item.quantity > item.sentQuantity)
     .map((item) => ({ ...item, quantity: item.quantity - item.sentQuantity }));
   const cancelledItems = order?.items.filter((item) => item.status === 'CANCELLED') ?? [];
+  // REST-115: captains void unsent / pending units; started ones need order:void-sent.
+  const canVoidSent = can(Permission.ORDER_VOID_SENT);
+  const canVoidItems =
+    Boolean(order && ['OPEN', 'SUBMITTED'].includes(order.status)) &&
+    (can(Permission.ORDER_VOID) || canVoidSent);
+  const orderStarted = activeItems.some((item) =>
+    (item.kitchen ?? []).some((stage) => stage.status !== 'PENDING'),
+  );
+  const canVoidOrder =
+    can(Permission.ORDER_VOID) &&
+    Boolean(order && ['OPEN', 'SUBMITTED'].includes(order.status)) &&
+    !orderStarted;
+  const voidingItem = activeItems.find((item) => item.id === voidingItemId) ?? null;
   const error = current.error ?? table.error;
   const tableNumber = order?.table.tableNumber ?? table.data?.tableNumber;
   const orderQrGuests = order?.qrSession?.guests ?? [];
@@ -218,6 +239,19 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
             </div>
           )}
         </div>
+        {canVoidOrder && order && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="ml-auto border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800 dark:border-red-900 dark:text-red-400"
+            disabled={isMutating}
+            onClick={() => setIsVoidOrderOpen(true)}
+          >
+            <Trash2 className="size-4" aria-hidden />
+            Void order
+          </Button>
+        )}
       </div>
 
       {!isValidId && <p role="alert">Invalid table link.</p>}
@@ -279,6 +313,32 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
                     <Button type="button" variant="link" onClick={() => reservations.refetch()}>
                       Retry reservations
                     </Button>
+                  </p>
+                )}
+              </div>
+              <div className="space-y-2">
+                <label htmlFor="order-guests" className="text-sm font-medium">
+                  Guests
+                </label>
+                <Input
+                  id="order-guests"
+                  inputMode="numeric"
+                  maxLength={2}
+                  className="max-w-32"
+                  disabled={isOpening}
+                  aria-invalid={Boolean(errors.guestCount)}
+                  placeholder={String(
+                    reservations.data?.find((entry) => entry.id === watch('reservationId'))
+                      ?.partySize ?? '',
+                  )}
+                  {...register('guestCount')}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Leave blank to use the reservation&apos;s party size.
+                </p>
+                {errors.guestCount && (
+                  <p role="alert" className="text-sm text-destructive">
+                    {errors.guestCount.message}
                   </p>
                 )}
               </div>
@@ -376,9 +436,16 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
                             <span className="shrink-0 tabular-nums">{item.lineTotal}</span>
                           </div>
                           <p className="text-muted-foreground">
-                            {item.quantity} × {item.unitPrice}
+                            {activeUnits(item)} × {item.unitPrice}
+                            {(item.voidedQuantity ?? 0) > 0 && (
+                              <span className="text-red-700 dark:text-red-400">
+                                {' '}
+                                · {item.voidedQuantity} voided
+                              </span>
+                            )}
                           </p>
-                          {canEdit && (
+                          {/* Lines with voided units change only through Void (REST-115). */}
+                          {canEdit && (item.voidedQuantity ?? 0) === 0 && (
                             <OrderItemEditors
                               ref={(editor) => {
                                 if (editor) itemEditors.current.set(item.id, editor);
@@ -412,11 +479,35 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
                             </p>
                           ))}
                           {item.sentQuantity > 0 && (
-                            <Badge variant="secondary">
-                              {item.sentQuantity === item.quantity
-                                ? 'Sent to kitchen'
-                                : `${item.sentQuantity} of ${item.quantity} sent to kitchen`}
-                            </Badge>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Badge variant="secondary">
+                                {item.sentQuantity === item.quantity
+                                  ? 'Sent to kitchen'
+                                  : `${item.sentQuantity} of ${item.quantity} sent to kitchen`}
+                              </Badge>
+                              {kitchenChip(item) && <KitchenChip chip={kitchenChip(item)!} />}
+                              {canVoidItems && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="ml-auto border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800 dark:border-red-900 dark:text-red-400"
+                                  disabled={
+                                    isMutating || (!canVoidSent && unstartedUnits(item) === 0)
+                                  }
+                                  title={
+                                    !canVoidSent && unstartedUnits(item) === 0
+                                      ? 'The kitchen has started this. Ask a manager to void it.'
+                                      : undefined
+                                  }
+                                  aria-label={`Void ${item.name}`}
+                                  onClick={() => setVoidingItemId(item.id)}
+                                >
+                                  <Trash2 className="size-4" aria-hidden />
+                                  Void
+                                </Button>
+                              )}
+                            </div>
                           )}
                           {canEdit && item.sentQuantity === 0 && (
                             <Button
@@ -545,7 +636,8 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
             <span className="flex items-center gap-2">
               <ShoppingCart className="size-5" aria-hidden />
               <span>
-                View cart · {activeItems.reduce((total, item) => total + item.quantity, 0)} items
+                View cart · {activeItems.reduce((total, item) => total + activeUnits(item), 0)}{' '}
+                items
               </span>
             </span>
             <span className="shrink-0 tabular-nums">{order.total}</span>
@@ -560,6 +652,27 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
             onAdd={async (input) => {
               await addOrderItem({ ...input, orderId: order.id });
             }}
+          />
+        )}
+        {voidingItem && order && (
+          <VoidItemDialog
+            key={voidingItem.id}
+            order={order}
+            item={voidingItem}
+            canVoidSent={canVoidSent}
+            onClose={() => setVoidingItemId(null)}
+          />
+        )}
+        {isVoidOrderOpen && order && (
+          <VoidOrderDialog
+            orderId={order.id}
+            tableNumber={order.table.tableNumber}
+            summary={{
+              itemCount: activeItems.reduce((total, item) => total + activeUnits(item), 0),
+              total: order.total,
+            }}
+            onClose={() => setIsVoidOrderOpen(false)}
+            onVoided={() => router.push('/dashboard')}
           />
         )}
         {isSendDialogOpen && order && (

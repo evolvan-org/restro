@@ -302,7 +302,7 @@ export default function InvoiceReceipt(): ReactElement | null {
           }}
         />
       ) : !job ? (
-        <div className="h-40 animate-pulse rounded-xl bg-neutral-100" aria-busy="true" />
+        <div className="h-40 animate-pulse rounded-xl bg-muted" aria-busy="true" />
       ) : isActiveJob(job) ? (
         <>
           <FloatingAiProgress label={`Reading invoice · ${items.length} lines`} />
@@ -325,12 +325,12 @@ export default function InvoiceReceipt(): ReactElement | null {
             }
           />
         ) : (
-          <div className="h-40 animate-pulse rounded-xl bg-neutral-100" aria-busy="true" />
+          <div className="h-40 animate-pulse rounded-xl bg-muted" aria-busy="true" />
         )
       ) : (
         <div className="flex flex-col gap-4">
           {checks?.supplier && (
-            <p className="text-sm text-neutral-700">
+            <p className="text-sm text-foreground">
               Supplier matched by GSTIN: <strong>{checks.supplier.name}</strong>
             </p>
           )}

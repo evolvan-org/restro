@@ -817,6 +817,3 @@ export const pushUnsubscribeRequestSchema = z
 export type PushConfigResponse = z.infer<typeof pushConfigResponseSchema>;
 export type PushSubscriptionRequest = z.infer<typeof pushSubscriptionRequestSchema>;
 export type PushUnsubscribeRequest = z.infer<typeof pushUnsubscribeRequestSchema>;
-
-export const okResponseSchema = z.object({ ok: z.literal(true) }).strict();
-export type OkResponse = z.infer<typeof okResponseSchema>;

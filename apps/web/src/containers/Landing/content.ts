@@ -47,6 +47,7 @@ export type IconName = keyof typeof ICON;
 
 export const CONTACT_EMAIL = 'support@evolvan.com';
 export const SIGN_IN_HREF = '/auth/login';
+export const BOOK_DEMO_HREF = '/book-demo';
 
 export const NAV_LINKS = [
   { href: '#floor', label: 'Floor board' },

@@ -57,6 +57,7 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
       },
       { label: 'Menu categories', segment: 'menu-categories', permission: Permission.MENU_READ },
       { label: 'QR ordering', segment: 'qr-ordering', permission: Permission.SETTINGS_READ },
+      { label: 'Void reasons', segment: 'void-reasons', permission: Permission.SETTINGS_READ },
     ],
   },
   {
@@ -88,6 +89,12 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
         segment: 'waste-reasons',
         permission: Permission.WASTE_SETTINGS,
       },
+    ],
+  },
+  {
+    label: 'Loss Detective',
+    items: [
+      { label: 'Loss Detective', segment: 'loss-detective', permission: Permission.LOSS_READ },
     ],
   },
 ];

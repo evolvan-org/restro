@@ -29,4 +29,51 @@ export const WASTE_REASONS = [
   { name: 'Expired / spoiled', coveredByBuffer: false },
   { name: 'Overcooked / burnt', coveredByBuffer: false },
   { name: 'Guest return', coveredByBuffer: false },
+  /** Pre-filled when a dish voided after cooking started is logged as waste (REST-115). */
+  { name: 'Order voided', coveredByBuffer: false },
+] as const;
+
+/**
+ * Void reasons seeded per restaurant (REST-115), per dialog. "Other" asks for text. Innocent
+ * reasons are listed by Loss Detective as explanations, not as suspicious voids.
+ */
+export const VOID_REASONS = [
+  { scope: 'ORDER', name: 'Guest left', requiresNote: false, usuallyInnocent: false, sortOrder: 0 },
+  {
+    scope: 'ORDER',
+    name: 'Entered by mistake',
+    requiresNote: false,
+    usuallyInnocent: true,
+    sortOrder: 1,
+  },
+  { scope: 'ORDER', name: 'Wrong table', requiresNote: false, usuallyInnocent: true, sortOrder: 2 },
+  { scope: 'ORDER', name: 'Other', requiresNote: true, usuallyInnocent: false, sortOrder: 3 },
+  {
+    scope: 'ITEM',
+    name: 'Guest changed mind',
+    requiresNote: false,
+    usuallyInnocent: false,
+    sortOrder: 0,
+  },
+  {
+    scope: 'ITEM',
+    name: 'Wrong item entered',
+    requiresNote: false,
+    usuallyInnocent: true,
+    sortOrder: 1,
+  },
+  {
+    scope: 'ITEM',
+    name: 'Taking too long',
+    requiresNote: false,
+    usuallyInnocent: false,
+    sortOrder: 2,
+  },
+  { scope: 'ITEM', name: 'Other', requiresNote: true, usuallyInnocent: false, sortOrder: 3 },
+] as const;
+
+/** Service windows seeded per restaurant (REST-94), in minutes from local midnight. */
+export const SERVICE_PERIODS = [
+  { name: 'Lunch', startMinute: 660, endMinute: 960, sortOrder: 0 },
+  { name: 'Evening', startMinute: 1080, endMinute: 1440, sortOrder: 1 },
 ] as const;

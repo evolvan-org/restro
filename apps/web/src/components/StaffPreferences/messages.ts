@@ -18,9 +18,6 @@ const translations: Record<string, readonly [string, string]> = {
   'Confirm payment': ['Confirmar pago', 'Confirmer le paiement'],
   'Mark as paid': ['Marcar como pagado', 'Marquer comme payé'],
   'Thermal printing': ['Impresión térmica', 'Impression thermique'],
-  Light: ['Claro', 'Clair'],
-  Dark: ['Oscuro', 'Sombre'],
-  'Dark mode': ['Modo oscuro', 'Mode sombre'],
   'Log out': ['Cerrar sesión', 'Se déconnecter'],
   MANAGE: ['GESTIÓN', 'GESTION'],
   'Menu categories': ['Categorías del menú', 'Catégories du menu'],
@@ -45,12 +42,8 @@ const translations: Record<string, readonly [string, string]> = {
   Team: ['Equipo', 'Équipe'],
   'Cancellation reasons': ['Motivos de cancelación', 'Motifs d’annulation'],
   'Dashboard view': ['Vista del panel', 'Vue du tableau de bord'],
-  'Live Floor View': ['Plano en directo', 'Plan de salle en direct'],
+  'Live floor': ['Plano en directo', 'Plan de salle en direct'],
   Reporting: ['Informes', 'Rapports'],
-  'Real-time overview of today’s service': [
-    'Vista en directo del servicio de hoy',
-    'Aperçu du service du jour en direct',
-  ],
 };
 
 export function staffMessage(locale: StaffLocale, message: string): string {

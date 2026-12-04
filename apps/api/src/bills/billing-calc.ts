@@ -8,11 +8,15 @@ export function roundMoney(value: Prisma.Decimal): Prisma.Decimal {
   return value.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
 }
 
+/** Σ unit price × active units; units voided after sending (REST-115) are not charged. */
 export function billingSubtotal(
-  lines: readonly { quantity: number; unitPrice: Prisma.Decimal }[],
+  lines: readonly { quantity: number; voidedQuantity?: number; unitPrice: Prisma.Decimal }[],
 ): Prisma.Decimal {
   return checkedMoney(
-    lines.reduce((sum, line) => sum.plus(line.unitPrice.mul(line.quantity)), new Prisma.Decimal(0)),
+    lines.reduce(
+      (sum, line) => sum.plus(line.unitPrice.mul(line.quantity - (line.voidedQuantity ?? 0))),
+      new Prisma.Decimal(0),
+    ),
   );
 }
 

@@ -42,3 +42,27 @@ export function getTableAttention(table: RestaurantTable, nowMs: number): Attent
   }
   return null;
 }
+
+/** Rank of each attention reason, most urgent first; food ready to serve outranks the rest. */
+const URGENCY_RANK: Record<AttentionLevel | 'ready-to-serve', number> = {
+  'ready-to-serve': 0,
+  'cleaning-overdue': 1,
+  'long-seated': 2,
+  'arriving-soon': 3,
+};
+
+type UrgencyEntry = { table: RestaurantTable; level: AttentionLevel | 'ready-to-serve' };
+
+/** When the wait started (or, for arriving guests, when they are due): earlier is more urgent. */
+function urgencySince({ table, level }: UrgencyEntry): number {
+  const iso =
+    level === 'arriving-soon' && table.activeReservation
+      ? table.activeReservation.reservationAt
+      : table.statusChangedAt;
+  return new Date(iso).getTime();
+}
+
+/** Sort comparator: most urgent reason first, then the longest wait (or soonest arrival). */
+export function compareUrgency(a: UrgencyEntry, b: UrgencyEntry): number {
+  return URGENCY_RANK[a.level] - URGENCY_RANK[b.level] || urgencySince(a) - urgencySince(b);
+}

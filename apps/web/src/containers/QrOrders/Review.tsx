@@ -132,7 +132,7 @@ function ReviewBody({ detail, now }: { detail: QrRoundDetail; now: number }): Re
     const subtotal = lines.reduce((sum, line) => sum + Number(line.unitPrice) * line.quantity, 0);
     const rate = Number(detail.totals.gstRate);
     const gst = roundMoney((subtotal * rate) / 100);
-    return { subtotal, gst, total: Math.round(subtotal + gst), rate };
+    return { subtotal, gst, total: roundMoney(subtotal + gst), rate };
   }, [lines, detail.totals.gstRate]);
   const changed = Object.keys(edits).length > 0;
 
@@ -176,7 +176,8 @@ function ReviewBody({ detail, now }: { detail: QrRoundDetail; now: number }): Re
 
   return (
     <div>
-      <div className="sticky top-0 z-10 flex min-h-14 items-center gap-2.5 border-b bg-background px-2 lg:min-h-16 lg:px-6">
+      {/* top-14: sticks just under the sticky app header (h-14) instead of sliding beneath it. */}
+      <div className="sticky top-14 z-10 flex min-h-14 items-center gap-2.5 border-b bg-background px-2 lg:min-h-16 lg:px-6">
         <Link
           href="/qr-orders"
           aria-label="Back to QR orders"

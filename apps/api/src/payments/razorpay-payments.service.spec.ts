@@ -33,7 +33,7 @@ const context: GuestPaymentContext = {
   captainUserId: WAITER_ID,
   restaurantName: 'The Spice Room',
   currency: 'INR',
-  defaultGstRate: D('5.00'),
+  defaultGstRate: D('0.00'),
 };
 
 function transaction(over: Partial<GatewayTransaction> = {}): GatewayTransaction {
@@ -65,7 +65,10 @@ function transaction(over: Partial<GatewayTransaction> = {}): GatewayTransaction
   };
 }
 
-/** A QR visit whose bill is ₹2,560 (₹2,438.10 + 5% GST, rounded) split four ways. */
+/**
+ * A QR visit whose bill is exactly ₹2,560 split four ways. QR bills settle to the paisa (no rupee
+ * round-off), so the fixture uses 0% GST to keep the total a round number.
+ */
 function sessionView(shares: { status: string; paidAmount: Prisma.Decimal | null }[]) {
   return {
     id: 's1',
@@ -78,7 +81,7 @@ function sessionView(shares: { status: string; paidAmount: Prisma.Decimal | null
         {
           id: 'i1',
           quantity: 1,
-          unitPrice: D('2438.10'),
+          unitPrice: D('2560.00'),
           menuItem: { name: 'Thali' },
           qrRoundItems: [],
         },
@@ -101,7 +104,7 @@ function setup(options: { stored?: GatewayTransaction; nodeEnv?: string } = {}) 
       id === WAITER_ID ? { id, name: 'Ravi Kumar' } : null,
     ),
     findSettlementUserId: jest.fn().mockResolvedValue('u-captain'),
-    findRestaurant: jest.fn().mockResolvedValue({ defaultGstRate: D('5.00') }),
+    findRestaurant: jest.fn().mockResolvedValue({ defaultGstRate: D('0.00') }),
     findGuestPhone: jest.fn().mockResolvedValue('9876543210'),
     findReusableGuestOrder: jest.fn().mockResolvedValue(null),
     findByOrderId: jest.fn(async (id: string) => (id === stored.razorpayOrderId ? stored : null)),
@@ -112,6 +115,7 @@ function setup(options: { stored?: GatewayTransaction; nodeEnv?: string } = {}) 
     }),
     claimShare: jest.fn(),
     withLockedTransaction: jest.fn(async (_id, _session, run) => run({}, stored, true)),
+    transaction: jest.fn(async (run: (tx: unknown) => unknown) => run({})),
     recordWebhookEvent: jest.fn().mockResolvedValue(true),
     markSharePaidOnline: jest.fn().mockResolvedValue(true),
     createPaidOnlineShare: jest.fn(),
@@ -139,7 +143,8 @@ function setup(options: { stored?: GatewayTransaction; nodeEnv?: string } = {}) 
   };
   const bills = {
     ensureOpenBill: jest.fn().mockResolvedValue({ id: 'b1', status: 'OPEN', billNumber: 'INV-1' }),
-    settleQrSession: jest.fn().mockResolvedValue({}),
+    settleQrSession: jest.fn().mockResolvedValue({ tableId: 't1', closedSessions: ['s1'] }),
+    announceClosedSessions: jest.fn(),
     recordPayment: jest.fn().mockResolvedValue({}),
   };
   const realtime = { publish: jest.fn() };
@@ -304,9 +309,11 @@ describe('RazorpayPaymentsService', () => {
       expect(bills.ensureOpenBill).toHaveBeenCalledWith('r1', 'o1', 'u-captain');
       expect(bills.settleQrSession).toHaveBeenCalledWith(
         { restaurantId: 'r1', userId: null },
-        'b1',
+        {},
+        'o1',
         's1',
       );
+      expect(bills.announceClosedSessions).toHaveBeenCalledWith('r1', 't1', ['s1']);
     });
 
     it('does not settle while tablemates still owe', async () => {

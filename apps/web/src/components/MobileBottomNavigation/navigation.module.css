@@ -24,6 +24,11 @@
   display: none;
 }
 
+/* Page name shown in the header wherever the dashboard tabs are hidden. */
+.dashboardTitle {
+  display: block;
+}
+
 @media (min-width: 80rem) and (not (pointer: coarse)) {
   .shell {
     --mobile-bottom-bar-height: 0px;
@@ -35,5 +40,9 @@
 
   .dashboardTabs {
     display: flex;
+  }
+
+  .dashboardTitle {
+    display: none;
   }
 }

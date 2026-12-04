@@ -14,13 +14,15 @@ export const discountFormSchema = z.object({
   value: z
     .string()
     .regex(/^\d{1,10}(\.\d{1,2})?$/, 'Enter a non-negative amount with up to 2 decimals'),
+  /** Optional; kept in the bill's history (REST-94). */
+  reason: z.string().trim().max(255, 'At most 255 characters'),
 });
 export type DiscountFormValues = z.infer<typeof discountFormSchema>;
 export function discountDefaults(bill: Bill): DiscountFormValues {
-  return { type: 'AMOUNT', value: bill.discountAmount };
+  return { type: 'AMOUNT', value: bill.discountAmount, reason: '' };
 }
-export function toDiscountRequest(discount: DiscountFormValues): UpdateBillRequest {
-  return updateBillRequestSchema.parse({ discount });
+export function toDiscountRequest({ reason, ...discount }: DiscountFormValues): UpdateBillRequest {
+  return updateBillRequestSchema.parse({ discount, ...(reason && { discountReason: reason }) });
 }
 export const CUSTOM_CANCELLATION_REASON = '__custom__';
 export const cancellationFormSchema = z.object({

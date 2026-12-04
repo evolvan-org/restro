@@ -191,7 +191,7 @@ function MatchDropdown({
             ? 'border-foreground shadow-[0_0_0_3px_var(--border)]'
             : unresolved
               ? 'border-red-700'
-              : 'border-zinc-300 dark:border-zinc-700',
+              : 'border-input',
         )}
       >
         <span className="truncate">
