@@ -6,6 +6,7 @@ import { AuthModule } from './auth/auth.module';
 import { BillsModule } from './bills/bills.module';
 import { validateEnv } from './config/env.validation';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { DemoRequestsModule } from './demo-requests/demo-requests.module';
 import { MenuModule } from './menu/menu.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { OnboardingModule } from './onboarding/onboarding.module';
@@ -51,6 +52,7 @@ import { WasteModule } from './waste/waste.module';
     OnboardingModule,
     AiModule,
     QrOrderingModule,
+    DemoRequestsModule,
   ],
 })
 export class AppModule {}

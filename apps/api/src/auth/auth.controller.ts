@@ -1,4 +1,13 @@
-import { Body, Controller, HttpCode, HttpStatus, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Headers,
+  HttpCode,
+  HttpStatus,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -42,9 +51,13 @@ import type { Request } from 'express';
 import { AllowDuringSetup } from '../common/auth/allow-during-setup.decorator';
 import { CurrentUserId } from '../common/auth/current-user-id.decorator';
 import { JwtAuthGuard } from '../common/auth/jwt-auth.guard';
+import { clientIp } from '../common/http/client-ip';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { apiError, zodOpenApiSchema } from '../common/swagger/zod-openapi';
 import { AuthService } from './auth.service';
+
+/** Carries the sign-up access key from the register page (REST-129). */
+export const REGISTRATION_KEY_HEADER = 'x-registration-key';
 
 @ApiTags('authentication')
 @Controller('auth')
@@ -62,8 +75,13 @@ export class AuthController {
   )
   register(
     @Body(new ZodValidationPipe(registerRequestSchema)) body: RegisterRequest,
+    @Headers(REGISTRATION_KEY_HEADER) registrationKey: string | undefined,
+    @Req() request: Request,
   ): Promise<RegisterResponse> {
-    return this.authService.register(body);
+    return this.authService.register(body, {
+      ip: clientIp(request),
+      providedKey: registrationKey,
+    });
   }
 
   @Post('login')
@@ -116,10 +134,7 @@ export class AuthController {
     @Body(new ZodValidationPipe(forgotPasswordRequestSchema)) body: ForgotPasswordRequest,
     @Req() request: Request,
   ) {
-    return this.authService.forgotPassword(
-      body,
-      request.ip ?? request.socket.remoteAddress ?? 'unknown',
-    );
+    return this.authService.forgotPassword(body, clientIp(request));
   }
 
   @Post('reset-password')

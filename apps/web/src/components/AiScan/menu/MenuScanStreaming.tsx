@@ -41,7 +41,7 @@ function PageThumb({ job, page, on }: { job: AiJob; page: number; on: boolean })
   return (
     <span
       className={cn(
-        'relative block h-[84px] w-16 flex-none overflow-hidden rounded-md border border-zinc-300 bg-[#f4ecd8] dark:border-zinc-700',
+        'relative block h-[84px] w-16 flex-none overflow-hidden rounded-md border border-input bg-[#f4ecd8]',
         on && 'outline-2 outline-offset-2 outline-foreground',
       )}
     >
@@ -181,7 +181,7 @@ export function MenuScanStreaming({
                   <div>
                     <ConfidenceBadge value={row.confidence} />
                   </div>
-                  <div className="truncate border-b border-dotted border-zinc-300 py-1 text-sm">
+                  <div className="truncate border-b border-dotted border-input py-1 text-sm">
                     {row.category || '—'}
                   </div>
                   <div>
@@ -193,7 +193,7 @@ export function MenuScanStreaming({
                   <div className="min-w-0">
                     <div
                       className={cn(
-                        'truncate border-b border-dotted border-zinc-300 py-1 text-sm font-medium',
+                        'truncate border-b border-dotted border-input py-1 text-sm font-medium',
                         row.flag !== 'dish' && 'line-through',
                       )}
                     >

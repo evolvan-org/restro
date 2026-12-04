@@ -119,12 +119,10 @@ function Stepper({ current }: { current: OnboardingStep }): ReactElement {
                 !isCurrent &&
                   status === 'done' &&
                   'border-primary bg-primary text-primary-foreground',
-                !isCurrent &&
-                  status === 'skipped' &&
-                  'border-zinc-300 bg-muted text-muted-foreground',
+                !isCurrent && status === 'skipped' && 'border-input bg-muted text-muted-foreground',
                 !isCurrent &&
                   status === 'todo' &&
-                  'border-dashed border-zinc-300 text-muted-foreground',
+                  'border-dashed border-input text-muted-foreground',
               )}
             >
               {!isCurrent && status === 'done' ? (
@@ -160,7 +158,7 @@ function Stepper({ current }: { current: OnboardingStep }): ReactElement {
                   aria-hidden
                   className={cn(
                     'absolute top-3.5 right-[calc(-50%+20px)] left-[calc(50%+20px)] h-0.5',
-                    status === 'done' && !isCurrent ? 'bg-primary' : 'bg-zinc-300 dark:bg-zinc-700',
+                    status === 'done' && !isCurrent ? 'bg-primary' : 'bg-input',
                   )}
                 />
               )}
@@ -212,7 +210,7 @@ function StepList({
                   ? 'border-primary'
                   : status === 'done'
                     ? 'border-primary bg-primary text-primary-foreground'
-                    : 'border-zinc-300 text-muted-foreground',
+                    : 'border-input text-muted-foreground',
                 status === 'todo' && !isCurrent && 'border-dashed',
               )}
             >

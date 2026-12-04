@@ -28,8 +28,8 @@
 # Uses its own project name, image tags and volume, so it never collides with
 # the local stack on the same machine.
 #
-# NEXT_PUBLIC_API_URL is baked into the web bundle at BUILD time: after changing
-# it, rebuild (`docker compose up -d --build`); recreating is not enough.
+# NEXT_PUBLIC_API_URL and NEXT_PUBLIC_CF_ANALYTICS_TOKEN are baked into the web
+# bundle at BUILD time: after changing either, rebuild (`docker compose up -d --build`); recreating is not enough.
 # -----------------------------------------------------------------------------
 
 name: rms-prod
@@ -76,6 +76,10 @@ services:
       EMAIL_TEMPLATE_VERIFY_EMAIL_ID: ${EMAIL_TEMPLATE_VERIFY_EMAIL_ID}
       EMAIL_TEMPLATE_RESET_PASSWORD_ID: ${EMAIL_TEMPLATE_RESET_PASSWORD_ID}
       EMAIL_TEMPLATE_STAFF_INVITE_ID: ${EMAIL_TEMPLATE_STAFF_INVITE_ID}
+      EMAIL_TEMPLATE_DEMO_REQUEST_ID: ${EMAIL_TEMPLATE_DEMO_REQUEST_ID:-}
+      DEMO_REQUEST_NOTIFY_EMAIL: ${DEMO_REQUEST_NOTIFY_EMAIL:-}
+      REGISTRATION_ACCESS_KEY: ${REGISTRATION_ACCESS_KEY:-}
+      REGISTER_IP_WHITELIST: ${REGISTER_IP_WHITELIST:-}
       # Public URL of the web app (used in emailed links).
       APP_PUBLIC_URL: ${APP_PUBLIC_URL:?APP_PUBLIC_URL is required (public web URL)}
       # true when nginx sits in front of the API (real client IPs for rate limiting).
@@ -125,12 +129,15 @@ services:
       target: web
       args:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?NEXT_PUBLIC_API_URL is required (browser-facing API URL)}
+        NEXT_PUBLIC_CF_ANALYTICS_TOKEN: ${NEXT_PUBLIC_CF_ANALYTICS_TOKEN:-}
     restart: unless-stopped
     depends_on:
       api:
         condition: service_healthy
     environment:
       NODE_ENV: production
+      REGISTRATION_ACCESS_KEY: ${REGISTRATION_ACCESS_KEY:-}
+      REGISTER_IP_WHITELIST: ${REGISTER_IP_WHITELIST:-}
       WEB_PORT: 3001
     ports:
       - '${HOST_BIND_IP:-127.0.0.1}:${WEB_HOST_PORT:-3001}:3001'

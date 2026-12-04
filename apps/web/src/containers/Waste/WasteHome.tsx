@@ -171,8 +171,8 @@ function ManagerOverview(): ReactElement {
             className={cn(
               'h-9 rounded-full border px-4 text-sm font-medium',
               station === option.value
-                ? 'border-neutral-900 bg-neutral-900 text-white'
-                : 'bg-white',
+                ? 'border-primary bg-primary text-primary-foreground'
+                : 'bg-card',
             )}
           >
             {option.label}
@@ -293,7 +293,7 @@ function OverviewBody({ data }: { data: WasteOverviewResponse }): ReactElement {
                   <div
                     className={cn(
                       'w-full rounded-t-sm',
-                      percent > threshold ? 'bg-amber-500' : 'bg-neutral-300',
+                      percent > threshold ? 'bg-amber-500' : 'bg-muted',
                     )}
                     style={{
                       height: `${Math.max(day.percent === null ? 0 : 2, (percent / maxPercent) * 100)}%`,
@@ -353,9 +353,9 @@ function Breakdown({
                 <span className="truncate">{row.name}</span>
                 <span className="font-medium tabular-nums">{rupees(row.cost)}</span>
               </div>
-              <div className="mt-1 h-1.5 rounded-full bg-neutral-100" aria-hidden>
+              <div className="mt-1 h-1.5 rounded-full bg-muted" aria-hidden>
                 <div
-                  className="h-full rounded-full bg-neutral-900"
+                  className="h-full rounded-full bg-primary"
                   style={{ width: `${(Number(row.cost) / max) * 100}%` }}
                 />
               </div>

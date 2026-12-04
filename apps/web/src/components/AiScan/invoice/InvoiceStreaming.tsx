@@ -48,7 +48,7 @@ export function InvoiceStreaming({
         alt={`Invoice page ${page}`}
       />
       <section className="flex min-w-0 flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-neutral-200 bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-input bg-card p-4">
           <p className="flex items-center gap-2 text-sm font-semibold" aria-live="polite">
             <Sparkles className="size-4 text-indigo-700" aria-hidden />
             Reading invoice · page {Math.min(job.pagesDone + 1, job.pagesTotal)} of {job.pagesTotal}{' '}
@@ -58,7 +58,7 @@ export function InvoiceStreaming({
             {stopping ? 'Stopping…' : 'Stop reading'}
           </Button>
         </div>
-        <ol className="flex max-h-[480px] flex-col divide-y divide-neutral-100 overflow-y-auto rounded-xl border border-neutral-200 bg-white">
+        <ol className="flex max-h-[480px] flex-col divide-y divide-border overflow-y-auto rounded-xl border border-input bg-card">
           {lines.map(({ seq, line }) => (
             <li
               key={seq}
@@ -67,7 +67,7 @@ export function InvoiceStreaming({
               <ConfidenceBadge value={line.confidence} />
               <span className="min-w-0">
                 <span className="block truncate font-mono text-xs">{line.rawText}</span>
-                <span className="text-xs text-neutral-600">{line.description}</span>
+                <span className="text-xs text-muted-foreground">{line.description}</span>
               </span>
               <span className="tabular-nums">{formatInr(parseDecimal(line.amount) ?? 0, 2)}</span>
             </li>

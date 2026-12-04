@@ -44,7 +44,7 @@ const SYSTEM_STATUSES = [
   { name: 'Available', color: 'bg-emerald-600' },
   { name: 'Reserved', color: 'bg-blue-600' },
   { name: 'Occupied', color: 'bg-amber-600' },
-  { name: 'Needs cleaning', color: 'bg-neutral-500' },
+  { name: 'Needs cleaning', color: 'bg-muted/400' },
 ];
 
 function makeTables(
@@ -229,7 +229,7 @@ export default function FloorStep(): ReactElement {
             key={quick.name}
             type="button"
             onClick={() => addSection(quick.name, quick.prefix)}
-            className="h-11 rounded-full border border-dashed border-zinc-300 dark:border-zinc-700 bg-card px-4 text-sm font-medium hover:border-neutral-500"
+            className="h-11 rounded-full border border-dashed border-input bg-card px-4 text-sm font-medium hover:border-foreground/40"
           >
             + {quick.name}
           </button>
@@ -237,14 +237,14 @@ export default function FloorStep(): ReactElement {
         <button
           type="button"
           onClick={() => addSection('', 'S')}
-          className="h-11 rounded-full border border-zinc-300 dark:border-zinc-700 bg-card px-4 text-sm font-medium hover:border-neutral-500"
+          className="h-11 rounded-full border border-input bg-card px-4 text-sm font-medium hover:border-foreground/40"
         >
           + Custom section
         </button>
       </div>
 
       {floor.sections.length === 0 && (
-        <p className="rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 bg-card p-6 text-center text-sm text-muted-foreground">
+        <p className="rounded-xl border border-dashed border-input bg-card p-6 text-center text-sm text-muted-foreground">
           Pick a section above to start. Each one generates its tables for you.
         </p>
       )}
@@ -425,7 +425,7 @@ export default function FloorStep(): ReactElement {
                   aria-label={`Add one table to ${section.name || 'this section'}`}
                   disabled={section.tables.length >= ONBOARDING_MAX_TABLES_PER_SECTION}
                   onClick={() => setCount(section, String(section.tables.length + 1))}
-                  className="flex h-16 w-16 items-center justify-center rounded-[10px] border border-dashed border-zinc-300 dark:border-zinc-700 bg-card text-muted-foreground hover:border-neutral-600 disabled:opacity-50"
+                  className="flex h-16 w-16 items-center justify-center rounded-[10px] border border-dashed border-input bg-card text-muted-foreground hover:border-foreground/40 disabled:opacity-50"
                 >
                   <Plus aria-hidden />
                 </button>
