@@ -6,7 +6,7 @@ import type { RateLimitService } from '../common/rate-limit/rate-limit.service';
 import type { EmailService } from '../email/email.service';
 import { EmailDeliveryError } from '../email/email.types';
 import type { DemoRequestRecord, DemoRequestsRepository } from './demo-requests.repository';
-import { DemoRequestsService } from './demo-requests.service';
+import { DemoRequestsService, emailIdempotencyKey } from './demo-requests.service';
 
 const INPUT: DemoRequest = {
   name: 'Asha Rao',
@@ -70,7 +70,7 @@ describe('DemoRequestsService.submit', () => {
       expect.objectContaining({
         to: { email: 'sales@restro.in', name: 'Restro team' },
         template: 'DEMO_REQUEST',
-        idempotencyKey: 'demo-request:dr-1',
+        idempotencyKey: emailIdempotencyKey('demo-request', 'dr-1'),
         variables: expect.objectContaining({ outletCount: 2, message: '-', requestId: 'dr-1' }),
       }),
     );
@@ -146,7 +146,7 @@ describe('DemoRequestsService.submit', () => {
       expect.objectContaining({
         to: { email: INPUT.email, name: INPUT.name },
         template: 'DEMO_REQUEST_CONFIRMATION',
-        idempotencyKey: 'demo-request-confirmation:dr-1',
+        idempotencyKey: emailIdempotencyKey('demo-request-confirmation', 'dr-1'),
         variables: expect.objectContaining({ restaurantName: INPUT.restaurantName, message: '-' }),
       }),
     );

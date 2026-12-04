@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { DemoRequest, OkResponse } from '@rms/api-contract';
@@ -10,6 +12,14 @@ import { type DemoRequestRecord, DemoRequestsRepository } from './demo-requests.
 
 export const DEMO_REQUEST_IP_LIMIT = 5;
 export const DEMO_REQUEST_IP_WINDOW_MS = 60 * 60_000;
+
+/**
+ * Brevo rejects idempotency keys over its length limit (400 out_of_range), so a readable key such as
+ * `demo-request:<uuid>` can't be sent. A short hash keeps each email's key unique and retry-safe.
+ */
+export function emailIdempotencyKey(purpose: string, id: string): string {
+  return createHash('sha256').update(`${purpose}:${id}`).digest('hex').slice(0, 32);
+}
 
 /** "Book a demo" leads (REST-129): save first, then email the team and the requester (REST-130). */
 @Injectable()
@@ -58,7 +68,7 @@ export class DemoRequestsService {
         to: { email: notifyTo, name: 'Restro team' },
         template: 'DEMO_REQUEST',
         variables: toVariables(record),
-        idempotencyKey: `demo-request:${record.id}`,
+        idempotencyKey: emailIdempotencyKey('demo-request', record.id),
       });
       await this.repository.markNotified(record.id, new Date());
     } catch (error) {
@@ -77,7 +87,7 @@ export class DemoRequestsService {
         to: { email: record.email, name: record.name },
         template: 'DEMO_REQUEST_CONFIRMATION',
         variables: toVariables(record),
-        idempotencyKey: `demo-request-confirmation:${record.id}`,
+        idempotencyKey: emailIdempotencyKey('demo-request-confirmation', record.id),
       });
     } catch (error) {
       this.logger.error('Demo request saved but the requester confirmation failed', {
