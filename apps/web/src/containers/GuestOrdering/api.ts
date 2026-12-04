@@ -14,6 +14,7 @@ import {
   type QrRazorpayOrderRequest,
   type QrRazorpayOrderResponse,
   qrRazorpayOrderResponseSchema,
+  type QrRazorpayShareLinkRequest,
   type QrRazorpayVerifyRequest,
   type QrRequestPaymentRequest,
   type QrResolveResponse,
@@ -21,7 +22,6 @@ import {
   type QrSessionResponse,
   qrSessionResponseSchema,
   type QrSplitRequest,
-  type QrRazorpayShareLinkRequest,
   type RazorpayLink,
   razorpayLinkSchema,
 } from '@rms/api-contract';
