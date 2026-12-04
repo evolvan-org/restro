@@ -23,7 +23,7 @@ import type { Actor } from '../common/auth/authenticated-request';
 import { LossAnalysisService } from '../loss/loss-analysis.service';
 import { InventoryService } from '../stock/inventory.service';
 import { wasteBaseQuantity } from '../waste/waste.service';
-import { toStockCountSheet, toStockCountSummary } from './stock-counts.mapper';
+import { canAssume, toStockCountSheet, toStockCountSummary } from './stock-counts.mapper';
 import {
   type StockCountRecord,
   type StockCountsContext,
@@ -111,6 +111,41 @@ export class StockCountsService {
         countedByUserId: actor.userId,
         countedAt: new Date(),
       });
+      return this.buildSheet(counts, await this.require(counts, id));
+    });
+  }
+
+  /**
+   * "Fill with expected": every ingredient on the sheet that was never counted before, isn't
+   * counted here yet, and whose stock is trusted (not below zero, no recount flag) gets a line at
+   * today's system quantity, marked ASSUMED. The snapshot at submit then matches, so it only sets
+   * the starting point for the next count. Allowed on blind counts too (it shows the numbers).
+   */
+  fillExpected(actor: Actor, id: string): Promise<StockCountSheet> {
+    return this.repository.withWrite(actor.restaurantId, async (counts) => {
+      const count = await this.requireDraft(counts, id);
+      const items = await counts.countableItems(
+        count.stockItemIds.length ? count.stockItemIds : undefined,
+      );
+      const [lines, countedBefore] = await Promise.all([
+        counts.lines(id),
+        counts.previouslyCounted(
+          id,
+          items.map((item) => item.id),
+        ),
+      ]);
+      const counted = new Set(lines.map((line) => line.stockItemId));
+      const rows = items.flatMap((item) =>
+        item.baseUnit && canAssume(item, counted, countedBefore)
+          ? [{ stockItemId: item.id, quantity: item.currentStock, unit: item.baseUnit }]
+          : [],
+      );
+      if (!rows.length) {
+        throw new BadRequestException(
+          'Nothing to fill: these ingredients were counted before, are counted already, or need a hand count',
+        );
+      }
+      await counts.insertAssumedLines(id, rows, actor.userId, new Date());
       return this.buildSheet(counts, await this.require(counts, id));
     });
   }
@@ -216,11 +251,17 @@ export class StockCountsService {
   ): Promise<StockCountSheet> {
     const [lines, restaurant] = await Promise.all([counts.lines(count.id), counts.restaurant()]);
     // An open count lists what can be counted; a closed one lists what was counted.
-    const items =
-      count.status === 'DRAFT'
-        ? await counts.countableItems(count.stockItemIds.length ? count.stockItemIds : undefined)
-        : await counts.itemsByIds(lines.map((line) => line.stockItemId));
-    return toStockCountSheet(count, items, lines, localToday(restaurant.timezone));
+    const open = count.status === 'DRAFT';
+    const items = open
+      ? await counts.countableItems(count.stockItemIds.length ? count.stockItemIds : undefined)
+      : await counts.itemsByIds(lines.map((line) => line.stockItemId));
+    const countedBefore = open
+      ? await counts.previouslyCounted(
+          count.id,
+          items.map((item) => item.id),
+        )
+      : new Set<string>();
+    return toStockCountSheet(count, items, lines, localToday(restaurant.timezone), countedBefore);
   }
 
   private async require(counts: StockCountsContext, id: string): Promise<StockCountRecord> {

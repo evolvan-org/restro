@@ -34,11 +34,26 @@ export function toStockCountLine(row: StockCountLineRecord): StockCountLine {
     countedQuantity: row.countedQuantity.toFixed(),
     enteredQuantity: row.enteredQuantity.toFixed(),
     enteredUnit: row.enteredUnit,
+    source: row.source,
     countedBy: row.countedBy,
     countedAt: row.countedAt.toISOString(),
     systemQuantity: row.systemQuantity?.toFixed() ?? null,
     difference: row.systemQuantity ? row.countedQuantity.minus(row.systemQuantity).toFixed() : null,
   };
+}
+
+/** Can "Fill with expected" take this item: never counted, not counted yet here, and trusted. */
+export function canAssume(
+  item: Pick<SheetItemRecord, 'id' | 'currentStock' | 'recountFlaggedAt'>,
+  counted: ReadonlySet<string>,
+  countedBefore: ReadonlySet<string>,
+): boolean {
+  return (
+    !counted.has(item.id) &&
+    !countedBefore.has(item.id) &&
+    !item.currentStock.isNegative() &&
+    item.recountFlaggedAt === null
+  );
 }
 
 /**
@@ -51,6 +66,8 @@ export function toStockCountSheet(
   items: readonly SheetItemRecord[],
   lines: readonly StockCountLineRecord[],
   today: string,
+  /** Ingredients counted in an earlier submitted count (only looked up for an open count). */
+  countedBefore: ReadonlySet<string> = new Set(),
 ): StockCountSheet {
   const byItem = new Map(lines.map((line) => [line.stockItemId, line]));
   const open = count.status === 'DRAFT';
@@ -75,6 +92,7 @@ export function toStockCountSheet(
       unitVolumeMl: item.unitVolumeMl?.toFixed() ?? null,
       dueToday,
       recountNeeded: item.currentStock.isNegative() || item.recountFlaggedAt !== null,
+      firstCount: open && !countedBefore.has(item.id),
       expectedQuantity,
       line: line ? toStockCountLine(line) : null,
     });

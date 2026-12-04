@@ -184,12 +184,55 @@ export class StockCountsContext {
       countedAt: Date;
     },
   ): Promise<StockCountLineRecord> {
+    // A hand count replaces an assumed line, so it is COUNTED either way.
     return this.db.stockCountLine.upsert({
       where: { countId_stockItemId: { countId, stockItemId } },
-      create: { ...data, countId, stockItemId },
-      update: data,
+      create: { ...data, source: 'COUNTED', countId, stockItemId },
+      update: { ...data, source: 'COUNTED' },
       include: lineInclude,
     });
+  }
+
+  /** Of these ingredients, the ones already counted in an earlier submitted count. */
+  async previouslyCounted(countId: string, stockItemIds: readonly string[]): Promise<Set<string>> {
+    if (!stockItemIds.length) return new Set();
+    const rows = await this.db.stockCountLine.findMany({
+      where: {
+        stockItemId: { in: [...stockItemIds] },
+        countId: { not: countId },
+        count: { restaurantId: this.restaurantId, status: 'SUBMITTED' },
+      },
+      select: { stockItemId: true },
+      distinct: ['stockItemId'],
+    });
+    return new Set(rows.map((row) => row.stockItemId));
+  }
+
+  /** Assumed lines; an ingredient that already has a line keeps it. Returns how many were added. */
+  async insertAssumedLines(
+    countId: string,
+    rows: readonly {
+      stockItemId: string;
+      quantity: Prisma.Decimal;
+      unit: 'G' | 'ML' | 'UNIT';
+    }[],
+    countedByUserId: string,
+    countedAt: Date,
+  ): Promise<number> {
+    const { count } = await this.db.stockCountLine.createMany({
+      data: rows.map((row) => ({
+        countId,
+        stockItemId: row.stockItemId,
+        countedQuantity: row.quantity,
+        enteredQuantity: row.quantity,
+        enteredUnit: row.unit,
+        countedByUserId,
+        countedAt,
+        source: 'ASSUMED' as const,
+      })),
+      skipDuplicates: true,
+    });
+    return count;
   }
 
   async deleteLine(countId: string, stockItemId: string): Promise<boolean> {

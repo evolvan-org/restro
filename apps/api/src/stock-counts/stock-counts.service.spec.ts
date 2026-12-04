@@ -82,6 +82,7 @@ function line(overrides: Partial<StockCountLineRecord> = {}): StockCountLineReco
     countedQuantity: D(6500),
     enteredQuantity: D('6.5'),
     enteredUnit: 'KG',
+    source: 'COUNTED',
     countedByUserId: MANAGER.id,
     countedAt: new Date('2026-12-02T04:00:00Z'),
     systemQuantity: null,
@@ -118,6 +119,8 @@ function setup(
     deleteLine: jest.fn().mockResolvedValue(true),
     movementsSinceCounted: jest.fn().mockResolvedValue([]),
     setSystemQuantity: jest.fn(),
+    previouslyCounted: jest.fn().mockResolvedValue(new Set<string>()),
+    insertAssumedLines: jest.fn().mockResolvedValue(1),
   } satisfies Record<keyof StockCountsContext, jest.Mock>;
   const tx = {} as Prisma.TransactionClient;
   const repository = {
@@ -286,6 +289,46 @@ describe('StockCountsService', () => {
     });
   });
 
+  describe('fillExpected', () => {
+    const sheetItems = [
+      item(),
+      item({ id: 'rice', name: 'Rice', currentStock: D(12000) }),
+      item({ id: 'oil', name: 'Oil', baseUnit: 'ML', currentStock: D(2500) }),
+      item({ id: 'ghee', name: 'Ghee', currentStock: D(-200) }),
+      item({ id: 'cream', name: 'Cream', recountFlaggedAt: new Date() }),
+    ];
+
+    it('fills only never-counted, uncounted, trusted ingredients at system stock', async () => {
+      const { service, context } = setup(countRecord(), sheetItems, [line()]);
+      context.previouslyCounted.mockResolvedValue(new Set(['rice']));
+      await service.fillExpected(actor(), 'c1');
+      expect(context.insertAssumedLines).toHaveBeenCalledWith(
+        'c1',
+        [{ stockItemId: 'oil', quantity: D(2500), unit: 'ML' }],
+        MANAGER.id,
+        expect.any(Date),
+      );
+    });
+
+    it('works on a blind count without Loss Detective access', async () => {
+      const { service, context } = setup(countRecord({ blind: true }), [item()]);
+      await service.fillExpected(actor(), 'c1');
+      expect(context.insertAssumedLines).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses when nothing can be filled', async () => {
+      const { service, context } = setup(countRecord(), [item()]);
+      context.previouslyCounted.mockResolvedValue(new Set(['paneer']));
+      await expect(service.fillExpected(actor(), 'c1')).rejects.toBeInstanceOf(BadRequestException);
+      expect(context.insertAssumedLines).not.toHaveBeenCalled();
+    });
+
+    it('refuses a count that is no longer open', async () => {
+      const { service } = setup(countRecord({ status: 'SUBMITTED' }));
+      await expect(service.fillExpected(actor(), 'c1')).rejects.toBeInstanceOf(ConflictException);
+    });
+  });
+
   it('cancels only an open count', async () => {
     const { service, context } = setup();
     await service.cancel(actor(), 'c1');
@@ -341,5 +384,28 @@ describe('toStockCountSheet', () => {
     const entry = sheet.areas[0]?.items[0];
     expect(entry?.expectedQuantity).toBe('7400');
     expect(entry?.line?.difference).toBe('-900');
+  });
+
+  it('marks first counts on an open count only', () => {
+    const before = new Set(['paneer']);
+    const open = toStockCountSheet(
+      countRecord(),
+      [item(), item({ id: 'rice', name: 'Rice' })],
+      [],
+      '2026-12-02',
+      before,
+    );
+    expect(open.areas[0]?.items.map((entry) => [entry.name, entry.firstCount])).toEqual([
+      ['Paneer', false],
+      ['Rice', true],
+    ]);
+    const closed = toStockCountSheet(
+      countRecord({ status: 'SUBMITTED' }),
+      [item()],
+      [line()],
+      '2026-12-02',
+    );
+    expect(closed.areas[0]?.items[0]?.firstCount).toBe(false);
+    expect(closed.areas[0]?.items[0]?.line?.source).toBe('COUNTED');
   });
 });

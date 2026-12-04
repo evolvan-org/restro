@@ -122,6 +122,25 @@ export class StockCountsController {
     return this.service.saveLine(actor, id, stockItemId, input);
   }
 
+  @Post(':id/fill-expected')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary: 'Fill never-counted ingredients with their system quantity (assumed lines)',
+    description:
+      'Only ingredients with no earlier submitted count, no line on this count, stock ≥ 0 and no recount flag. Lines are marked ASSUMED. Works on blind counts.',
+  })
+  @ApiOkResponse({ schema: zodOpenApiSchema(stockCountSheetSchema) })
+  @ApiBadRequestResponse(apiError('No ingredient on the sheet can be filled'))
+  @ApiNotFoundResponse(apiError('Stock count not found'))
+  @ApiConflictResponse(apiError('The count is no longer open'))
+  fillExpected(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<StockCountSheet> {
+    return this.service.fillExpected(actor, id);
+  }
+
   @Delete(':id/lines/:stockItemId')
   @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'Clear one counted ingredient' })

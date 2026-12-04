@@ -83,6 +83,7 @@ export class LossDrawerRepository {
         enteredQuantity: true,
         enteredUnit: true,
         systemQuantity: true,
+        source: true,
         countedAt: true,
         countedBy: person,
         stockItem: { select: { name: true, baseUnit: true } },

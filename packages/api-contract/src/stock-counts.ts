@@ -46,6 +46,10 @@ export const upsertStockCountLineRequestSchema = z
   .object({ quantity: countQuantity, unit: unitSchema })
   .strict();
 
+/** COUNTED by hand, or ASSUMED from system stock by "Fill with expected". */
+export const stockCountLineSourceSchema = z.enum(['COUNTED', 'ASSUMED']);
+export type StockCountLineSource = z.infer<typeof stockCountLineSourceSchema>;
+
 export const stockCountListQuerySchema = paginationQuerySchema.extend({
   status: stockCountStatusSchema.optional(),
 });
@@ -79,6 +83,8 @@ export const stockCountLineSchema = z
     countedQuantity: decimal,
     enteredQuantity: decimal,
     enteredUnit: unitSchema,
+    source: stockCountLineSourceSchema,
+    /** Who counted it, or who pressed "Fill with expected" for an assumed line. */
     countedBy: userRef,
     countedAt: timestamp,
     /** System quantity at the moment it was counted; set on submit. */
@@ -99,6 +105,8 @@ export const stockCountSheetItemSchema = z
     dueToday: z.boolean(),
     /** Stock went below zero or waste was disputed. */
     recountNeeded: z.boolean(),
+    /** Never counted in a submitted count before (open counts only), so "Fill with expected" can take it. */
+    firstCount: z.boolean(),
     /** What the system expects on hand now; null while a blind count is open. */
     expectedQuantity: decimal.nullable(),
     line: stockCountLineSchema.nullable(),

@@ -151,26 +151,35 @@ export class LossDrawerService {
     if (!line) return null;
     const count = line.count;
     const unit = (line.stockItem.baseUnit ?? '').toLowerCase();
+    // "Fill with expected": nobody counted it, the system quantity was taken as the count.
+    const assumed = line.source === 'ASSUMED';
     return {
       type: 'count',
       id,
       title: `${stockCountLabel(count.number)} · ${line.stockItem.name}`,
       subtitle: count.blind ? 'Blind count' : 'Open count',
       facts: [
-        { label: 'Counted', value: `${qty(line.countedQuantity)} ${unit}` },
         {
-          label: 'Entered as',
-          value: `${qty(line.enteredQuantity)} ${line.enteredUnit.toLowerCase()}`,
+          label: assumed ? 'Assumed from system' : 'Counted',
+          value: `${qty(line.countedQuantity)} ${unit}`,
         },
+        ...(assumed
+          ? []
+          : [
+              {
+                label: 'Entered as',
+                value: `${qty(line.enteredQuantity)} ${line.enteredUnit.toLowerCase()}`,
+              },
+            ]),
         ...(line.systemQuantity
           ? [{ label: 'System expected', value: `${qty(line.systemQuantity)} ${unit}` }]
           : []),
-        { label: 'Counted by', value: line.countedBy.name },
+        { label: assumed ? 'Filled by' : 'Counted by', value: line.countedBy.name },
       ],
       lines: [],
       timeline: sortTimeline([
         at(count.createdAt, 'Count started', count.startedBy.name),
-        at(line.countedAt, 'Counted', line.countedBy.name),
+        at(line.countedAt, assumed ? 'Filled from system stock' : 'Counted', line.countedBy.name),
         ...(count.submittedAt
           ? [at(count.submittedAt, 'Submitted', count.submittedBy?.name ?? null)]
           : []),
