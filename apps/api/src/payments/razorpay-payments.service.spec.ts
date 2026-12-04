@@ -289,6 +289,14 @@ describe('RazorpayPaymentsService', () => {
       expect(repository.markCaptured).not.toHaveBeenCalled();
     });
 
+    it('refuses fake-signed payments while online payment is off (production)', async () => {
+      const { service, repository } = setup({ nodeEnv: 'production' });
+      await expect(service.verifyGuestPayment(context, signed)).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+      expect(repository.markCaptured).not.toHaveBeenCalled();
+    });
+
     it("404s for another visit's order", async () => {
       const { service } = setup();
       await expect(

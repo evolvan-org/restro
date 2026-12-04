@@ -4,6 +4,7 @@ import {
   Headers,
   HttpCode,
   Inject,
+  NotFoundException,
   Post,
   type RawBodyRequest,
   Req,
@@ -38,6 +39,9 @@ export class RazorpayWebhookController {
     @Headers('x-razorpay-signature') signature: string | undefined,
     @Headers('x-razorpay-event-id') eventId: string | undefined,
   ): Promise<{ ok: true }> {
+    // While online payment is off (the fake gateway in production), its signing secret is public
+    // in the repo, so no delivery is trusted, however it is signed.
+    if (!this.payments.enabled) throw new NotFoundException();
     const raw = request.rawBody;
     if (!raw || !verifyWebhookSignature(raw, signature, this.gateway.webhookSecret)) {
       throw new BadRequestException('Invalid webhook signature');

@@ -190,6 +190,8 @@ export class RazorpayPaymentsService {
     context: GuestPaymentContext,
     input: QrRazorpayVerifyRequest,
   ): Promise<void> {
+    // The fake gateway's key secret is public, so its signatures prove nothing once payment is off.
+    this.requireEnabled();
     const transaction = await this.repository.findByOrderId(input.razorpayOrderId);
     if (
       !transaction ||
