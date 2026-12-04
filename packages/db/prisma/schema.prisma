@@ -613,8 +613,8 @@ model TableStatus {
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  restaurant Restaurant        @relation(fields: [restaurantId], references: [id])
-  tables     RestaurantTable[]
+  restaurant          Restaurant            @relation(fields: [restaurantId], references: [id])
+  tables              RestaurantTable[]
   fromStatusAuditLogs TableStatusAuditLog[] @relation("FromStatusAudit")
   toStatusAuditLogs   TableStatusAuditLog[] @relation("ToStatusAudit")
 
@@ -641,17 +641,17 @@ model RestaurantTable {
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  restaurant    Restaurant    @relation(fields: [restaurantId], references: [id])
-  section       DiningSection @relation(fields: [sectionId], references: [id])
-  currentStatus TableStatus   @relation(fields: [currentStatusId], references: [id])
-  captain       User?         @relation("TableCaptain", fields: [captainUserId], references: [id])
-  reservations  Reservation[]
-  orders        Order[]
-  qrSessions    QrSession[]
-  qrRounds      QrRound[]
+  restaurant      Restaurant            @relation(fields: [restaurantId], references: [id])
+  section         DiningSection         @relation(fields: [sectionId], references: [id])
+  currentStatus   TableStatus           @relation(fields: [currentStatusId], references: [id])
+  captain         User?                 @relation("TableCaptain", fields: [captainUserId], references: [id])
+  reservations    Reservation[]
+  orders          Order[]
+  qrSessions      QrSession[]
+  qrRounds        QrRound[]
   statusAuditLogs TableStatusAuditLog[]
-  qrAlerts      QrAlert[]
-  qrFeedback    QrFeedback[]
+  qrAlerts        QrAlert[]
+  qrFeedback      QrFeedback[]
 
   // Case-insensitive uniqueness per section is enforced by a raw index on
   // (restaurant_id, section_id, lower(table_number))
@@ -2544,20 +2544,28 @@ model StockCount {
   @@map("stock_counts")
 }
 
+enum StockCountLineSource {
+  COUNTED
+  /// Taken from system stock for an ingredient never counted before; `countedBy` pressed the button.
+  ASSUMED
+}
+
 /// One counted ingredient. The last write wins; `systemQuantity` is snapshotted at submit.
 model StockCountLine {
-  id              String   @id @default(uuid()) @db.Uuid
-  countId         String   @map("count_id") @db.Uuid
-  stockItemId     String   @map("stock_item_id") @db.Uuid
+  id              String               @id @default(uuid()) @db.Uuid
+  countId         String               @map("count_id") @db.Uuid
+  stockItemId     String               @map("stock_item_id") @db.Uuid
   /// Base units (g, ml, unit).
-  countedQuantity Decimal  @map("counted_quantity") @db.Decimal(12, 3)
-  enteredQuantity Decimal  @map("entered_quantity") @db.Decimal(12, 3)
-  enteredUnit     Unit     @map("entered_unit")
-  countedByUserId String   @map("counted_by_user_id") @db.Uuid
-  countedAt       DateTime @map("counted_at") @db.Timestamptz(6)
-  systemQuantity  Decimal? @map("system_quantity") @db.Decimal(12, 3)
-  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  countedQuantity Decimal              @map("counted_quantity") @db.Decimal(12, 3)
+  enteredQuantity Decimal              @map("entered_quantity") @db.Decimal(12, 3)
+  enteredUnit     Unit                 @map("entered_unit")
+  countedByUserId String               @map("counted_by_user_id") @db.Uuid
+  countedAt       DateTime             @map("counted_at") @db.Timestamptz(6)
+  systemQuantity  Decimal?             @map("system_quantity") @db.Decimal(12, 3)
+  /// COUNTED by hand, or ASSUMED from system stock ("Fill with expected" on a first count).
+  source          StockCountLineSource @default(COUNTED)
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   count     StockCount @relation(fields: [countId], references: [id], onDelete: Cascade)
   stockItem StockItem  @relation(fields: [stockItemId], references: [id])
@@ -2600,17 +2608,17 @@ enum LossVarianceStatus {
 
 /// One per submitted stock count: the variance run and its coverage.
 model LossAnalysis {
-  id               String             @id @default(uuid()) @db.Uuid
-  restaurantId     String             @map("restaurant_id") @db.Uuid
-  countId          String             @unique @map("count_id") @db.Uuid
-  status           LossAnalysisStatus @default(CALCULATED)
-  countedItems     Int                @map("counted_items")
-  activeItems      Int                @map("active_items")
+  id               String               @id @default(uuid()) @db.Uuid
+  restaurantId     String               @map("restaurant_id") @db.Uuid
+  countId          String               @unique @map("count_id") @db.Uuid
+  status           LossAnalysisStatus   @default(CALCULATED)
+  countedItems     Int                  @map("counted_items")
+  activeItems      Int                  @map("active_items")
   /// Σ shortage × cost over ingredients that were short (costed ones only).
-  totalLoss        Decimal            @map("total_loss") @db.Decimal(14, 2)
-  computedAt       DateTime           @map("computed_at") @db.Timestamptz(6)
+  totalLoss        Decimal              @map("total_loss") @db.Decimal(14, 2)
+  computedAt       DateTime             @map("computed_at") @db.Timestamptz(6)
   /// Record counts the run read (sale movements, KOT lines, receipts, waste, voids).
-  sourceStats      Json               @map("source_stats")
+  sourceStats      Json                 @map("source_stats")
   /// When a manager pressed Analyze (cases + AI summaries); null until then.
   analysedAt       DateTime?            @map("analysed_at") @db.Timestamptz(6)
   analysedByUserId String?              @map("analysed_by_user_id") @db.Uuid
@@ -2619,7 +2627,7 @@ model LossAnalysis {
   summary          String?
   summaryAiJobId   String?              @map("summary_ai_job_id") @db.Uuid
   createdAt        DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedAt        DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   restaurant Restaurant     @relation(fields: [restaurantId], references: [id])
   count      StockCount     @relation(fields: [countId], references: [id])
