@@ -374,3 +374,83 @@ describe('QrGuestService.requestPayment', () => {
     );
   });
 });
+
+describe('QrGuestService.split (paise-exact shares)', () => {
+  const ids = [
+    '00000000-0000-4000-8000-00000000000a',
+    '00000000-0000-4000-8000-00000000000b',
+    '00000000-0000-4000-8000-00000000000c',
+  ] as const;
+  const line = (id: string, price: string) => ({
+    id,
+    quantity: 1,
+    unitPrice: new Prisma.Decimal(price),
+    menuItem: { name: `Dish ${id.slice(-1)}` },
+    qrRoundItems: [],
+  });
+  const view = (items: ReturnType<typeof line>[], shares: unknown[] = []) => ({
+    id: 's1',
+    status: 'OPEN',
+    splitMode: null,
+    guests: [
+      { id: 'g1', displayName: 'Riya' },
+      { id: 'g2', displayName: 'Kabir' },
+    ],
+    order: { id: 'o1', items, bill: null },
+    shares,
+  });
+
+  function splitSetup(session: unknown) {
+    const base = setup();
+    Object.assign(base.repository, {
+      findSessionView: jest.fn().mockResolvedValue(session),
+      replaceMyShare: jest.fn(),
+      replaceUnpaidShares: jest.fn(),
+    });
+    return base as typeof base & {
+      repository: { replaceMyShare: jest.Mock; replaceUnpaidShares: jest.Mock };
+    };
+  }
+
+  it('splits ₹262.50 equally into ₹131.25 shares, not whole rupees', async () => {
+    const { service, repository } = splitSetup(view([line(ids[0], '250')]));
+    await service.split(TOKEN, SECRET, { mode: 'EQUAL', people: 2 }).catch(() => undefined);
+    const shares = repository.replaceUnpaidShares.mock.calls[0]?.[4] as {
+      amount: Prisma.Decimal;
+    }[];
+    expect(shares.map((share) => share.amount.toFixed(2))).toEqual(['131.25', '131.25']);
+  });
+
+  it('gives the last by-item claim what is left, so shares add up to the bill', async () => {
+    // 3 × ₹33.33 = ₹99.99 + 5% GST ₹5.00 = ₹104.99. Each dish alone scales to ₹35.00, so three
+    // proportional shares would come to ₹105.00 and the bill could never be settled.
+    const claimed = (id: string, guestId: string) => ({
+      id: `sh-${guestId}`,
+      guestId,
+      status: 'UNPAID',
+      amount: new Prisma.Decimal('35.00'),
+      paidAmount: null,
+      claimedItems: [{ orderItemId: id, quantity: 1 }],
+    });
+    const { service, repository } = splitSetup(
+      view(
+        ids.map((id) => line(id, '33.33')),
+        [claimed(ids[0], 'g2'), claimed(ids[1], 'g3')],
+      ),
+    );
+    await service
+      .split(TOKEN, SECRET, { mode: 'BY_ITEM', items: [{ orderItemId: ids[2], quantity: 1 }] })
+      .catch(() => undefined);
+    const share = repository.replaceMyShare.mock.calls[0]?.[5] as { amount: Prisma.Decimal };
+    expect(share.amount.toFixed(2)).toBe('34.99');
+  });
+
+  it('keeps a proportional by-item amount while dishes are still unclaimed', async () => {
+    const { service, repository } = splitSetup(view(ids.map((id) => line(id, '33.33'))));
+    await service
+      .split(TOKEN, SECRET, { mode: 'BY_ITEM', items: [{ orderItemId: ids[0], quantity: 1 }] })
+      .catch(() => undefined);
+    const share = repository.replaceMyShare.mock.calls[0]?.[5] as { amount: Prisma.Decimal };
+    expect(share.amount.toFixed(2)).toBe('35.00');
+  });
+});

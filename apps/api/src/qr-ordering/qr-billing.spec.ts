@@ -1,5 +1,6 @@
 import { Prisma } from '@rms/db';
 
+import { calculateBill } from '../bills/billing-calc';
 import {
   claimedUnits,
   computeTotals,
@@ -12,22 +13,43 @@ import {
 const d = (value: string | number): Prisma.Decimal => new Prisma.Decimal(value);
 
 describe('QR bill maths', () => {
-  it('matches the designed bill: 5% GST as CGST/SGST halves plus a round-off line', () => {
+  it('matches the designed bill: 5% GST as CGST/SGST halves, payable to the paisa', () => {
     const totals = computeTotals({ subtotal: d('1870'), gstRate: d('5') });
     expect(totals.cgst.toFixed(2)).toBe('46.75');
     expect(totals.sgst.toFixed(2)).toBe('46.75');
     expect(totals.exactTotal.toFixed(2)).toBe('1963.50');
-    expect(totals.roundOff.toFixed(2)).toBe('0.50');
-    expect(totals.payable.toFixed(2)).toBe('1964.00');
+    expect(totals.roundOff.toFixed(2)).toBe('0.00');
+    expect(totals.payable.toFixed(2)).toBe('1963.50');
   });
 
-  it('rounds down below half a rupee and keeps CGST + SGST equal to the GST', () => {
+  it('keeps CGST + SGST equal to the GST and never rounds to the rupee', () => {
     const totals = computeTotals({ subtotal: d('101'), gstRate: d('5') });
     // GST 5.05 → CGST 2.53 (half up) + SGST 2.52
     expect(totals.cgst.plus(totals.sgst).toFixed(2)).toBe('5.05');
-    expect(totals.payable.toFixed(2)).toBe('106.00');
-    expect(totals.roundOff.toFixed(2)).toBe('-0.05');
+    expect(totals.payable.toFixed(2)).toBe('106.05');
+    expect(totals.roundOff.toFixed(2)).toBe('0.00');
   });
+
+  it.each([
+    ['250', '5', '0', '262.50'],
+    ['101', '5', '0', '106.05'],
+    ['333.33', '18', '0', '393.33'],
+    ['1000', '5', '99.99', '945.01'],
+    ['459', '12', '45.90', '462.67'],
+  ])(
+    'equals the staff bill total (calculateBill) to the paisa: ₹%s at %s%% less ₹%s',
+    (subtotal, rate, discount, expected) => {
+      const qr = computeTotals({ subtotal: d(subtotal), gstRate: d(rate), discount: d(discount) });
+      const staff = calculateBill({
+        subtotal: d(subtotal),
+        gstRate: d(rate),
+        savedDiscount: d(discount),
+        maxDiscountPercent: d('100'),
+      });
+      expect(qr.payable.toFixed(2)).toBe(expected);
+      expect(qr.payable.equals(staff.totalAmount)).toBe(true);
+    },
+  );
 
   it('applies GST after a discount, like the staff bill', () => {
     const totals = computeTotals({ subtotal: d('1000'), gstRate: d('5'), discount: d('100') });
@@ -44,18 +66,31 @@ describe('QR bill maths', () => {
     ).toBe('670.00');
   });
 
-  it('splits equally in whole rupees that always add up to the total', () => {
-    expect(splitEqually(d('1964'), 4).map(String)).toEqual(['491', '491', '491', '491']);
-    const uneven = splitEqually(d('1000'), 3);
-    expect(uneven.map(String)).toEqual(['334', '333', '333']);
-    expect(uneven.reduce((sum, share) => sum.plus(share), d(0)).toString()).toBe('1000');
+  it('splits equally in paise that always add up to the total', () => {
+    const fixed = (shares: Prisma.Decimal[]): string[] => shares.map((share) => share.toFixed(2));
+    expect(fixed(splitEqually(d('1964'), 4))).toEqual(['491.00', '491.00', '491.00', '491.00']);
+    expect(fixed(splitEqually(d('1000'), 3))).toEqual(['333.34', '333.33', '333.33']);
+    expect(fixed(splitEqually(d('262.50'), 2))).toEqual(['131.25', '131.25']);
+    expect(fixed(splitEqually(d('262.50'), 4))).toEqual(['65.63', '65.63', '65.62', '65.62']);
+    for (const [total, people] of [
+      ['262.50', 3],
+      ['106.05', 7],
+      ['0.05', 4],
+      ['1963.50', 6],
+    ] as const) {
+      const sum = splitEqually(d(total), people).reduce((acc, share) => acc.plus(share), d(0));
+      expect(sum.toFixed(2)).toBe(d(total).toFixed(2));
+    }
     expect(() => splitEqually(d('10'), 0)).toThrow(RangeError);
   });
 
-  it('scales a by-item share so it carries its part of GST and round-off', () => {
+  it('scales a by-item share so it carries its part of GST, to the paisa', () => {
     const totals = computeTotals({ subtotal: d('1000'), gstRate: d('5') });
-    expect(itemShareAmount(d('500'), totals).toString()).toBe('525');
+    expect(itemShareAmount(d('500'), totals).toFixed(2)).toBe('525.00');
     expect(itemShareAmount(d('0'), totals).toString()).toBe('0');
+    const paise = computeTotals({ subtotal: d('250'), gstRate: d('5') });
+    expect(itemShareAmount(d('125'), paise).toFixed(2)).toBe('131.25');
+    expect(itemShareAmount(d('100'), paise).toFixed(2)).toBe('105.00');
   });
 
   it('counts units already claimed by other shares', () => {

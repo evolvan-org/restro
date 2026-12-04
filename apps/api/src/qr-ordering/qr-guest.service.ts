@@ -499,9 +499,25 @@ export class QrGuestService {
           }
           subtotal = subtotal.plus(line.unitPrice.mul(item.quantity));
         }
+        // The claim that takes the last unclaimed units pays what's left, so by-item shares add
+        // up to the bill to the paisa (proportional amounts alone can be a paisa off).
+        const claimedNow = new Map(claimed);
+        for (const item of input.items) {
+          claimedNow.set(item.orderItemId, (claimedNow.get(item.orderItemId) ?? 0) + item.quantity);
+        }
+        const everythingClaimed =
+          others.every((share) => share.claimedItems !== null) &&
+          session.order.items.every((line) => (claimedNow.get(line.id) ?? 0) >= line.quantity);
+        const othersTotal = others.reduce(
+          (sum, share) => sum.plus(share.paidAmount ?? share.amount),
+          new Prisma.Decimal(0),
+        );
+        const amount = everythingClaimed
+          ? Prisma.Decimal.max(bill.totals.payable.minus(othersTotal), 0)
+          : itemShareAmount(subtotal, bill.totals);
         await this.repository.replaceMyShare(tx, restaurantId, sessionId, guestId, 'BY_ITEM', {
           label: displayName,
-          amount: itemShareAmount(subtotal, bill.totals),
+          amount,
           claimedItems: input.items,
         });
         return;
