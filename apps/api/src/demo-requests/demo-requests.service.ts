@@ -5,12 +5,13 @@ import type { DemoRequest, OkResponse } from '@rms/api-contract';
 import { errorDiagnostics } from '../common/logging/error-diagnostics';
 import { RateLimitService } from '../common/rate-limit/rate-limit.service';
 import { EmailService } from '../email/email.service';
+import type { DemoRequestVariables } from '../email/email.types';
 import { type DemoRequestRecord, DemoRequestsRepository } from './demo-requests.repository';
 
 export const DEMO_REQUEST_IP_LIMIT = 5;
 export const DEMO_REQUEST_IP_WINDOW_MS = 60 * 60_000;
 
-/** "Book a demo" leads from the public site (REST-129): save first, then tell the team. */
+/** "Book a demo" leads (REST-129): save first, then email the team and the requester (REST-130). */
 @Injectable()
 export class DemoRequestsService {
   private readonly logger = new Logger(DemoRequestsService.name);
@@ -43,7 +44,7 @@ export class DemoRequestsService {
       outletCount: input.outletCount,
       message: input.message || null,
     });
-    await this.notifyTeam(record);
+    await Promise.all([this.notifyTeam(record), this.confirmToRequester(record)]);
     return { ok: true };
   }
 
@@ -56,17 +57,7 @@ export class DemoRequestsService {
       await this.email.send({
         to: { email: notifyTo, name: 'Restro team' },
         template: 'DEMO_REQUEST',
-        variables: {
-          name: record.name,
-          email: record.email,
-          phone: record.phone,
-          restaurantName: record.restaurantName,
-          city: record.city,
-          outletCount: record.outletCount,
-          message: record.message ?? '-',
-          submittedAt: record.createdAt.toISOString(),
-          requestId: record.id,
-        },
+        variables: toVariables(record),
         idempotencyKey: `demo-request:${record.id}`,
       });
       await this.repository.markNotified(record.id, new Date());
@@ -78,4 +69,37 @@ export class DemoRequestsService {
       });
     }
   }
+
+  /** Best effort, like notifyTeam: tells the requester we have their details (REST-130). */
+  private async confirmToRequester(record: DemoRequestRecord): Promise<void> {
+    if (!this.config.get<number>('EMAIL_TEMPLATE_DEMO_REQUEST_CONFIRMATION_ID')) return;
+
+    try {
+      await this.email.send({
+        to: { email: record.email, name: record.name },
+        template: 'DEMO_REQUEST_CONFIRMATION',
+        variables: toVariables(record),
+        idempotencyKey: `demo-request-confirmation:${record.id}`,
+      });
+    } catch (error) {
+      this.logger.error('Demo request saved but the requester confirmation failed', {
+        demoRequestId: record.id,
+        ...errorDiagnostics(error),
+      });
+    }
+  }
+}
+
+function toVariables(record: DemoRequestRecord): DemoRequestVariables {
+  return {
+    name: record.name,
+    email: record.email,
+    phone: record.phone,
+    restaurantName: record.restaurantName,
+    city: record.city,
+    outletCount: record.outletCount,
+    message: record.message ?? '-',
+    submittedAt: record.createdAt.toISOString(),
+    requestId: record.id,
+  };
 }

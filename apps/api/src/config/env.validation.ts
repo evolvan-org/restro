@@ -39,6 +39,11 @@ export const envSchema = z.object({
     z.coerce.number().int().positive().optional(),
   ),
   DEMO_REQUEST_NOTIFY_EMAIL: z.preprocess(emptyToUndefined, z.string().email().optional()),
+  /** "Book a demo" confirmation to the requester (REST-130). Unset, the requester is not emailed. */
+  EMAIL_TEMPLATE_DEMO_REQUEST_CONFIRMATION_ID: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().positive().optional(),
+  ),
   APP_PUBLIC_URL: z.string().url(),
   TRUST_PROXY: z.enum(['true', 'false']).default('false'),
   PUSHER_APP_ID: z.string().min(1),

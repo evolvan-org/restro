@@ -134,6 +134,39 @@ describe('DemoRequestsService.submit', () => {
     expect(repository.markNotified).not.toHaveBeenCalled();
   });
 
+  it('emails the requester a confirmation when its template is configured', async () => {
+    const { service, email } = setup({ EMAIL_TEMPLATE_DEMO_REQUEST_CONFIRMATION_ID: '5' });
+
+    await expect(service.submit(INPUT, '203.0.113.7')).resolves.toEqual({ ok: true });
+
+    expect(email.send).toHaveBeenCalledTimes(1);
+    expect(email.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: { email: INPUT.email, name: INPUT.name },
+        template: 'DEMO_REQUEST_CONFIRMATION',
+        idempotencyKey: 'demo-request-confirmation:dr-1',
+        variables: expect.objectContaining({ restaurantName: INPUT.restaurantName, message: '-' }),
+      }),
+    );
+  });
+
+  it('still notifies the team when the requester confirmation fails', async () => {
+    const { service, repository, email } = setup({
+      DEMO_REQUEST_NOTIFY_EMAIL: 'sales@restro.in',
+      EMAIL_TEMPLATE_DEMO_REQUEST_CONFIRMATION_ID: '5',
+    });
+    email.send.mockImplementation(({ template }: { template: string }) =>
+      template === 'DEMO_REQUEST_CONFIRMATION'
+        ? Promise.reject(new EmailDeliveryError(503))
+        : Promise.resolve(),
+    );
+
+    await expect(service.submit(INPUT, '203.0.113.7')).resolves.toEqual({ ok: true });
+
+    expect(email.send).toHaveBeenCalledTimes(2);
+    expect(repository.markNotified).toHaveBeenCalledWith('dr-1', expect.any(Date));
+  });
+
   it('still succeeds when marking the lead notified fails', async () => {
     const { service, repository } = setup();
     repository.markNotified.mockRejectedValue(new Error('db blip'));

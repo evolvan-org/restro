@@ -189,6 +189,7 @@ GitHub job limit (6 hours) ends older previews; re-label to restart. At most 5 r
   `PREVIEW_API_EMAIL_TEMPLATE_RESET_PASSWORD_ID`, `PREVIEW_API_EMAIL_TEMPLATE_STAFF_INVITE_ID`.
   Optional (both or neither): `PREVIEW_API_EMAIL_TEMPLATE_DEMO_REQUEST_ID`,
   `PREVIEW_API_DEMO_REQUEST_NOTIFY_EMAIL` for the "Book a demo" team email.
+  Optional: `PREVIEW_API_EMAIL_TEMPLATE_DEMO_REQUEST_CONFIRMATION_ID` for the requester confirmation.
 - `PREVIEW_AI_GEMINI_API_KEY`, used only with the `preview:ai` label.
 - `PREVIEW_WEB_NEXT_PUBLIC_<NAME>` for browser-visible values. Replace `<NAME>` with a real name, e.g. `PREVIEW_WEB_NEXT_PUBLIC_FEATURE_FLAG`. Names may only use letters, digits and `_`. The `<` and `>` in the docs are placeholders, never part of the name. Web values are build-time, so
   each one also needs a line in `docker-compose.preview.yml` (`args`) and in `docker/Dockerfile`.
