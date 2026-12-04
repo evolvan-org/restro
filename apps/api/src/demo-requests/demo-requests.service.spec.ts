@@ -111,13 +111,15 @@ describe('DemoRequestsService.submit', () => {
     expect(email.send).not.toHaveBeenCalled();
   });
 
-  it('saves the lead without emailing when no notify address is configured', async () => {
+  it('saves the lead without emailing the team when no notify address is configured', async () => {
     const { service, repository, email } = setup({});
 
     await expect(service.submit(INPUT, '203.0.113.7')).resolves.toEqual({ ok: true });
 
     expect(repository.create).toHaveBeenCalled();
-    expect(email.send).not.toHaveBeenCalled();
+    expect(email.send).not.toHaveBeenCalledWith(
+      expect.objectContaining({ template: 'DEMO_REQUEST' }),
+    );
     expect(repository.markNotified).not.toHaveBeenCalled();
   });
 
@@ -134,8 +136,8 @@ describe('DemoRequestsService.submit', () => {
     expect(repository.markNotified).not.toHaveBeenCalled();
   });
 
-  it('emails the requester a confirmation when its template is configured', async () => {
-    const { service, email } = setup({ EMAIL_TEMPLATE_DEMO_REQUEST_CONFIRMATION_ID: '5' });
+  it('always emails the requester a confirmation, even with no team notify address', async () => {
+    const { service, email } = setup({});
 
     await expect(service.submit(INPUT, '203.0.113.7')).resolves.toEqual({ ok: true });
 
@@ -151,10 +153,7 @@ describe('DemoRequestsService.submit', () => {
   });
 
   it('still notifies the team when the requester confirmation fails', async () => {
-    const { service, repository, email } = setup({
-      DEMO_REQUEST_NOTIFY_EMAIL: 'sales@restro.in',
-      EMAIL_TEMPLATE_DEMO_REQUEST_CONFIRMATION_ID: '5',
-    });
+    const { service, repository, email } = setup();
     email.send.mockImplementation(({ template }: { template: string }) =>
       template === 'DEMO_REQUEST_CONFIRMATION'
         ? Promise.reject(new EmailDeliveryError(503))

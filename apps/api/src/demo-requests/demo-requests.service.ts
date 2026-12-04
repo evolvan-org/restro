@@ -72,8 +72,6 @@ export class DemoRequestsService {
 
   /** Best effort, like notifyTeam: tells the requester we have their details (REST-130). */
   private async confirmToRequester(record: DemoRequestRecord): Promise<void> {
-    if (!this.config.get<number>('EMAIL_TEMPLATE_DEMO_REQUEST_CONFIRMATION_ID')) return;
-
     try {
       await this.email.send({
         to: { email: record.email, name: record.name },

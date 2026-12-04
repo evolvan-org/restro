@@ -36,8 +36,8 @@ cp .env.example .env
 yarn dev
 ```
 
-Before starting the API, configure a Brevo API key, the three active transactional-template IDs,
-and a verified sender in `.env`. The shared development sender is `sabarjits@evolvan.com`; production
+Before starting the API, configure a Brevo API key and a verified sender in `.env`. Brevo
+template IDs are constants in `apps/api/src/email/email.service.ts` (`EMAIL_TEMPLATE_IDS`). The shared development sender is `sabarjits@evolvan.com`; production
 must replace it with an address on the project's authenticated domain.
 
 - Web: http://localhost:3001
