@@ -174,155 +174,175 @@ export class BillsRepository {
     });
   }
 
+  /**
+   * Locks the order (and its bill) and runs `run` against it. With `outer`, runs inside that
+   * transaction instead of opening one, so a caller can commit its own writes together with the
+   * billing change (e.g. the last QR share payment and the bill settlement). The caller must already
+   * hold the payments lock and must not hold row locks the lifecycle order takes later.
+   */
   withLockedOrder<T>(
     restaurantId: string,
     target: { orderId: string } | { billId: string },
     run: (context: LockedBillingContext) => Promise<T>,
     settlement = false,
+    outer?: Prisma.TransactionClient,
   ): Promise<T> {
+    if (outer) return this.runLocked(outer, restaurantId, target, run, settlement);
     return this.prisma.$transaction(
-      async (tx) => {
-        if (settlement) await lockRestaurantPayments(tx, restaurantId);
-        const candidate =
-          'orderId' in target
-            ? target.orderId
-            : (
-                await tx.bill.findFirst({
-                  where: { id: target.billId, restaurantId },
-                  select: { orderId: true },
-                })
-              )?.orderId;
-        const lockedOrder = candidate
-          ? await lockOrderLifecycle(tx, restaurantId, candidate)
-          : null;
-        const orderId = lockedOrder?.id;
-        if (orderId)
-          await tx.$queryRaw`SELECT id FROM bills WHERE order_id = ${orderId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
-        const order = orderId
-          ? await tx.order.findFirst({ where: { id: orderId, restaurantId }, select: orderSelect })
-          : null;
-        const bill = orderId
-          ? await tx.bill.findFirst({ where: { orderId, restaurantId }, include: billInclude })
-          : null;
-        return run({
-          order,
-          bill,
-          restaurant: async () => {
-            await tx.$queryRaw`SELECT id FROM restaurants WHERE id = ${restaurantId}::uuid FOR UPDATE`;
-            return tx.restaurant.findUniqueOrThrow({
-              where: { id: restaurantId },
-              select: restaurantSelect,
-            });
+      (tx) => this.runLocked(tx, restaurantId, target, run, settlement),
+      { timeout: 15_000 },
+    );
+  }
+
+  private async runLocked<T>(
+    tx: Prisma.TransactionClient,
+    restaurantId: string,
+    target: { orderId: string } | { billId: string },
+    run: (context: LockedBillingContext) => Promise<T>,
+    settlement: boolean,
+  ): Promise<T> {
+    if (settlement) await lockRestaurantPayments(tx, restaurantId);
+    const candidate =
+      'orderId' in target
+        ? target.orderId
+        : (
+            await tx.bill.findFirst({
+              where: { id: target.billId, restaurantId },
+              select: { orderId: true },
+            })
+          )?.orderId;
+    const lockedOrder = candidate ? await lockOrderLifecycle(tx, restaurantId, candidate) : null;
+    const orderId = lockedOrder?.id;
+    if (orderId)
+      await tx.$queryRaw`SELECT id FROM bills WHERE order_id = ${orderId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
+    const order = orderId
+      ? await tx.order.findFirst({ where: { id: orderId, restaurantId }, select: orderSelect })
+      : null;
+    const bill = orderId
+      ? await tx.bill.findFirst({ where: { orderId, restaurantId }, include: billInclude })
+      : null;
+    return run({
+      order,
+      bill,
+      restaurant: async () => {
+        await tx.$queryRaw`SELECT id FROM restaurants WHERE id = ${restaurantId}::uuid FOR UPDATE`;
+        return tx.restaurant.findUniqueOrThrow({
+          where: { id: restaurantId },
+          select: restaurantSelect,
+        });
+      },
+      nextNumber: async (year) => {
+        const prefix = `INV-${year}-`;
+        const pattern = `^INV-${year}-[0-9]+$`;
+        const numbers = await tx.$queryRaw<
+          { next: string }[]
+        >`SELECT (COALESCE(MAX(SUBSTRING(bill_number FROM ${prefix.length + 1}::integer)::numeric), 0) + 1)::text AS next FROM bills WHERE restaurant_id = ${restaurantId}::uuid AND bill_number ~ ${pattern}`;
+        return `${prefix}${(numbers[0]?.next ?? '1').padStart(6, '0')}`;
+      },
+      create: (data) =>
+        tx.bill.create({
+          data: { ...data, restaurantId, orderId: orderId!, status: 'OPEN' },
+          include: billInclude,
+        }),
+      paidQrShares: (id) =>
+        tx.qrBillShare.findMany({
+          where: {
+            restaurantId,
+            status: 'PAID',
+            session: { id, restaurantId, orderId, status: 'OPEN' },
           },
-          nextNumber: async (year) => {
-            const prefix = `INV-${year}-`;
-            const pattern = `^INV-${year}-[0-9]+$`;
-            const numbers = await tx.$queryRaw<
-              { next: string }[]
-            >`SELECT (COALESCE(MAX(SUBSTRING(bill_number FROM ${prefix.length + 1}::integer)::numeric), 0) + 1)::text AS next FROM bills WHERE restaurant_id = ${restaurantId}::uuid AND bill_number ~ ${pattern}`;
-            return `${prefix}${(numbers[0]?.next ?? '1').padStart(6, '0')}`;
+          select: paidShareSelect,
+          orderBy: [{ paidAt: 'asc' }, { id: 'asc' }],
+        }),
+      createPayment: async (data) => {
+        try {
+          return await tx.payment.create({ data: { ...data, billId: bill!.id } });
+        } catch (error) {
+          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')
+            throw new PaymentConflictError();
+          throw error;
+        }
+      },
+      completeOrder: async (expectedStatus, completedAt) => {
+        const { count } = await tx.order.updateMany({
+          where: { id: orderId!, restaurantId, status: expectedStatus },
+          data: { status: 'COMPLETED', completedAt },
+        });
+        return count > 0;
+      },
+      completeReservation: async (id, expectedStatus) => {
+        await tx.reservation.updateMany({
+          where: { id, restaurantId, status: expectedStatus },
+          data: { status: 'COMPLETED' },
+        });
+      },
+      getTableStatus: async () => {
+        const table = await tx.restaurantTable.findFirst({
+          where: {
+            id: lockedOrder!.tableId,
+            restaurantId,
+            isActive: true,
+            currentStatus: { restaurantId },
           },
-          create: (data) =>
-            tx.bill.create({
-              data: { ...data, restaurantId, orderId: orderId!, status: 'OPEN' },
-              include: billInclude,
-            }),
-          paidQrShares: (id) =>
-            tx.qrBillShare.findMany({
-              where: {
-                restaurantId,
-                status: 'PAID',
-                session: { id, restaurantId, orderId, status: 'OPEN' },
-              },
-              select: paidShareSelect,
-              orderBy: [{ paidAt: 'asc' }, { id: 'asc' }],
-            }),
-          createPayment: async (data) => {
-            try {
-              return await tx.payment.create({ data: { ...data, billId: bill!.id } });
-            } catch (error) {
-              if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')
-                throw new PaymentConflictError();
-              throw error;
-            }
+          select: { currentStatus: { select: { id: true, code: true } } },
+        });
+        return table?.currentStatus ?? null;
+      },
+      updateTableStatus: async (expectedStatusId, code) => {
+        const targetStatus = await tx.tableStatus.findFirst({
+          where: { restaurantId, code, isActive: true },
+          select: { id: true },
+        });
+        if (!targetStatus) throw new Error(`Active table status ${code} is not configured`);
+        return updateTableStatusIfCurrent(
+          tx,
+          restaurantId,
+          lockedOrder!.tableId,
+          expectedStatusId,
+          targetStatus.id,
+        );
+      },
+      withTableStatusSavepoint: (change) => this.withTableStatusSavepoint(tx, change),
+      closeQrSessions: async (closedAt) => {
+        // Every open QR visit on the table ends with the bill, including guests who only
+        // joined while staff took the order (their visit is never linked to it); otherwise the
+        // next party would join the same visit and see the previous guests.
+        // Visits on any table whose order is already paid (this one, or one an earlier
+        // settlement left open) end too, so no table stays on "Bill requested" once paid.
+        const sessions = await tx.qrSession.findMany({
+          where: {
+            restaurantId,
+            status: 'OPEN',
+            OR: [
+              { orderId: orderId! },
+              { tableId: lockedOrder!.tableId },
+              { order: { is: { status: 'COMPLETED' } } },
+            ],
           },
-          completeOrder: async (expectedStatus, completedAt) => {
-            const { count } = await tx.order.updateMany({
-              where: { id: orderId!, restaurantId, status: expectedStatus },
-              data: { status: 'COMPLETED', completedAt },
-            });
-            return count > 0;
-          },
-          completeReservation: async (id, expectedStatus) => {
-            await tx.reservation.updateMany({
-              where: { id, restaurantId, status: expectedStatus },
-              data: { status: 'COMPLETED' },
-            });
-          },
-          getTableStatus: async () => {
-            const table = await tx.restaurantTable.findFirst({
-              where: {
-                id: lockedOrder!.tableId,
-                restaurantId,
-                isActive: true,
-                currentStatus: { restaurantId },
-              },
-              select: { currentStatus: { select: { id: true, code: true } } },
-            });
-            return table?.currentStatus ?? null;
-          },
-          updateTableStatus: async (expectedStatusId, code) => {
-            const targetStatus = await tx.tableStatus.findFirst({
-              where: { restaurantId, code, isActive: true },
-              select: { id: true },
-            });
-            if (!targetStatus) throw new Error(`Active table status ${code} is not configured`);
-            return updateTableStatusIfCurrent(
-              tx,
-              restaurantId,
-              lockedOrder!.tableId,
-              expectedStatusId,
-              targetStatus.id,
-            );
-          },
-          withTableStatusSavepoint: (change) => this.withTableStatusSavepoint(tx, change),
-          closeQrSessions: async (closedAt) => {
-            // Every open QR visit on the table ends with the bill, including guests who only
-            // joined while staff took the order (their visit is never linked to it); otherwise the
-            // next party would join the same visit and see the previous guests.
-            const sessions = await tx.qrSession.findMany({
-              where: {
-                restaurantId,
-                status: 'OPEN',
-                OR: [{ orderId: orderId! }, { tableId: lockedOrder!.tableId }],
-              },
-              select: { id: true },
-            });
-            if (sessions.length) {
-              await tx.qrSession.updateMany({
-                where: { id: { in: sessions.map((session) => session.id) } },
-                data: { status: 'CLOSED', closedAt },
-              });
-            }
-            return sessions.map((session) => session.id);
-          },
-          update: (data) =>
-            tx.bill.update({ where: { id: bill!.id, restaurantId }, data, include: billInclude }),
-          addEvent: async ({ billId, reason, data, ...event }) => {
-            await tx.billEvent.create({
-              data: {
-                ...event,
-                restaurantId,
-                billId: billId ?? bill!.id,
-                reason: reason ?? null,
-                data: data ?? {},
-              },
-            });
+          select: { id: true },
+        });
+        if (sessions.length) {
+          await tx.qrSession.updateMany({
+            where: { id: { in: sessions.map((session) => session.id) } },
+            data: { status: 'CLOSED', closedAt },
+          });
+        }
+        return sessions.map((session) => session.id);
+      },
+      update: (data) =>
+        tx.bill.update({ where: { id: bill!.id, restaurantId }, data, include: billInclude }),
+      addEvent: async ({ billId, reason, data, ...event }) => {
+        await tx.billEvent.create({
+          data: {
+            ...event,
+            restaurantId,
+            billId: billId ?? bill!.id,
+            reason: reason ?? null,
+            data: data ?? {},
           },
         });
       },
-      { timeout: 15_000 },
-    );
+    });
   }
 
   private async withTableStatusSavepoint(

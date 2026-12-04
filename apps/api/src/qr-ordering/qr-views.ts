@@ -10,6 +10,7 @@ import type {
 import { Prisma } from '@rms/db';
 import { z } from 'zod';
 
+import { activeQuantity } from '../orders/orders.mapper';
 import { computeTotals, lineSubtotal, type QrTotals, toTotalsDto } from './qr-billing';
 import type { QrSessionView } from './qr-guest.repository';
 import type { QrRoundCardRecord } from './qr-staff.repository';
@@ -161,13 +162,16 @@ export function computeSessionBill(
   // Units voided after sending are not charged (REST-115).
   const items = (order?.items ?? []).map((item) => ({
     ...item,
-    quantity: item.quantity - item.voidedQuantity,
+    quantity: activeQuantity(item),
   }));
   const bill = order?.bill;
+  // A PAID bill keeps its discount: dropping it would raise the payable above what was paid and
+  // show a settled table as owing money again.
+  const live = bill && bill.status !== 'CANCELLED' ? bill : null;
   const totals = computeTotals({
     subtotal: lineSubtotal(items),
-    gstRate: bill && bill.status !== 'CANCELLED' ? bill.gstRate : defaultGstRate,
-    discount: bill && bill.status === 'OPEN' ? bill.discountAmount : ZERO,
+    gstRate: live ? live.gstRate : defaultGstRate,
+    discount: live ? live.discountAmount : ZERO,
   });
   const paid = session.shares
     .filter((share) => share.status === 'PAID')

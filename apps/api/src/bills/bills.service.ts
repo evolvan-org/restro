@@ -57,53 +57,61 @@ export class BillsService {
     return this.repository.cancellationReasons(actor.restaurantId);
   }
 
-  generate(actor: Actor, orderId: string): Promise<Bill> {
-    return this.repository.withLockedOrder(actor.restaurantId, { orderId }, async (context) => {
-      if (!context.order) throw new NotFoundException('Order not found');
-      if (context.order.status !== 'SUBMITTED')
-        throw new ConflictException('Only a submitted order can be billed');
-      this.requireSentItems(context.order);
-      if (context.bill?.status === 'PAID')
-        throw new ConflictException('Paid bills cannot be regenerated');
-      if (context.bill?.status === 'OPEN') return toBill(context.bill);
-      const restaurant = await context.restaurant();
-      const gstRate = context.bill?.gstRate ?? restaurant.defaultGstRate;
-      const amounts = calculateBill({
-        subtotal: billingSubtotal(context.order.items),
-        gstRate,
-        savedDiscount: new Prisma.Decimal(0),
-        maxDiscountPercent: restaurant.maxDiscountPercent,
-      });
-      if (context.bill) {
-        const regenerated = await context.update({
+  generate(actor: Actor, orderId: string, outer?: Prisma.TransactionClient): Promise<Bill> {
+    return this.repository.withLockedOrder(
+      actor.restaurantId,
+      { orderId },
+      async (context) => {
+        if (!context.order) throw new NotFoundException('Order not found');
+        if (context.order.status !== 'SUBMITTED')
+          throw new ConflictException('Only a submitted order can be billed');
+        this.requireSentItems(context.order);
+        if (context.bill?.status === 'PAID')
+          throw new ConflictException('Paid bills cannot be regenerated');
+        if (context.bill?.status === 'OPEN') return toBill(context.bill);
+        const restaurant = await context.restaurant();
+        const gstRate = context.bill?.gstRate ?? restaurant.defaultGstRate;
+        const amounts = calculateBill({
+          subtotal: billingSubtotal(context.order.items),
+          gstRate,
+          savedDiscount: new Prisma.Decimal(0),
+          maxDiscountPercent: restaurant.maxDiscountPercent,
+        });
+        if (context.bill) {
+          const regenerated = await context.update({
+            ...amounts,
+            status: 'OPEN',
+            cancellationReason: null,
+          });
+          await context.addEvent({
+            kind: 'REGENERATED',
+            actorId: actor.userId,
+            data: { totalAmount: amounts.totalAmount.toFixed(2) },
+          });
+          return toBill(regenerated);
+        }
+        const generatedAt = new Date();
+        const billNumber = await context.nextNumber(
+          financialYear(generatedAt, restaurant.timezone),
+        );
+        const created = await context.create({
           ...amounts,
-          status: 'OPEN',
-          cancellationReason: null,
+          gstRate,
+          billNumber,
+          generatedAt,
+          generatedByUserId: actor.userId,
         });
         await context.addEvent({
-          kind: 'REGENERATED',
+          kind: 'GENERATED',
           actorId: actor.userId,
+          billId: created.id,
           data: { totalAmount: amounts.totalAmount.toFixed(2) },
         });
-        return toBill(regenerated);
-      }
-      const generatedAt = new Date();
-      const billNumber = await context.nextNumber(financialYear(generatedAt, restaurant.timezone));
-      const created = await context.create({
-        ...amounts,
-        gstRate,
-        billNumber,
-        generatedAt,
-        generatedByUserId: actor.userId,
-      });
-      await context.addEvent({
-        kind: 'GENERATED',
-        actorId: actor.userId,
-        billId: created.id,
-        data: { totalAmount: amounts.totalAmount.toFixed(2) },
-      });
-      return toBill(created);
-    });
+        return toBill(created);
+      },
+      false,
+      outer,
+    );
   }
 
   async get(actor: Actor, target: { id: string } | { orderId: string }): Promise<Bill> {
@@ -235,14 +243,54 @@ export class BillsService {
     qrSessionId?: string,
   ): Promise<RecordPaymentResponse> {
     const { response, closedSessions } = await this.settle(actor, billId, input, qrSessionId);
-    if (closedSessions.length) {
-      // Guest phones at a QR table move to "All paid"; the table session is over.
-      await this.qrRealtime.publish(actor.restaurantId, closedSessions, {
-        kind: 'session.closed',
-        tableId: response.bill.table.id,
-      });
-    }
+    await this.announceClosedSessions(actor.restaurantId, response.bill.table.id, closedSessions);
     return response;
+  }
+
+  /**
+   * Settles a QR table's bill from its paid shares inside the caller's transaction, so the last
+   * share payment and the settlement commit or roll back together: a guest never sees "Paid" while
+   * the bill stays open. Generates the bill first when there is none. Call
+   * `announceClosedSessions` with the result once the transaction has committed.
+   */
+  async settleQrSession(
+    actor: Actor,
+    tx: Prisma.TransactionClient,
+    orderId: string,
+    qrSessionId: string,
+    tip?: Prisma.Decimal,
+  ): Promise<{ tableId: string; closedSessions: string[] }> {
+    const bill = await this.generate(actor, orderId, tx);
+    const tipAmount = tip?.gt(0) ? tip.toFixed(2) : undefined;
+    const { response, closedSessions } = await this.settle(
+      actor,
+      bill.id,
+      // The settlement derives the method and allocations from the paid shares.
+      {
+        paymentMethod: 'CASH',
+        amount: new Prisma.Decimal(bill.totalAmount).plus(tip ?? 0).toFixed(2),
+        ...(tipAmount && { tipAmount }),
+      },
+      qrSessionId,
+      tx,
+    );
+    return { tableId: response.bill.table.id, closedSessions };
+  }
+
+  /**
+   * After a settlement commits: guest phones at a QR table move to "All paid", and staff screens
+   * (floor board, QR orders) drop the table's "Bill requested" badge.
+   */
+  async announceClosedSessions(
+    restaurantId: string,
+    tableId: string,
+    closedSessions: readonly string[],
+  ): Promise<void> {
+    if (!closedSessions.length) return;
+    await this.qrRealtime.publish(restaurantId, closedSessions, {
+      kind: 'session.closed',
+      tableId,
+    });
   }
 
   private settle(
@@ -250,6 +298,7 @@ export class BillsService {
     billId: string,
     input: RecordPaymentRequest,
     qrSessionId?: string,
+    outer?: Prisma.TransactionClient,
   ): Promise<{ response: RecordPaymentResponse; closedSessions: string[] }> {
     return this.repository.withLockedOrder(
       actor.restaurantId,
@@ -370,6 +419,7 @@ export class BillsService {
         };
       },
       true,
+      outer,
     );
   }
 
