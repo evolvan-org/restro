@@ -44,6 +44,12 @@ function OrderCard({
     <>
       <div className="flex items-center gap-2.5">
         <span className="text-xl font-bold md:text-[22px]">{order.table.tableNumber}</span>
+        {order.guest && (
+          <span className="truncate text-[13px] text-muted-foreground">
+            {order.guest.name}
+            {order.guest.isQr ? ' · QR' : ''}
+          </span>
+        )}
         {order.bill && (
           <span className="truncate text-[13px] text-muted-foreground">
             Bill {order.bill.billNumber}

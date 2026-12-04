@@ -10,6 +10,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import {
+  canRequestQrBill,
   QR_DEFAULT_BRAND_COLOR,
   QR_MAX_CART_LINES,
   QR_MAX_LINE_QUANTITY,
@@ -20,12 +21,18 @@ import {
   type QrJoinResponse,
   type QrMenuResponse,
   type QrOrderingState,
+  type QrPaymentOptionsResponse,
+  type QrRazorpayOrderRequest,
+  type QrRazorpayOrderResponse,
+  type QrRazorpayShareLinkRequest,
+  type QrRazorpayVerifyRequest,
   type QrRequestPaymentRequest,
   type QrResolveResponse,
   type QrSessionResponse,
   type QrSplitRequest,
   type QrSubmitRoundRequest,
   type QrUpdateCartItemRequest,
+  type RazorpayLink,
 } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 import { formatRupees, readableBrandColor } from '@rms/shared';
@@ -34,6 +41,10 @@ import { isOrderable } from '../common/database/menu-setup';
 import { RateLimitService } from '../common/rate-limit/rate-limit.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import { activeQuantity } from '../orders/orders.mapper';
+import {
+  type GuestPaymentContext,
+  RazorpayPaymentsService,
+} from '../payments/razorpay-payments.service';
 import {
   claimedUnits,
   computeTotals,
@@ -45,7 +56,13 @@ import {
 import { QrEscalationService } from './qr-escalation.service';
 import { type GuestIdentity, QrGuestRepository, type QrTableContext } from './qr-guest.repository';
 import { QrNotifier } from './qr-notifier.service';
-import { escalationDeadline, firstName, initials, isCaptainAvailable } from './qr-status';
+import {
+  escalationDeadline,
+  firstName,
+  initials,
+  isCaptainAvailable,
+  roundDisplayStatus,
+} from './qr-status';
 import {
   cartLines,
   computeSessionBill,
@@ -76,6 +93,7 @@ export class QrGuestService {
     private readonly realtime: QrRealtimePublisher,
     private readonly rateLimit: RateLimitService,
     private readonly escalation: QrEscalationService,
+    private readonly payments: RazorpayPaymentsService,
   ) {}
 
   static state(table: QrTableContext): QrOrderingState {
@@ -414,6 +432,13 @@ export class QrGuestService {
     if (!session?.order?.items.length) {
       throw new ConflictException('Nothing has been sent to the kitchen yet');
     }
+    const alreadyRequested = session.billRequestedAt !== null;
+    if (
+      !alreadyRequested &&
+      !canRequestQrBill(session.rounds.map((round) => roundDisplayStatus(round, round.kots)))
+    ) {
+      throw new ConflictException('You can ask for the bill once everything you ordered is served');
+    }
     if (await this.repository.markBillRequested(restaurantId, sessionId)) {
       const bill = computeSessionBill(session, context.table.restaurant.defaultGstRate);
       await this.notifier.toCaptain({
@@ -589,6 +614,87 @@ export class QrGuestService {
     });
     await this.notifier.live(restaurantId, [sessionId], { kind: 'bill.changed' });
     return this.buildSession(context);
+  }
+
+  // ----- Online payment (REST-121) -----
+
+  async paymentOptions(
+    token: string,
+    secret: string | undefined,
+  ): Promise<QrPaymentOptionsResponse> {
+    const context = await this.authenticate(token, secret);
+    return this.payments.guestOptions(this.paymentContext(context));
+  }
+
+  async createRazorpayOrder(
+    token: string,
+    secret: string | undefined,
+    input: QrRazorpayOrderRequest,
+  ): Promise<QrRazorpayOrderResponse> {
+    const context = await this.authenticate(token, secret);
+    await this.rateLimit.consume(
+      'QR_GUEST_WRITE_MINUTE',
+      `pay:${context.guest.guestId}`,
+      10,
+      60_000,
+    );
+    return this.payments.createGuestOrder(this.paymentContext(context), input);
+  }
+
+  /** A Razorpay QR for an unpaid share at the table, for a tablemate to scan and pay. */
+  async createRazorpayShareLink(
+    token: string,
+    secret: string | undefined,
+    input: QrRazorpayShareLinkRequest,
+  ): Promise<RazorpayLink> {
+    const context = await this.authenticate(token, secret);
+    await this.rateLimit.consume(
+      'QR_GUEST_WRITE_MINUTE',
+      `pay:${context.guest.guestId}`,
+      10,
+      60_000,
+    );
+    return this.payments.createGuestShareLink(this.paymentContext(context), input.shareId);
+  }
+
+  /** Fake mode only: pretend someone scanned the share's QR and paid. */
+  async simulateRazorpayShareLink(
+    token: string,
+    secret: string | undefined,
+    input: QrRazorpayShareLinkRequest,
+  ): Promise<QrSessionResponse> {
+    const context = await this.authenticate(token, secret);
+    await this.consumeWrite(context.guest.guestId);
+    await this.payments.simulateGuestShareLinkPaid(this.paymentContext(context), input.shareId);
+    return this.buildSession(context);
+  }
+
+  /** Checkout success on the phone: verify the signature, mark the share paid, maybe settle. */
+  async verifyRazorpayPayment(
+    token: string,
+    secret: string | undefined,
+    input: QrRazorpayVerifyRequest,
+  ): Promise<QrSessionResponse> {
+    // A closed visit is fine here: the payment may be what just settled it.
+    const context = await this.authenticate(token, secret, { allowClosed: true });
+    await this.consumeWrite(context.guest.guestId);
+    await this.payments.verifyGuestPayment(this.paymentContext(context), input);
+    return this.buildSession(context);
+  }
+
+  private paymentContext({ table, guest }: GuestContext): GuestPaymentContext {
+    return {
+      restaurantId: guest.restaurantId,
+      sessionId: guest.sessionId,
+      guestId: guest.guestId,
+      guestName: guest.displayName,
+      tableId: table.id,
+      tableNumber: table.tableNumber,
+      captainUserId: table.captain?.status === 'ACTIVE' ? table.captain.id : null,
+      restaurantName: table.restaurant.name,
+      currency: table.restaurant.currency,
+      defaultGstRate: table.restaurant.defaultGstRate,
+    };
   }
 
   // -------------------------------------------------------------------------

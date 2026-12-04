@@ -1,5 +1,5 @@
 import type { Bill, Payment } from '@rms/api-contract';
-import { paymentTendersSchema } from '@rms/api-contract';
+import { paymentTendersSchema, tipBreakdownSchema } from '@rms/api-contract';
 
 import { activeQuantity, lineName } from '../orders/orders.mapper';
 import type { BillRecord, PaymentRecord } from './bills.repository';
@@ -41,6 +41,7 @@ export function toPayment(record: PaymentRecord): Payment {
     recordedByUserId: record.recordedByUserId,
     paymentMethod: record.paymentMethod,
     ...(record.tenders && { tenders: paymentTendersSchema.parse(record.tenders) }),
+    ...(record.tipBreakdown && { tipBreakdown: tipBreakdownSchema.parse(record.tipBreakdown) }),
     amount: record.amount.toFixed(2),
     tipAmount: record.tipAmount?.toFixed(2) ?? '0.00',
     status: record.status,

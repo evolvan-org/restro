@@ -1,6 +1,12 @@
 'use client';
 
-import { QR_REJECT_REASONS, type QrRoundDetail } from '@rms/api-contract';
+import {
+  QR_REJECT_REASONS,
+  type QrApproveRoundRequest,
+  type QrRoundDetail,
+  type QrRoundOtherPartyError,
+  qrRoundOtherPartyErrorSchema,
+} from '@rms/api-contract';
 import { cn } from 'cn';
 import {
   ArrowLeft,
@@ -25,6 +31,7 @@ import { DestinationTag, QrStatusPill, QrTimer, VegMark } from '@/components/QrS
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import useNow from '@/hooks/useNow';
+import { getApiErrorBody } from '@/lib/api-error';
 import { formatClockTime, formatRupees, formatWaiting, initialsOf, timerTone } from '@/lib/qr';
 import {
   useApproveQrRound,
@@ -33,6 +40,7 @@ import {
   useQrRound,
   useRejectQrRound,
 } from '@/services/api/requests/qr-orders';
+import { useTableBoard } from '@/services/api/requests/tables';
 
 import { QueueOrderCard } from './QueueCard';
 
@@ -96,6 +104,8 @@ function ReviewBody({ detail, now }: { detail: QrRoundDetail; now: number }): Re
   const router = useRouter();
   const [edits, setEdits] = useState<Record<string, Edit>>({});
   const [rejectOpen, setRejectOpen] = useState(false);
+  // Set when staff seated another party at this table after these guests started ordering.
+  const [partyConflict, setPartyConflict] = useState<QrRoundOtherPartyError | null>(null);
   const approve = useApproveQrRound(detail.roundId);
   const onMyWay = useQrOnMyWay(detail.roundId);
   const waiting = detail.status === 'awaiting' || detail.status === 'escalated';
@@ -141,15 +151,26 @@ function ReviewBody({ detail, now }: { detail: QrRoundDetail; now: number }): Re
     });
   }
 
-  async function handleApprove(): Promise<void> {
+  async function handleApprove(
+    partyResolution?: QrApproveRoundRequest['partyResolution'],
+    movedToTable?: string,
+  ): Promise<void> {
     try {
       await approve.mutateAsync({
         items: Object.entries(edits).map(([id, edit]) => ({ id, ...edit })),
+        ...(partyResolution && { partyResolution }),
       });
-      toast.success(`Table ${detail.table.number} sent to the kitchen`);
+      setPartyConflict(null);
+      toast.success(
+        movedToTable
+          ? `Guests moved to table ${movedToTable} and sent to the kitchen`
+          : `Table ${detail.table.number} sent to the kitchen`,
+      );
       router.push('/qr-orders');
-    } catch {
-      // The mutation hook shows the error and refetches.
+    } catch (error) {
+      const conflict = getApiErrorBody(error, qrRoundOtherPartyErrorSchema);
+      if (conflict) setPartyConflict(conflict);
+      // Otherwise the mutation hook shows the error and refetches.
     }
   }
 
@@ -398,6 +419,20 @@ function ReviewBody({ detail, now }: { detail: QrRoundDetail; now: number }): Re
         </div>
       )}
 
+      <PartyCheckSheet
+        conflict={partyConflict}
+
+        tableNumber={detail.table.number}
+
+        busy={approve.isPending}
+
+        onClose={() => setPartyConflict(null)}
+
+        onSameParty={(reservationId) => void handleApprove({ kind: 'same-party', reservationId })}
+
+        onMove={(table) => void handleApprove({ kind: 'move', tableId: table.id }, table.number)}
+      />
+
       <RejectSheet
         open={rejectOpen}
         onOpenChange={setRejectOpen}
@@ -506,6 +541,149 @@ function RejectSheet({
             onClick={() => void submit()}
           >
             {reject.isPending ? 'Rejecting…' : 'Reject and tell guest'}
+          </Button>
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+/**
+ * Another party was seated at this table after these QR guests started ordering. The captain
+ * decides: the same people (add to the seated party's bill), or a different party (move the QR
+ * guests to a free table, where the round gets its own bill). We never merge on table number alone.
+ */
+function PartyCheckSheet({
+  conflict,
+  tableNumber,
+  busy,
+  onClose,
+  onSameParty,
+  onMove,
+}: {
+  conflict: QrRoundOtherPartyError | null;
+  tableNumber: string;
+  busy: boolean;
+  onClose: () => void;
+  onSameParty: (reservationId: string) => void;
+  onMove: (table: { id: string; number: string }) => void;
+}): ReactElement {
+  const board = useTableBoard(conflict !== null);
+  const [targetId, setTargetId] = useState<string | null>(null);
+  const freeTables = (board.data?.data ?? []).filter(
+    (table) =>
+      table.isActive &&
+      table.currentStatus.code === 'AVAILABLE' &&
+      table.openOrderId === null &&
+      table.activeQrSession === null &&
+      table.activeReservation?.status !== 'SEATED',
+  );
+  const target = freeTables.find((table) => table.id === targetId) ?? null;
+  const seated = conflict?.seatedParties ?? [];
+  const qrGuests = conflict?.qrGuests ?? [];
+  const qrLead = qrGuests[0]?.displayName ?? 'the QR guests';
+  const canJoin = seated.length === 1;
+
+  return (
+    <Sheet open={conflict !== null} onOpenChange={(open) => !open && onClose()}>
+      <SheetContent
+        side="bottom"
+        showCloseButton={false}
+        className="mx-auto max-h-[90svh] max-w-xl overflow-y-auto rounded-t-2xl px-4 pt-2.5 pb-5"
+      >
+        <div className="mx-auto mb-1 h-[5px] w-10 rounded-full bg-border" aria-hidden />
+        <SheetTitle className="text-lg font-bold">
+          Who is ordering at table {tableNumber}?
+        </SheetTitle>
+        <SheetDescription>
+          Staff seated a party here after these guests started ordering by QR. Nothing has gone to
+          the kitchen yet.
+        </SheetDescription>
+
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          <div className="rounded-lg border p-3">
+            <p className="text-xs font-bold tracking-[0.06em] text-muted-foreground uppercase">
+              Seated by staff
+            </p>
+            {seated.map((party) => (
+              <p key={party.reservationId} className="mt-1 font-medium">
+                {party.guestName} · {party.phoneNumber}
+                <span className="block text-sm text-muted-foreground">
+                  Party of {party.partySize}
+                </span>
+              </p>
+            ))}
+          </div>
+          <div className="rounded-lg border p-3">
+            <p className="text-xs font-bold tracking-[0.06em] text-muted-foreground uppercase">
+              Ordering by QR
+            </p>
+            {qrGuests.map((guest) => (
+              <p key={guest.phoneNumber} className="mt-1 font-medium">
+                {guest.displayName} · {guest.phoneNumber}
+              </p>
+            ))}
+          </div>
+        </div>
+
+        {canJoin && (
+          <Button
+            variant="outline"
+            className="min-h-[52px] w-full"
+            disabled={busy}
+            onClick={() => seated[0] && onSameParty(seated[0].reservationId)}
+          >
+            Same party: add to {seated[0]?.guestName}’s bill
+          </Button>
+        )}
+
+        <fieldset className="m-0 border-0 p-0">
+          <legend className="mb-2 text-sm font-medium">
+            Different party: move {qrLead} to a free table
+          </legend>
+          {board.isPending ? (
+            <div className="qr-skeleton h-12 w-full" />
+          ) : freeTables.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No table is free right now. Reject the order with “Table needs to be moved” and seat
+              these guests when one frees up.
+            </p>
+          ) : (
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+              {freeTables.map((table) => (
+                <label
+                  key={table.id}
+                  className={cn(
+                    'flex min-h-12 cursor-pointer flex-col items-center justify-center rounded-lg border text-sm',
+                    targetId === table.id && 'border-primary bg-primary/10 font-bold',
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name="move-table"
+                    className="sr-only"
+                    value={table.id}
+                    checked={targetId === table.id}
+                    onChange={() => setTargetId(table.id)}
+                  />
+                  <span>{table.tableNumber}</span>
+                  <span className="text-xs text-muted-foreground">Seats {table.capacity}</span>
+                </label>
+              ))}
+            </div>
+          )}
+        </fieldset>
+
+        <div className="flex gap-2.5">
+          <Button variant="outline" className="min-h-[52px] flex-1" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            className="min-h-[52px] flex-[2]"
+            disabled={busy || !target}
+            onClick={() => target && onMove({ id: target.id, number: target.tableNumber })}
+          >
+            {busy ? 'Moving…' : target ? `Move to ${target.tableNumber} & send` : 'Choose a table'}
           </Button>
         </div>
       </SheetContent>

@@ -7,6 +7,7 @@ import {
   QR_ESCALATION_MAX_MINUTES,
   QR_ESCALATION_MIN_MINUTES,
   type QrTableCard,
+  updateQrSettingsRequestSchema,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 import { contrastRatio, isReadableWithWhite } from '@rms/shared';
@@ -73,6 +74,7 @@ export default function QrSettings(): ReactElement {
   const [enabled, setEnabled] = useState(false);
   const [minutes, setMinutes] = useState(3);
   const [phone, setPhone] = useState('');
+  const [phoneTouched, setPhoneTouched] = useState(false);
   const [brand, setBrand] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
 
@@ -92,9 +94,13 @@ export default function QrSettings(): ReactElement {
       brand.toUpperCase() !== (settings.data.brandColor ?? ''));
   const brandValid = brand === '' || /^#[0-9a-fA-F]{6}$/.test(brand);
   const ratio = brandValid && brand ? contrastRatio(brand, '#FFFFFF') : null;
+  const phoneResult = updateQrSettingsRequestSchema.shape.guestPhone.safeParse(phone);
+  const phoneError = phoneTouched && !phoneResult.success && phoneResult.error.issues[0]?.message;
 
   async function save(): Promise<void> {
     setErrors([]);
+    setPhoneTouched(true);
+    if (!phoneResult.success) return;
     try {
       await update.mutateAsync({
         enabled,
@@ -168,20 +174,30 @@ export default function QrSettings(): ReactElement {
         </Row>
         <Row
           title="Restaurant phone shown to guests"
-          description="Used on the “Call restaurant” button when a table can’t take orders."
+          description="Optional. Used on the “Call restaurant” button when a table can’t take orders."
         >
           <label className="sr-only" htmlFor="qr-guest-phone">
             Restaurant phone shown to guests
           </label>
-          <input
-            id="qr-guest-phone"
-            type="tel"
-            value={phone}
-            disabled={!canWrite}
-            onChange={(event) => setPhone(event.target.value)}
-            placeholder="+91 80 4123 4567"
-            className="h-11 w-full rounded-[7px] border bg-background px-3 sm:w-[230px]"
-          />
+          <div className="w-full sm:w-[230px]">
+            <input
+              id="qr-guest-phone"
+              type="tel"
+              value={phone}
+              disabled={!canWrite}
+              onChange={(event) => setPhone(event.target.value)}
+              onBlur={() => setPhoneTouched(true)}
+              aria-invalid={Boolean(phoneError)}
+              aria-describedby={phoneError ? 'qr-guest-phone-error' : undefined}
+              placeholder="+91 80 4123 4567"
+              className="h-11 w-full rounded-[7px] border bg-background px-3"
+            />
+            {phoneError && (
+              <p id="qr-guest-phone-error" role="alert" className="mt-1 text-sm text-destructive">
+                {phoneError}
+              </p>
+            )}
+          </div>
         </Row>
         <Row
           title="Brand colour"

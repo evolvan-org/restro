@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-import { billMoneySchema, paymentMethodSchema } from './bills';
+import { billMoneySchema, paymentMethodSchema, settledPaymentMethodSchema } from './bills';
+import { errorResponseSchema } from './common';
 import { kotDestinationSchema } from './orders';
 
 /**
@@ -42,6 +43,17 @@ export const qrDisplayStatusSchema = z.enum([
   'rejected',
 ]);
 export type QrDisplayStatus = z.infer<typeof qrDisplayStatusSchema>;
+
+/**
+ * Guests can ask for the bill only once everything they ordered has been served: at least one round
+ * is served, and every round that wasn't rejected is served. A round still awaiting approval or in
+ * the kitchen would add to the bill, so it holds the request back. Shared by the guest app (when to
+ * show "Request bill") and the API (which refuses an early request).
+ */
+export function canRequestQrBill(statuses: readonly QrDisplayStatus[]): boolean {
+  const live = statuses.filter((status) => status !== 'rejected');
+  return live.length > 0 && live.every((status) => status === 'served');
+}
 
 export const qrRoundStatusSchema = z.enum(['AWAITING_APPROVAL', 'APPROVED', 'REJECTED']);
 export const qrShareStatusSchema = z.enum(['UNPAID', 'PAYMENT_REQUESTED', 'PAID']);
@@ -297,8 +309,13 @@ export const qrShareSchema = z
     amount: billMoneySchema,
     status: qrShareStatusSchema,
     requestedMethod: paymentMethodSchema.nullable(),
-    paymentMethod: paymentMethodSchema.nullable(),
+    paymentMethod: settledPaymentMethodSchema.nullable(),
+    /** The share's part of the bill that was paid; never includes the tip. */
     paidAmount: billMoneySchema.nullable(),
+    tipAmount: billMoneySchema,
+    tipRecipientName: z.string().nullable(),
+    /** Set only for shares paid online. */
+    razorpayPaymentId: z.string().nullable(),
     paidAt: z.string().datetime().nullable(),
     claimedItems: z
       .array(z.object({ orderItemId: z.string().uuid(), quantity: z.number().int().positive() }))
@@ -544,9 +561,42 @@ export const qrApproveRoundRequestSchema = z
       .default([])
       .describe('Only lines that changed; quantity 0 removes a line, outOfStock flags it.'),
     note: z.string().trim().max(255).optional(),
+    /**
+     * Answers QR_ROUND_TABLE_HAS_OTHER_PARTY. `same-party`: these QR guests are the party staff
+     * seated, so the round joins that party's bill. `reservationId` names the party the captain saw
+     * in the conflict; if a different party is seated by now, a fresh conflict comes back instead.
+     * `move`: they're a different party, so their QR
+     * visit moves to `tableId` (an available table) and the round is approved on its own bill there.
+     */
+    partyResolution: z
+      .discriminatedUnion('kind', [
+        z.object({ kind: z.literal('same-party'), reservationId: z.string().uuid() }).strict(),
+        z.object({ kind: z.literal('move'), tableId: z.string().uuid() }).strict(),
+      ])
+      .optional(),
   })
   .strict();
 export type QrApproveRoundRequest = z.infer<typeof qrApproveRoundRequestSchema>;
+
+/** 409 body when a QR round's guests may not be the party staff seated at the table. */
+export const qrRoundOtherPartyErrorSchema = errorResponseSchema
+  .extend({
+    statusCode: z.literal(409),
+    code: z.literal('QR_ROUND_TABLE_HAS_OTHER_PARTY'),
+    seatedParties: z.array(
+      z
+        .object({
+          reservationId: z.string().uuid(),
+          guestName: z.string(),
+          phoneNumber: z.string(),
+          partySize: z.number().int(),
+        })
+        .strict(),
+    ),
+    qrGuests: z.array(z.object({ displayName: z.string(), phoneNumber: z.string() }).strict()),
+  })
+  .strict();
+export type QrRoundOtherPartyError = z.infer<typeof qrRoundOtherPartyErrorSchema>;
 
 /** Preset reasons on the reject sheet (C3c); the guest reads the free-text message. */
 export const QR_REJECT_REASONS = [
@@ -716,13 +766,15 @@ export const updateQrSettingsRequestSchema = z
     guestPhone: z
       .string()
       .trim()
-      .max(30, 'Phone number must be 30 characters or fewer')
+      .max(30, 'Keep the phone number to 30 characters or fewer.')
       .refine((value) => value === '' || /^\+?[0-9][0-9 -]{5,27}[0-9]$/.test(value), {
-        message: 'Enter a valid phone number',
+        message: 'Enter a phone number like +91 80 4123 4567, or leave it blank.',
       })
+      .nullable()
       .transform((value) => value || null),
     brandColor: z
       .union([hexColorSchema, z.literal('')])
+      .nullable()
       .transform((value) => value || null)
       .describe('Must give 4.5:1 contrast with white text; empty uses the default.'),
   })

@@ -179,6 +179,8 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
 
   const statusCode = table.currentStatus.code;
   const reservation = table.activeReservation;
+  const qrSession = table.activeQrSession;
+  const firstQrGuest = qrSession?.guests[0];
   const attention = getTableAttention(table, nowMs);
   const hasReadyTickets = table.readyKotCount > 0;
   const elapsed = elapsedMinutes(table.statusChangedAt, nowMs);
@@ -204,7 +206,9 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
         ? firstNameOf(table.captain.name)
         : reservation
           ? `${reservation.guest.guestName} ×${reservation.partySize}`
-          : '—';
+          : firstQrGuest && qrSession
+            ? `${firstNameOf(firstQrGuest.displayName)} ×${qrSession.guestCount}`
+            : '—';
 
   const ariaLabel = `Table ${table.tableNumber}, ${table.capacity} seats, ${table.currentStatus.name}${
     attention ? ', needs attention' : ''
@@ -475,6 +479,7 @@ function TileTooltip({
   nowMs: number;
 }): ReactElement {
   const reservation = table.activeReservation;
+  const qrSession = table.activeQrSession;
   const code = table.currentStatus.code;
   const timeInStatus =
     code === 'OCCUPIED' || code === 'NEEDS_CLEANING'
@@ -495,11 +500,21 @@ function TileTooltip({
           Captain {table.captain.name} · {table.captain.role}
         </p>
       )}
-      {reservation && (
+      {reservation ? (
         <p className="text-muted-foreground">
-          {reservation.guest.guestName} · {reservation.partySize} guests ·{' '}
+          {reservation.guest.guestName} · {reservation.partySize}{' '}
+          {reservation.partySize === 1 ? 'guest' : 'guests'} ·{' '}
           {formatClockTime(reservation.reservationAt)}
         </p>
+      ) : (
+        qrSession &&
+        qrSession.guests.length > 0 && (
+          <p className="text-muted-foreground">
+            {formatQrGuestNames(qrSession.guests)} · {qrSession.guestCount}{' '}
+            {qrSession.guestCount === 1 ? 'guest' : 'guests'} · QR ·{' '}
+            {formatClockTime(qrSession.startedAt)}
+          </p>
+        )
       )}
     </div>
   );
@@ -559,14 +574,23 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
   }
 
   const orderAction =
-    reservation && props.canViewOrder && statusCode !== 'AVAILABLE' ? (
+    (reservation || table.openOrderId) && props.canViewOrder && statusCode !== 'AVAILABLE' ? (
       <Link
-        href={`/orders/tables/${table.id}?reservationId=${reservation.id}`}
+        href={`/orders/tables/${table.id}${reservation ? `?reservationId=${reservation.id}` : ''}`}
         className={cn(buttonVariants({ size: 'default' }), 'h-11 w-full xl:h-9')}
       >
         {table.openOrderId ? 'View order' : props.canStartOrder ? 'Start order' : 'View order'}
       </Link>
     ) : null;
+
+  const guestPhone = guestPhoneValue(table);
+  const showVisitDetails =
+    (statusCode !== 'AVAILABLE' && statusCode !== 'NEEDS_CLEANING') ||
+    Boolean(
+      table.activeQrSession &&
+      table.activeQrSession.guests.length > 0 &&
+      statusCode !== 'NEEDS_CLEANING',
+    );
 
   const primary =
     statusCode === 'AVAILABLE' && props.canReserve ? (
@@ -673,9 +697,21 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
       {/* Details */}
       <div className="py-1.5">
         <DetailRow label="Guest" value={guestValue(table)} />
-        {statusCode !== 'AVAILABLE' && statusCode !== 'NEEDS_CLEANING' && (
-          <DetailRow label="Booking" value={bookingValue(table)} />
-        )}
+        {showVisitDetails && guestPhone && <DetailRow label="Phone" value={guestPhone} />}
+        {showVisitDetails && <DetailRow label="Booking" value={bookingValue(table)} />}
+        <DetailRow
+          label="Captain"
+          value={
+            table.captain ? (
+              <span className="inline-flex items-center justify-end gap-1.5">
+                <CaptainAvatar name={table.captain.name} />
+                <span>{table.captain.name}</span>
+              </span>
+            ) : (
+              <span className="text-muted-foreground">Unassigned</span>
+            )
+          }
+        />
         {(statusCode === 'OCCUPIED' || statusCode === 'RESERVED') && (
           <DetailRow
             label="Order"
@@ -765,10 +801,23 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
   );
 }
 
+function formatQrGuestNames(guests: readonly { displayName: string }[]): string {
+  if (guests.length === 0) return '';
+  if (guests.length <= 2) return guests.map((guest) => guest.displayName).join(', ');
+  return `${guests[0]?.displayName}, ${guests[1]?.displayName} +${guests.length - 2}`;
+}
+
+function guestPhoneValue(table: RestaurantTable): string | null {
+  if (table.activeReservation?.guest.phoneNumber) return table.activeReservation.guest.phoneNumber;
+  const qrGuests = table.activeQrSession?.guests ?? [];
+  if (qrGuests.length > 0) return qrGuests[0]?.phoneNumber ?? null;
+  return null;
+}
+
 function guestValue(table: RestaurantTable): ReactNode {
   const code = table.currentStatus.code;
   const reservation = table.activeReservation;
-  if (code === 'AVAILABLE') return <span className="text-muted-foreground">No one seated</span>;
+  const qrSession = table.activeQrSession;
   if (code === 'NEEDS_CLEANING') {
     return (
       <span className="text-muted-foreground">
@@ -776,15 +825,26 @@ function guestValue(table: RestaurantTable): ReactNode {
       </span>
     );
   }
-  if (reservation) return `${reservation.guest.guestName} · ${reservation.partySize} guests`;
+  if (reservation) {
+    return `${reservation.guest.guestName} · ${reservation.partySize} ${reservation.partySize === 1 ? 'guest' : 'guests'}`;
+  }
+  if (qrSession && qrSession.guests.length > 0) {
+    return `${formatQrGuestNames(qrSession.guests)} · ${qrSession.guestCount} ${qrSession.guestCount === 1 ? 'guest' : 'guests'}`;
+  }
+  if (code === 'AVAILABLE') return <span className="text-muted-foreground">No one seated</span>;
   return <span className="text-muted-foreground">—</span>;
 }
 
 function bookingValue(table: RestaurantTable): ReactNode {
   const reservation = table.activeReservation;
-  if (!reservation) return <span className="text-muted-foreground">—</span>;
-  const prefix = reservation.status === 'SEATED' ? 'Walk-in · ' : 'Today, ';
-  return `${prefix}${formatClockTime(reservation.reservationAt)}`;
+  if (reservation) {
+    const prefix = reservation.status === 'SEATED' ? 'Walk-in · ' : 'Today, ';
+    return `${prefix}${formatClockTime(reservation.reservationAt)}`;
+  }
+  if (table.activeQrSession) {
+    return `QR order · ${formatClockTime(table.activeQrSession.startedAt)}`;
+  }
+  return <span className="text-muted-foreground">—</span>;
 }
 
 function DetailRow({ label, value }: { label: string; value: ReactNode }): ReactElement {

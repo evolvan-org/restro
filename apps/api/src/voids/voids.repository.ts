@@ -2,7 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { Prisma, type VoidReasonScope, type VoidResolutionStatus } from '@rms/db';
 
 import { lockRestaurantInventory } from '../common/database/inventory-lock';
-import { lockOrderLifecycle, lockRestaurantPayments } from '../common/database/order-lifecycle';
+import {
+  lockOrderLifecycle,
+  lockRestaurantPayments,
+  retryOnOrderLifecycleChange,
+} from '../common/database/order-lifecycle';
 import { PrismaService } from '../common/database/prisma.service';
 import { reconcileTableStatus } from '../common/database/table-lifecycle';
 import { InventoryWriteContext } from '../stock/inventory.repository';
@@ -174,127 +178,133 @@ export class VoidsRepository {
     orderId: string,
     run: (context: LockedVoidContext) => Promise<T>,
   ): Promise<T> {
-    return this.prisma.$transaction(
-      async (tx) => {
-        await lockRestaurantPayments(tx, restaurantId);
-        const locked = await lockOrderLifecycle(tx, restaurantId, orderId);
-        if (locked) {
-          await tx.$queryRaw`SELECT id FROM bills WHERE order_id = ${orderId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
-        }
-        const order = locked
-          ? await tx.order.findFirst({
-              where: { id: orderId, restaurantId },
-              select: voidOrderSelect,
-            })
-          : null;
-        return run({
-          order,
-          reason: (id, scope) =>
-            tx.voidReason.findFirst({
-              where: { id, restaurantId, scope, isActive: true },
-              select: { id: true, name: true, requiresNote: true },
-            }),
-          maxDiscountPercent: async () =>
-            (
-              await tx.restaurant.findUniqueOrThrow({
-                where: { id: restaurantId },
-                select: { maxDiscountPercent: true },
+    return retryOnOrderLifecycleChange(() =>
+      this.prisma.$transaction(
+        async (tx) => {
+          await lockRestaurantPayments(tx, restaurantId);
+          const locked = await lockOrderLifecycle(tx, restaurantId, orderId);
+          if (locked) {
+            await tx.$queryRaw`SELECT id FROM bills WHERE order_id = ${orderId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
+          }
+          const order = locked
+            ? await tx.order.findFirst({
+                where: { id: orderId, restaurantId },
+                select: voidOrderSelect,
               })
-            ).maxDiscountPercent,
-          updateLine: async (id, change) => {
-            await tx.orderItem.update({
-              where: { id, orderId, order: { restaurantId } },
-              data: {
-                ...(change.quantity !== undefined && { quantity: change.quantity }),
-                ...(change.voidedQuantity && {
-                  voidedQuantity: { increment: change.voidedQuantity },
-                }),
-                ...(change.cancel && { status: 'CANCELLED' }),
-              },
-            });
-          },
-          addKotItemVoided: async (id, quantity) => {
-            await tx.kotItem.update({
-              where: { id, kot: { restaurantId, orderId } },
-              data: { voidedQuantity: { increment: quantity } },
-            });
-          },
-          retireEmptyTickets: async (kotIds) => {
-            for (const kotId of new Set(kotIds)) {
-              const items = await tx.kotItem.findMany({
-                where: { kotId, kot: { restaurantId, orderId, status: 'PENDING' } },
-                select: { quantity: true, voidedQuantity: true },
+            : null;
+          return run({
+            order,
+            reason: (id, scope) =>
+              tx.voidReason.findFirst({
+                where: { id, restaurantId, scope, isActive: true },
+                select: { id: true, name: true, requiresNote: true },
+              }),
+            maxDiscountPercent: async () =>
+              (
+                await tx.restaurant.findUniqueOrThrow({
+                  where: { id: restaurantId },
+                  select: { maxDiscountPercent: true },
+                })
+              ).maxDiscountPercent,
+            updateLine: async (id, change) => {
+              await tx.orderItem.update({
+                where: { id, orderId, order: { restaurantId } },
+                data: {
+                  ...(change.quantity !== undefined && { quantity: change.quantity }),
+                  ...(change.voidedQuantity && {
+                    voidedQuantity: { increment: change.voidedQuantity },
+                  }),
+                  ...(change.cancel && { status: 'CANCELLED' }),
+                },
               });
-              if (items.length && items.every((item) => item.voidedQuantity >= item.quantity)) {
-                await tx.kot.update({
-                  where: { id: kotId, restaurantId },
-                  data: { voidedAt: new Date(), controlVersion: { increment: 1 } },
+            },
+            addKotItemVoided: async (id, quantity) => {
+              await tx.kotItem.update({
+                where: { id, kot: { restaurantId, orderId } },
+                data: { voidedQuantity: { increment: quantity } },
+              });
+            },
+            retireEmptyTickets: async (kotIds) => {
+              for (const kotId of new Set(kotIds)) {
+                const items = await tx.kotItem.findMany({
+                  where: { kotId, kot: { restaurantId, orderId, status: 'PENDING' } },
+                  select: { quantity: true, voidedQuantity: true },
                 });
+                if (items.length && items.every((item) => item.voidedQuantity >= item.quantity)) {
+                  await tx.kot.update({
+                    where: { id: kotId, restaurantId },
+                    data: { voidedAt: new Date(), controlVersion: { increment: 1 } },
+                  });
+                }
               }
-            }
-          },
-          createVoids: async (rows, shared) => {
-            const ids: string[] = [];
-            for (const row of rows) {
-              const created = await tx.kotItemVoid.create({
-                data: { ...row, ...shared, restaurantId, orderId },
+            },
+            createVoids: async (rows, shared) => {
+              const ids: string[] = [];
+              for (const row of rows) {
+                const created = await tx.kotItemVoid.create({
+                  data: { ...row, ...shared, restaurantId, orderId },
+                  select: { id: true },
+                });
+                ids.push(created.id);
+              }
+              return ids;
+            },
+            updateBill: async (data, event) => {
+              const bill = await tx.bill.update({
+                where: { orderId, restaurantId },
+                data,
                 select: { id: true },
               });
-              ids.push(created.id);
-            }
-            return ids;
-          },
-          updateBill: async (data, event) => {
-            const bill = await tx.bill.update({
-              where: { orderId, restaurantId },
-              data,
-              select: { id: true },
-            });
-            await tx.billEvent.create({ data: { ...event, restaurantId, billId: bill.id } });
-          },
-          clearUnpaidShares: async (sessionIds) => {
-            if (!sessionIds.length) return;
-            await tx.qrBillShare.deleteMany({
-              where: { restaurantId, sessionId: { in: [...sessionIds] }, status: { not: 'PAID' } },
-            });
-            await tx.qrSession.updateMany({
-              where: { restaurantId, id: { in: [...sessionIds] } },
-              data: { splitMode: null },
-            });
-          },
-          closeQrSessions: async (sessionIds, closedAt) => {
-            if (!sessionIds.length) return;
-            await tx.qrSession.updateMany({
-              where: { restaurantId, id: { in: [...sessionIds] }, status: 'OPEN' },
-              data: { status: 'CLOSED', closedAt },
-            });
-          },
-          tableQrSessionIds: async () => {
-            if (!locked) return [];
-            const sessions = await tx.qrSession.findMany({
-              where: { restaurantId, tableId: locked.tableId, status: 'OPEN' },
-              select: { id: true },
-            });
-            return sessions.map((session) => session.id);
-          },
-          softDeleteOrder: async ({ voidedByUserId, voidReason, at }) => {
-            await tx.order.update({
-              where: { id: orderId, restaurantId },
-              data: { status: 'CANCELLED', deletedAt: at, voidedByUserId, voidReason },
-            });
-          },
-          cancelReservation: async (id, reason) => {
-            await tx.reservation.updateMany({
-              where: { id, restaurantId, status: 'SEATED' },
-              data: { status: 'CANCELLED', cancellationReason: reason, tableId: null },
-            });
-          },
-          reconcileTable: async () => {
-            if (locked) await reconcileTableStatus(tx, restaurantId, locked.tableId);
-          },
-        });
-      },
-      { timeout: 15_000 },
+              await tx.billEvent.create({ data: { ...event, restaurantId, billId: bill.id } });
+            },
+            clearUnpaidShares: async (sessionIds) => {
+              if (!sessionIds.length) return;
+              await tx.qrBillShare.deleteMany({
+                where: {
+                  restaurantId,
+                  sessionId: { in: [...sessionIds] },
+                  status: { not: 'PAID' },
+                },
+              });
+              await tx.qrSession.updateMany({
+                where: { restaurantId, id: { in: [...sessionIds] } },
+                data: { splitMode: null },
+              });
+            },
+            closeQrSessions: async (sessionIds, closedAt) => {
+              if (!sessionIds.length) return;
+              await tx.qrSession.updateMany({
+                where: { restaurantId, id: { in: [...sessionIds] }, status: 'OPEN' },
+                data: { status: 'CLOSED', closedAt },
+              });
+            },
+            tableQrSessionIds: async () => {
+              if (!locked) return [];
+              const sessions = await tx.qrSession.findMany({
+                where: { restaurantId, tableId: locked.tableId, status: 'OPEN' },
+                select: { id: true },
+              });
+              return sessions.map((session) => session.id);
+            },
+            softDeleteOrder: async ({ voidedByUserId, voidReason, at }) => {
+              await tx.order.update({
+                where: { id: orderId, restaurantId },
+                data: { status: 'CANCELLED', deletedAt: at, voidedByUserId, voidReason },
+              });
+            },
+            cancelReservation: async (id, reason) => {
+              await tx.reservation.updateMany({
+                where: { id, restaurantId, status: 'SEATED' },
+                data: { status: 'CANCELLED', cancellationReason: reason, tableId: null },
+              });
+            },
+            reconcileTable: async () => {
+              if (locked) await reconcileTableStatus(tx, restaurantId, locked.tableId);
+            },
+          });
+        },
+        { timeout: 15_000 },
+      ),
     );
   }
 

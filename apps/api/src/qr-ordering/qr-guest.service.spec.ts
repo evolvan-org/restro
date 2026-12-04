@@ -8,6 +8,7 @@ import { Prisma } from '@rms/db';
 
 import type { RateLimitService } from '../common/rate-limit/rate-limit.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
+import type { RazorpayPaymentsService } from '../payments/razorpay-payments.service';
 import type { QrEscalationService } from './qr-escalation.service';
 import type { QrGuestRepository, QrTableContext } from './qr-guest.repository';
 import { hashGuestSecret, QrGuestService } from './qr-guest.service';
@@ -109,6 +110,7 @@ function setup(context: QrTableContext = table()) {
     realtime as unknown as QrRealtimePublisher,
     rateLimit as unknown as RateLimitService,
     escalation as unknown as QrEscalationService,
+    {} as unknown as RazorpayPaymentsService,
   );
   return { service, repository, notifier, escalation, rateLimit };
 }
@@ -372,6 +374,60 @@ describe('QrGuestService.requestPayment', () => {
         body: 'Riya wants to pay ₹491 by UPI.',
       }),
     );
+  });
+});
+
+describe('QrGuestService.requestBill (only once everything is served)', () => {
+  type Kot = { status: 'PENDING' | 'PREPARING' | 'READY' | 'COMPLETED' };
+  const round = (status: 'AWAITING_APPROVAL' | 'APPROVED' | 'REJECTED', kots: Kot[] = []) => ({
+    status,
+    escalatedAt: null,
+    kots,
+  });
+  const served = round('APPROVED', [{ status: 'COMPLETED' }]);
+
+  function withRounds(rounds: ReturnType<typeof round>[], billRequestedAt: Date | null = null) {
+    const ctx = setup();
+    ctx.repository.findSessionView.mockResolvedValue({
+      billRequestedAt,
+      rounds,
+      order: { id: 'o1', bill: null, items: [{ id: 'i1' }] },
+      shares: [],
+    });
+    Object.assign(ctx.repository, { markBillRequested: jest.fn().mockResolvedValue(false) });
+    return ctx as typeof ctx & {
+      repository: typeof ctx.repository & { markBillRequested: jest.Mock };
+    };
+  }
+
+  it.each([
+    ['still in the kitchen', [round('APPROVED', [{ status: 'PREPARING' }])]],
+    ['ready but not yet served', [round('APPROVED', [{ status: 'READY' }])]],
+    ['approved, not started', [round('APPROVED', [{ status: 'PENDING' }])]],
+    ['served, with another round awaiting approval', [served, round('AWAITING_APPROVAL')]],
+    [
+      'served, with another round still cooking',
+      [served, round('APPROVED', [{ status: 'PREPARING' }])],
+    ],
+  ])('refuses while a round is %s', async (_label, rounds) => {
+    const { service, repository } = withRounds(rounds);
+    await expect(service.requestBill(TOKEN, SECRET)).rejects.toBeInstanceOf(ConflictException);
+    expect(repository.markBillRequested).not.toHaveBeenCalled();
+  });
+
+  it('allows it once every round is served (rejected rounds do not count)', async () => {
+    const { service, repository } = withRounds([served, round('REJECTED')]);
+    await service.requestBill(TOKEN, SECRET).catch(() => undefined);
+    expect(repository.markBillRequested).toHaveBeenCalledWith('r1', 's1');
+  });
+
+  it('keeps letting guests reopen a bill they already asked for', async () => {
+    const { service, repository } = withRounds(
+      [served, round('AWAITING_APPROVAL')],
+      new Date('2026-12-04T12:00:00Z'),
+    );
+    await service.requestBill(TOKEN, SECRET).catch(() => undefined);
+    expect(repository.markBillRequested).toHaveBeenCalled();
   });
 });
 

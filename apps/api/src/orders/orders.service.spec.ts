@@ -1,5 +1,5 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import { orderListQuerySchema } from '@rms/api-contract';
+import { orderListQuerySchema, orderSchema } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 import { Permission } from '@rms/permissions';
 
@@ -21,6 +21,8 @@ function record(overrides: Partial<CaptainOrderRecord> = {}): CaptainOrderRecord
     openedAt: new Date('2026-11-24T10:00:00Z'),
     completedAt: null,
     table: { id: '22222222-2222-4222-8222-222222222222', tableNumber: 'T2' },
+    reservation: null,
+    qrSessions: [],
     bill: null,
     kots: [{ status: 'READY' }, { status: 'PREPARING' }, { status: 'READY' }],
     items: [
@@ -86,6 +88,33 @@ describe('OrdersService.captainOrders', () => {
     expect(response.data[0]).toMatchObject({
       total: '413.00',
       bill: { billNumber: 'B-7', status: 'PAID' },
+    });
+  });
+
+  it('includes QR guest summary when an order comes from QR ordering', async () => {
+    const { service } = setup({
+      items: [
+        record({
+          qrSessions: [
+            {
+              guests: [
+                { displayName: 'Abhishek', guest: { phoneNumber: '+916239712997' } },
+                { displayName: 'Priya', guest: { phoneNumber: '+919876543210' } },
+              ],
+            },
+          ],
+        }),
+      ],
+      openCount: 1,
+      closedCount: 0,
+      currency: 'INR',
+    });
+    const response = await service.captainOrders(actor, { view: 'open' });
+    expect(response.data[0]?.guest).toEqual({
+      name: 'Abhishek, Priya',
+      phoneNumber: '+916239712997',
+      partySize: 2,
+      isQr: true,
     });
   });
 
@@ -326,5 +355,176 @@ describe('OrdersService.updateKotStatus · sales deduction (REST-102)', () => {
     const { service, consumeKot } = setupConsumption('PREPARING');
     await service.updateKotStatus(actor, 'k1', { status: 'READY', expectedStatus: 'PREPARING' });
     expect(consumeKot).not.toHaveBeenCalled();
+  });
+});
+
+describe('OrdersService.current QR guest details', () => {
+  it('maps qrSession guest details onto the order response', async () => {
+    const now = new Date('2026-12-03T11:48:21.517Z');
+    const findCurrent = jest.fn().mockResolvedValue({
+      id: '464d11ef-4924-4dba-8e74-99afdc98aefd',
+      tableId: 'ae7eb0c0-433f-4ea1-9f8d-75c383f3e905',
+      table: { id: 'ae7eb0c0-433f-4ea1-9f8d-75c383f3e905', tableNumber: 'T2' },
+      reservationId: null,
+      reservation: null,
+      qrSessions: [
+        {
+          id: 'b28f8a67-fd1e-4363-9b27-783b96da620b',
+          createdAt: now,
+          guests: [
+            {
+              id: 'e5339ccf-4f9e-44f6-85a6-ab771a08070e',
+              displayName: 'Abhishek',
+              guest: { phoneNumber: '+916239712997' },
+            },
+          ],
+        },
+      ],
+      createdByUserId: '5e7b9ebf-88e6-4cb3-8396-c9cdacf9b830',
+      status: 'SUBMITTED',
+      notes: null,
+      openedAt: now,
+      completedAt: null,
+      createdAt: now,
+      updatedAt: now,
+      kots: [{ status: 'PENDING' }],
+      items: [],
+      restaurant: { defaultGstRate: new Prisma.Decimal('5.00') },
+      bill: null,
+    });
+    const service = new OrdersService(
+      { findCurrent } as unknown as OrdersRepository,
+      {} as NotificationsService,
+      { publish: jest.fn() } as unknown as QrRealtimePublisher,
+      { scheduleAutomatic: jest.fn() } as unknown as ThermalPrintingService,
+      { consumeKot: jest.fn() } as unknown as StockConsumptionService,
+    );
+
+    const order = await service.current(actor, 'ae7eb0c0-433f-4ea1-9f8d-75c383f3e905');
+
+    expect(() => orderSchema.parse(order)).not.toThrow();
+    expect(order.qrSession).toEqual({
+      id: 'b28f8a67-fd1e-4363-9b27-783b96da620b',
+      startedAt: '2026-12-03T11:48:21.517Z',
+      guestCount: 1,
+      guests: [
+        {
+          id: 'e5339ccf-4f9e-44f6-85a6-ab771a08070e',
+          displayName: 'Abhishek',
+          phoneNumber: '+916239712997',
+        },
+      ],
+    });
+  });
+});
+
+describe('OrdersService.create · one party per table visit', () => {
+  const TABLE = 'ae7eb0c0-433f-4ea1-9f8d-75c383f3e905';
+  const WALK_IN = '7c1d2a10-3c5f-4f7e-9a51-0b7c2f1e8d44';
+  const qrOrder = {
+    id: '464d11ef-4924-4dba-8e74-99afdc98aefd',
+    tableId: TABLE,
+    reservationId: null,
+  };
+
+  function setupCreate(context: {
+    reservationStatus?: string;
+    existingOrder?: Record<string, unknown> | null;
+    isOnlySeatedParty?: boolean;
+    attached?: Record<string, unknown> | null;
+  }) {
+    const attachToExistingOrder = jest.fn().mockResolvedValue(context.attached ?? null);
+    const create = jest.fn();
+    const repository = {
+      withLockedTable: jest.fn(
+        (_r: string, _t: string, _res: string, open: (c: unknown) => unknown) =>
+          open({
+            table: { id: TABLE, isActive: true, currentStatus: { code: 'OCCUPIED' } },
+            reservation: {
+              id: WALK_IN,
+              tableId: TABLE,
+              status: context.reservationStatus ?? 'SEATED',
+            },
+            existingOrder: context.existingOrder ?? null,
+            isOnlySeatedParty: context.isOnlySeatedParty ?? true,
+            attachToExistingOrder,
+            create,
+            seatAndOccupy: jest.fn(),
+          }),
+      ),
+    } as unknown as OrdersRepository;
+    const service = new OrdersService(
+      repository,
+      {} as NotificationsService,
+      { publish: jest.fn() } as unknown as QrRealtimePublisher,
+      { scheduleAutomatic: jest.fn() } as unknown as ThermalPrintingService,
+      { consumeKot: jest.fn() } as unknown as StockConsumptionService,
+    );
+    return { service, attachToExistingOrder, create };
+  }
+
+  function linkedRecord(): Record<string, unknown> {
+    const now = new Date('2026-12-04T19:00:00Z');
+    return {
+      ...qrOrder,
+      reservationId: WALK_IN,
+      table: { id: TABLE, tableNumber: 'T7' },
+      reservation: null,
+      qrSessions: [],
+      createdByUserId: '5e7b9ebf-88e6-4cb3-8396-c9cdacf9b830',
+      status: 'SUBMITTED',
+      notes: null,
+      openedAt: now,
+      completedAt: null,
+      createdAt: now,
+      updatedAt: now,
+      kots: [],
+      items: [],
+      restaurant: { defaultGstRate: new Prisma.Decimal('5.00') },
+      bill: null,
+    };
+  }
+
+  it('attaches the seated walk-in to an order a QR round opened first', async () => {
+    const { service, attachToExistingOrder, create } = setupCreate({
+      existingOrder: qrOrder,
+      attached: linkedRecord(),
+    });
+    const order = await service.create(actor, { tableId: TABLE, reservationId: WALK_IN });
+    expect(attachToExistingOrder).toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    expect(order.reservationId).toBe(WALK_IN);
+  });
+
+  it('keeps the conflict when another party is also seated at the table', async () => {
+    const { service, attachToExistingOrder } = setupCreate({
+      existingOrder: { ...linkedRecord(), reservationId: null },
+      isOnlySeatedParty: false,
+    });
+    await expect(
+      service.create(actor, { tableId: TABLE, reservationId: WALK_IN }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(attachToExistingOrder).not.toHaveBeenCalled();
+  });
+
+  it('keeps the conflict for a booking that has not been seated', async () => {
+    const { service, attachToExistingOrder } = setupCreate({
+      reservationStatus: 'BOOKED',
+      existingOrder: { ...linkedRecord(), reservationId: null },
+    });
+    await expect(
+      service.create(actor, { tableId: TABLE, reservationId: WALK_IN }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(attachToExistingOrder).not.toHaveBeenCalled();
+  });
+
+  it('keeps the conflict when the open order belongs to a different party', async () => {
+    const { service, attachToExistingOrder } = setupCreate({
+      existingOrder: { ...linkedRecord(), reservationId: '0f0e0d0c-0b0a-4908-8706-050403020100' },
+    });
+    await expect(
+      service.create(actor, { tableId: TABLE, reservationId: WALK_IN }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(attachToExistingOrder).not.toHaveBeenCalled();
   });
 });

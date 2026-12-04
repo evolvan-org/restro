@@ -41,6 +41,16 @@ import {
   qrJoinResponseSchema,
   type QrMenuResponse,
   qrMenuResponseSchema,
+  type QrPaymentOptionsResponse,
+  qrPaymentOptionsResponseSchema,
+  type QrRazorpayOrderRequest,
+  qrRazorpayOrderRequestSchema,
+  type QrRazorpayOrderResponse,
+  qrRazorpayOrderResponseSchema,
+  type QrRazorpayShareLinkRequest,
+  qrRazorpayShareLinkRequestSchema,
+  type QrRazorpayVerifyRequest,
+  qrRazorpayVerifyRequestSchema,
   type QrRequestPaymentRequest,
   qrRequestPaymentRequestSchema,
   type QrResolveResponse,
@@ -53,6 +63,8 @@ import {
   qrSubmitRoundRequestSchema,
   type QrUpdateCartItemRequest,
   qrUpdateCartItemRequestSchema,
+  type RazorpayLink,
+  razorpayLinkSchema,
 } from '@rms/api-contract';
 import type { Request } from 'express';
 
@@ -274,5 +286,90 @@ export class QrGuestController {
     @Body(new ZodValidationPipe(qrRequestPaymentRequestSchema)) input: QrRequestPaymentRequest,
   ): Promise<QrSessionResponse> {
     return this.service.requestPayment(token, secret, shareId, input);
+  }
+
+  // ----- Online payment with Razorpay (REST-121) -----
+
+  @Get('payments/options')
+  @Header('Cache-Control', 'no-store')
+  @guestSecretHeader
+  @ApiOperation({ summary: 'Tip presets and the waiters a guest can tip (table captain first)' })
+  @ApiOkResponse({ schema: zodOpenApiSchema(qrPaymentOptionsResponseSchema) })
+  paymentOptions(
+    @Param('token', QrTokenPipe) token: string,
+    @Headers(GUEST_SECRET_HEADER) secret: string | undefined,
+  ): Promise<QrPaymentOptionsResponse> {
+    return this.service.paymentOptions(token, secret);
+  }
+
+  @Post('payments/razorpay/order')
+  @HttpCode(200)
+  @guestSecretHeader
+  @ApiOperation({
+    summary: 'Start Razorpay checkout for a share (full bill or split) with an optional tip',
+    description:
+      'Charges the share amount plus the tip. The tip never counts toward the bill balance.',
+  })
+  @ApiBody({ schema: zodOpenApiSchema(qrRazorpayOrderRequestSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(qrRazorpayOrderResponseSchema) })
+  @ApiConflictResponse(apiError('Share already paid, bill settled, or amount exceeds the balance'))
+  createRazorpayOrder(
+    @Param('token', QrTokenPipe) token: string,
+    @Headers(GUEST_SECRET_HEADER) secret: string | undefined,
+    @Body(new ZodValidationPipe(qrRazorpayOrderRequestSchema)) input: QrRazorpayOrderRequest,
+  ): Promise<QrRazorpayOrderResponse> {
+    return this.service.createRazorpayOrder(token, secret, input);
+  }
+
+  @Post('payments/razorpay/share-link')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @guestSecretHeader
+  @ApiOperation({
+    summary: 'Razorpay QR (payment link) for an unpaid share, for a tablemate to scan and pay',
+    description:
+      'Reuses the open link for the share after checking it with Razorpay. The share is marked paid when Razorpay confirms (webhook).',
+  })
+  @ApiBody({ schema: zodOpenApiSchema(qrRazorpayShareLinkRequestSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(razorpayLinkSchema) })
+  @ApiConflictResponse(apiError('Share already paid, bill settled, or amount exceeds the balance'))
+  createRazorpayShareLink(
+    @Param('token', QrTokenPipe) token: string,
+    @Headers(GUEST_SECRET_HEADER) secret: string | undefined,
+    @Body(new ZodValidationPipe(qrRazorpayShareLinkRequestSchema))
+    input: QrRazorpayShareLinkRequest,
+  ): Promise<RazorpayLink> {
+    return this.service.createRazorpayShareLink(token, secret, input);
+  }
+
+  @Post('payments/razorpay/share-link/simulate')
+  @HttpCode(200)
+  @guestSecretHeader
+  @ApiOperation({ summary: 'Fake mode only: simulate someone paying the share QR' })
+  @ApiOkResponse({ schema: zodOpenApiSchema(qrSessionResponseSchema) })
+  simulateRazorpayShareLink(
+    @Param('token', QrTokenPipe) token: string,
+    @Headers(GUEST_SECRET_HEADER) secret: string | undefined,
+    @Body(new ZodValidationPipe(qrRazorpayShareLinkRequestSchema))
+    input: QrRazorpayShareLinkRequest,
+  ): Promise<QrSessionResponse> {
+    return this.service.simulateRazorpayShareLink(token, secret, input);
+  }
+
+  @Post('payments/razorpay/verify')
+  @HttpCode(200)
+  @guestSecretHeader
+  @ApiOperation({
+    summary: 'Confirm a Razorpay checkout: verify the signature, mark the share paid',
+    description: 'Idempotent with the webhook. A fully paid bill settles and the visit closes.',
+  })
+  @ApiBody({ schema: zodOpenApiSchema(qrRazorpayVerifyRequestSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(qrSessionResponseSchema) })
+  verifyRazorpayPayment(
+    @Param('token', QrTokenPipe) token: string,
+    @Headers(GUEST_SECRET_HEADER) secret: string | undefined,
+    @Body(new ZodValidationPipe(qrRazorpayVerifyRequestSchema)) input: QrRazorpayVerifyRequest,
+  ): Promise<QrSessionResponse> {
+    return this.service.verifyRazorpayPayment(token, secret, input);
   }
 }

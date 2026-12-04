@@ -35,7 +35,7 @@ const manager: Actor = {
 function setup(round: { status: string; ownerCaptainUserId: string | null }) {
   const approveRound = jest
     .fn()
-    .mockResolvedValue({ kind: 'approved', kotIds: ['k1', 'k2'], orderId: 'o1' });
+    .mockResolvedValue({ kind: 'approved', kotIds: ['k1', 'k2'], orderId: 'o1', tableId: 't1' });
   const repository = {
     findRestaurantQrState: jest.fn().mockResolvedValue({
       qrOrderingEnabled: true,

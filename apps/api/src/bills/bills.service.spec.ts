@@ -143,6 +143,99 @@ describe('BillsService.recordPayment', () => {
   });
 });
 
+describe('BillsService settlement for online payments (REST-121)', () => {
+  // QR shares settle the bill to the paisa (no rupee round-off); tips sit on top.
+  const fractional = { id: 'b', status: 'OPEN', subtotal: D('100.00'), totalAmount: D('118.40') };
+  const gateway = { restaurantId: 'r1', userId: null };
+  const tx = {} as Prisma.TransactionClient;
+  const share = (over: Record<string, unknown>) => ({
+    id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    paymentMethod: 'RAZORPAY',
+    paidAmount: D('59.20'),
+    tipAmount: D('0'),
+    tipRecipient: null,
+    referenceNumber: 'pay_1',
+    recordedByUserId: null,
+    paidAt: new Date('2026-12-02T10:00:00Z'),
+    ...over,
+  });
+
+  it('settles QR shares to the paisa and aggregates tips per waiter', async () => {
+    const createPayment = jest.fn().mockRejectedValue(new PaymentConflictError());
+    const paidQrShares = jest.fn().mockResolvedValue([
+      share({ tipAmount: D('20.00'), tipRecipient: { id: 'w1', name: 'Ravi Kumar' } }),
+      share({
+        id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        paymentMethod: 'CASH',
+        referenceNumber: null,
+        recordedByUserId: 'u2',
+      }),
+    ]);
+    const { service } = setup(fractional, 'SUBMITTED', createPayment, paidQrShares);
+    await expect(service.settleQrSession(gateway, tx, 'o1', 'session-1')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    const payment = createPayment.mock.calls[0][0];
+    // Bill part 118.40 (tips excluded from balance math) + 20 tip.
+    expect(payment.amount.toFixed(2)).toBe('138.40');
+    expect(payment.tipAmount.toFixed(2)).toBe('20.00');
+    expect(payment.recordedByUserId).toBeNull();
+    expect(payment.paymentMethod).toBe('RAZORPAY');
+    expect(payment.tenders).toEqual([
+      expect.objectContaining({ method: 'RAZORPAY', amount: '79.20', tipAmount: '20.00' }),
+      expect.objectContaining({ method: 'CASH', amount: '59.20', referenceNumber: null }),
+    ]);
+    expect(payment.tipBreakdown).toEqual([
+      {
+        userId: 'w1',
+        name: 'Ravi Kumar',
+        amount: '20.00',
+        qrShareId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        razorpayPaymentId: 'pay_1',
+      },
+    ]);
+  });
+
+  it('refuses QR shares that do not cover the bill (tips never fill the gap)', async () => {
+    const createPayment = jest.fn();
+    const paidQrShares = jest
+      .fn()
+      .mockResolvedValue([share({ paidAmount: D('100.00'), tipAmount: D('18.40') })]);
+    const { service } = setup(fractional, 'SUBMITTED', createPayment, paidQrShares);
+    await expect(service.settleQrSession(gateway, tx, 'o1', 'session-1')).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(createPayment).not.toHaveBeenCalled();
+  });
+
+  it('records a Razorpay link payment with no staff user and its tip recipient', async () => {
+    const createPayment = jest.fn().mockRejectedValue(new PaymentConflictError());
+    const { service } = setup(
+      { status: 'OPEN', subtotal: D('100.00'), totalAmount: D('118.00') },
+      'SUBMITTED',
+      createPayment,
+    );
+    const tipBreakdown = [{ userId: 'w1', name: 'Ravi', amount: '50.00' }];
+    await service
+      .recordPayment({ restaurantId: 'r1', userId: null }, 'b', {
+        paymentMethod: 'RAZORPAY',
+        amount: '168.00',
+        tipAmount: '50.00',
+        referenceNumber: 'pay_9',
+        tipBreakdown,
+      })
+      .catch(() => undefined);
+    expect(createPayment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        paymentMethod: 'RAZORPAY',
+        referenceNumber: 'pay_9',
+        recordedByUserId: null,
+        tipBreakdown,
+      }),
+    );
+  });
+});
+
 describe('BillsService.settleQrSession', () => {
   // ₹250 + 5% GST = ₹262.50: the bill and the QR shares must agree to the paisa.
   const bill = { status: 'OPEN', subtotal: D('250.00'), totalAmount: D('262.50') };
@@ -150,6 +243,8 @@ describe('BillsService.settleQrSession', () => {
     id,
     paymentMethod: 'UPI',
     paidAmount: D(amount),
+    tipAmount: D('0'),
+    tipRecipient: null,
     referenceNumber: null,
     recordedByUserId: 'u1',
     paidAt: new Date('2026-12-01T10:00:00Z'),
@@ -192,7 +287,11 @@ describe('BillsService.settleQrSession', () => {
     await expect(service.settleQrSession(actor, tx, 'o1', 'qs1')).rejects.toBeInstanceOf(
       ConflictException,
     );
-    expect(service.generate).toHaveBeenCalledWith(actor, 'o1', tx);
+    expect(service.generate).toHaveBeenCalledWith(
+      expect.objectContaining({ restaurantId: 'r1', userId: 'u1' }),
+      'o1',
+      tx,
+    );
     expect(withLockedOrder).toHaveBeenCalledWith(
       'r1',
       { billId: 'b1' },
@@ -256,9 +355,10 @@ describe('recordPaymentRequestSchema', () => {
       );
   });
 
-  it('rejects unknown methods', () => {
-    expect(
-      recordPaymentRequestSchema.safeParse({ paymentMethod: 'CHEQUE', amount: '1.00' }).success,
-    ).toBe(false);
+  it('rejects unknown methods, and RAZORPAY (only the gateway records it)', () => {
+    for (const paymentMethod of ['CHEQUE', 'RAZORPAY'])
+      expect(recordPaymentRequestSchema.safeParse({ paymentMethod, amount: '1.00' }).success).toBe(
+        false,
+      );
   });
 });

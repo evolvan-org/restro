@@ -9,7 +9,11 @@ import type {
 import { type BillEventKind, Prisma, type ReservationStatus } from '@rms/db';
 import { resolveDateRangePreset, todayInTimeZone } from '@rms/shared';
 
-import { lockOrderLifecycle, lockRestaurantPayments } from '../common/database/order-lifecycle';
+import {
+  lockOrderLifecycle,
+  lockRestaurantPayments,
+  retryOnOrderLifecycleChange,
+} from '../common/database/order-lifecycle';
 import { PrismaService } from '../common/database/prisma.service';
 import { updateTableStatusIfCurrent } from '../common/database/table-lifecycle';
 
@@ -56,6 +60,7 @@ const invoiceInclude = {
       amount: true,
       tipAmount: true,
       tenders: true,
+      tipBreakdown: true,
       referenceNumber: true,
       paidAt: true,
     },
@@ -84,6 +89,7 @@ export type NewPayment = Pick<
   | 'amount'
   | 'tipAmount'
   | 'tenders'
+  | 'tipBreakdown'
   | 'referenceNumber'
   | 'recordedByUserId'
   | 'status'
@@ -127,6 +133,8 @@ const paidShareSelect = {
   id: true,
   paymentMethod: true,
   paidAmount: true,
+  tipAmount: true,
+  tipRecipient: { select: { id: true, name: true } },
   referenceNumber: true,
   recordedByUserId: true,
   paidAt: true,
@@ -188,9 +196,10 @@ export class BillsRepository {
     outer?: Prisma.TransactionClient,
   ): Promise<T> {
     if (outer) return this.runLocked(outer, restaurantId, target, run, settlement);
-    return this.prisma.$transaction(
-      (tx) => this.runLocked(tx, restaurantId, target, run, settlement),
-      { timeout: 15_000 },
+    return retryOnOrderLifecycleChange(() =>
+      this.prisma.$transaction((tx) => this.runLocked(tx, restaurantId, target, run, settlement), {
+        timeout: 15_000,
+      }),
     );
   }
 

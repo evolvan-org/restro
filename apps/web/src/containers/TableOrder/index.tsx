@@ -4,7 +4,7 @@ import { Dialog as SheetPrimitive } from '@base-ui/react/dialog';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { currentOrderQuerySchema, type MenuItem } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
-import { ArrowLeft, ShoppingCart, Trash2, Utensils } from 'lucide-react';
+import { ArrowLeft, ShoppingCart, Trash2, Users, Utensils } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { type ReactElement, useCallback, useEffect, useRef, useState } from 'react';
@@ -193,6 +193,16 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
   const voidingItem = activeItems.find((item) => item.id === voidingItemId) ?? null;
   const error = current.error ?? table.error;
   const tableNumber = order?.table.tableNumber ?? table.data?.tableNumber;
+  const orderQrGuests = order?.qrSession?.guests ?? [];
+  const orderGuestNames = order?.reservation
+    ? order.reservation.guest.guestName
+    : orderQrGuests.length <= 2
+      ? orderQrGuests.map((guest) => guest.displayName).join(', ')
+      : `${orderQrGuests[0]?.displayName}, ${orderQrGuests[1]?.displayName} +${orderQrGuests.length - 2}`;
+  const orderGuestPhone =
+    order?.reservation?.guest.phoneNumber ?? orderQrGuests[0]?.phoneNumber ?? null;
+  const orderGuestCount = order?.reservation?.partySize ?? order?.qrSession?.guestCount ?? null;
+  const isQrOrder = Boolean(order?.qrSession);
 
   return (
     <section className={styles.screen}>
@@ -216,7 +226,16 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
                 Opened{' '}
                 <time dateTime={order.openedAt}>{new Date(order.openedAt).toLocaleString()}</time>
               </span>
-              {order.reservationId && <span>Reservation linked</span>}
+              {isQrOrder && <Badge variant="secondary">QR order</Badge>}
+              {orderGuestNames && (
+                <span>
+                  {orderGuestNames}
+                  {orderGuestCount
+                    ? ` · ${orderGuestCount} ${orderGuestCount === 1 ? 'guest' : 'guests'}`
+                    : ''}
+                  {orderGuestPhone ? ` · ${orderGuestPhone}` : ''}
+                </span>
+              )}
             </div>
           )}
         </div>
@@ -372,15 +391,29 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
                   <div className="shrink-0 space-y-4">
                     <div className="flex items-center justify-between gap-3">
                       <span className="rounded-full border bg-muted px-5 py-1 text-sm font-medium">
-                        Dine-in
+                        {isQrOrder && !order.reservation ? 'QR Dine-in' : 'Dine-in'}
                       </span>
                       <SheetTitle className="text-sm text-muted-foreground">
                         Current order
                       </SheetTitle>
                     </div>
-                    <div className="flex items-center gap-2 rounded-xl border bg-muted/40 px-3 py-2 text-sm">
-                      <Utensils className="size-4 text-muted-foreground" aria-hidden />
-                      <span>{tableNumber ? `Table ${tableNumber}` : 'Table order'}</span>
+                    <div className="space-y-1.5 rounded-xl border bg-muted/40 px-3 py-2 text-sm">
+                      <div className="flex items-center gap-2">
+                        <Utensils className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                        <span>{tableNumber ? `Table ${tableNumber}` : 'Table order'}</span>
+                      </div>
+                      {orderGuestNames && (
+                        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                          <Users className="size-3.5 shrink-0" aria-hidden />
+                          <span className="truncate">
+                            {orderGuestNames}
+                            {orderGuestCount
+                              ? ` · ${orderGuestCount} ${orderGuestCount === 1 ? 'guest' : 'guests'}`
+                              : ''}
+                            {orderGuestPhone ? ` · ${orderGuestPhone}` : ''}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
                   <div className={styles.cartItems}>

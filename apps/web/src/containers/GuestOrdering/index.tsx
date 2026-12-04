@@ -2,7 +2,13 @@
 
 import './guest.css';
 
-import type { QrChangedEvent, QrMenuItem, QrSessionResponse } from '@rms/api-contract';
+import type {
+  QrChangedEvent,
+  QrMenuItem,
+  QrRazorpayOrderResponse,
+  QrSessionResponse,
+  QrShare,
+} from '@rms/api-contract';
 import { useQueryClient } from '@tanstack/react-query';
 import { BellRing, PartyPopper } from 'lucide-react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -15,6 +21,8 @@ import {
   useState,
 } from 'react';
 
+import { type CheckoutOutcome, openRazorpayCheckout } from '@/lib/razorpay-checkout';
+
 import {
   clearGuest,
   errorStatus,
@@ -22,7 +30,9 @@ import {
   guestKeys,
   useAddToCart,
   useCallServer,
+  useCreateRazorpayOrder,
   useGuestSecret,
+  usePaymentOptions,
   useQrMenu,
   useQrResolve,
   useQrSession,
@@ -32,8 +42,16 @@ import {
   useSplit,
   useSubmitRound,
   useUpdateCartLine,
+  useVerifyRazorpay,
 } from './api';
-import { BillView, PaidView, PaymentPendingSheet, type SplitRequest, SplitView } from './BillViews';
+import {
+  BillView,
+  type OnlineCheckout,
+  PaidView,
+  PaymentPendingSheet,
+  type SplitRequest,
+  SplitView,
+} from './BillViews';
 import CartView from './CartView';
 import {
   InvalidQr,
@@ -46,6 +64,16 @@ import {
 import ItemSheet from './ItemSheet';
 import JoinView from './JoinView';
 import MenuView from './MenuView';
+import {
+  type Attempt,
+  type CheckoutNotice,
+  FakeCheckoutSheet,
+  initialTip,
+  PaidOnlineSummary,
+  type TipState,
+  tipValue,
+  VerifyingView,
+} from './OnlinePayment';
 import type { Brand } from './parts';
 import TrackerView from './TrackerView';
 import useGuestRealtime from './useGuestRealtime';
@@ -226,6 +254,24 @@ function OrderingApp({
   const pay = useRequestPayment(token, secret);
   const callServer = useCallServer(token, secret);
 
+  // ----- Online payment (REST-121) -----
+  const hasBill = Boolean(session.data?.bill);
+  const paymentOptions = usePaymentOptions(token, secret, hasBill);
+  const createOrder = useCreateRazorpayOrder(token, secret);
+  const verify = useVerifyRazorpay(token, secret);
+  const [tipState, setTipState] = useState<TipState | null>(null);
+  const [notice, setNotice] = useState<CheckoutNotice>(null);
+  const [checkout, setCheckout] = useState<
+    | { stage: 'verifying'; attempt: Attempt; shareId: string; paymentId: string; since: number }
+    | { stage: 'paid'; shareId: string; paymentId: string }
+    | null
+  >(null);
+  const [fakeCheckout, setFakeCheckout] = useState<{
+    order: QrRazorpayOrderResponse;
+    resolve: (outcome: CheckoutOutcome) => void;
+  } | null>(null);
+  const [checkoutBusy, setCheckoutBusy] = useState(false);
+
   const onEvent = useCallback((event: QrChangedEvent) => {
     if (event.kind === 'round.ready') setToast('Your food is on its way');
   }, []);
@@ -304,6 +350,18 @@ function OrderingApp({
   const offline = !online || (session.isError && status === undefined);
   const bill = data.bill;
   const pendingShare = bill?.shares.find((share) => share.id === pendingShareId) ?? null;
+  const options = paymentOptions.data;
+  const tip = tipState ?? initialTip(options);
+  const onlineCheckout: OnlineCheckout | undefined =
+    options?.enabled && bill
+      ? { options, tip, onTipChange: setTipState, notice, busy: checkoutBusy }
+      : undefined;
+  const paidOnline = (shareId: string, paymentId: string): QrShare | undefined =>
+    bill?.shares.find(
+      (share) =>
+        share.status === 'PAID' &&
+        (share.id === shareId || (paymentId !== '' && share.razorpayPaymentId === paymentId)),
+    );
 
   if (data.status === 'CLOSED' && bill) {
     return (
@@ -320,6 +378,127 @@ function OrderingApp({
         }}
       />
     );
+  }
+
+  if (checkout?.stage === 'verifying') {
+    return (
+      <>
+        <VerifyingView attempt={checkout.attempt} />
+        <VerifyWatcher
+          paid={Boolean(paidOnline(checkout.shareId, checkout.paymentId))}
+          since={checkout.since}
+          onPaid={() =>
+            setCheckout({ stage: 'paid', shareId: checkout.shareId, paymentId: checkout.paymentId })
+          }
+          onGiveUp={() => {
+            setCheckout(null);
+            setToast(
+              'We couldn’t confirm the payment yet. If you were charged, it shows here soon.',
+            );
+          }}
+        />
+      </>
+    );
+  }
+  if (checkout?.stage === 'paid' && bill) {
+    const share = paidOnline(checkout.shareId, checkout.paymentId);
+    if (share) {
+      return (
+        <PaidOnlineSummary
+          bill={bill}
+          share={share}
+          restaurantName={brand.name}
+          tableNumber={tableNumber}
+          allPaid={false}
+          onBack={() => {
+            setCheckout(null);
+            go('order');
+          }}
+          shareQr={
+            options?.enabled ? { token, secret, fake: options.provider === 'fake' } : undefined
+          }
+        />
+      );
+    }
+  }
+
+  /** Razorpay Checkout (or the test sheet in fake mode) for one share, then verify. */
+  async function payOnline(share: QrShare, mode: 'bill' | 'split'): Promise<void> {
+    if (!options) return;
+    setNotice(null);
+    setSplitError(null);
+    setCheckoutBusy(true);
+    const tipAmount = tipValue(tip, options.maxTip);
+    let order: QrRazorpayOrderResponse;
+    try {
+      order = await createOrder.mutateAsync({
+        shareId: share.id,
+        tipAmount: tipAmount.toFixed(2),
+        tipRecipientUserId: tipAmount > 0 && tip.recipientId ? tip.recipientId : null,
+      });
+    } catch (error) {
+      setCheckoutBusy(false);
+      setSplitError(guestErrorMessage(error));
+      setToast(guestErrorMessage(error));
+      return;
+    }
+    let outcome: CheckoutOutcome;
+    try {
+      outcome =
+        order.provider === 'fake'
+          ? await new Promise<CheckoutOutcome>((resolve) => setFakeCheckout({ order, resolve }))
+          : await openRazorpayCheckout({
+              key: order.keyId,
+              amount: order.amountPaise,
+              currency: order.currency,
+              name: order.restaurantName,
+              description: order.description,
+              order_id: order.razorpayOrderId,
+              prefill: {
+                name: order.prefill.name,
+                ...(order.prefill.contact && { contact: order.prefill.contact }),
+              },
+              theme: { color: brand.brandColor },
+            });
+    } catch {
+      setCheckoutBusy(false);
+      setToast('Couldn’t open Razorpay. Check your connection, or pay at the table.');
+      return;
+    }
+    setCheckoutBusy(false);
+    if (outcome.kind !== 'success') {
+      setNotice(outcome.kind);
+      return;
+    }
+    const attempt: Attempt = {
+      base: Number(order.baseAmount),
+      tip: Number(order.tipAmount),
+      shareLabel: mode === 'bill' ? 'Bill total' : 'Your share',
+      mode,
+    };
+    const paymentId = outcome.payment.razorpay_payment_id;
+    setCheckout({ stage: 'verifying', attempt, shareId: share.id, paymentId, since: Date.now() });
+    try {
+      await verify.mutateAsync({
+        razorpayOrderId: outcome.payment.razorpay_order_id,
+        razorpayPaymentId: paymentId,
+        razorpaySignature: outcome.payment.razorpay_signature,
+      });
+      setCheckout({ stage: 'paid', shareId: share.id, paymentId });
+    } catch (error) {
+      // A rejected signature is a failed payment. Anything else (network) keeps waiting: the
+      // webhook settles it and the session refresh picks it up.
+      if (errorStatus(error) === 400) {
+        setCheckout(null);
+        setNotice('failed');
+      }
+    }
+  }
+
+  async function payFullOnline(): Promise<void> {
+    const next = await doSplit({ mode: 'FULL' });
+    const share = next?.bill?.shares.find((s) => s.isMine && s.status !== 'PAID');
+    if (share) await payOnline(share, 'bill');
   }
 
   async function sendOrder(note: string): Promise<void> {
@@ -422,6 +601,14 @@ function OrderingApp({
               if (share) void doPay(share.id, 'UPI');
             })
           }
+          online={onlineCheckout}
+          onPayFullOnline={() => void payFullOnline()}
+          onPayFullAtTable={() =>
+            void doSplit({ mode: 'FULL' }).then((next) => {
+              const share = next?.bill?.shares.find((s) => s.isMine && s.status !== 'PAID');
+              if (share) void doPay(share.id, 'CASH');
+            })
+          }
         />
       ) : (
         <SplitView
@@ -433,6 +620,8 @@ function OrderingApp({
           onPay={(shareId, method) => void doPay(shareId, method)}
           busy={split.isPending || pay.isPending}
           error={splitError}
+          online={onlineCheckout}
+          onPayOnline={(share) => void payOnline(share, 'split')}
         />
       );
   } else {
@@ -490,6 +679,29 @@ function OrderingApp({
           }
         />
       )}
+      {fakeCheckout && (
+        <FakeCheckoutSheet
+          amount={fakeCheckout.order.amountPaise / 100}
+          onOutcome={(kind) => {
+            const { order, resolve } = fakeCheckout;
+            setFakeCheckout(null);
+            if (kind === 'success' && order.fake) {
+              resolve({
+                kind: 'success',
+                payment: {
+                  razorpay_order_id: order.razorpayOrderId,
+                  razorpay_payment_id: order.fake.razorpayPaymentId,
+                  razorpay_signature: order.fake.razorpaySignature,
+                },
+              });
+            } else if (kind === 'failed') {
+              resolve({ kind: 'failed', reason: 'Test failure' });
+            } else {
+              resolve({ kind: 'cancelled' });
+            }
+          }}
+        />
+      )}
       {pendingShare && (
         <PaymentPendingSheet
           share={pendingShare}
@@ -499,4 +711,26 @@ function OrderingApp({
       )}
     </>
   );
+}
+
+/** While verifying: moves on once the share shows paid; gives up after a minute. */
+function VerifyWatcher({
+  paid,
+  since,
+  onPaid,
+  onGiveUp,
+}: {
+  paid: boolean;
+  since: number;
+  onPaid: () => void;
+  onGiveUp: () => void;
+}): null {
+  useEffect(() => {
+    if (paid) onPaid();
+  }, [paid, onPaid]);
+  useEffect(() => {
+    const id = window.setTimeout(onGiveUp, Math.max(0, since + 60_000 - Date.now()));
+    return () => window.clearTimeout(id);
+  }, [since, onGiveUp]);
+  return null;
 }

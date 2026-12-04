@@ -6,8 +6,10 @@ import { Permission } from '@rms/permissions';
 import {
   ArrowLeft,
   Banknote,
+  Check,
   FileText,
   ListOrdered,
+  QrCode,
   RefreshCw,
   RotateCcw,
   Tag,
@@ -27,6 +29,7 @@ import usePermissions from '@/hooks/auth/usePermissions';
 import {
   useBill,
   useBillCancellationReasons,
+  useBillRazorpay,
   useCancelBill,
   useGenerateBill,
   useRecordPayment,
@@ -57,6 +60,7 @@ import {
 } from './mappers';
 import { withBillingReturnTo } from './navigation';
 import QueryState from './QueryState';
+import RazorpayCollect, { RazorpayPaidPanel } from './RazorpayCollect';
 
 export default function BillDetails({
   id,
@@ -107,6 +111,16 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
   const confirmingPayment = paymentConfirmation === paymentVersion;
   const open = bill.status === 'OPEN';
   const reasons = useBillCancellationReasons(open && can(Permission.BILL_CANCEL));
+  // REST-121: online collection with a Razorpay payment link / dynamic QR.
+  const razorpay = useBillRazorpay(bill.id, bill.status !== 'CANCELLED');
+  const onlineState = razorpay.data;
+  const onlineLink = onlineState?.link ?? null;
+  const canCollectOnline = open && can(Permission.PAYMENT_WRITE) && Boolean(onlineState?.enabled);
+  const capturedOnline = onlineState?.captured ?? [];
+  const paidOnline = bill.status === 'PAID' && capturedOnline.length > 0;
+  const [paymentTab, setPaymentTab] = useState<'manual' | 'razorpay' | null>(null);
+  const activeTab =
+    paymentTab ?? (canCollectOnline && onlineLink?.status === 'CREATED' ? 'razorpay' : 'manual');
   const discount = useForm<DiscountFormValues>({
     resolver: zodResolver(discountFormSchema),
     defaultValues: discountDefaults(bill),
@@ -157,6 +171,17 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
   }
   return (
     <>
+      {paidOnline && (
+        <div
+          role="status"
+          className="mt-3 flex items-center gap-2.5 rounded-md border border-green-200 bg-green-50 px-4 py-3 text-green-950 dark:border-green-900 dark:bg-green-950 dark:text-green-50"
+        >
+          <Check className="size-[18px] text-green-700" strokeWidth={2.5} aria-hidden />
+          <span>
+            <b>Payment confirmed by Razorpay.</b> The bill and order are now closed.
+          </span>
+        </div>
+      )}
       <header className={`${styles.toolbar} mt-3`}>
         <div className="min-w-0">
           <p className="mb-2 text-sm text-muted-foreground">Table {bill.table.tableNumber}</p>
@@ -219,7 +244,8 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
               </Link>
             )}
           </section>
-          {bill.status === 'PAID' && (
+          {paidOnline && <RazorpayPaidPanel bill={bill} payments={capturedOnline} />}
+          {bill.status === 'PAID' && !paidOnline && (
             <section className={`${styles.panel} space-y-2`}>
               <h2 className={styles.sectionTitle}>Payment received</h2>
               <p className={styles.note}>
@@ -258,6 +284,7 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
               className={`${styles.panel} ${styles.form}`}
               noValidate
               onSubmit={payment.handleSubmit(async (values) => {
+                if (activeTab !== 'manual') return;
                 const total = paymentTotalWithTip(bill.totalAmount, values.tip);
                 if (total === null) {
                   payment.setError('tip', { message: 'Total with tip exceeds the payment limit' });
@@ -288,127 +315,175 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
                 <Banknote className="size-4 text-muted-foreground" aria-hidden />{' '}
                 {t('Record payment')}
               </h2>
-              <div className={styles.formFields}>
-                <label>
-                  Method
-                  <NativeSelect
-                    {...payment.register('paymentMethod', {
-                      onChange: () => setPaymentConfirmation(null),
-                    })}
-                    disabled={busy}
-                  >
-                    <NativeSelectOption value="CASH">Cash</NativeSelectOption>
-                    <NativeSelectOption value="CARD">Card</NativeSelectOption>
-                    <NativeSelectOption value="UPI">UPI</NativeSelectOption>
-                    <NativeSelectOption value="MIXED">Split payment</NativeSelectOption>
-                  </NativeSelect>
-                </label>
-                <label>
-                  {t('Amount to collect')}
-                  <Input value={checkoutTotal ?? ''} readOnly />
-                </label>
-                <label>
-                  {t('Optional tip')}
-                  <Input
-                    inputMode="decimal"
-                    {...payment.register('tip', {
-                      onChange: () => setPaymentConfirmation(null),
-                    })}
-                    disabled={busy}
-                    aria-invalid={Boolean(payment.formState.errors.tip)}
-                    aria-describedby="bill-tip-error"
-                  />
-                  <FieldError id="bill-tip-error">
-                    {payment.formState.errors.tip?.message}
-                  </FieldError>
-                </label>
-              </div>
-              {mixedPayment && (
+              {canCollectOnline && (
+                <div
+                  role="tablist"
+                  aria-label="Payment mode"
+                  className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1"
+                >
+                  {(
+                    [
+                      ['manual', 'Record manually'],
+                      ['razorpay', 'Collect via Razorpay'],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      role="tab"
+                      aria-selected={activeTab === value}
+                      onClick={() => setPaymentTab(value)}
+                      className={`flex min-h-11 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2 text-sm font-medium transition-colors ${
+                        activeTab === value
+                          ? 'bg-background text-foreground shadow-sm'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {value === 'razorpay' && <QrCode className="size-4 flex-none" aria-hidden />}
+                      <span className="truncate">{label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {activeTab === 'razorpay' && canCollectOnline && onlineState ? (
+                <RazorpayCollect
+                  key={onlineLink?.transactionId ?? 'new'}
+                  bill={bill}
+                  state={onlineState}
+                  refreshing={razorpay.isFetching}
+                  onRefresh={() => void razorpay.refetch()}
+                />
+              ) : (
                 <>
                   <div className={styles.formFields}>
-                    {splitPaymentFields.map(({ label, amount, reference }) => (
-                      <div className="space-y-2" key={amount}>
-                        <label>
-                          {label} amount
-                          <Input
-                            inputMode="decimal"
-                            {...payment.register(amount, {
-                              onChange: () => setPaymentConfirmation(null),
-                            })}
-                            disabled={busy}
-                            aria-invalid={Boolean(payment.formState.errors[amount])}
-                          />
-                          <FieldError>{payment.formState.errors[amount]?.message}</FieldError>
-                        </label>
-                        {reference && (
-                          <label>
-                            {label} reference (optional)
-                            <Input
-                              maxLength={255}
-                              {...payment.register(reference, {
-                                onChange: () => setPaymentConfirmation(null),
-                              })}
-                              disabled={busy}
-                            />
-                          </label>
-                        )}
-                      </div>
-                    ))}
+                    <label>
+                      Method
+                      <NativeSelect
+                        {...payment.register('paymentMethod', {
+                          onChange: () => setPaymentConfirmation(null),
+                        })}
+                        disabled={busy}
+                      >
+                        <NativeSelectOption value="CASH">Cash</NativeSelectOption>
+                        <NativeSelectOption value="CARD">Card</NativeSelectOption>
+                        <NativeSelectOption value="UPI">UPI</NativeSelectOption>
+                        <NativeSelectOption value="MIXED">Split payment</NativeSelectOption>
+                      </NativeSelect>
+                    </label>
+                    <label>
+                      {t('Amount to collect')}
+                      <Input value={checkoutTotal ?? ''} readOnly />
+                    </label>
+                    <label>
+                      {t('Optional tip')}
+                      <Input
+                        inputMode="decimal"
+                        {...payment.register('tip', {
+                          onChange: () => setPaymentConfirmation(null),
+                        })}
+                        disabled={busy}
+                        aria-invalid={Boolean(payment.formState.errors.tip)}
+                        aria-describedby="bill-tip-error"
+                      />
+                      <FieldError id="bill-tip-error">
+                        {payment.formState.errors.tip?.message}
+                      </FieldError>
+                    </label>
                   </div>
-                  <p
-                    aria-live="polite"
-                    className={split?.overpaid ? 'text-sm text-destructive' : 'text-sm font-medium'}
-                  >
-                    {split &&
-                      `${split.overpaid ? 'Over by' : 'Balance due'} ${bill.currency} ${split.balance}`}
+                  {mixedPayment && (
+                    <>
+                      <div className={styles.formFields}>
+                        {splitPaymentFields.map(({ label, amount, reference }) => (
+                          <div className="space-y-2" key={amount}>
+                            <label>
+                              {label} amount
+                              <Input
+                                inputMode="decimal"
+                                {...payment.register(amount, {
+                                  onChange: () => setPaymentConfirmation(null),
+                                })}
+                                disabled={busy}
+                                aria-invalid={Boolean(payment.formState.errors[amount])}
+                              />
+                              <FieldError>{payment.formState.errors[amount]?.message}</FieldError>
+                            </label>
+                            {reference && (
+                              <label>
+                                {label} reference (optional)
+                                <Input
+                                  maxLength={255}
+                                  {...payment.register(reference, {
+                                    onChange: () => setPaymentConfirmation(null),
+                                  })}
+                                  disabled={busy}
+                                />
+                              </label>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                      <p
+                        aria-live="polite"
+                        className={
+                          split?.overpaid ? 'text-sm text-destructive' : 'text-sm font-medium'
+                        }
+                      >
+                        {split &&
+                          `${split.overpaid ? 'Over by' : 'Balance due'} ${bill.currency} ${split.balance}`}
+                      </p>
+                      <FieldError>{payment.formState.errors.root?.message}</FieldError>
+                    </>
+                  )}
+                  {needsReference && (
+                    <label>
+                      {paymentMethod === 'CARD' ? 'Card slip reference' : 'UPI transaction id'}{' '}
+                      (optional)
+                      <Input
+                        maxLength={255}
+                        {...payment.register('referenceNumber', {
+                          onChange: () => setPaymentConfirmation(null),
+                        })}
+                        disabled={busy}
+                        aria-invalid={Boolean(payment.formState.errors.referenceNumber)}
+                        aria-describedby="bill-payment-error"
+                      />
+                    </label>
+                  )}
+                  <FieldError id="bill-payment-error">
+                    {payment.formState.errors.referenceNumber?.message}
+                  </FieldError>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    {confirmingPayment
+                      ? `Confirm receiving ${bill.currency} ${checkoutTotal}${mixedPayment ? ' across the selected methods' : ` by ${paymentMethod}`}. This closes the bill and order.`
+                      : mixedPayment
+                        ? 'Enter the amounts received using at least two methods.'
+                        : null}
                   </p>
-                  <FieldError>{payment.formState.errors.root?.message}</FieldError>
+                  <div className="flex gap-2">
+                    <Button
+                      type="submit"
+                      className={`${styles.touchButton} flex-1`}
+                      disabled={busy}
+                    >
+                      {paying
+                        ? 'Recording…'
+                        : confirmingPayment
+                          ? 'Confirm payment'
+                          : t('Mark as paid')}
+                    </Button>
+                    {confirmingPayment && !paying && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className={styles.touchButton}
+                        onClick={() => setPaymentConfirmation(null)}
+                      >
+                        Back
+                      </Button>
+                    )}
+                  </div>
                 </>
               )}
-              {needsReference && (
-                <label>
-                  {paymentMethod === 'CARD' ? 'Card slip reference' : 'UPI transaction id'}{' '}
-                  (optional)
-                  <Input
-                    maxLength={255}
-                    {...payment.register('referenceNumber', {
-                      onChange: () => setPaymentConfirmation(null),
-                    })}
-                    disabled={busy}
-                    aria-invalid={Boolean(payment.formState.errors.referenceNumber)}
-                    aria-describedby="bill-payment-error"
-                  />
-                </label>
-              )}
-              <FieldError id="bill-payment-error">
-                {payment.formState.errors.referenceNumber?.message}
-              </FieldError>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                {confirmingPayment
-                  ? `Confirm receiving ${bill.currency} ${checkoutTotal}${mixedPayment ? ' across the selected methods' : ` by ${paymentMethod}`}. This closes the bill and order.`
-                  : mixedPayment
-                    ? 'Enter the amounts received using at least two methods.'
-                    : null}
-              </p>
-              <div className="flex gap-2">
-                <Button type="submit" className={`${styles.touchButton} flex-1`} disabled={busy}>
-                  {paying
-                    ? 'Recording…'
-                    : confirmingPayment
-                      ? 'Confirm payment'
-                      : t('Mark as paid')}
-                </Button>
-                {confirmingPayment && !paying && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className={styles.touchButton}
-                    onClick={() => setPaymentConfirmation(null)}
-                  >
-                    Back
-                  </Button>
-                )}
-              </div>
             </form>
           )}
           {open && can(Permission.BILL_UPDATE) && can(Permission.BILL_DISCOUNT) && (
