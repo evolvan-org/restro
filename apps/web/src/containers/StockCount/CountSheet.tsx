@@ -35,6 +35,7 @@ import {
   useApplyStockCount,
   useCancelStockCount,
   useClearStockCountLine,
+  useFillStockCountExpected,
   useSaveStockCountLine,
   useStockCountSheet,
   useSubmitStockCount,
@@ -149,6 +150,7 @@ export default function CountSheet({ id }: { id: string }): ReactElement | null 
               />
               Not counted yet
             </label>
+            <FillExpected count={count} />
           </div>
         </div>
       )}
@@ -223,8 +225,49 @@ function ItemName({ item }: { item: StockCountSheetItem }): ReactElement {
       <div className="mt-0.5 flex flex-wrap gap-1.5">
         {item.dueToday && <Badge variant="inactive">Due today</Badge>}
         {item.recountNeeded && <Badge variant="destructive">Recount</Badge>}
+        {item.line?.source === 'ASSUMED' && <Badge variant="outline">Assumed</Badge>}
       </div>
     </div>
+  );
+}
+
+/**
+ * "Fill with expected": ingredients never counted before take today's system quantity as their
+ * first count (marked Assumed). Stock below zero and recount-flagged items still need a hand count.
+ */
+function FillExpected({ count }: { count: StockCountSheet }): ReactElement | null {
+  const [confirming, setConfirming] = useState(false);
+  const fill = useFillStockCountExpected();
+  const saving = useIsMutating({ mutationKey: STOCK_COUNT_LINE_MUTATION }) > 0;
+  const firsts = count.areas.flatMap((area) => area.items).filter((item) => item.firstCount);
+  const fillable = firsts.filter((item) => !item.line && !item.recountNeeded).length;
+  const handCount = firsts.filter((item) => !item.line && item.recountNeeded).length;
+  if (fillable === 0) return null;
+  const close = () => setConfirming(false);
+
+  return (
+    <>
+      <Button variant="outline" size="lg" onClick={() => setConfirming(true)}>
+        Fill {fillable} with expected
+      </Button>
+      {confirming && (
+        <Confirm
+          title="Fill with expected quantities?"
+          action={`Fill ${fillable}`}
+          pending={saving}
+          onClose={close}
+          onConfirm={() => fill.mutate(count.id, { onSuccess: close })}
+        >
+          {fillable} ingredient{fillable === 1 ? ' that has' : 's that have'} never been counted get
+          today&apos;s system quantity as their first count, marked Assumed. Loss Detective measures
+          the next count from these numbers, so any error in them shows up there.
+          {handCount > 0 &&
+            ` ${handCount} still need${handCount === 1 ? 's' : ''} a hand count (stock below zero or a recount flag).`}
+          {count.blind && ' This shows the expected quantities on a blind count.'} You can still
+          overwrite any row by counting it.
+        </Confirm>
+      )}
+    </>
   );
 }
 
@@ -345,6 +388,8 @@ function CountRow({ countId, item }: { countId: string; item: StockCountSheetIte
             'Saving…'
           ) : draft && draft.value.trim() !== saved.value ? (
             'Not saved yet'
+          ) : line?.source === 'ASSUMED' ? (
+            `From system stock · ${line.countedBy.name} · ${clock(line.countedAt)}`
           ) : line ? (
             <span className="inline-flex items-center gap-1">
               <Check className="size-3.5 text-green-600" aria-hidden />

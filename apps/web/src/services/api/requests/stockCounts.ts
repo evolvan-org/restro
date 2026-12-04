@@ -127,6 +127,32 @@ export function useSaveStockCountLine(): UseMutationResult<StockCountSheet, Erro
   });
 }
 
+/** "Fill with expected": never-counted ingredients take today's system quantity (assumed lines). */
+export function useFillStockCountExpected(): UseMutationResult<StockCountSheet, Error, string> {
+  const queryClient = useQueryClient();
+  const showApiError = useShowApiError('Could not fill the expected quantities.');
+  return useMutation<StockCountSheet, Error, string>({
+    mutationKey: STOCK_COUNT_LINE_MUTATION,
+    mutationFn: async (id: string) =>
+      stockCountSheetSchema.parse((await api.post(`/stock-counts/${id}/fill-expected`)).data),
+    onError: async (error, id) => {
+      showApiError(error);
+      await queryClient.invalidateQueries({ queryKey: sheetKey(id) });
+    },
+    onSuccess: async (sheet) => {
+      const before = queryClient.getQueryData<StockCountSheet>(sheetKey(sheet.id))?.countedItems;
+      const filled = before === undefined ? null : sheet.countedItems - before;
+      toast.success(
+        filled === null
+          ? 'Filled with expected quantities'
+          : `Filled ${filled} ingredient${filled === 1 ? '' : 's'} with expected quantities`,
+      );
+      queryClient.setQueryData(sheetKey(sheet.id), sheet);
+      await refreshLists(queryClient);
+    },
+  });
+}
+
 export function useClearStockCountLine(): UseMutationResult<
   StockCountSheet,
   Error,
