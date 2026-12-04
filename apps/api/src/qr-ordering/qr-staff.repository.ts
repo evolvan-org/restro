@@ -4,7 +4,11 @@ import { Prisma } from '@rms/db';
 
 import { roleAccessSelect } from '../common/auth/role-access';
 import { createKotTickets, groupByDestination } from '../common/database/kot-tickets';
-import { lockOrderLifecycle, lockRestaurantPayments } from '../common/database/order-lifecycle';
+import {
+  lockOrderLifecycle,
+  lockRestaurantPayments,
+  retryOnOrderLifecycleChange,
+} from '../common/database/order-lifecycle';
 import { PrismaService } from '../common/database/prisma.service';
 import { lockSeatedParties } from '../common/database/seated-party';
 import { setTableLifecycleStatus } from '../common/database/table-lifecycle';
@@ -373,8 +377,14 @@ export class QrStaffRepository {
       partyId = session.reservationId; // Already claimed by the party staff seated.
     } else if (seatedIds.length === 0) {
       partyId = null; // Guests are ordering before anyone recorded them.
-    } else if (input.partyResolution?.kind === 'same-party' && seatedIds.length === 1) {
-      partyId = seatedIds[0]!; // The captain confirmed these guests are the seated party.
+    } else if (
+      input.partyResolution?.kind === 'same-party' &&
+      seatedIds.length === 1 &&
+      seatedIds[0] === input.partyResolution.reservationId
+    ) {
+      // The captain confirmed these guests are the party they were shown, and it's still the one
+      // seated here. If the seated party changed since, the conflict below shows the new one.
+      partyId = seatedIds[0];
     } else {
       // Staff seated a party after this QR visit started, so it may be someone else's table.
       return { kind: 'other-party', ...(await this.otherPartyDetails(tx, sessionId, seatedIds)) };
@@ -495,7 +505,11 @@ export class QrStaffRepository {
     const [seated, qrGuests] = await Promise.all([
       tx.reservation.findMany({
         where: { id: { in: seatedIds } },
-        select: { partySize: true, guest: { select: { guestName: true, phoneNumber: true } } },
+        select: {
+          id: true,
+          partySize: true,
+          guest: { select: { guestName: true, phoneNumber: true } },
+        },
         orderBy: { id: 'asc' },
       }),
       tx.qrGuest.findMany({
@@ -506,6 +520,7 @@ export class QrStaffRepository {
     ]);
     return {
       seatedParties: seated.map((party) => ({
+        reservationId: party.id,
         guestName: party.guest.guestName,
         phoneNumber: party.guest.phoneNumber,
         partySize: party.partySize,
@@ -977,27 +992,29 @@ export class QrStaffRepository {
     run: (tx: Tx, found: boolean) => Promise<T>,
     collectingPayment = false,
   ): Promise<T> {
-    return this.prisma.$transaction(
-      async (tx) => {
-        if (collectingPayment) {
-          await lockRestaurantPayments(tx, restaurantId);
-          const link = await tx.qrSession.findFirst({
-            where: { id: sessionId, restaurantId },
-            select: { orderId: true, tableId: true },
-          });
-          if (link?.orderId) await lockOrderLifecycle(tx, restaurantId, link.orderId);
-          else if (link) {
-            await tx.$queryRaw`SELECT id FROM restaurant_tables WHERE id = ${link.tableId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
+    return retryOnOrderLifecycleChange(() =>
+      this.prisma.$transaction(
+        async (tx) => {
+          if (collectingPayment) {
+            await lockRestaurantPayments(tx, restaurantId);
+            const link = await tx.qrSession.findFirst({
+              where: { id: sessionId, restaurantId },
+              select: { orderId: true, tableId: true },
+            });
+            if (link?.orderId) await lockOrderLifecycle(tx, restaurantId, link.orderId);
+            else if (link) {
+              await tx.$queryRaw`SELECT id FROM restaurant_tables WHERE id = ${link.tableId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
+            }
           }
-        }
-        const rows = await tx.$queryRaw<{ id: string }[]>`
+          const rows = await tx.$queryRaw<{ id: string }[]>`
           SELECT id FROM qr_sessions
           WHERE id = ${sessionId}::uuid AND restaurant_id = ${restaurantId}::uuid
           FOR UPDATE
         `;
-        return run(tx, rows.length > 0);
-      },
-      { timeout: 20_000 },
+          return run(tx, rows.length > 0);
+        },
+        { timeout: 20_000 },
+      ),
     );
   }
 

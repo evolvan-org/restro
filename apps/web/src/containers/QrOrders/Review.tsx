@@ -428,7 +428,7 @@ function ReviewBody({ detail, now }: { detail: QrRoundDetail; now: number }): Re
 
         onClose={() => setPartyConflict(null)}
 
-        onSameParty={() => void handleApprove({ kind: 'same-party' })}
+        onSameParty={(reservationId) => void handleApprove({ kind: 'same-party', reservationId })}
 
         onMove={(table) => void handleApprove({ kind: 'move', tableId: table.id }, table.number)}
       />
@@ -565,7 +565,7 @@ function PartyCheckSheet({
   tableNumber: string;
   busy: boolean;
   onClose: () => void;
-  onSameParty: () => void;
+  onSameParty: (reservationId: string) => void;
   onMove: (table: { id: string; number: string }) => void;
 }): ReactElement {
   const board = useTableBoard(conflict !== null);
@@ -606,7 +606,7 @@ function PartyCheckSheet({
               Seated by staff
             </p>
             {seated.map((party) => (
-              <p key={party.phoneNumber} className="mt-1 font-medium">
+              <p key={party.reservationId} className="mt-1 font-medium">
                 {party.guestName} · {party.phoneNumber}
                 <span className="block text-sm text-muted-foreground">
                   Party of {party.partySize}
@@ -631,7 +631,7 @@ function PartyCheckSheet({
             variant="outline"
             className="min-h-[52px] w-full"
             disabled={busy}
-            onClick={onSameParty}
+            onClick={() => seated[0] && onSameParty(seated[0].reservationId)}
           >
             Same party: add to {seated[0]?.guestName}’s bill
           </Button>

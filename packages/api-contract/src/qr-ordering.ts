@@ -552,12 +552,14 @@ export const qrApproveRoundRequestSchema = z
     note: z.string().trim().max(255).optional(),
     /**
      * Answers QR_ROUND_TABLE_HAS_OTHER_PARTY. `same-party`: these QR guests are the party staff
-     * seated, so the round joins that party's bill. `move`: they're a different party, so their QR
+     * seated, so the round joins that party's bill. `reservationId` names the party the captain saw
+     * in the conflict; if a different party is seated by now, a fresh conflict comes back instead.
+     * `move`: they're a different party, so their QR
      * visit moves to `tableId` (an available table) and the round is approved on its own bill there.
      */
     partyResolution: z
       .discriminatedUnion('kind', [
-        z.object({ kind: z.literal('same-party') }).strict(),
+        z.object({ kind: z.literal('same-party'), reservationId: z.string().uuid() }).strict(),
         z.object({ kind: z.literal('move'), tableId: z.string().uuid() }).strict(),
       ])
       .optional(),
@@ -573,6 +575,7 @@ export const qrRoundOtherPartyErrorSchema = errorResponseSchema
     seatedParties: z.array(
       z
         .object({
+          reservationId: z.string().uuid(),
           guestName: z.string(),
           phoneNumber: z.string(),
           partySize: z.number().int(),

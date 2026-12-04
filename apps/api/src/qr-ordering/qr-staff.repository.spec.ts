@@ -58,7 +58,13 @@ function fakeTx(options: Options) {
       findMany: jest.fn((args: { select: Record<string, unknown> }) =>
         Promise.resolve(
           'guest' in args.select
-            ? [{ partySize: 2, guest: { guestName: 'Asha', phoneNumber: '9457536532' } }]
+            ? [
+                {
+                  id: PARTY_B,
+                  partySize: 2,
+                  guest: { guestName: 'Asha', phoneNumber: '9457536532' },
+                },
+              ]
             : (options.target && sql.some((s) => s.includes('FROM restaurant_tables'))
                 ? []
                 : options.seated
@@ -154,7 +160,9 @@ describe('QrStaffRepository.approveRound · whose visit is it', () => {
     });
     await expect(approve(tx)).resolves.toEqual({
       kind: 'other-party',
-      seatedParties: [{ guestName: 'Asha', phoneNumber: '9457536532', partySize: 2 }],
+      seatedParties: [
+        { reservationId: PARTY_B, guestName: 'Asha', phoneNumber: '9457536532', partySize: 2 },
+      ],
       qrGuests: [{ displayName: 'Ravi', phoneNumber: '9000000000' }],
     });
     expect(tx.order.create).not.toHaveBeenCalled();
@@ -166,7 +174,9 @@ describe('QrStaffRepository.approveRound · whose visit is it', () => {
       seated: [PARTY_B],
       existingOrder: { id: 'order-b', reservationId: PARTY_B },
     });
-    await expect(approve(tx, { kind: 'same-party' })).resolves.toMatchObject({
+    await expect(
+      approve(tx, { kind: 'same-party', reservationId: PARTY_B }),
+    ).resolves.toMatchObject({
       kind: 'approved',
       orderId: 'order-b',
     });
@@ -176,11 +186,21 @@ describe('QrStaffRepository.approveRound · whose visit is it', () => {
     });
   });
 
+  it('returns a fresh conflict when the seated party changed before the captain confirmed', async () => {
+    // The captain saw Party B, but B left and Party C was seated before they tapped "same party".
+    const { tx } = fakeTx({ seated: ['res-party-c'] });
+    await expect(
+      approve(tx, { kind: 'same-party', reservationId: PARTY_B }),
+    ).resolves.toMatchObject({ kind: 'other-party' });
+    expect(tx.order.create).not.toHaveBeenCalled();
+    expect(tx.qrSession.update).not.toHaveBeenCalled();
+  });
+
   it('cannot confirm "same party" when two parties are seated at the table', async () => {
     const { tx } = fakeTx({ seated: [PARTY_B, 'res-other'] });
-    await expect(approve(tx, { kind: 'same-party' })).resolves.toMatchObject({
-      kind: 'other-party',
-    });
+    await expect(
+      approve(tx, { kind: 'same-party', reservationId: PARTY_B }),
+    ).resolves.toMatchObject({ kind: 'other-party' });
   });
 
   it('moves Party A to another table and approves on its own bill there', async () => {

@@ -9,7 +9,11 @@ import type {
 import { type BillEventKind, Prisma, type ReservationStatus } from '@rms/db';
 import { resolveDateRangePreset, todayInTimeZone } from '@rms/shared';
 
-import { lockOrderLifecycle, lockRestaurantPayments } from '../common/database/order-lifecycle';
+import {
+  lockOrderLifecycle,
+  lockRestaurantPayments,
+  retryOnOrderLifecycleChange,
+} from '../common/database/order-lifecycle';
 import { PrismaService } from '../common/database/prisma.service';
 import { updateTableStatusIfCurrent } from '../common/database/table-lifecycle';
 
@@ -192,9 +196,10 @@ export class BillsRepository {
     outer?: Prisma.TransactionClient,
   ): Promise<T> {
     if (outer) return this.runLocked(outer, restaurantId, target, run, settlement);
-    return this.prisma.$transaction(
-      (tx) => this.runLocked(tx, restaurantId, target, run, settlement),
-      { timeout: 15_000 },
+    return retryOnOrderLifecycleChange(() =>
+      this.prisma.$transaction((tx) => this.runLocked(tx, restaurantId, target, run, settlement), {
+        timeout: 15_000,
+      }),
     );
   }
 
