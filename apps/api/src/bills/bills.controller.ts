@@ -55,6 +55,7 @@ import {
   recordPaymentResponseSchema,
   type UpdateBillRequest,
   updateBillRequestSchema,
+  type WhatsAppMessage,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 
@@ -222,5 +223,17 @@ export class BillsController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<BillInvoice> {
     return this.bills.invoice(actor, id);
+  }
+
+  @Get('bills/:id/whatsapp-messages')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.PAYMENT_READ)
+  @ApiOperation({ summary: 'Get WhatsApp delivery status for a bill' })
+  @ApiOkResponse({ description: 'Array of WhatsApp message records for this bill' })
+  whatsAppMessages(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<WhatsAppMessage[]> {
+    return this.bills.whatsAppMessages(actor, id);
   }
 }

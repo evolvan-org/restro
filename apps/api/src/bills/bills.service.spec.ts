@@ -4,8 +4,21 @@ import { Prisma } from '@rms/db';
 
 import type { Actor } from '../common/auth/authenticated-request';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
+import type { WhatsAppSettingsRepository } from '../restaurant/whatsapp-settings.repository';
+import type { WhatsAppService } from '../whatsapp/whatsapp.service';
 import { type BillsRepository, PaymentConflictError } from './bills.repository';
 import { BillsService } from './bills.service';
+
+const stubWa = {
+  sendBillPaidReceipt: jest.fn().mockResolvedValue({ metaMessageId: null, sender: 'RESTRO', senderReason: null }),
+} as unknown as WhatsAppService;
+
+const stubWaRepo = {
+  findByRestaurant: jest.fn().mockResolvedValue(null),
+  findRestaurantName: jest.fn().mockResolvedValue(null),
+  createMessage: jest.fn().mockResolvedValue({}),
+  findMessagesForBill: jest.fn().mockResolvedValue([]),
+} as unknown as WhatsAppSettingsRepository;
 
 const actor = { userId: 'u1', restaurantId: 'r1', role: 'RECEPTION' } as unknown as Actor;
 const D = (v: string): Prisma.Decimal => new Prisma.Decimal(v);
@@ -29,7 +42,7 @@ function setup(
       }),
   } as unknown as BillsRepository;
   const qrRealtime = { publish: jest.fn() } as unknown as QrRealtimePublisher;
-  return { service: new BillsService(repository, qrRealtime), createPayment };
+  return { service: new BillsService(repository, qrRealtime, stubWa, stubWaRepo), createPayment };
 }
 
 describe('BillsService.recordPayment', () => {
@@ -167,6 +180,8 @@ describe('BillsService.settleQrSession', () => {
     const service = new BillsService(
       { withLockedOrder } as unknown as BillsRepository,
       { publish: jest.fn() } as unknown as QrRealtimePublisher,
+      stubWa,
+      stubWaRepo,
     );
     jest
       .spyOn(service, 'generate')
@@ -230,6 +245,8 @@ describe('BillsService.announceClosedSessions', () => {
     const service = new BillsService(
       {} as BillsRepository,
       { publish } as unknown as QrRealtimePublisher,
+      stubWa,
+      stubWaRepo,
     );
     await service.announceClosedSessions('r1', 't7', []);
     expect(publish).not.toHaveBeenCalled();

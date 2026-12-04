@@ -87,6 +87,15 @@ export class OnboardingRepository {
     return user.name;
   }
 
+  /** Returns the owner's E.164 phone, or null when it's not set. */
+  async findOwnerPhone(userId: string): Promise<string | null> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { phone: true },
+    });
+    return user?.phone ?? null;
+  }
+
   /** Emails are globally unique across tenants. */
   async takenEmails(emails: readonly string[]): Promise<string[]> {
     if (!emails.length) return [];

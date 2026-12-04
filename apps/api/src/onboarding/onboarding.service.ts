@@ -37,6 +37,7 @@ import { errorDiagnostics } from '../common/logging/error-diagnostics';
 import { EmailService } from '../email/email.service';
 import { deliverBestEffort } from '../email/email-delivery';
 import { inventoryCsvDraftRows } from '../stock/inventory-csv';
+import { WhatsAppService } from '../whatsapp/whatsapp.service';
 import { menuCsvRows } from './menu-csv';
 import { OnboardingRepository, type OnboardingStateRecord } from './onboarding.repository';
 import {
@@ -108,6 +109,7 @@ export class OnboardingService {
     private readonly email: EmailService,
     private readonly config: ConfigService,
     private readonly scanJobs: AiJobsService,
+    private readonly whatsApp: WhatsAppService,
   ) {}
 
   async getState(actor: Actor): Promise<OnboardingStateResponse> {
@@ -219,6 +221,26 @@ export class OnboardingService {
           };
         }),
       );
+      // Best-effort onboarding welcome WhatsApp to the owner.
+      const ownerPhone = await this.repository.findOwnerPhone(actor.userId);
+      if (ownerPhone) {
+        const dashboardUrl = new URL('/dashboard', this.config.get<string>('APP_PUBLIC_URL') ?? 'https://app.restro.in').toString();
+        await this.whatsApp
+          .sendOnboardingWelcome({
+            restaurantId: actor.restaurantId,
+            ownerPhone,
+            ownerName: await this.repository.findName(actor.userId) ?? '',
+            restaurantName: result.restaurantName,
+            dashboardUrl,
+          })
+          .catch((err) => {
+            this.logger.error('Unexpected error sending onboarding WA welcome', {
+              restaurantId: actor.restaurantId,
+              error: String(err),
+            });
+          });
+      }
+
       return {
         restaurantName: result.restaurantName,
         counts: result.counts,
