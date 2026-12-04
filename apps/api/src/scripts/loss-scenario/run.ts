@@ -76,7 +76,7 @@ export class ScenarioRunner {
     private readonly db: PrismaClient,
     private readonly api: Sessions,
     private readonly lookup: Lookup,
-  ) { }
+  ) {}
 
   private at(date: string, minute: number): Date {
     return localTime(date, minute, this.lookup.restaurant.timezone);
@@ -349,16 +349,16 @@ export class ScenarioRunner {
     const item =
       entry.item.subject === 'INGREDIENT'
         ? {
-          subject: 'INGREDIENT',
-          stockItemId: this.lookup.stockItems.get(entry.item.name)!.id,
-          quantity: entry.item.quantity,
-          unit: entry.item.unit,
-        }
+            subject: 'INGREDIENT',
+            stockItemId: this.lookup.stockItems.get(entry.item.name)!.id,
+            quantity: entry.item.quantity,
+            unit: entry.item.unit,
+          }
         : {
-          subject: 'DISH',
-          menuItemId: this.lookup.dishes.get(entry.item.name)!,
-          quantity: entry.item.quantity,
-        };
+            subject: 'DISH',
+            menuItemId: this.lookup.dishes.get(entry.item.name)!,
+            quantity: entry.item.quantity,
+          };
     return this.uploadWaste({ item, reasonId, ...(entry.note && { note: entry.note }) });
   }
 
