@@ -101,7 +101,6 @@ const RAZORPAY_KEYS = [
   'RAZORPAY_KEY_SECRET',
   'RAZORPAY_WEBHOOK_SECRET',
 ] as const;
-const DEMO_REQUEST_KEYS = ['EMAIL_TEMPLATE_DEMO_REQUEST_ID', 'DEMO_REQUEST_NOTIFY_EMAIL'] as const;
 
 export function validateEnv(config: Record<string, unknown>): Env {
   const parsed = envSchema
@@ -120,14 +119,6 @@ export function validateEnv(config: Record<string, unknown>): Env {
         }
       }
     })
-    .refine(
-      (env) =>
-        DEMO_REQUEST_KEYS.every((key) => env[key]) || DEMO_REQUEST_KEYS.every((key) => !env[key]),
-      {
-        message:
-          'Set both EMAIL_TEMPLATE_DEMO_REQUEST_ID and DEMO_REQUEST_NOTIFY_EMAIL, or neither',
-      },
-    )
     .safeParse(config);
   if (!parsed.success) {
     const issues = parsed.error.issues
