@@ -178,7 +178,7 @@ export default function SetupPrompts(): ReactElement | null {
     <div className="shrink-0 px-4 py-3 sm:px-6 xl:px-8">
       <section
         aria-label="Finish setting up"
-        className="flex flex-wrap items-center gap-x-3.5 gap-y-2 rounded-xl border bg-neutral-50 px-3.5 py-2.5 dark:bg-neutral-900/40"
+        className="flex flex-wrap items-center gap-x-3.5 gap-y-2 rounded-xl border bg-muted/40 px-3.5 py-2.5"
       >
         <div className="min-w-0">
           <h2 className="text-sm font-semibold">Finish setting up</h2>
@@ -187,7 +187,7 @@ export default function SetupPrompts(): ReactElement | null {
           </p>
         </div>
         <div
-          className="h-1.5 w-28 flex-none overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800"
+          className="h-1.5 w-28 flex-none overflow-hidden rounded-full bg-muted"
           role="progressbar"
           aria-label="Setup progress"
           aria-valuenow={completedCount}

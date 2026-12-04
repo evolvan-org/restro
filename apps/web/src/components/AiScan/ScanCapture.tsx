@@ -150,7 +150,7 @@ export function ScanCapture({
             'flex min-h-[280px] flex-1 flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed p-6 text-center',
             dragging
               ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/40'
-              : 'border-zinc-300 bg-muted dark:border-zinc-700',
+              : 'border-input bg-muted',
           )}
         >
           <span className="flex size-14 items-center justify-center rounded-[14px] bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
@@ -238,7 +238,7 @@ export function ScanCapture({
                     aria-pressed={index === selected}
                     aria-label={`Page ${index + 1}${isPageBlocked(page) ? ', needs a retake' : page.warnings.length ? ', may need a retake' : ''}`}
                     className={cn(
-                      'relative block h-[84px] w-16 overflow-hidden rounded-md border border-zinc-300 bg-muted dark:border-zinc-700',
+                      'relative block h-[84px] w-16 overflow-hidden rounded-md border border-input bg-muted',
                       index === selected && 'outline-2 outline-offset-2 outline-foreground',
                     )}
                   >
@@ -266,7 +266,7 @@ export function ScanCapture({
                 type="button"
                 onClick={() => pickRef.current?.click()}
                 aria-label="Add a page"
-                className="flex h-[84px] w-16 items-center justify-center rounded-xl border-2 border-dashed border-zinc-300 bg-muted text-muted-foreground dark:border-zinc-700"
+                className="flex h-[84px] w-16 items-center justify-center rounded-xl border-2 border-dashed border-input bg-muted text-muted-foreground"
               >
                 <Plus className="size-[18px]" aria-hidden />
               </button>

@@ -34,7 +34,7 @@ export default function ChangePassword(): ReactElement | null {
 
   const { errors } = form.formState;
   return (
-    <main className="flex min-h-svh items-center justify-center bg-neutral-50 px-4 py-12">
+    <main className="flex min-h-svh items-center justify-center bg-muted/40 px-4 py-12">
       <Card className="w-full max-w-md">
         <CardHeader>
           <CardTitle>Choose your own password</CardTitle>

@@ -102,8 +102,8 @@ function CaptainCard({ data, totalSeats, assignment, compact }: CaptainCardProps
         // Compact (tablet dock): at least a 44px touch target.
         compact ? 'min-h-11 min-w-[150px] shrink-0 p-2' : 'p-3',
         !target && 'border-dashed',
-        dropTarget && 'border-2 border-dashed border-neutral-900 bg-muted dark:border-neutral-100',
-        isFiltered && !dropTarget && 'border-neutral-900 dark:border-neutral-100',
+        dropTarget && 'border-2 border-dashed border-primary bg-muted',
+        isFiltered && !dropTarget && 'border-primary',
         justAssigned > 0 && 'ring-2 ring-green-500',
         readOnly && 'opacity-60',
       )}
@@ -145,7 +145,7 @@ function CaptainCard({ data, totalSeats, assignment, compact }: CaptainCardProps
           {!compact && target && (
             <span className="mt-1.5 block h-1 overflow-hidden rounded-full bg-muted" aria-hidden>
               <span
-                className="block h-full rounded-full bg-neutral-900 dark:bg-neutral-100"
+                className="block h-full rounded-full bg-primary"
                 style={{ width: `${totalSeats ? (data.seats / totalSeats) * 100 : 0}%` }}
               />
             </span>

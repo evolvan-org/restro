@@ -32,12 +32,12 @@ function Tab({
       className={cn(
         'inline-flex h-11 items-center gap-1.5 whitespace-nowrap border-b-2 px-1 text-sm transition-colors',
         active
-          ? 'border-neutral-900 font-semibold text-foreground dark:border-neutral-100'
+          ? 'border-primary font-semibold text-foreground'
           : 'border-transparent text-muted-foreground hover:text-foreground',
       )}
     >
       {label}
-      <span className="text-xs text-neutral-400 tabular-nums">{count}</span>
+      <span className="text-xs text-muted-foreground tabular-nums">{count}</span>
     </button>
   );
 }

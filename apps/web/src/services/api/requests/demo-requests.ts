@@ -1,4 +1,4 @@
-import { type DemoRequest, type OkResponse,okResponseSchema } from '@rms/api-contract';
+import { type DemoRequest, type OkResponse, okResponseSchema } from '@rms/api-contract';
 import { useMutation } from '@tanstack/react-query';
 
 import { api } from '@/lib/api';
