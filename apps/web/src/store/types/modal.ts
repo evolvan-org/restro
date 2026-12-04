@@ -20,7 +20,6 @@ export enum ModalType {
   MenuCategoryStatus,
   MenuItemStatus,
   ReservationCancel,
-  BookDemo,
 }
 
 /**

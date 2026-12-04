@@ -119,14 +119,6 @@ export function useShowReservationCancelModal(): (reservation: Reservation) => v
   };
 }
 
-/** Open the public "Book a demo" form (landing page CTAs). */
-export function useShowBookDemoModal(): () => void {
-  const showModal = useShowModal();
-  return () => {
-    showModal(ModalType.BookDemo);
-  };
-}
-
 /** Open the sample modal — the template for per-modal convenience hooks. */
 export function useShowSampleModal() {
   const showModal = useShowModal();

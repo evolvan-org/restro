@@ -5,13 +5,20 @@ import * as m from 'motion/react-m';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
-import { ASK_TILES, LEGEND, MARQUEE, ROTATING_PHRASES, SIGN_IN_HREF } from '../content';
+import {
+  ASK_TILES,
+  BOOK_DEMO_HREF,
+  LEGEND,
+  MARQUEE,
+  ROTATING_PHRASES,
+  SIGN_IN_HREF,
+} from '../content';
 import HeroStage from '../HeroStage';
 import Icon from '../Icon';
 import { loop } from '../motion';
 import SiteHeader from '../SiteHeader';
 import { BG, DARK, EASE_OUT } from '../tokens';
-import { ArrowIcon, BookDemoButton, btn, Chip, cx, Grad, H1, LEAD, Spark, Tile, WRAP } from '../ui';
+import { ArrowIcon, btn, Chip, cx, Grad, H1, LEAD, Spark, Tile, WRAP } from '../ui';
 
 const QUESTION = 'Which tables free up in the next 15 minutes?';
 /** The ask bar's answer cards appear once the question has finished typing. */
@@ -187,14 +194,15 @@ export function Hero() {
         </div>
 
         <div className="flex items-center gap-2.5 sm:gap-3">
-          <BookDemoButton
+          <Link
+            href={BOOK_DEMO_HREF}
             className={cx(
               btn('primary', 'lg'),
               'min-w-0 flex-1 sm:flex-none max-[380px]:px-3 max-[380px]:text-sm',
             )}
           >
             Book a demo <ArrowIcon />
-          </BookDemoButton>
+          </Link>
           <Link
             className={cx(
               btn('outlineClear', 'lg'),

@@ -4,8 +4,6 @@ import type { Transition } from 'motion/react';
 import * as m from 'motion/react-m';
 import type { CSSProperties, ReactNode } from 'react';
 
-import { useShowBookDemoModal } from '@/store/hooks/modal';
-
 import type { TileStatus } from './content';
 import Icon from './Icon';
 import { BG } from './tokens';
@@ -14,22 +12,6 @@ export const cx = (...parts: (string | false | null | undefined)[]): string =>
   parts.filter(Boolean).join(' ');
 
 // ---------------------------------------------------------------- buttons
-/** Landing CTA that opens the "Book a demo" modal; styled by the caller (usually `btn()`). */
-export function BookDemoButton({
-  className,
-  children,
-}: {
-  className?: string;
-  children: ReactNode;
-}) {
-  const showBookDemo = useShowBookDemoModal();
-  return (
-    <button type="button" className={className} onClick={showBookDemo}>
-      {children}
-    </button>
-  );
-}
-
 type BtnVariant = 'primary' | 'outline' | 'outlineClear';
 type BtnSize = 'md' | 'lg' | 'sm';
 
