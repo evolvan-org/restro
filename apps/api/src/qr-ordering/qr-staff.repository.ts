@@ -3,7 +3,7 @@ import { Prisma } from '@rms/db';
 
 import { roleAccessSelect } from '../common/auth/role-access';
 import { createKotTickets, groupByDestination } from '../common/database/kot-tickets';
-import { lockRestaurantPayments } from '../common/database/order-lifecycle';
+import { lockOrderLifecycle, lockRestaurantPayments } from '../common/database/order-lifecycle';
 import { PrismaService } from '../common/database/prisma.service';
 import { setTableLifecycleStatus } from '../common/database/table-lifecycle';
 import { recipeObservation, recipeObservationSelect } from '../orders/order-selections';
@@ -99,6 +99,16 @@ export type QrSettingsRecord = Prisma.RestaurantGetPayload<{ select: typeof sett
 
 type Tx = Prisma.TransactionClient;
 
+/**
+ * An open visit still waiting on its bill. A visit whose order is already completed (paid) is
+ * over even if it was left open, so it never shows "Bill requested" again.
+ */
+const pendingBillRequest = {
+  status: 'OPEN',
+  billRequestedAt: { not: null },
+  NOT: { order: { is: { status: 'COMPLETED' } } },
+} satisfies Prisma.QrSessionWhereInput;
+
 export type ApproveEdits = Map<string, { quantity: number; outOfStock: boolean }>;
 
 export type LockedRoundContext = {
@@ -160,8 +170,7 @@ export class QrStaffRepository {
     return this.prisma.qrSession.findMany({
       where: {
         restaurantId,
-        status: 'OPEN',
-        billRequestedAt: { not: null },
+        ...pendingBillRequest,
         ...(mineUserId && { table: { captainUserId: mineUserId } }),
       },
       select: billCardSelect,
@@ -713,7 +722,7 @@ export class QrStaffRepository {
         orderBy: { submittedAt: 'asc' },
       }),
       this.prisma.qrSession.findMany({
-        where: { restaurantId, status: 'OPEN', billRequestedAt: { not: null } },
+        where: { restaurantId, ...pendingBillRequest },
         select: { tableId: true },
       }),
     ]);
@@ -815,22 +824,40 @@ export class QrStaffRepository {
     return result.count > 0;
   }
 
-  /** Locks the session and returns what share payments need. */
+  /**
+   * Locks the session and returns what share payments need. When collecting a payment it first
+   * takes the same locks, in the same order, as a bill settlement (payments, then the linked
+   * order's reservation, table and order), so the last share payment can settle the bill inside
+   * this transaction without deadlocking against staff billing.
+   */
   withLockedSession<T>(
     restaurantId: string,
     sessionId: string,
     run: (tx: Tx, found: boolean) => Promise<T>,
     collectingPayment = false,
   ): Promise<T> {
-    return this.prisma.$transaction(async (tx) => {
-      if (collectingPayment) await lockRestaurantPayments(tx, restaurantId);
-      const rows = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM qr_sessions
-        WHERE id = ${sessionId}::uuid AND restaurant_id = ${restaurantId}::uuid
-        FOR UPDATE
-      `;
-      return run(tx, rows.length > 0);
-    });
+    return this.prisma.$transaction(
+      async (tx) => {
+        if (collectingPayment) {
+          await lockRestaurantPayments(tx, restaurantId);
+          const link = await tx.qrSession.findFirst({
+            where: { id: sessionId, restaurantId },
+            select: { orderId: true, tableId: true },
+          });
+          if (link?.orderId) await lockOrderLifecycle(tx, restaurantId, link.orderId);
+          else if (link) {
+            await tx.$queryRaw`SELECT id FROM restaurant_tables WHERE id = ${link.tableId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
+          }
+        }
+        const rows = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM qr_sessions
+          WHERE id = ${sessionId}::uuid AND restaurant_id = ${restaurantId}::uuid
+          FOR UPDATE
+        `;
+        return run(tx, rows.length > 0);
+      },
+      { timeout: 20_000 },
+    );
   }
 
   findShare(

@@ -160,10 +160,13 @@ export function computeSessionBill(
   const order = session.order;
   const items = order?.items ?? [];
   const bill = order?.bill;
+  // A PAID bill keeps its discount: dropping it would raise the payable above what was paid and
+  // show a settled table as owing money again.
+  const live = bill && bill.status !== 'CANCELLED' ? bill : null;
   const totals = computeTotals({
     subtotal: lineSubtotal(items),
-    gstRate: bill && bill.status !== 'CANCELLED' ? bill.gstRate : defaultGstRate,
-    discount: bill && bill.status === 'OPEN' ? bill.discountAmount : ZERO,
+    gstRate: live ? live.gstRate : defaultGstRate,
+    discount: live ? live.discountAmount : ZERO,
   });
   const paid = session.shares
     .filter((share) => share.status === 'PAID')

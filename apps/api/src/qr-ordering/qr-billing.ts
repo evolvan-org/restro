@@ -9,11 +9,14 @@ export type QrTotals = {
   gstRate: Decimal;
   cgst: Decimal;
   sgst: Decimal;
-  /** Total before rounding: subtotal − discount + GST (what the staff bill stores). */
+  /** subtotal − discount + GST, in paise: exactly what the staff bill stores as `totalAmount`. */
   exactTotal: Decimal;
-  /** Signed rounding to the nearest rupee. */
+  /**
+   * Always zero. QR bills are not rounded to the rupee: the staff bill (`calculateBill`) settles
+   * to the paisa, so any round-off would make the guests' shares disagree with the amount due.
+   */
   roundOff: Decimal;
-  /** What guests pay: `exactTotal` rounded to the nearest rupee (half up). */
+  /** What guests pay: equal to `exactTotal`, to the paisa. */
   payable: Decimal;
 };
 
@@ -27,7 +30,8 @@ export function lineSubtotal(lines: readonly { quantity: number; unitPrice: Deci
 
 /**
  * Same arithmetic as the staff bill (`calculateBill`): GST on (subtotal − discount), rounded to
- * paise, shown as equal CGST and SGST halves; then a round-off line to the nearest rupee.
+ * paise, shown as equal CGST and SGST halves. No rupee round-off: the payable amount must equal
+ * the staff bill's `totalAmount` to the paisa or the settlement is refused.
  */
 export function computeTotals(input: {
   subtotal: Decimal;
@@ -40,8 +44,7 @@ export function computeTotals(input: {
   const gst = money(base.mul(input.gstRate).div(100));
   const cgst = money(gst.div(2));
   const sgst = gst.minus(cgst);
-  const exactTotal = base.plus(gst);
-  const payable = exactTotal.toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP);
+  const exactTotal = money(base.plus(gst));
   return {
     subtotal,
     discount,
@@ -49,12 +52,12 @@ export function computeTotals(input: {
     cgst,
     sgst,
     exactTotal,
-    roundOff: payable.minus(exactTotal),
-    payable,
+    roundOff: ZERO,
+    payable: exactTotal,
   };
 }
 
-/** Wire shape for `qrMoneyTotalsSchema`; `total` is the rounded payable amount. */
+/** Wire shape for `qrMoneyTotalsSchema`; `total` is the payable amount (to the paisa). */
 export function toTotalsDto(totals: QrTotals): {
   subtotal: string;
   discount: string;
@@ -76,27 +79,26 @@ export function toTotalsDto(totals: QrTotals): {
 }
 
 /**
- * Splits a whole-rupee amount into `people` whole-rupee shares that add up exactly: everyone pays
- * the floor and the first shares carry one extra rupee each for the remainder.
+ * Splits an amount into `people` shares, in paise, that add up to it exactly: everyone pays the
+ * floor and the first shares carry one extra paisa each for the remainder.
  */
 export function splitEqually(payable: Decimal, people: number): Decimal[] {
   if (!Number.isInteger(people) || people < 1) throw new RangeError('people must be ≥ 1');
-  const rupees = payable.toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP);
-  const base = rupees.div(people).floor();
-  const remainder = rupees.minus(base.mul(people)).toNumber();
-  return Array.from({ length: people }, (_, index) => (index < remainder ? base.plus(1) : base));
+  const paise = money(payable).mul(100);
+  const base = paise.div(people).floor();
+  const remainder = paise.minus(base.mul(people)).toNumber();
+  return Array.from({ length: people }, (_, index) =>
+    (index < remainder ? base.plus(1) : base).div(100),
+  );
 }
 
 /**
  * A by-item share: the claimed lines' subtotal scaled by payable/subtotal so it carries its part of
- * GST, discount and round-off; rounded to the rupee (half up).
+ * GST and discount; rounded to the paisa (half up).
  */
 export function itemShareAmount(claimedSubtotal: Decimal, totals: QrTotals): Decimal {
   if (totals.subtotal.isZero()) return ZERO;
-  return claimedSubtotal
-    .mul(totals.payable)
-    .div(totals.subtotal)
-    .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP);
+  return money(claimedSubtotal.mul(totals.payable).div(totals.subtotal));
 }
 
 /** How many units of each order line are already claimed by other shares. */

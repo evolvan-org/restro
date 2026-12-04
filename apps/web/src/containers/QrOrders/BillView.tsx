@@ -45,8 +45,11 @@ export default function QrBillView({ sessionId }: { sessionId: string }): ReactE
   const now = useNow(30_000);
   const [collect, setCollect] = useState<{ share: QrShare | null } | null>(null);
   const data = bill.data;
+  // Paid in full but still open. Up to ₹1 over covers bills whose shares were rounded to whole
+  // rupees before QR bills were settled to the paisa; the server records the extra as a tip.
+  const overpaid = data ? Number(data.paid) - Number(data.payable) : -1;
   const readyToClose = Boolean(
-    data && !data.settled && Number(data.paid) > 0 && data.paid === data.payable,
+    data && !data.settled && Number(data.paid) > 0 && overpaid > -0.005 && overpaid < 1,
   );
 
   return (

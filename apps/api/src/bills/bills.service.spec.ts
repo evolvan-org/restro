@@ -138,6 +138,109 @@ describe('BillsService.recordPayment', () => {
   });
 });
 
+describe('BillsService.settleQrSession', () => {
+  // ₹250 + 5% GST = ₹262.50: the bill and the QR shares must agree to the paisa.
+  const bill = { status: 'OPEN', subtotal: D('250.00'), totalAmount: D('262.50') };
+  const share = (id: string, amount: string) => ({
+    id,
+    paymentMethod: 'UPI',
+    paidAmount: D(amount),
+    referenceNumber: null,
+    recordedByUserId: 'u1',
+    paidAt: new Date('2026-12-01T10:00:00Z'),
+  });
+
+  function qrSetup(shares: ReturnType<typeof share>[]) {
+    const createPayment = jest.fn().mockRejectedValue(new PaymentConflictError());
+    const withLockedOrder = jest.fn(
+      (_r: string, _t: unknown, run: (c: unknown) => unknown, _s: boolean, _tx: unknown) =>
+        run({
+          bill,
+          order: {
+            status: 'SUBMITTED',
+            items: [{ quantity: 1, unitPrice: D('250.00'), kotItems: [{ quantity: 1 }] }],
+          },
+          createPayment,
+          paidQrShares: jest.fn().mockResolvedValue(shares),
+        }),
+    );
+    const service = new BillsService(
+      { withLockedOrder } as unknown as BillsRepository,
+      { publish: jest.fn() } as unknown as QrRealtimePublisher,
+    );
+    jest
+      .spyOn(service, 'generate')
+      .mockResolvedValue({ id: 'b1', totalAmount: '262.50' } as Awaited<
+        ReturnType<BillsService['generate']>
+      >);
+    return { service, createPayment, withLockedOrder };
+  }
+
+  it('settles paise totals from split shares inside the caller’s transaction', async () => {
+    const tx = { marker: 'outer' } as unknown as Prisma.TransactionClient;
+    const { service, createPayment, withLockedOrder } = qrSetup([
+      share('s1', '131.25'),
+      share('s2', '131.25'),
+    ]);
+    // The mocked payment insert stops the run right after the tenders are validated.
+    await expect(service.settleQrSession(actor, tx, 'o1', 'qs1')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(service.generate).toHaveBeenCalledWith(actor, 'o1', tx);
+    expect(withLockedOrder).toHaveBeenCalledWith(
+      'r1',
+      { billId: 'b1' },
+      expect.any(Function),
+      true,
+      tx,
+    );
+    expect(createPayment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        amount: D('262.50'),
+        tenders: [
+          expect.objectContaining({ amount: '131.25', qrShareId: 's1' }),
+          expect.objectContaining({ amount: '131.25', qrShareId: 's2' }),
+        ],
+      }),
+    );
+  });
+
+  it('refuses shares rounded to whole rupees (₹263 against a ₹262.50 bill)', async () => {
+    const tx = {} as Prisma.TransactionClient;
+    const { service, createPayment } = qrSetup([share('s1', '263.00')]);
+    await expect(service.settleQrSession(actor, tx, 'o1', 'qs1')).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(createPayment).not.toHaveBeenCalled();
+  });
+
+  it('records a sub-rupee overpayment as a tip when asked to', async () => {
+    const tx = {} as Prisma.TransactionClient;
+    const { service, createPayment } = qrSetup([share('s1', '263.00')]);
+    await service.settleQrSession(actor, tx, 'o1', 'qs1', D('0.50')).catch(() => undefined);
+    expect(createPayment).toHaveBeenCalledWith(
+      expect.objectContaining({ amount: D('263.00'), tipAmount: D('0.50') }),
+    );
+  });
+});
+
+describe('BillsService.announceClosedSessions', () => {
+  it('tells guest phones and staff screens (floor board) that the visits are over', async () => {
+    const publish = jest.fn();
+    const service = new BillsService(
+      {} as BillsRepository,
+      { publish } as unknown as QrRealtimePublisher,
+    );
+    await service.announceClosedSessions('r1', 't7', []);
+    expect(publish).not.toHaveBeenCalled();
+    await service.announceClosedSessions('r1', 't7', ['qs1', 'qs2']);
+    expect(publish).toHaveBeenCalledWith('r1', ['qs1', 'qs2'], {
+      kind: 'session.closed',
+      tableId: 't7',
+    });
+  });
+});
+
 describe('recordPaymentRequestSchema', () => {
   it('treats the reference as optional for every method', () => {
     for (const paymentMethod of ['CASH', 'CARD', 'UPI'])
