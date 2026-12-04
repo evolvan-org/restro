@@ -61,4 +61,4 @@ import { WasteModule } from './waste/waste.module';
     DemoRequestsModule,
   ],
 })
-export class AppModule { }
+export class AppModule {}
