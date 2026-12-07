@@ -10,6 +10,24 @@ import { useStaffLanguage } from '@/components/StaffPreferences';
 import { Button } from '@/components/ui/button';
 import { useLogout } from '@/store/hooks/auth';
 
+const SETTINGS_TAB_LABELS: Record<string, string> = {
+  general: 'General',
+  team: 'Team',
+  'dining-sections': 'Dining sections',
+  tables: 'Tables',
+  'table-statuses': 'Table statuses',
+  'menu-categories': 'Menu categories',
+  'tax-discounts': 'Tax & discounts',
+  'cancellation-reasons': 'Cancellation reasons',
+  'qr-ordering': 'QR ordering',
+  roles: 'Roles',
+  printing: 'Thermal printing',
+  'waste-policy': 'Waste policy',
+  'waste-reasons': 'Waste reasons',
+  'void-reasons': 'Void reasons',
+  'loss-detective': 'Loss Detective',
+};
+
 const PAGE_TITLE_SLOT_ID = 'app-header-title-slot';
 
 /**
@@ -21,7 +39,6 @@ export function AppHeaderSlot({ children }: { children: ReactNode }): ReactEleme
   useEffect(() => setSlot(document.getElementById(PAGE_TITLE_SLOT_ID)), []);
   return slot ? createPortal(children, slot) : null;
 }
-
 /**
  * Top bar of the app shell, sticky while the page scrolls. Primary navigation lives in the sidebar;
  * the header carries the mobile menu trigger, a page-title slot (filled by pages via

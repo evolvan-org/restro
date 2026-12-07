@@ -400,6 +400,7 @@ const movementLabels: Record<InventoryMovement['kind'], string> = {
   WASTE: 'Waste',
   USAGE: 'Recipe usage',
   SALE: 'Sale',
+  SALE_REVERSAL: 'Sale reversed',
 };
 
 export function MovementList({

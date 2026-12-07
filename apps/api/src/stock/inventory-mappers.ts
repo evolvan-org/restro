@@ -33,6 +33,9 @@ export function toInventoryItem(row: StockItem): InventoryItem {
     wasteBufferPct: row.wasteBufferPct.toFixed(),
     unitVolumeMl: row.unitVolumeMl?.toFixed() ?? null,
     recountNeeded: row.currentStock.isNegative() || row.recountFlaggedAt !== null,
+    storageArea: row.storageArea,
+    lossTolerancePct: row.lossTolerancePct?.toFixed() ?? null,
+    spotCountUntil: row.spotCountUntil?.toISOString().slice(0, 10) ?? null,
   };
 }
 

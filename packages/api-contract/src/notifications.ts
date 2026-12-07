@@ -14,6 +14,10 @@ export const notificationTypeSchema = z.enum([
   'qr.payment.requested',
   'waste.needs-review',
   'waste.reviewed',
+  'kot.item-voided',
+  'loss.case-opened',
+  'loss.flag',
+  'stock-count.recount-requested',
 ]);
 /** Low-key notification types: shown in the bell, but no chime or vibration. */
 export const SILENT_NOTIFICATION_TYPES = ['qr.no-captain'] as const;
@@ -23,7 +27,18 @@ export const notificationSchema = z
     type: notificationTypeSchema,
     title: z.string(),
     body: z.string(),
-    entity: z.enum(['order', 'reservation', 'qr-round', 'qr-session', 'table', 'waste-entry']),
+    entity: z.enum([
+      'order',
+      'reservation',
+      'qr-round',
+      'qr-session',
+      'table',
+      'waste-entry',
+      'kot-item-void',
+      'loss-case',
+      'loss-flag',
+      'stock-count',
+    ]),
     entityId: z.string().uuid(),
     tableId: z.string().uuid().nullable(),
     readAt: z.string().datetime().nullable(),

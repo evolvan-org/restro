@@ -105,6 +105,7 @@ export default function FloorBoard(): ReactElement | null {
     canReadBill: can(Permission.BILL_READ),
     canAssignCaptain: can(Permission.TABLE_ASSIGN_CAPTAIN),
     canTransitionStatus: can(Permission.TABLE_UPDATE_STATUS),
+    canVoidOrder: can(Permission.ORDER_VOID),
   };
   // Captain-eligible callers get a board scoped to their own tables, so bulk assignment (and its
   // per-captain counts) is offered only to staff who see the whole floor.

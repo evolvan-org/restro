@@ -9,6 +9,7 @@ import {
 import {
   formatThermalReceipt,
   formatThermalTicket,
+  type ItemVoid,
   sampleThermalReceipt,
   sampleThermalTicket,
   type ThermalConfiguration,
@@ -230,6 +231,45 @@ export class ThermalPrintingService {
     });
   }
 
+  /**
+   * VOID slips for the stations (REST-115), on printers set to print on send. One slip per ticket,
+   * queued behind any tickets still printing. Best effort: a failed print never fails the void.
+   */
+  printVoidSlips(restaurantId: string, voids: readonly ItemVoid[]): void {
+    const byTicket = new Map<string, ItemVoid[]>();
+    for (const entry of voids) {
+      if (!entry.kotId || !entry.destination) continue;
+      byTicket.set(entry.kotId, [...(byTicket.get(entry.kotId) ?? []), entry]);
+    }
+    if (byTicket.size === 0) return;
+    const previous = this.automaticQueue.get(restaurantId) ?? Promise.resolve();
+    const pending = previous.then(async () => {
+      for (const entries of byTicket.values()) {
+        const first = entries[0]!;
+        try {
+          const settings = this.configuration(
+            first.destination!,
+            await this.repository.find(restaurantId, first.destination!),
+          );
+          if (!settings.autoPrint) continue;
+          await this.deliver(
+            restaurantId,
+            { destination: first.destination!, ...voidSlip(entries) },
+            { paper: settings.paper, transport: settings.connection },
+            settings,
+          );
+        } catch {
+          this.logger.warn('VOID slip was not confirmed for ticket ' + (first.kotNumber ?? ''));
+        }
+      }
+    });
+    this.automaticQueue.set(restaurantId, pending);
+    void pending.finally(() => {
+      if (this.automaticQueue.get(restaurantId) === pending)
+        this.automaticQueue.delete(restaurantId);
+    });
+  }
+
   private async sendStationTicket(
     restaurantId: string,
     id: string,
@@ -312,6 +352,21 @@ export class ThermalPrintingService {
       settings,
     };
   }
+}
+
+/** The slip the station prints when units of a ticket are voided. */
+export function voidSlip(entries: readonly ItemVoid[]): Pick<ThermalDocument, 'title' | 'lines'> {
+  const first = entries[0]!;
+  return {
+    title: `*** VOID *** ${first.kotNumber ?? ''}`.trim(),
+    lines: [
+      `Table ${first.tableNumber}`,
+      ...entries.map((entry) => `VOID ${entry.quantity} x ${entry.itemName}`),
+      `Reason: ${first.reason}`,
+      `By ${first.voidedBy.name}`,
+      first.voidedAt,
+    ],
+  };
 }
 
 function printColumns(request: ThermalPrintRequest, settings: ThermalConfiguration): number {

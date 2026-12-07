@@ -1,0 +1,235 @@
+'use client';
+
+import type { Order, OrderItem } from '@rms/api-contract';
+import { formatRupees } from '@rms/shared';
+import { cn } from 'cn';
+import { Minus, Plus } from 'lucide-react';
+import { type ReactElement, type ReactNode, useState } from 'react';
+
+import { Button } from '@/components/ui/button';
+import { activeUnits, billFor, kitchenChip, voidPlan } from '@/lib/voids';
+import { useVoidOrderItem, useVoidReasons } from '@/services/api/requests/voids';
+
+import { KitchenChip } from './KitchenChip';
+import { DestructiveButton, InfoBanner, ReasonPicker, reasonProblem, VoidSurface } from './parts';
+
+type Props = {
+  order: Order;
+  item: OrderItem;
+  /** False for captains: units the kitchen started can't be voided by them. */
+  canVoidSent: boolean;
+  onClose: () => void;
+};
+
+/** Void all or part of one sent line (REST-115 Flow B), with a live bill preview. */
+export default function VoidItemDialog({ order, item, canVoidSent, onClose }: Props): ReactElement {
+  const reasons = useVoidReasons('ITEM');
+  const voidItem = useVoidOrderItem();
+  const active = activeUnits(item);
+  const [quantity, setQuantity] = useState(active);
+  const [reasonId, setReasonId] = useState<string | null>(null);
+  const [note, setNote] = useState('');
+  const [touched, setTouched] = useState(false);
+  const plan = voidPlan(item, quantity);
+  const blocked = plan.started > 0 && !canVoidSent;
+  const problem = reasonProblem(reasons.data ?? [], reasonId, note);
+  const removed = Number(item.unitPrice) * quantity;
+  const before = billFor(order);
+  const after = billFor(order, removed);
+  const chip = kitchenChip(item);
+  const name = `${quantity} × ${item.name}`;
+
+  async function submit(): Promise<void> {
+    setTouched(true);
+    if (problem || !reasonId || blocked) return;
+    try {
+      await voidItem.mutateAsync({
+        orderId: order.id,
+        itemId: item.id,
+        quantity,
+        reasonId,
+        ...(note.trim() && { note: note.trim() }),
+      });
+      onClose();
+    } catch {
+      // The request hook reports the error and refreshes the order.
+    }
+  }
+
+  return (
+    <VoidSurface
+      title={`Void Item · Table ${order.table.tableNumber}`}
+      busy={voidItem.isPending}
+      onClose={onClose}
+      footer={
+        <>
+          <Button
+            type="button"
+            variant="outline"
+            className="h-12 px-4 text-[15px]"
+            disabled={voidItem.isPending}
+            onClick={onClose}
+          >
+            Cancel
+          </Button>
+          <DestructiveButton
+            disabled={voidItem.isPending || reasons.isPending || blocked}
+            onClick={() => void submit()}
+          >
+            {voidItem.isPending ? 'Voiding…' : `Void ${name}`}
+          </DestructiveButton>
+        </>
+      }
+    >
+      <div className="flex items-center gap-3 rounded-[10px] border p-3.5">
+        <div className="grid size-10 shrink-0 place-items-center rounded-lg bg-muted text-[15px] font-bold">
+          {active}×
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="text-base font-semibold">{item.name}</p>
+          <p className="text-[13px] text-muted-foreground">
+            {formatRupees(item.unitPrice)} each · {active} on the order
+          </p>
+        </div>
+        {chip && <KitchenChip chip={chip} />}
+      </div>
+
+      {plan.started > 0 ? (
+        <InfoBanner tone="warning">
+          {canVoidSent
+            ? 'Already preparing — kitchen will be asked about stock'
+            : 'The kitchen has already started this. Ask a manager to void it.'}
+        </InfoBanner>
+      ) : (
+        <InfoBanner>
+          {plan.pending > 0
+            ? 'Not started yet — no stock to resolve'
+            : 'Not sent yet — nothing to resolve'}
+        </InfoBanner>
+      )}
+
+      <div className="flex flex-col gap-2">
+        <p className="text-sm font-semibold" id="void-quantity">
+          Quantity to void
+        </p>
+        <div className="flex items-center gap-3" role="group" aria-labelledby="void-quantity">
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="size-11"
+            aria-label="One fewer"
+            disabled={quantity <= 1 || voidItem.isPending}
+            onClick={() => setQuantity((value) => Math.max(1, value - 1))}
+          >
+            <Minus className="size-4" aria-hidden />
+          </Button>
+          <output className="w-10 text-center text-xl font-bold tabular-nums" aria-live="polite">
+            {quantity}
+          </output>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="size-11"
+            aria-label="One more"
+            disabled={quantity >= active || voidItem.isPending}
+            onClick={() => setQuantity((value) => Math.min(active, value + 1))}
+          >
+            <Plus className="size-4" aria-hidden />
+          </Button>
+          <span className="text-sm text-muted-foreground">
+            Void {quantity} of {active}
+          </span>
+        </div>
+      </div>
+
+      <ReasonPicker
+        reasons={reasons.data ?? []}
+        reasonId={reasonId}
+        note={note}
+        onReason={setReasonId}
+        onNote={setNote}
+        disabled={voidItem.isPending}
+        error={touched ? problem : null}
+      />
+
+      <section
+        className="flex flex-col gap-2 rounded-[10px] border bg-muted/40 p-4"
+        aria-label="Bill after void"
+      >
+        <div className="flex items-center gap-2">
+          <p className="text-sm font-semibold">Bill after void</p>
+          <span className="rounded-full border border-green-200 bg-green-100 px-2 text-xs font-medium text-green-800 dark:border-green-900 dark:bg-green-950 dark:text-green-300">
+            Live
+          </span>
+        </div>
+        <PreviewRow label="Items subtotal" was={before.subtotal} now={after.subtotal} />
+        {before.discount > 0 && (
+          <PreviewRow label="Discount" was={-before.discount} now={-after.discount} />
+        )}
+        {Number(order.billing?.gstRate ?? 0) > 0 && (
+          <>
+            <PreviewRow
+              label={`CGST ${Number(order.billing?.gstRate) / 2}%`}
+              was={before.cgst}
+              now={after.cgst}
+            />
+            <PreviewRow
+              label={`SGST ${Number(order.billing?.gstRate) / 2}%`}
+              was={before.sgst}
+              now={after.sgst}
+            />
+          </>
+        )}
+        <div className="my-1 h-px bg-border" />
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="text-base font-semibold">New total</span>
+          <span className="flex items-baseline gap-2">
+            <span className="text-xs text-muted-foreground">was {formatRupees(before.total)}</span>
+            <span className="text-2xl font-bold tabular-nums">{formatRupees(after.total)}</span>
+          </span>
+        </div>
+        <div className="flex justify-end">
+          <span className="rounded-full border border-red-200 bg-red-50 px-2 text-xs font-medium text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
+            −{formatRupees(before.total - after.total)}
+          </span>
+        </div>
+        <Note>
+          Removes {name} ({formatRupees(removed)}) plus tax
+        </Note>
+        <Note>
+          {plan.started > 0
+            ? 'Kitchen will be asked what happened to the dish'
+            : 'Kitchen display updates right away'}
+        </Note>
+      </section>
+    </VoidSurface>
+  );
+}
+
+function PreviewRow({
+  label,
+  was,
+  now,
+}: {
+  label: string;
+  was: number;
+  now: number;
+}): ReactElement {
+  return (
+    <div className="flex items-center justify-between gap-2 text-sm">
+      <span className="text-muted-foreground">{label}</span>
+      <span className="flex items-center gap-2 tabular-nums">
+        <span className={cn('text-muted-foreground', was !== now && 'line-through')}>
+          {formatRupees(was)}
+        </span>
+        <span className="font-medium">{formatRupees(now)}</span>
+      </span>
+    </div>
+  );
+}
+
+function Note({ children }: { children: ReactNode }): ReactElement {
+  return <p className="text-[13px] text-muted-foreground">{children}</p>;
+}

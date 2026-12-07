@@ -35,9 +35,6 @@ const REQUIRED = [
   'PUSHER_SECRET',
   'PUSHER_CLUSTER',
   'EMAIL_PROVIDER_API_KEY',
-  'EMAIL_TEMPLATE_VERIFY_EMAIL_ID',
-  'EMAIL_TEMPLATE_RESET_PASSWORD_ID',
-  'EMAIL_TEMPLATE_STAFF_INVITE_ID',
 ];
 
 // Label profiles. A value is either a literal or { secret: '<secret name>' }.

@@ -58,6 +58,7 @@ export default function CaptainDashboard(): ReactElement {
     canReadBill: can(Permission.BILL_READ),
     canAssignCaptain: can(Permission.TABLE_ASSIGN_CAPTAIN),
     canTransitionStatus: can(Permission.TABLE_UPDATE_STATUS),
+    canVoidOrder: can(Permission.ORDER_VOID),
   };
 
   const searchParams = useSearchParams();

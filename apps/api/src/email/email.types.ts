@@ -53,7 +53,7 @@ export type EmailRequest =
     }
   | {
       to: { email: string; name: string };
-      template: 'DEMO_REQUEST';
+      template: 'DEMO_REQUEST' | 'DEMO_REQUEST_CONFIRMATION';
       variables: DemoRequestVariables;
       idempotencyKey: string;
     };

@@ -43,6 +43,12 @@ const restaurantTableSelect = (restaurantId: string, completedOrderIds: string[]
         completedAt: true,
         bill: { select: { id: true, billNumber: true, status: true } },
         _count: { select: { kots: { where: { restaurantId, status: 'READY' } } } },
+        // Any ticket the kitchen started blocks voiding the whole order (REST-115).
+        kots: {
+          where: { restaurantId, voidedAt: null, status: { not: 'PENDING' } },
+          select: { id: true },
+          take: 1,
+        },
       },
       orderBy: [{ openedAt: 'desc' }, { id: 'desc' }],
     },

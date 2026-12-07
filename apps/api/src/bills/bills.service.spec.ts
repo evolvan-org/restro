@@ -3,6 +3,7 @@ import { recordPaymentRequestSchema } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 
 import type { Actor } from '../common/auth/authenticated-request';
+import type { LossFlagService } from '../loss/loss-flag.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import type { WhatsAppSettingsRepository } from '../restaurant/whatsapp-settings.repository';
 import type { WhatsAppService } from '../whatsapp/whatsapp.service';
@@ -42,7 +43,11 @@ function setup(
       }),
   } as unknown as BillsRepository;
   const qrRealtime = { publish: jest.fn() } as unknown as QrRealtimePublisher;
-  return { service: new BillsService(repository, qrRealtime, stubWa, stubWaRepo), createPayment };
+  const flags = {
+    onBillCancelled: jest.fn(),
+    onDiscount: jest.fn(),
+  } as unknown as LossFlagService;
+  return { service: new BillsService(repository, qrRealtime, flags, stubWa, stubWaRepo), createPayment, flags };
 }
 
 describe('BillsService.recordPayment', () => {
@@ -180,6 +185,7 @@ describe('BillsService.settleQrSession', () => {
     const service = new BillsService(
       { withLockedOrder } as unknown as BillsRepository,
       { publish: jest.fn() } as unknown as QrRealtimePublisher,
+      {} as unknown as LossFlagService,
       stubWa,
       stubWaRepo,
     );
@@ -245,6 +251,7 @@ describe('BillsService.announceClosedSessions', () => {
     const service = new BillsService(
       {} as BillsRepository,
       { publish } as unknown as QrRealtimePublisher,
+      {} as unknown as LossFlagService,
       stubWa,
       stubWaRepo,
     );

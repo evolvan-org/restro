@@ -12,6 +12,10 @@ const CATEGORIES: Record<Notification['type'], string> = {
   'qr.payment.requested': 'Wants to pay',
   'waste.needs-review': 'Waste review',
   'waste.reviewed': 'Waste',
+  'kot.item-voided': 'Item voided',
+  'loss.case-opened': 'Loss Detective',
+  'loss.flag': 'Loss flag',
+  'stock-count.recount-requested': 'Recount',
 };
 
 /**
@@ -23,6 +27,12 @@ export function qrNotificationHref(
   permissions: { canReadQrOrders: boolean; canManageQrOrders: boolean },
 ): string | null {
   if (notification.entity === 'waste-entry') return `/waste/entries/${notification.entityId}`;
+  if (notification.entity === 'kot-item-void') return `/waste/voids/${notification.entityId}`;
+  // Loss Detective notices only go to loss:manage / stock-count:write holders.
+  if (notification.entity === 'loss-case') return `/inventory/loss/cases/${notification.entityId}`;
+  if (notification.entity === 'loss-flag') return '/inventory/loss?tab=flags';
+  if (notification.entity === 'stock-count')
+    return `/inventory/stock-count/${notification.entityId}`;
   if (notification.type === 'qr.order.escalated' || notification.type === 'qr.no-captain') {
     return permissions.canManageQrOrders ? '/qr-orders/alerts' : null;
   }

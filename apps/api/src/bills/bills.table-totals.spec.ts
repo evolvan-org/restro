@@ -3,6 +3,7 @@ import { billListQuerySchema, billTotalsQuerySchema } from '@rms/api-contract';
 import { resolveDateRangePreset, todayInTimeZone } from '@rms/shared';
 
 import type { Actor } from '../common/auth/authenticated-request';
+import type { LossFlagService } from '../loss/loss-flag.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import type { WhatsAppSettingsRepository } from '../restaurant/whatsapp-settings.repository';
 import type { WhatsAppService } from '../whatsapp/whatsapp.service';
@@ -44,7 +45,8 @@ function setup(rows: TableTotalsRow[]): { service: BillsService; tableTotals: je
   const tableTotals = jest.fn().mockResolvedValue({ range, rows });
   const repository = { tableTotals } as unknown as BillsRepository;
   const qrRealtime = { publish: jest.fn() } as unknown as QrRealtimePublisher;
-  return { service: new BillsService(repository, qrRealtime, stubWa, stubWaRepo), tableTotals };
+  const flags = {} as unknown as LossFlagService;
+  return { service: new BillsService(repository, qrRealtime, flags, stubWa, stubWaRepo), tableTotals };
 }
 
 describe('BillsService.tableTotals', () => {
