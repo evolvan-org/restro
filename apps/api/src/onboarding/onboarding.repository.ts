@@ -87,13 +87,13 @@ export class OnboardingRepository {
     return user.name;
   }
 
-  /** Returns the owner's E.164 phone, or null when it's not set. */
+  /** The owner's WhatsApp number, only when it is verified and they opted in to messages. */
   async findOwnerPhone(userId: string): Promise<string | null> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { phone: true },
+      select: { waPhone: true, waPhoneVerifiedAt: true, waOptIn: true },
     });
-    return user?.phone ?? null;
+    return user?.waPhoneVerifiedAt && user.waOptIn ? user.waPhone : null;
   }
 
   /** Emails are globally unique across tenants. */
