@@ -96,6 +96,7 @@ enum NotificationType {
   LOSS_CASE_OPENED     @map("loss.case-opened")
   LOSS_FLAG            @map("loss.flag")
   STOCK_COUNT_RECOUNT  @map("stock-count.recount-requested")
+  TABLE_MOVED          @map("table.moved")
 }
 
 enum NotificationEntity {
@@ -326,6 +327,7 @@ model Restaurant {
   lossCases               LossCase[]
   lossVariances           LossVariance[]
   lossFlags               LossFlag[]
+  tableMoveLogs           TableMoveLog[]
 
   @@map("restaurants")
 }
@@ -439,6 +441,7 @@ model User {
   staffLeaveReviewed      StaffLeave[]        @relation("LeaveReviewer")
   workforceEvents         WorkforceEvent[]    @relation("WorkforceSubject")
   workforceEventsRecorded WorkforceEvent[]    @relation("WorkforceRecorder")
+  tableMovesMade          TableMoveLog[]      @relation("TableMoveActor")
 
   @@index([restaurantId])
   @@index([roleId])
@@ -652,6 +655,8 @@ model RestaurantTable {
   statusAuditLogs TableStatusAuditLog[]
   qrAlerts        QrAlert[]
   qrFeedback      QrFeedback[]
+  movesFrom       TableMoveLog[]        @relation("TableMoveFrom")
+  movesTo         TableMoveLog[]        @relation("TableMoveTo")
 
   // Case-insensitive uniqueness per section is enforced by a raw index on
   // (restaurant_id, section_id, lower(table_number))
@@ -684,6 +689,38 @@ model TableStatusAuditLog {
   @@index([restaurantId, tableId])
   @@index([restaurantId, createdAt])
   @@map("table_status_audit_logs")
+}
+
+/// One guest party moved from one table to another (REST-118): booked or seated, with whatever
+/// order and QR session came along. Append-only history; `reason` is the optional preset or note.
+model TableMoveLog {
+  id                String   @id @default(uuid()) @db.Uuid
+  restaurantId      String   @map("restaurant_id") @db.Uuid
+  reservationId     String?  @map("reservation_id") @db.Uuid
+  orderId           String?  @map("order_id") @db.Uuid
+  qrSessionId       String?  @map("qr_session_id") @db.Uuid
+  fromTableId       String   @map("from_table_id") @db.Uuid
+  toTableId         String   @map("to_table_id") @db.Uuid
+  fromCaptainUserId String?  @map("from_captain_user_id") @db.Uuid
+  toCaptainUserId   String?  @map("to_captain_user_id") @db.Uuid
+  actorUserId       String   @map("actor_user_id") @db.Uuid
+  reason            String?  @db.VarChar(255)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  restaurant  Restaurant      @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  reservation Reservation?    @relation(fields: [reservationId], references: [id], onDelete: SetNull)
+  order       Order?          @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  fromTable   RestaurantTable @relation("TableMoveFrom", fields: [fromTableId], references: [id], onDelete: Cascade)
+  toTable     RestaurantTable @relation("TableMoveTo", fields: [toTableId], references: [id], onDelete: Cascade)
+  actorUser   User            @relation("TableMoveActor", fields: [actorUserId], references: [id])
+
+  @@index([restaurantId, createdAt])
+  @@index([reservationId])
+  @@index([orderId])
+  @@index([fromTableId])
+  @@index([toTableId])
+  @@index([actorUserId])
+  @@map("table_move_logs")
 }
 
 // ----------------------------------------------------------------------------
@@ -727,6 +764,7 @@ model Reservation {
   captain       User?            @relation("ReservationCaptain", fields: [captainUserId], references: [id])
   createdByUser User             @relation("ReservationCreatedBy", fields: [createdByUserId], references: [id])
   orders        Order[]
+  tableMoves    TableMoveLog[]
 
   @@index([restaurantId])
   @@index([guestId])
@@ -1188,6 +1226,7 @@ model Order {
   bill          Bill?
   qrSessions    QrSession[]
   itemVoids     KotItemVoid[]
+  tableMoves    TableMoveLog[]
 
   @@index([restaurantId])
   @@index([restaurantId, createdAt])

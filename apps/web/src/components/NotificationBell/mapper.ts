@@ -16,6 +16,7 @@ const CATEGORIES: Record<Notification['type'], string> = {
   'loss.case-opened': 'Loss Detective',
   'loss.flag': 'Loss flag',
   'stock-count.recount-requested': 'Recount',
+  'table.moved': 'Table moved',
 };
 
 /**
