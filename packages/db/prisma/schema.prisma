@@ -78,6 +78,7 @@ enum AuthRateLimitAction {
   MENU_PHOTO_SCAN_WINDOW
   AUTHENTICATOR_ATTEMPT
   DEMO_REQUEST_IP
+  WA_CODE_SEND_HOUR
 }
 
 enum NotificationType {
@@ -449,12 +450,17 @@ model User {
   lastLoginAt                 DateTime?           @map("last_login_at") @db.Timestamptz(6)
   /// Last authenticated request (throttled to one write a minute). Drives captain availability.
   lastSeenAt                  DateTime?           @map("last_seen_at") @db.Timestamptz(6)
+  /// Owner's WhatsApp number (E.164), separate from `phone`; only messaged once verified and opted in.
+  waPhone                     String?             @map("wa_phone") @db.VarChar(30)
+  waPhoneVerifiedAt           DateTime?           @map("wa_phone_verified_at") @db.Timestamptz(6)
+  waOptIn                     Boolean             @default(false) @map("wa_opt_in")
   createdAt                   DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                   DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  restaurant Restaurant  @relation(fields: [restaurantId], references: [id])
-  role       Role        @relation(fields: [roleId], references: [id]) // Restrict (default): can't delete a role in use
-  tokens     UserToken[]
+  restaurant           Restaurant                  @relation(fields: [restaurantId], references: [id])
+  role                 Role                        @relation(fields: [roleId], references: [id]) // Restrict (default): can't delete a role in use
+  tokens               UserToken[]
+  waPhoneVerifications WhatsAppPhoneVerification[]
 
   reservationsCaptained   Reservation[]            @relation("ReservationCaptain")
   reservationsCreated     Reservation[]            @relation("ReservationCreatedBy")
@@ -2961,4 +2967,26 @@ model LossFlag {
   @@index([restaurantId, status, occurredAt])
   @@index([caseId])
   @@map("loss_flags")
+}
+
+/// One-time code sent over WhatsApp to prove a user owns a number that is on WhatsApp.
+model WhatsAppPhoneVerification {
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  /// E.164 number the code was sent to.
+  phone         String    @db.VarChar(30)
+  /// HMAC of the code; the code itself is never stored.
+  codeHash      String    @map("code_hash") @db.VarChar(64)
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(6)
+  attemptsLeft  Int       @default(3) @map("attempts_left")
+  /// Matches the delivery status in whatsapp_messages.
+  metaMessageId String?   @map("meta_message_id") @db.VarChar(255)
+  /// Set when verified or replaced by a newer code.
+  consumedAt    DateTime? @map("consumed_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("whatsapp_phone_verifications")
 }
