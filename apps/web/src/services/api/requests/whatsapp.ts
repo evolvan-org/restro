@@ -3,14 +3,22 @@ import {
   connectWhatsAppRequestSchema,
   type DisconnectWhatsAppResponse,
   disconnectWhatsAppResponseSchema,
+  type OwnerWhatsApp,
+  ownerWhatsAppSchema,
   type ResubmitTemplateResponse,
   resubmitTemplateResponseSchema,
+  type SendOwnerWhatsAppCodeRequest,
+  sendOwnerWhatsAppCodeRequestSchema,
   type SendTestWhatsAppRequest,
   sendTestWhatsAppRequestSchema,
   type SendTestWhatsAppResponse,
   sendTestWhatsAppResponseSchema,
+  type UpdateOwnerWhatsAppRequest,
+  updateOwnerWhatsAppRequestSchema,
   type UpdateWhatsAppSettingsRequest,
   updateWhatsAppSettingsSchema,
+  type VerifyOwnerWhatsAppCodeRequest,
+  verifyOwnerWhatsAppCodeRequestSchema,
   type WhatsAppMessage,
   whatsAppMessageSchema,
   type WhatsAppSettings,
@@ -48,7 +56,10 @@ export function useWhatsAppSettings(enabled: boolean): UseQueryResult<WhatsAppSe
   });
 }
 
-export function useWhatsAppMessages(billId: string, enabled: boolean): UseQueryResult<WhatsAppMessage[]> {
+export function useWhatsAppMessages(
+  billId: string,
+  enabled: boolean,
+): UseQueryResult<WhatsAppMessage[]> {
   return useQuery({
     queryKey: [WA_MESSAGES_QUERY_KEY, billId],
     enabled,
@@ -79,7 +90,10 @@ export function useUpdateWhatsAppSettings(): UseMutationResult<
   const showError = useShowApiError();
   return useMutation({
     mutationFn: async (input: UpdateWhatsAppSettingsRequest) => {
-      const { data } = await api.patch('/restaurant/whatsapp', updateWhatsAppSettingsSchema.parse(input));
+      const { data } = await api.patch(
+        '/restaurant/whatsapp',
+        updateWhatsAppSettingsSchema.parse(input),
+      );
       return whatsAppSettingsSchema.parse(data);
     },
     onSuccess: (data) => {
@@ -89,7 +103,11 @@ export function useUpdateWhatsAppSettings(): UseMutationResult<
   });
 }
 
-export function useConnectWhatsApp(): UseMutationResult<WhatsAppSettings, unknown, ConnectWhatsAppRequest> {
+export function useConnectWhatsApp(): UseMutationResult<
+  WhatsAppSettings,
+  unknown,
+  ConnectWhatsAppRequest
+> {
   const qc = useQueryClient();
   const showError = useShowApiError();
   return useMutation({
@@ -107,7 +125,11 @@ export function useConnectWhatsApp(): UseMutationResult<WhatsAppSettings, unknow
   });
 }
 
-export function useDisconnectWhatsApp(): UseMutationResult<DisconnectWhatsAppResponse, unknown, void> {
+export function useDisconnectWhatsApp(): UseMutationResult<
+  DisconnectWhatsAppResponse,
+  unknown,
+  void
+> {
   const qc = useQueryClient();
   const showError = useShowApiError();
   return useMutation({
@@ -137,6 +159,93 @@ export function useSendTestWhatsApp(): UseMutationResult<
       return sendTestWhatsAppResponseSchema.parse(data);
     },
     onError: showError,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Owner WhatsApp number
+// ---------------------------------------------------------------------------
+
+export const OWNER_WA_QUERY_KEY = 'owner-whatsapp';
+
+export function useOwnerWhatsApp(): UseQueryResult<OwnerWhatsApp> {
+  return useQuery({
+    queryKey: [OWNER_WA_QUERY_KEY],
+    queryFn: async () => {
+      const { data } = await api.get('/users/profile/whatsapp');
+      return ownerWhatsAppSchema.parse(data);
+    },
+    // Watch the code's delivery so an undeliverable number shows up without a reload.
+    refetchInterval: (query) => {
+      const pending = query.state.data?.pending;
+      return pending && !pending.expired && ['QUEUED', 'SENT'].includes(pending.delivery)
+        ? 4000
+        : false;
+    },
+  });
+}
+
+function useOwnerWhatsAppMutation<TInput>(
+  request: (input: TInput) => Promise<unknown>,
+): UseMutationResult<OwnerWhatsApp, unknown, TInput> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: TInput) => ownerWhatsAppSchema.parse(await request(input)),
+    onSuccess: (data) => qc.setQueryData([OWNER_WA_QUERY_KEY], data),
+    // A wrong code spends an attempt; refresh so tries left and expiry stay true.
+    onError: () => void qc.invalidateQueries({ queryKey: [OWNER_WA_QUERY_KEY] }),
+  });
+}
+
+export function useSendOwnerWhatsAppCode(): UseMutationResult<
+  OwnerWhatsApp,
+  unknown,
+  SendOwnerWhatsAppCodeRequest
+> {
+  return useOwnerWhatsAppMutation(async (input: SendOwnerWhatsAppCodeRequest) => {
+    const { data } = await api.post(
+      '/users/profile/whatsapp/code',
+      sendOwnerWhatsAppCodeRequestSchema.parse(input),
+      { errorDisplay: 'inline' },
+    );
+    return data;
+  });
+}
+
+export function useVerifyOwnerWhatsAppCode(): UseMutationResult<
+  OwnerWhatsApp,
+  unknown,
+  VerifyOwnerWhatsAppCodeRequest
+> {
+  return useOwnerWhatsAppMutation(async (input: VerifyOwnerWhatsAppCodeRequest) => {
+    const { data } = await api.post(
+      '/users/profile/whatsapp/verify',
+      verifyOwnerWhatsAppCodeRequestSchema.parse(input),
+      { errorDisplay: 'inline' },
+    );
+    return data;
+  });
+}
+
+export function useUpdateOwnerWhatsApp(): UseMutationResult<
+  OwnerWhatsApp,
+  unknown,
+  UpdateOwnerWhatsAppRequest
+> {
+  return useOwnerWhatsAppMutation(async (input: UpdateOwnerWhatsAppRequest) => {
+    const { data } = await api.patch(
+      '/users/profile/whatsapp',
+      updateOwnerWhatsAppRequestSchema.parse(input),
+      { errorDisplay: 'inline' },
+    );
+    return data;
+  });
+}
+
+export function useRemoveOwnerWhatsApp(): UseMutationResult<OwnerWhatsApp, unknown, void> {
+  return useOwnerWhatsAppMutation(async () => {
+    const { data } = await api.delete('/users/profile/whatsapp', { errorDisplay: 'inline' });
+    return data;
   });
 }
 

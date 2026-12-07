@@ -21,6 +21,7 @@ import useShowApiError from '@/hooks/api/useShowApiError';
 import { formatRoleLabel } from '@/lib/utils';
 import { useChangePassword, useProfile, useUpdateProfile } from '@/services/api/requests/profile';
 
+import OwnerWhatsAppNumber from '../WhatsApp/OwnerWhatsAppNumber';
 import Authenticator from './Authenticator';
 
 export default function Profile({ security = false }: { security?: boolean }): ReactElement {
@@ -225,6 +226,17 @@ export default function Profile({ security = false }: { security?: boolean }): R
                 </div>
               </FieldGroup>
             </form>
+          </CardContent>
+        </Card>
+      )}
+
+      {!security && (
+        <Card>
+          <CardHeader>
+            <CardTitle>WhatsApp</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <OwnerWhatsAppNumber variant="profile" />
           </CardContent>
         </Card>
       )}
