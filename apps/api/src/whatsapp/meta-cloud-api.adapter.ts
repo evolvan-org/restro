@@ -1,6 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 
-import { type WaRequest, type WaSendResult, type WhatsAppAdapter, WhatsAppDeliveryError } from './whatsapp.types';
+import {
+  type WaRequest,
+  type WaSendResult,
+  type WhatsAppAdapter,
+  WhatsAppDeliveryError,
+} from './whatsapp.types';
 
 /**
  * Meta WhatsApp Cloud API adapter.
@@ -145,6 +150,24 @@ export class MetaCloudApiAdapter implements WhatsAppAdapter {
                 { type: 'text', text: v.paymentMethod },
                 { type: 'text', text: v.dateTime },
               ],
+            },
+          ],
+        };
+      }
+
+      case 'restro_verify_code': {
+        // Authentication templates take the code in the body and again for the copy-code button.
+        const { code } = request.variables;
+        return {
+          name: request.template,
+          language: { code: 'en' },
+          components: [
+            { type: 'body', parameters: [{ type: 'text', text: code }] },
+            {
+              type: 'button',
+              sub_type: 'url',
+              index: '0',
+              parameters: [{ type: 'text', text: code }],
             },
           ],
         };

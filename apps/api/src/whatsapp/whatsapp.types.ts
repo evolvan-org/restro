@@ -14,6 +14,8 @@ export const WA_TEMPLATE = {
   BILL_PAID: 'restro_bill_paid',
   /** Fallback variant of BILL_PAID sent from Restro's WABA on behalf of a restaurant. */
   BILL_PAID_FALLBACK: 'restro_bill_paid_fallback',
+  /** Authentication template (copy-code button) that verifies an owner's WhatsApp number. */
+  VERIFY_CODE: 'restro_verify_code',
 } as const;
 
 export type WaTemplateName = (typeof WA_TEMPLATE)[keyof typeof WA_TEMPLATE];
@@ -32,12 +34,16 @@ export type BillPaidVariables = {
   guestName: string;
   restaurantName: string;
   billNumber: string;
-  amount: string;      // e.g. "1,890.00"
+  amount: string; // e.g. "1,890.00"
   paymentMethod: string; // e.g. "UPI"
-  dateTime: string;    // e.g. "4 Dec 2026, 10:42 pm"
+  dateTime: string; // e.g. "4 Dec 2026, 10:42 pm"
 };
 
 export type BillPaidFallbackVariables = BillPaidVariables;
+
+export type VerifyCodeVariables = {
+  code: string;
+};
 
 // ---------------------------------------------------------------------------
 // Send request
@@ -45,7 +51,7 @@ export type BillPaidFallbackVariables = BillPaidVariables;
 
 export type WaRequest =
   | {
-      toPhone: string;         // E.164
+      toPhone: string; // E.164
       template: typeof WA_TEMPLATE.ONBOARDING_WELCOME;
       variables: OnboardingWelcomeVariables;
       idempotencyKey: string;
@@ -65,6 +71,14 @@ export type WaRequest =
       toPhone: string;
       template: typeof WA_TEMPLATE.BILL_PAID_FALLBACK;
       variables: BillPaidFallbackVariables;
+      idempotencyKey: string;
+      phoneNumberId: string;
+      accessToken: string;
+    }
+  | {
+      toPhone: string;
+      template: typeof WA_TEMPLATE.VERIFY_CODE;
+      variables: VerifyCodeVariables;
       idempotencyKey: string;
       phoneNumberId: string;
       accessToken: string;

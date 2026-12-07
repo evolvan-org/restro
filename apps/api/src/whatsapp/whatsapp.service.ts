@@ -36,8 +36,7 @@ export class WhatsAppService {
   ) {
     this.platformPhoneNumberId =
       this.config.get<string>('WA_PLATFORM_PHONE_NUMBER_ID') ?? undefined;
-    this.platformAccessToken =
-      this.config.get<string>('WA_PLATFORM_ACCESS_TOKEN') ?? undefined;
+    this.platformAccessToken = this.config.get<string>('WA_PLATFORM_ACCESS_TOKEN') ?? undefined;
   }
 
   // ---------------------------------------------------------------------------
@@ -69,7 +68,11 @@ export class WhatsAppService {
       waBillTemplateStatus: string;
       wabaDisplayNameStatus: string | null;
     };
-  }): Promise<{ metaMessageId: string | null; sender: 'OWN' | 'RESTRO'; senderReason: string | null }> {
+  }): Promise<{
+    metaMessageId: string | null;
+    sender: 'OWN' | 'RESTRO';
+    senderReason: string | null;
+  }> {
     const { restaurant, restaurantId, guestPhone } = params;
 
     if (!restaurant.waGuestReceiptsEnabled) {
@@ -186,6 +189,33 @@ export class WhatsAppService {
         return result.metaMessageId;
       },
     );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Owner number verification (system message, not best-effort)
+  // ---------------------------------------------------------------------------
+
+  /** Sends a one-time code from Restro's platform number. Throws WhatsAppDeliveryError on failure. */
+  async sendVerificationCode(params: {
+    toPhone: string;
+    code: string;
+    idempotencyKey: string;
+  }): Promise<string> {
+    const fake = this.config.get<string>('WA_PROVIDER') === 'fake';
+    const phoneNumberId = this.platformPhoneNumberId ?? (fake ? 'fake' : undefined);
+    const accessToken = this.platformAccessToken ?? (fake ? 'fake' : undefined);
+    if (!phoneNumberId || !accessToken) {
+      throw new WhatsAppDeliveryError(undefined, 'NOT_CONFIGURED');
+    }
+    const result = await this.adapter.send({
+      toPhone: params.toPhone,
+      template: WA_TEMPLATE.VERIFY_CODE,
+      variables: { code: params.code },
+      idempotencyKey: params.idempotencyKey,
+      phoneNumberId,
+      accessToken,
+    });
+    return result.metaMessageId;
   }
 
   // ---------------------------------------------------------------------------
