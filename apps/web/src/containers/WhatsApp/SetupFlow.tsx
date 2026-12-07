@@ -54,7 +54,9 @@ function OptionCard({
           </div>
           <p className="text-xs text-muted-foreground mt-0.5">{description}</p>
         </div>
-        <ChevronRight className={`size-4 shrink-0 mt-0.5 ${selected ? 'text-primary' : 'text-muted-foreground'}`} />
+        <ChevronRight
+          className={`size-4 shrink-0 mt-0.5 ${selected ? 'text-primary' : 'text-muted-foreground'}`}
+        />
       </div>
     </button>
   );
@@ -71,16 +73,27 @@ export default function SetupFlow({
 
   const stepTitle: Record<Step, string> = {
     choose: 'Set up your WhatsApp number',
-    details: option === 'create' ? 'Create a WhatsApp Business Account' : 'Connect your WhatsApp Business Account',
+    details:
+      option === 'create'
+        ? 'Create a WhatsApp Business Account'
+        : 'Connect your WhatsApp Business Account',
   };
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
       <DialogPortal>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>{stepTitle[step]}</DialogTitle>
-            <DialogClose className="absolute right-4 top-4 size-8 inline-flex items-center justify-center rounded-md hover:bg-muted" aria-label="Close">
+            <DialogClose
+              className="absolute right-4 top-4 size-8 inline-flex items-center justify-center rounded-md hover:bg-muted"
+              aria-label="Close"
+            >
               <X className="size-4" />
             </DialogClose>
           </DialogHeader>
@@ -119,7 +132,10 @@ export default function SetupFlow({
               {option === 'coexistence' && (
                 <div className="rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-900/20 p-3">
                   <p className="text-xs text-amber-800 dark:text-amber-200">
-                    <strong>How it works:</strong> Your WhatsApp Business app keeps working as usual — you can still message guests manually. When a cashier records a payment, Restro also sends the receipt through the same number via Meta&apos;s Cloud API (WhatsApp Coexistence).
+                    <strong>How it works:</strong> Your WhatsApp Business app keeps working as usual
+                    — you can still message guests manually. When a cashier records a payment,
+                    Restro also sends the receipt through the same number via Meta&apos;s Cloud API
+                    (WhatsApp Coexistence).
                   </p>
                 </div>
               )}
@@ -160,7 +176,8 @@ export default function SetupFlow({
                 <div className="rounded-md border bg-muted/40 p-4 text-sm space-y-1">
                   <p className="font-medium">Where to find your WABA ID:</p>
                   <p className="text-muted-foreground">
-                    Meta Business Suite → WhatsApp Manager → Account info → <em>WhatsApp Business Account ID</em>.
+                    Meta Business Suite → WhatsApp Manager → Account info →{' '}
+                    <em>WhatsApp Business Account ID</em>.
                   </p>
                 </div>
               )}
@@ -183,8 +200,12 @@ export default function SetupFlow({
               </div>
 
               <div className="flex justify-between pt-2">
-                <Button variant="ghost" onClick={() => setStep('choose')}>Back</Button>
-                <Button variant="outline" onClick={onClose}>Close</Button>
+                <Button variant="ghost" onClick={() => setStep('choose')}>
+                  Back
+                </Button>
+                <Button variant="outline" onClick={onClose}>
+                  Close
+                </Button>
               </div>
             </div>
           )}

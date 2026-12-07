@@ -204,7 +204,10 @@ export class WhatsAppSettingsService {
       guestReceiptsEnabled: record.waGuestReceiptsEnabled,
       senderType: record.waSenderType as 'RESTRO' | 'OWN',
       connection:
-        record.wabaId && record.wabaPhoneNumberId && record.wabaDisplayName && record.wabaPhoneNumber
+        record.wabaId &&
+        record.wabaPhoneNumberId &&
+        record.wabaDisplayName &&
+        record.wabaPhoneNumber
           ? {
               wabaId: record.wabaId,
               phoneNumberId: record.wabaPhoneNumberId,
@@ -214,15 +217,10 @@ export class WhatsAppSettingsService {
               quality: (record.wabaQuality ?? 'GREEN') as 'GREEN' | 'YELLOW' | 'RED',
               dailyLimit: record.wabaDailyLimit ?? 250,
               displayNameStatus: (record.wabaDisplayNameStatus ?? 'PENDING') as
-                | 'APPROVED'
-                | 'PENDING'
-                | 'REJECTED',
+                'APPROVED' | 'PENDING' | 'REJECTED',
               displayNameRejection: record.wabaDisplayNameRejection,
               billTemplateStatus: record.waBillTemplateStatus as
-                | 'NONE'
-                | 'PENDING'
-                | 'APPROVED'
-                | 'REJECTED',
+                'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED',
               billTemplateRejection: record.waBillTemplateRejection,
               connectedByUserId: record.waConnectedByUserId ?? '',
               connectedByName,
@@ -306,8 +304,15 @@ export class WhatsAppSettingsService {
 
   private async requireRestaurantName(restaurantId: string): Promise<string> {
     // Re-use the restaurant settings approach (a slim query just for name)
-    const prisma = (this.repo as unknown as { prisma: { restaurant: { findUnique: (args: unknown) => Promise<{ name: string } | null> } } }).prisma;
-    const r = await prisma.restaurant.findUnique({ where: { id: restaurantId }, select: { name: true } });
+    const prisma = (
+      this.repo as unknown as {
+        prisma: { restaurant: { findUnique: (args: unknown) => Promise<{ name: string } | null> } };
+      }
+    ).prisma;
+    const r = await prisma.restaurant.findUnique({
+      where: { id: restaurantId },
+      select: { name: true },
+    });
     return r?.name ?? '';
   }
 }

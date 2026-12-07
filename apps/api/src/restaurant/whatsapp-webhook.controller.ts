@@ -83,8 +83,9 @@ export class WhatsAppWebhookController {
         await this.repo.updateMessageStatus(status.id, { status: 'READ', readAt: ts });
         break;
       case 'failed': {
-        const failReason =
-          status.errors?.[0] ? `${status.errors[0].code}: ${status.errors[0].title}` : 'Unknown';
+        const failReason = status.errors?.[0]
+          ? `${status.errors[0].code}: ${status.errors[0].title}`
+          : 'Unknown';
         await this.repo.updateMessageStatus(status.id, {
           status: 'FAILED',
           failReason,

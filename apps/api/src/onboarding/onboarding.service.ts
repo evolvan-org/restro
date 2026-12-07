@@ -224,12 +224,15 @@ export class OnboardingService {
       // Best-effort onboarding welcome WhatsApp to the owner.
       const ownerPhone = await this.repository.findOwnerPhone(actor.userId);
       if (ownerPhone) {
-        const dashboardUrl = new URL('/dashboard', this.config.get<string>('APP_PUBLIC_URL') ?? 'https://app.restro.in').toString();
+        const dashboardUrl = new URL(
+          '/dashboard',
+          this.config.get<string>('APP_PUBLIC_URL') ?? 'https://app.restro.in',
+        ).toString();
         await this.whatsApp
           .sendOnboardingWelcome({
             restaurantId: actor.restaurantId,
             ownerPhone,
-            ownerName: await this.repository.findName(actor.userId) ?? '',
+            ownerName: (await this.repository.findName(actor.userId)) ?? '',
             restaurantName: result.restaurantName,
             dashboardUrl,
           })

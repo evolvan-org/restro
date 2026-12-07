@@ -302,7 +302,7 @@ export class BillsService {
       restaurantId: actor.restaurantId,
       restaurantName: restaurantRecord?.name ?? '',
       guestPhone,
-      guestName: 'Guest',       // guest name not available on the bill in this PoC
+      guestName: 'Guest', // guest name not available on the bill in this PoC
       billNumber: bill.billNumber,
       amount: payment.amount,
       paymentMethod: payment.paymentMethod,
@@ -325,8 +325,7 @@ export class BillsService {
       senderReason: result.senderReason,
       toPhone: guestPhone,
       metaMessageId: result.metaMessageId ?? undefined,
-      templateName:
-        result.sender === 'OWN' ? 'restro_bill_paid' : 'restro_bill_paid_fallback',
+      templateName: result.sender === 'OWN' ? 'restro_bill_paid' : 'restro_bill_paid_fallback',
       status: result.metaMessageId ? 'QUEUED' : 'FAILED',
       failReason: result.metaMessageId ? undefined : 'Provider did not return a message ID',
     });
@@ -559,7 +558,10 @@ export class BillsService {
     };
   }
 
-  async whatsAppMessages(actor: Actor, billId: string): Promise<import('@rms/api-contract').WhatsAppMessage[]> {
+  async whatsAppMessages(
+    actor: Actor,
+    billId: string,
+  ): Promise<import('@rms/api-contract').WhatsAppMessage[]> {
     const messages = await this.waRepo.findMessagesForBill(billId);
     return messages.map((m) => ({
       id: m.id,

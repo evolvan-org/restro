@@ -11,7 +11,12 @@ import type { BillsRepository, ResolvedLocalRange, TableTotalsRow } from './bill
 import { BillsService } from './bills.service';
 
 const stubWa = { sendBillPaidReceipt: jest.fn() } as unknown as WhatsAppService;
-const stubWaRepo = { findByRestaurant: jest.fn(), findRestaurantName: jest.fn(), createMessage: jest.fn(), findMessagesForBill: jest.fn() } as unknown as WhatsAppSettingsRepository;
+const stubWaRepo = {
+  findByRestaurant: jest.fn(),
+  findRestaurantName: jest.fn(),
+  createMessage: jest.fn(),
+  findMessagesForBill: jest.fn(),
+} as unknown as WhatsAppSettingsRepository;
 
 const actor = { userId: 'u1', restaurantId: 'r1', role: 'MANAGER' } as unknown as Actor;
 const range: ResolvedLocalRange = {
@@ -46,7 +51,10 @@ function setup(rows: TableTotalsRow[]): { service: BillsService; tableTotals: je
   const repository = { tableTotals } as unknown as BillsRepository;
   const qrRealtime = { publish: jest.fn() } as unknown as QrRealtimePublisher;
   const flags = {} as unknown as LossFlagService;
-  return { service: new BillsService(repository, qrRealtime, flags, stubWa, stubWaRepo), tableTotals };
+  return {
+    service: new BillsService(repository, qrRealtime, flags, stubWa, stubWaRepo),
+    tableTotals,
+  };
 }
 
 describe('BillsService.tableTotals', () => {

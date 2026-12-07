@@ -61,7 +61,10 @@ function Switch({
     >
       <span
         className="absolute top-[3px] size-5 rounded-full transition-all"
-        style={{ left: checked ? 21 : 3, background: checked ? 'var(--primary-foreground)' : '#fff' }}
+        style={{
+          left: checked ? 21 : 3,
+          background: checked ? 'var(--primary-foreground)' : '#fff',
+        }}
       />
     </button>
   );
@@ -130,7 +133,10 @@ function ConnectionCard({
   };
 
   const handleResubmit = () => {
-    void resubmit.mutateAsync().then(() => toast.success('Template resubmitted')).catch((err: unknown) => toast.error(getApiErrorMessage(err, 'Failed to resubmit template')));
+    void resubmit
+      .mutateAsync()
+      .then(() => toast.success('Template resubmitted'))
+      .catch((err: unknown) => toast.error(getApiErrorMessage(err, 'Failed to resubmit template')));
     onResubmit();
   };
 
@@ -141,7 +147,9 @@ function ConnectionCard({
           <div className="flex items-center gap-2">
             <span className="font-semibold text-sm">{connection.displayName}</span>
             <Badge variant="outline" className="text-xs">
-              {connection.numberType === 'APP_COEXISTENCE' ? 'Shared with WhatsApp Business app' : 'API-only number'}
+              {connection.numberType === 'APP_COEXISTENCE'
+                ? 'Shared with WhatsApp Business app'
+                : 'API-only number'}
             </Badge>
           </div>
           <p className="text-sm text-muted-foreground mt-0.5">{connection.phoneNumber}</p>
@@ -243,11 +251,7 @@ function ConnectionCard({
                   aria-label="Test phone number"
                 />
               </div>
-              <Button
-                size="sm"
-                onClick={handleTest}
-                disabled={sendTest.isPending}
-              >
+              <Button size="sm" onClick={handleTest} disabled={sendTest.isPending}>
                 {sendTest.isPending && <Loader2 className="size-3 animate-spin" />}
                 Send
               </Button>
@@ -277,11 +281,7 @@ function ConnectionCard({
                 <Button size="sm" variant="destructive" onClick={onDisconnect}>
                   Disconnect
                 </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setShowDisconnectConfirm(false)}
-                >
+                <Button size="sm" variant="ghost" onClick={() => setShowDisconnectConfirm(false)}>
                   Cancel
                 </Button>
               </div>
@@ -490,7 +490,9 @@ export default function WhatsAppSettings(): ReactElement {
                   <Smartphone className="size-5 text-green-600" />
                 </div>
                 <div>
-                  <p className="font-medium text-sm">Use your restaurant&apos;s own WhatsApp number</p>
+                  <p className="font-medium text-sm">
+                    Use your restaurant&apos;s own WhatsApp number
+                  </p>
                   <p className="text-xs text-muted-foreground mt-1">
                     Guests see your name, logo and number. Takes about 10 minutes. Until then,
                     receipts go out from Restro.

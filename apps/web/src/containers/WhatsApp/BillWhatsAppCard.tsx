@@ -36,23 +36,37 @@ function StatusIcon({ status }: { status: WhatsAppMessage['status'] }): ReactEle
 
 function statusLabel(status: WhatsAppMessage['status']): string {
   switch (status) {
-    case 'QUEUED': return 'Queued';
-    case 'SENT': return 'Sent';
-    case 'DELIVERED': return 'Delivered';
-    case 'READ': return 'Read';
-    case 'FAILED': return 'Failed';
-    case 'NOT_SENT': return 'Not sent';
+    case 'QUEUED':
+      return 'Queued';
+    case 'SENT':
+      return 'Sent';
+    case 'DELIVERED':
+      return 'Delivered';
+    case 'READ':
+      return 'Read';
+    case 'FAILED':
+      return 'Failed';
+    case 'NOT_SENT':
+      return 'Not sent';
   }
 }
 
-function statusVariant(status: WhatsAppMessage['status']): 'outline' | 'active' | 'inactive' | 'destructive' {
+function statusVariant(
+  status: WhatsAppMessage['status'],
+): 'outline' | 'active' | 'inactive' | 'destructive' {
   switch (status) {
-    case 'QUEUED': return 'outline';
-    case 'SENT': return 'inactive';
-    case 'DELIVERED': return 'inactive';
-    case 'READ': return 'active';
-    case 'FAILED': return 'destructive';
-    case 'NOT_SENT': return 'outline';
+    case 'QUEUED':
+      return 'outline';
+    case 'SENT':
+      return 'inactive';
+    case 'DELIVERED':
+      return 'inactive';
+    case 'READ':
+      return 'active';
+    case 'FAILED':
+      return 'destructive';
+    case 'NOT_SENT':
+      return 'outline';
   }
 }
 
@@ -83,7 +97,9 @@ function MessageRow({ msg }: { msg: WhatsAppMessage }): ReactElement {
           <p className="text-xs text-destructive mt-0.5">{msg.failReason}</p>
         )}
         {msg.status === 'NOT_SENT' && (
-          <p className="text-xs text-muted-foreground mt-0.5">No phone number was entered at payment.</p>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            No phone number was entered at payment.
+          </p>
         )}
       </div>
       <Badge variant={statusVariant(msg.status)} className="shrink-0">
