@@ -42,6 +42,7 @@ const orderSelect = {
     },
     orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
   },
+  kots: { where: { voidedAt: null }, select: { status: true } },
 } satisfies Prisma.OrderSelect;
 const billInclude = {
   restaurant: { select: restaurantSelect },

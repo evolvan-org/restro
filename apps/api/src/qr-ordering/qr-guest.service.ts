@@ -30,6 +30,7 @@ import {
 import { Prisma } from '@rms/db';
 import { formatRupees, readableBrandColor } from '@rms/shared';
 
+import { isOrderServed } from '../bills/billing-calc';
 import { isOrderable } from '../common/database/menu-setup';
 import { RateLimitService } from '../common/rate-limit/rate-limit.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
@@ -56,6 +57,7 @@ import {
 
 /** A closed visit stays readable for its "All paid" screen, then the phone must scan afresh. */
 const CLOSED_SESSION_GRACE_MS = 2 * 60 * 60_000;
+const GUEST_NOT_SERVED_MESSAGE = 'You can ask for the bill once all your food has been served';
 
 type GuestContext = { table: QrTableContext; guest: GuestIdentity };
 
@@ -414,6 +416,7 @@ export class QrGuestService {
     if (!session?.order?.items.length) {
       throw new ConflictException('Nothing has been sent to the kitchen yet');
     }
+    if (!isOrderServed(session.order.kots)) throw new ConflictException(GUEST_NOT_SERVED_MESSAGE);
     if (await this.repository.markBillRequested(restaurantId, sessionId)) {
       const bill = computeSessionBill(session, context.table.restaurant.defaultGstRate);
       await this.notifier.toCaptain({
@@ -447,6 +450,9 @@ export class QrGuestService {
       if (locked?.status !== 'OPEN') throw new GoneException('This visit has ended');
       const session = await this.repository.findSessionView(restaurantId, sessionId);
       if (!session?.order?.items.length) throw new ConflictException('There is no bill yet');
+      if (!isOrderServed(session.order.kots)) {
+        throw new ConflictException(GUEST_NOT_SERVED_MESSAGE);
+      }
       const bill = computeSessionBill(session, gstRate);
       if (bill.settled) throw new ConflictException('This bill is already paid');
       const anyPaid = session.shares.some((share) => share.status === 'PAID');
@@ -687,6 +693,7 @@ export class QrGuestService {
       },
       rounds: session.rounds.map((round) => guestRound(round, gstRate, previousNames)),
       billRequestedAt: session.billRequestedAt?.toISOString() ?? null,
+      allServed: Boolean(session.order?.items.length) && isOrderServed(session.order?.kots ?? []),
       bill: guestBill(session, gstRate, guest.guestId),
       realtimeChannel: this.realtime.sessionChannel(session.id),
       serverTime: new Date().toISOString(),

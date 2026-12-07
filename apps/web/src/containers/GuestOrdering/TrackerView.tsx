@@ -465,15 +465,22 @@ export default function TrackerView({
             )}
           </div>
           {anyApproved && (
-            <button
-              type="button"
-              className="gb o s"
-              disabled={requestingBill}
-              onClick={onRequestBill}
-            >
-              <Receipt size={18} aria-hidden />{' '}
-              {session.billRequestedAt ? 'View bill' : 'Request bill'}
-            </button>
+            <>
+              <button
+                type="button"
+                className="gb o s"
+                disabled={requestingBill || (!session.billRequestedAt && !session.allServed)}
+                onClick={onRequestBill}
+              >
+                <Receipt size={18} aria-hidden />{' '}
+                {session.billRequestedAt ? 'View bill' : 'Request bill'}
+              </button>
+              {!session.billRequestedAt && !session.allServed && (
+                <p className="gm" style={{ textAlign: 'center', fontSize: 13 }}>
+                  You can ask for the bill once all your food has been served.
+                </p>
+              )}
+            </>
           )}
         </div>
       )}

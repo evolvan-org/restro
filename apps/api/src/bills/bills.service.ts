@@ -33,7 +33,14 @@ import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
 import { LossFlagService } from '../loss/loss-flag.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
-import { billingSubtotal, calculateBill, financialYear, roundMoney } from './billing-calc';
+import {
+  billingSubtotal,
+  calculateBill,
+  financialYear,
+  isOrderServed,
+  ORDER_NOT_SERVED_MESSAGE,
+  roundMoney,
+} from './billing-calc';
 import { toBill, toPayment } from './bills.mapper';
 import {
   type BillRecord,
@@ -66,6 +73,7 @@ export class BillsService {
         if (context.order.status !== 'SUBMITTED')
           throw new ConflictException('Only a submitted order can be billed');
         this.requireSentItems(context.order);
+        this.requireServed(context.order);
         if (context.bill?.status === 'PAID')
           throw new ConflictException('Paid bills cannot be regenerated');
         if (context.bill?.status === 'OPEN') return toBill(context.bill);
@@ -312,6 +320,7 @@ export class BillsService {
         if (order?.status !== 'SUBMITTED')
           throw new ConflictException('Only a submitted order can be settled');
         this.requireSentItems(order);
+        this.requireServed(order);
         if (!billingSubtotal(order.items).equals(bill.subtotal))
           throw new ConflictException(
             'Order items have changed. Resync the bill before recording payment.',
@@ -472,6 +481,10 @@ export class BillsService {
           }
         : null,
     };
+  }
+
+  private requireServed(order: NonNullable<LockedBillingContext['order']>): void {
+    if (!isOrderServed(order.kots)) throw new ConflictException(ORDER_NOT_SERVED_MESSAGE);
   }
 
   private requireSentItems(order: LockedBillingContext['order']): void {

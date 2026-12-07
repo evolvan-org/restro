@@ -73,3 +73,14 @@ export function financialYear(date: Date, timezone: string): number {
   const month = Number(parts.find((part) => part.type === 'month')?.value);
   return month >= 4 ? year : year - 1;
 }
+
+/**
+ * A bill may only be requested, generated or paid once the food is served: every KOT on the
+ * order is COMPLETED. Sent quantities are fixed on their KOTs, so no ticket can be left behind.
+ */
+export function isOrderServed(kots: readonly { status: string }[]): boolean {
+  return kots.every((kot) => kot.status === 'COMPLETED');
+}
+
+export const ORDER_NOT_SERVED_MESSAGE =
+  'The bill can be generated only after every item on the order has been served';
