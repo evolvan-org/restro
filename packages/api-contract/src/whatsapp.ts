@@ -197,9 +197,7 @@ export const metaWebhookEntrySchema = z.object({
               id: z.string(),
               status: z.enum(['sent', 'delivered', 'read', 'failed']),
               timestamp: z.string(),
-              errors: z
-                .array(z.object({ code: z.number(), title: z.string() }))
-                .optional(),
+              errors: z.array(z.object({ code: z.number(), title: z.string() })).optional(),
             }),
           )
           .optional(),
@@ -215,3 +213,65 @@ export const metaWebhookPayloadSchema = z.object({
 });
 
 export type MetaWebhookPayload = z.infer<typeof metaWebhookPayloadSchema>;
+
+// ---------------------------------------------------------------------------
+// Owner WhatsApp number (verified with a one-time code sent over WhatsApp)
+// ---------------------------------------------------------------------------
+
+export const WA_CODE_LENGTH = 6;
+export const WA_CODE_TTL_MINUTES = 10;
+export const WA_CODE_RESEND_SECONDS = 30;
+export const WA_CODE_MAX_ATTEMPTS = 3;
+
+export const indianMobileSchema = z
+  .string()
+  .regex(/^\+91[6-9]\d{9}$/, 'Enter a 10-digit Indian mobile number starting with 6, 7, 8 or 9.');
+
+export const ownerWhatsAppSchema = z
+  .object({
+    /** Verified number, or null. */
+    phone: z.string().nullable(),
+    verifiedAt: z.string().datetime().nullable(),
+    optIn: z.boolean(),
+    /** The latest code that was sent and not yet used, if any. */
+    pending: z
+      .object({
+        phone: z.string(),
+        expiresAt: z.string().datetime(),
+        resendAvailableAt: z.string().datetime(),
+        attemptsLeft: z.number().int().min(0),
+        /** True once the code expired or ran out of attempts: a new code is needed. */
+        expired: z.boolean(),
+        /** Meta's delivery status for the code message. FAILED usually means the number isn't on WhatsApp. */
+        delivery: whatsAppMsgStatusSchema,
+      })
+      .nullable(),
+  })
+  .strict();
+
+export const sendOwnerWhatsAppCodeRequestSchema = z
+  .object({
+    phone: indianMobileSchema,
+    /** Meta requires an explicit opt-in before a business messages someone. */
+    optIn: z.literal(true, {
+      errorMap: () => ({ message: 'Tick the box to get updates on WhatsApp.' }),
+    }),
+  })
+  .strict();
+
+export const verifyOwnerWhatsAppCodeRequestSchema = z
+  .object({
+    code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code.'),
+  })
+  .strict();
+
+export const updateOwnerWhatsAppRequestSchema = z
+  .object({
+    optIn: z.boolean(),
+  })
+  .strict();
+
+export type OwnerWhatsApp = z.infer<typeof ownerWhatsAppSchema>;
+export type SendOwnerWhatsAppCodeRequest = z.infer<typeof sendOwnerWhatsAppCodeRequestSchema>;
+export type VerifyOwnerWhatsAppCodeRequest = z.infer<typeof verifyOwnerWhatsAppCodeRequestSchema>;
+export type UpdateOwnerWhatsAppRequest = z.infer<typeof updateOwnerWhatsAppRequestSchema>;
