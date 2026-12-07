@@ -108,6 +108,8 @@ export const qrChangedEventSchema = z
       'session.closed',
       'alert.changed',
       'call-server',
+      /** The session moved to another table (REST-118); `tableId` is the new table. */
+      'table.moved',
     ]),
     tableId: z.string().uuid().optional(),
     roundId: z.string().uuid().optional(),

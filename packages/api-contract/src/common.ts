@@ -26,6 +26,8 @@ export const API_ERROR_CODES = {
   AI_UNAVAILABLE: 'AI_UNAVAILABLE',
   /** The supplier invoice number was already recorded; resend with `acknowledgeDuplicate` (409). */
   RECEIPT_DUPLICATE_INVOICE: 'RECEIPT_DUPLICATE_INVOICE',
+  /** A guest phone opened the old table after its session moved; `movedTo` is attached (409). */
+  QR_TABLE_MOVED: 'QR_TABLE_MOVED',
 } as const;
 
 export const apiErrorCodeSchema = z.nativeEnum(API_ERROR_CODES);
