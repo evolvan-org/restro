@@ -99,12 +99,8 @@ export class MetaCloudApiAdapter implements WhatsAppAdapter {
                 { type: 'text', text: v.restaurantName },
               ],
             },
-            {
-              type: 'button',
-              sub_type: 'url',
-              index: '0',
-              parameters: [{ type: 'text', text: v.dashboardUrl }],
-            },
+            // The approved template's "Open dashboard" button has a static URL, so it takes
+            // no parameters (sending one fails with Meta error 132018).
           ],
         };
       }
