@@ -5,13 +5,13 @@ Scope: `/ai/*`, the Loss Detective routes that call a model, and every path that
 
 ## Access
 
-| Route | Permission |
-| --- | --- |
-| `POST /ai/menu-scans`, retake page | `menu:scan` |
-| `POST /ai/invoice-scans`, retake page | `inventory:scan-invoice` |
-| `POST /ai/recipe-drafts` | `menu:write` |
-| `GET /ai/usage`, `GET /ai/realtime`, `POST /ai/realtime/auth` | any one of the three |
-| `/ai/jobs/:id` (read, photo, cancel, release) | any one of the three, and the job kind's own |
+| Route                                                         | Permission                                   |
+| ------------------------------------------------------------- | -------------------------------------------- |
+| `POST /ai/menu-scans`, retake page                            | `menu:scan`                                  |
+| `POST /ai/invoice-scans`, retake page                         | `inventory:scan-invoice`                     |
+| `POST /ai/recipe-drafts`                                      | `menu:write`                                 |
+| `GET /ai/usage`, `GET /ai/realtime`, `POST /ai/realtime/auth` | any one of the three                         |
+| `/ai/jobs/:id` (read, photo, cancel, release)                 | any one of the three, and the job kind's own |
 
 Jobs are always looked up by restaurant. Starting a job gives no lasting access: losing the
 permission removes it. Loss Detective jobs are not reachable through `/ai`.
@@ -20,12 +20,12 @@ permission removes it. Loss Detective jobs are not reachable through `/ai`.
 
 Per minute (429 when exceeded):
 
-| Operation | Per user | Per restaurant |
-| --- | --- | --- |
-| Menu scan, invoice scan, recipe draft (counted separately) | 5 | 10 |
-| Page retake | 10 | 20 |
-| Realtime channel auth | 30 | 120 |
-| Loss analyze, retry summary, retry narrative (counted separately) | 5 | 10 |
+| Operation                                                         | Per user | Per restaurant |
+| ----------------------------------------------------------------- | -------- | -------------- |
+| Menu scan, invoice scan, recipe draft (counted separately)        | 5        | 10             |
+| Page retake                                                       | 10       | 20             |
+| Realtime channel auth                                             | 30       | 120            |
+| Loss analyze, retry summary, retry narrative (counted separately) | 5        | 10             |
 
 Per day:
 
@@ -42,10 +42,10 @@ number of critical ingredients in the count.
 No guest or public route (QR ordering, reservations, feedback, demo requests) reaches a model, and
 there is no chat endpoint. Staff input that does:
 
-| Input | Path |
-| --- | --- |
-| Uploaded menu and invoice photos | scans |
-| Dish name and category | recipe drafts |
+| Input                                                  | Path                    |
+| ------------------------------------------------------ | ----------------------- |
+| Uploaded menu and invoice photos                       | scans                   |
+| Dish name and category                                 | recipe drafts           |
 | Ingredient, dish, staff and void or waste reason names | Loss Detective findings |
 
 Free-text order notes, case notes and discount reasons are not part of any prompt.
