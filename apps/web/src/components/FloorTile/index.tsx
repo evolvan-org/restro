@@ -4,8 +4,18 @@ import { Popover } from '@base-ui/react/popover';
 import { Tooltip } from '@base-ui/react/tooltip';
 import type { DraggableSyntheticListeners } from '@dnd-kit/core';
 import { getTableStatusTransition, type RestaurantTable } from '@rms/api-contract';
+import { Permission } from '@rms/permissions';
 import { cn } from 'cn';
-import { Calendar, Check, Clock, Trash2, TriangleAlert, Users, X } from 'lucide-react';
+import {
+  ArrowRightLeft,
+  Calendar,
+  Check,
+  Clock,
+  Trash2,
+  TriangleAlert,
+  Users,
+  X,
+} from 'lucide-react';
 import Link from 'next/link';
 import { type MouseEvent, type ReactElement, type ReactNode, useState } from 'react';
 import { toast } from 'sonner';
@@ -15,10 +25,12 @@ import TableStatusDialog, { type StatusChange } from '@/components/TableStatusDi
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
 import VoidOrderDialog from '@/components/VoidDialogs/VoidOrderDialog';
+import usePermissions from '@/hooks/auth/usePermissions';
 import useMediaQuery from '@/hooks/useMediaQuery';
 import useTableStatusTransition from '@/hooks/useTableStatusTransition';
 import { firstNameOf, initialsOf } from '@/lib/qr';
 import { getReservation } from '@/services/api/requests/reservations';
+import { useShowChangeTableModal } from '@/store/hooks/modal';
 import { useShowSidePane } from '@/store/hooks/sidepane';
 import { SidePaneType } from '@/store/types/sidepane';
 
@@ -517,9 +529,23 @@ type TablePopoverBodyProps = FloorTileProps & {
 function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
   const { table, colorClasses, nowMs, attention, elapsed, statuses } = props;
   const showSidePane = useShowSidePane();
+  const showChangeTable = useShowChangeTableModal();
+  const { can } = usePermissions();
 
   const statusCode = table.currentStatus.code;
   const reservation = table.activeReservation;
+  // REST-118: a seated visit moves by table (it may have no reservation, e.g. QR-only); a held
+  // booking moves by reservation.
+  const moveSource =
+    reservation?.status === 'BOOKED' && statusCode === 'RESERVED'
+      ? { reservationId: reservation.id }
+      : reservation?.status === 'SEATED' || table.openOrderId
+        ? { fromTableId: table.id }
+        : null;
+  const canChangeTable =
+    can(Permission.RESERVATION_MOVE_TABLE) &&
+    moveSource !== null &&
+    (statusCode === 'OCCUPIED' || statusCode === 'RESERVED');
 
   async function editReservation(): Promise<void> {
     if (!reservation) return;
@@ -608,6 +634,22 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
         </Link>,
       );
     }
+  }
+  if (canChangeTable && moveSource) {
+    secondary.push(
+      <Button
+        key="change-table"
+        variant="outline"
+        className="h-11 w-full xl:h-9"
+        onClick={() => {
+          props.onClose();
+          showChangeTable(moveSource);
+        }}
+      >
+        <ArrowRightLeft className="size-4" aria-hidden />
+        Change table
+      </Button>,
+    );
   }
   if (canEditReservation) {
     secondary.push(

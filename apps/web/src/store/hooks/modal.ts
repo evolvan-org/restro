@@ -119,6 +119,20 @@ export function useShowReservationCancelModal(): (reservation: Reservation) => v
   };
 }
 
+/**
+ * Open the Change table picker (REST-118) for the party seated at a table or one reservation.
+ * `openOrderAfter` jumps to the new table's order once moved (used from the order screen).
+ */
+export function useShowChangeTableModal(): (
+  source: { fromTableId: string } | { reservationId: string },
+  options?: { openOrderAfter?: boolean },
+) => void {
+  const showModal = useShowModal();
+  return (source, options = {}) => {
+    showModal(ModalType.ChangeTable, { source, openOrderAfter: options.openOrderAfter ?? false });
+  };
+}
+
 /** Open the sample modal — the template for per-modal convenience hooks. */
 export function useShowSampleModal() {
   const showModal = useShowModal();
