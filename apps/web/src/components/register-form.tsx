@@ -3,13 +3,21 @@ import { cn } from 'cn';
 import Link from 'next/link';
 import type { UseFormRegister } from 'react-hook-form';
 
+import PhoneOtpVerification from '@/components/PhoneOtpVerification';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { PasswordInput } from '@/components/ui/password-input';
+import { PhoneInput } from '@/components/ui/phone-input';
+import type { PhoneOtp } from '@/hooks/usePhoneOtp';
 
-/** Register form values, including the FE-only confirm-password field. */
-export type RegisterFormValues = RegisterRequest & { confirmPassword: string };
+/**
+ * Register form values, including the FE-only confirm-password field. The phone proof is sent
+ * alongside, from the inline WhatsApp code check.
+ */
+export type RegisterFormValues = Omit<RegisterRequest, 'phoneVerificationToken'> & {
+  confirmPassword: string;
+};
 
 export function RegisterForm({
   className,
@@ -17,6 +25,9 @@ export function RegisterForm({
   isSubmitting,
   onSubmit,
   register,
+  phone,
+  onPhoneChange,
+  otp,
   submitError,
   ...props
 }: React.ComponentProps<'div'> & {
@@ -24,6 +35,9 @@ export function RegisterForm({
   isSubmitting?: boolean;
   onSubmit: React.FormEventHandler<HTMLFormElement>;
   register: UseFormRegister<RegisterFormValues>;
+  phone: string;
+  onPhoneChange: (value: string) => void;
+  otp: PhoneOtp;
   submitError?: string;
 }) {
   return (
@@ -80,6 +94,27 @@ export function RegisterForm({
                 required
               />
               <FieldError>{errors?.email}</FieldError>
+            </Field>
+            <Field data-invalid={!!errors?.phone}>
+              <FieldLabel htmlFor="phone">Mobile number</FieldLabel>
+              <PhoneInput
+                id="phone"
+                placeholder="98765 43210"
+                inputClassName="h-11"
+                countryClassName="h-11"
+                aria-invalid={!!errors?.phone}
+                value={phone}
+                onChange={onPhoneChange}
+                disabled={isSubmitting}
+                required
+              />
+              <PhoneOtpVerification
+                otp={otp}
+                idPrefix="register-phone"
+                disabled={isSubmitting}
+                hint="We'll send a code on WhatsApp to confirm it's yours."
+              />
+              <FieldError>{errors?.phone}</FieldError>
             </Field>
             <div className="grid gap-5 sm:grid-cols-2">
               <Field data-invalid={!!errors?.password}>
