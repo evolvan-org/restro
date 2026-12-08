@@ -14,6 +14,7 @@ export * from './roles';
 export * from './staff';
 export * from './tables';
 export * from './user-fields';
+export * from './phone-verification';
 export * from './table-statuses';
 export * from './restaurant-settings';
 export * from './reservations';

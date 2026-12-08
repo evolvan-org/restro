@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { billSummarySchema } from './bill-summary';
 import { paginatedResponseSchema, paginationQuerySchema } from './common';
+import { e164PhoneSchema, phoneVerificationTokenSchema } from './phone-verification';
 import { restaurantTableSchema } from './tables';
 
 // Preserve the existing export while keeping the constant's definition in @rms/shared.
@@ -16,11 +17,13 @@ const guestNameSchema = z
   .min(1, 'Guest name is required')
   .max(255, 'Guest name must be 255 characters or fewer');
 
-const guestPhoneSchema = z
-  .string()
-  .trim()
-  .min(1, 'Phone number is required')
-  .max(30, 'Phone number must be 30 characters or fewer');
+const guestPhoneSchema = e164PhoneSchema;
+
+/**
+ * Proof from `POST /reservations/guests/phone-otp/verify`. Required unless the phone belongs to a
+ * guest of this restaurant whose number is already verified (REST-116).
+ */
+const guestPhoneVerificationTokenSchema = phoneVerificationTokenSchema.optional();
 
 function withPartySizeConstraints(schema: z.ZodNumber): z.ZodNumber {
   return schema
@@ -64,6 +67,8 @@ export const guestSchema = z
     id: z.string().uuid(),
     guestName: z.string(),
     phoneNumber: z.string(),
+    /** True once the guest confirmed this number with a WhatsApp code; staff can then skip the code. */
+    phoneVerified: z.boolean(),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
   })
@@ -138,6 +143,7 @@ export const createWalkInRequestSchema = z
   .object({
     guestName: guestNameSchema,
     phoneNumber: guestPhoneSchema,
+    phoneVerificationToken: guestPhoneVerificationTokenSchema,
     partySize: partySizeSchema,
     tableId: z.string().uuid('Table id must be a valid UUID'),
     notes: reservationNotesSchema,
@@ -148,6 +154,7 @@ export const createReservationRequestSchema = z
   .object({
     guestName: guestNameSchema,
     phoneNumber: guestPhoneSchema,
+    phoneVerificationToken: guestPhoneVerificationTokenSchema,
     partySize: partySizeSchema,
     reservationAt: z
       .string({ required_error: 'Reservation date and time is required' })
@@ -176,6 +183,8 @@ export const updateReservationRequestSchema = createReservationRequestSchema
   .extend({
     partySize: updatePartySizeSchema.optional(),
     guest: updateReservationGuestSchema.optional(),
+    /** Required when `guest.phoneNumber` changes the guest's number. */
+    phoneVerificationToken: guestPhoneVerificationTokenSchema,
   })
   .strict()
   .describe(

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { authenticatorCodeSchema } from './authenticator';
 import { messageResponseSchema } from './common';
+import { e164PhoneSchema, phoneVerificationTokenSchema } from './phone-verification';
 import { userEmailSchema, userNameSchema, userPasswordSchema } from './user-fields';
 
 export const loginRequestSchema = z.object({
@@ -25,6 +26,10 @@ export const registerRequestSchema = z.object({
   name: userNameSchema,
   restaurantName: z.string().trim().min(1).max(255),
   email: userEmailSchema,
+  /** The owner's mobile, verified by a WhatsApp code before the account is created (REST-116). */
+  phone: e164PhoneSchema,
+  /** From `POST /auth/phone-otp/verify` for this same phone. */
+  phoneVerificationToken: phoneVerificationTokenSchema,
   password: userPasswordSchema,
 });
 
