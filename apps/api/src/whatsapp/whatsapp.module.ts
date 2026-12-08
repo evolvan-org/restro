@@ -14,7 +14,8 @@ import { WHATSAPP_ADAPTER } from './whatsapp.types';
       provide: MetaCloudApiAdapter,
       useFactory: (config: ConfigService<Env, false>) => {
         const version = config.get<string>('WA_API_VERSION') ?? 'v21.0';
-        return new MetaCloudApiAdapter(version);
+        const useSamples = config.get<string>('WA_USE_SAMPLE_TEMPLATES') === 'true';
+        return new MetaCloudApiAdapter(version, useSamples);
       },
       inject: [ConfigService],
     },

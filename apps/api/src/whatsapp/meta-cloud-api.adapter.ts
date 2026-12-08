@@ -7,6 +7,12 @@ import {
   WhatsAppDeliveryError,
 } from './whatsapp.types';
 
+/** Meta's pre-approved sample templates, present on every new WhatsApp Business Account. */
+const SAMPLE_TEMPLATE = {
+  HELLO_WORLD: 'hello_world',
+  ORDER_CONFIRMATION: 'jaspers_market_order_confirmation_v1',
+} as const;
+
 /**
  * Meta WhatsApp Cloud API adapter.
  *
@@ -26,7 +32,10 @@ export class MetaCloudApiAdapter implements WhatsAppAdapter {
   private readonly apiVersion: string;
   private readonly baseUrl = 'https://graph.facebook.com';
 
-  constructor(apiVersion: string) {
+  constructor(
+    apiVersion: string,
+    private readonly useSampleTemplates = false,
+  ) {
     this.apiVersion = apiVersion;
   }
 
@@ -37,7 +46,9 @@ export class MetaCloudApiAdapter implements WhatsAppAdapter {
       messaging_product: 'whatsapp',
       to: request.toPhone,
       type: 'template',
-      template: this.buildTemplate(request),
+      template: this.useSampleTemplates
+        ? this.buildSampleTemplate(request)
+        : this.buildTemplate(request),
     };
 
     let response: Response;
@@ -175,6 +186,33 @@ export class MetaCloudApiAdapter implements WhatsAppAdapter {
         throw new Error(`Unknown WhatsApp template`);
       }
     }
+  }
+
+  /**
+   * Testing only (WA_USE_SAMPLE_TEMPLATES=true): maps each Restro message onto one of Meta's
+   * pre-approved sample templates so sends work before our own templates are approved.
+   *   - Welcome           → hello_world (no variables)
+   *   - Bill paid         → order confirmation: {{1}} guest, {{2}} bill number, {{3}} date
+   *   - Verification code → order confirmation: {{2}} carries the code
+   */
+  private buildSampleTemplate(request: WaRequest): object {
+    if (request.template === 'restro_onboarding_welcome') {
+      return { name: SAMPLE_TEMPLATE.HELLO_WORLD, language: { code: 'en_US' } };
+    }
+    const [name, reference, when] =
+      request.template === 'restro_verify_code'
+        ? ['there', request.variables.code, 'code valid for 10 minutes']
+        : [request.variables.guestName, request.variables.billNumber, request.variables.dateTime];
+    return {
+      name: SAMPLE_TEMPLATE.ORDER_CONFIRMATION,
+      language: { code: 'en_US' },
+      components: [
+        {
+          type: 'body',
+          parameters: [name, reference, when].map((text) => ({ type: 'text', text })),
+        },
+      ],
+    };
   }
 
   private extractMetaCode(body: unknown): string | undefined {

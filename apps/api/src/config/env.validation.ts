@@ -90,6 +90,11 @@ export const envSchema = z.object({
   WA_APP_ID: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   /** Meta App Secret (used to exchange short-lived token from Embedded Signup). */
   WA_APP_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  /**
+   * Testing only: send Meta's pre-approved sample templates (`hello_world`,
+   * `jaspers_market_order_confirmation_v1`) instead of Restro's own, while those are in review.
+   */
+  WA_USE_SAMPLE_TEMPLATES: z.enum(['true', 'false']).default('false'),
 });
 
 export type Env = z.infer<typeof envSchema>;
