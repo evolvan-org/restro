@@ -42,9 +42,17 @@ import {
   type ResetPasswordRequest,
   resetPasswordRequestSchema,
   resetPasswordResponseSchema,
+  type SendPhoneOtpRequest,
+  sendPhoneOtpRequestSchema,
+  type SendPhoneOtpResponse,
+  sendPhoneOtpResponseSchema,
   type VerifyEmailRequest,
   verifyEmailRequestSchema,
   verifyEmailResponseSchema,
+  type VerifyPhoneOtpRequest,
+  verifyPhoneOtpRequestSchema,
+  type VerifyPhoneOtpResponse,
+  verifyPhoneOtpResponseSchema,
 } from '@rms/api-contract';
 import type { Request } from 'express';
 
@@ -68,7 +76,11 @@ export class AuthController {
   @ApiOperation({ summary: 'Register a restaurant owner and send email verification' })
   @ApiBody({ schema: zodOpenApiSchema(registerRequestSchema) })
   @ApiCreatedResponse({ schema: zodOpenApiSchema(registerResponseSchema) })
-  @ApiBadRequestResponse(apiError('Missing or malformed registration details'))
+  @ApiBadRequestResponse(
+    apiError(
+      'Missing or malformed details, or the phone is not verified (PHONE_VERIFICATION_REQUIRED)',
+    ),
+  )
   @ApiConflictResponse(apiError('Email is already registered'))
   @ApiServiceUnavailableResponse(
     apiError('Account created but verification delivery is unavailable'),
@@ -79,6 +91,49 @@ export class AuthController {
     @Req() request: Request,
   ): Promise<RegisterResponse> {
     return this.authService.register(body, {
+      ip: clientIp(request),
+      providedKey: registrationKey,
+    });
+  }
+
+  @Post('phone-otp/send')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "Send a sign-up code to the owner's phone on WhatsApp (same access gate as register)",
+  })
+  @ApiBody({ schema: zodOpenApiSchema(sendPhoneOtpRequestSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(sendPhoneOtpResponseSchema) })
+  @ApiBadRequestResponse(
+    apiError('Invalid phone number, or the number cannot get WhatsApp messages'),
+  )
+  @ApiResponse({ status: 429, ...apiError('Resend cooldown or hourly limit reached') })
+  @ApiServiceUnavailableResponse(
+    apiError('WhatsApp delivery is unavailable (code OTP_DELIVERY_UNAVAILABLE)'),
+  )
+  sendPhoneOtp(
+    @Body(new ZodValidationPipe(sendPhoneOtpRequestSchema)) body: SendPhoneOtpRequest,
+    @Headers(REGISTRATION_KEY_HEADER) registrationKey: string | undefined,
+    @Req() request: Request,
+  ): Promise<SendPhoneOtpResponse> {
+    return this.authService.sendSignupPhoneOtp(body, {
+      ip: clientIp(request),
+      providedKey: registrationKey,
+    });
+  }
+
+  @Post('phone-otp/verify')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Check a sign-up code; returns the proof to send with register' })
+  @ApiBody({ schema: zodOpenApiSchema(verifyPhoneOtpRequestSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(verifyPhoneOtpResponseSchema) })
+  @ApiBadRequestResponse(apiError('Wrong, expired or used code (code PHONE_OTP_INVALID)'))
+  @ApiResponse({ status: 429, ...apiError('Too many wrong codes or checks') })
+  verifyPhoneOtp(
+    @Body(new ZodValidationPipe(verifyPhoneOtpRequestSchema)) body: VerifyPhoneOtpRequest,
+    @Headers(REGISTRATION_KEY_HEADER) registrationKey: string | undefined,
+    @Req() request: Request,
+  ): Promise<VerifyPhoneOtpResponse> {
+    return this.authService.verifySignupPhoneOtp(body, {
       ip: clientIp(request),
       providedKey: registrationKey,
     });

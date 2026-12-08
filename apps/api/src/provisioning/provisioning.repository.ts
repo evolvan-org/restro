@@ -17,8 +17,11 @@ export type ProvisionOwnerInput = {
   owner: {
     name: string;
     email: string;
+    phone: string;
     passwordHash: string;
   };
+  /** Runs first inside the transaction; returns when the owner's phone was verified. */
+  verifyPhone: (tx: Prisma.TransactionClient) => Promise<Date>;
 };
 
 export type ProvisionOwnerResult = {
@@ -54,6 +57,7 @@ export class ProvisioningRepository {
    */
   provisionOwner(input: ProvisionOwnerInput): Promise<ProvisionOwnerResult> {
     return this.prisma.$transaction(async (tx) => {
+      const phoneVerifiedAt = await input.verifyPhone(tx);
       const restaurant = await tx.restaurant.create({
         data: { name: input.restaurantName },
         select: { id: true },
@@ -135,6 +139,8 @@ export class ProvisioningRepository {
           roleId: ownerRoleId,
           name: input.owner.name,
           email: input.owner.email,
+          phone: input.owner.phone,
+          phoneVerifiedAt,
           passwordHash: input.owner.passwordHash,
         },
         select: { id: true },
