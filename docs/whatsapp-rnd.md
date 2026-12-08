@@ -12,7 +12,7 @@ We evaluated Twilio's WhatsApp API and Meta's Cloud API as a Tech Provider.
 
 - Supports Coexistence (the same number can run on both the app and the Cloud API).
 - Direct relationship means no extra per-message markup.
-- Tech Provider model: Restro is registered as a Business Solution Provider (BSP); each restaurant shares their WABA with Restro via Meta Embedded Signup v4.
+- Tech Provider model: Restro is a Meta Tech Provider (not a BSP); each restaurant shares their WABA with Restro via Meta Embedded Signup.
 - Message templates are submitted and managed per WABA, so each restaurant has its own template status and limits.
 
 ## Architecture
@@ -72,18 +72,30 @@ Delivery status is tracked in the `whatsapp_messages` table via Meta's webhook:
 
 The API endpoint `GET /bills/:id/whatsapp-messages` returns all messages for a bill. The web polls every 5 seconds while any message is in a non-terminal state.
 
-## Setup flow (restaurant side)
+## Setup flow (restaurant side): Embedded Signup
 
-The PoC settings page is at `/restaurant/settings/whatsapp`. The full Embedded Signup OAuth flow (window.FB popup) is deferred to Phase 2 — until then, Restro account managers connect WABAs manually via the API.
+Settings → WhatsApp → Connect opens Meta's Embedded Signup popup (`useEmbeddedSignup`, Facebook JS SDK `FB.login` with `config_id`, `response_type: 'code'`, `sessionInfoVersion: '3'`).
 
-Steps a restaurant goes through:
+1. The owner picks **the number on our WhatsApp Business app** (Coexistence, `featureType: 'whatsapp_business_app_onboarding'`) or **a number that isn't on WhatsApp** (API-only).
+2. In the popup they log in, pick or create their business, WABA and number, and grant Restro access.
+3. Meta posts a `WA_EMBEDDED_SIGNUP` message with `waba_id` and `phone_number_id` (or `CANCEL` with the step); `FB.login`'s callback carries a code valid for about 30 seconds.
+4. The web sends `{ code, wabaId, phoneNumberId, numberType }` to `POST /restaurant/whatsapp/connect`. The API:
+   - exchanges the code for the business's token and stores it AES-256-GCM encrypted (`WA_TOKEN_ENCRYPTION_KEY`);
+   - subscribes Restro's app to the WABA (`POST /{waba}/subscribed_apps`) so its webhooks reach us;
+   - registers API-only numbers (`POST /{phone}/register`); Coexistence numbers are never registered, or the app would be logged out;
+   - reads display name, quality, messaging limit and name status from the number;
+   - submits `restro_bill_paid` to the WABA (or resubmits it if rejected). A submit failure is shown as a rejection with a Resubmit button and doesn't undo the connection.
+5. Receipts go from Restro's number until the template is approved; the `message_template_status_update` webhook flips it to the restaurant's number automatically.
 
-1. Owner visits Settings → WhatsApp.
-2. Chooses "Our restaurant's own WhatsApp number."
-3. Launches Meta Embedded Signup (Phase 2: `window.FB.login()` with WhatsApp Business scope).
-4. Authorises Restro as a Tech Provider on their WABA.
-5. Restro exchanges the OAuth code for a permanent token, fetches WABA metadata, and submits the `restro_bill_paid` template.
-6. Template is usually approved within minutes. Until then, fallback kicks in.
+Disconnect unsubscribes Restro from the WABA (unless another outlet still uses it) and never deregisters the number.
+
+### Webhook fields to subscribe
+
+`messages`, `message_template_status_update`, `phone_number_quality_update`, `phone_number_name_update`, `account_update`. Every POST is checked against `X-Hub-Signature-256` with `WA_APP_SECRET`.
+
+### Server settings
+
+`WA_APP_ID`, `WA_APP_SECRET`, `WA_ES_CONFIG_ID` and `WA_TOKEN_ENCRYPTION_KEY` must all be set, or the Connect button explains sign-up isn't switched on. The Facebook SDK only runs on HTTPS, and the domain must be listed under "Allowed domains for the JavaScript SDK" in the Meta app.
 
 ## Coexistence note
 
