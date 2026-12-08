@@ -79,6 +79,18 @@ enum AuthRateLimitAction {
   AUTHENTICATOR_ATTEMPT
   DEMO_REQUEST_IP
   WA_CODE_SEND_HOUR
+  PHONE_OTP_SEND_PHONE_HOUR
+  PHONE_OTP_SEND_IP_HOUR
+  PHONE_OTP_SEND_ACTOR_HOUR
+  PHONE_OTP_VERIFY_IP
+}
+
+/// What a WhatsApp one-time code verifies a phone number for (REST-116).
+enum PhoneOtpPurpose {
+  OWNER_SIGNUP
+  QR_GUEST_JOIN
+  GUEST_INTAKE
+  RESTAURANT_CONTACT
 }
 
 enum NotificationType {
@@ -291,6 +303,7 @@ model Restaurant {
   qrEscalationMinutes    Int                    @default(3) @map("qr_escalation_minutes")
   /// Phone number on the guest "Call restaurant" button.
   guestPhone             String?                @map("guest_phone") @db.VarChar(30)
+  guestPhoneVerifiedAt   DateTime?              @map("guest_phone_verified_at") @db.Timestamptz(6)
   /// Guest app accent (#RRGGBB). Null uses the default; must give 4.5:1 with white text.
   brandColor             String?                @map("brand_color") @db.VarChar(7)
   /// Waste policy (REST-102): waste beyond the recipe buffer, as % of the day's food cost.
@@ -383,6 +396,7 @@ model Restaurant {
   upiQr                   RestaurantUpiQr?
   qrSessions              QrSession[]
   qrGuests                QrGuest[]
+  phoneOtpChallenges      PhoneOtpChallenge[]
   qrRounds                QrRound[]
   qrBillShares            QrBillShare[]
   qrAlerts                QrAlert[]
@@ -434,6 +448,7 @@ model User {
   name                        String              @db.VarChar(255)
   email                       String              @unique @db.VarChar(255) // globally unique across all tenants
   phone                       String?             @db.VarChar(30)
+  phoneVerifiedAt             DateTime?           @map("phone_verified_at") @db.Timestamptz(6)
   /// Authentication-only; never expose through the API.
   passwordHash                String?             @map("password_hash") @db.VarChar(255)
   status                      UserStatus          @default(ACTIVE)
@@ -543,6 +558,32 @@ model UserToken {
   @@index([userId, type, createdAt])
   @@index([expiresAt])
   @@map("user_tokens")
+}
+
+/// A one-time code sent to a phone on WhatsApp (REST-116). Only an HMAC of the code is stored. Entering
+/// the right code sets `verifiedAt` and issues a single-use proof (stored hashed) that the form
+/// needing the verified number consumes, in its own transaction, before `expiresAt`.
+/// `restaurantId` is null for owner sign-up, which happens before the restaurant exists.
+model PhoneOtpChallenge {
+  id                    String          @id @default(uuid()) @db.Uuid
+  restaurantId          String?         @map("restaurant_id") @db.Uuid
+  phone                 String          @db.VarChar(16)
+  purpose               PhoneOtpPurpose
+  codeHash              String          @map("code_hash") @db.VarChar(64)
+  attemptCount          Int             @default(0) @map("attempt_count")
+  /// The code stops working after this; once verified, the proof stops working after it instead.
+  expiresAt             DateTime        @map("expires_at") @db.Timestamptz(6)
+  verifiedAt            DateTime?       @map("verified_at") @db.Timestamptz(6)
+  verificationTokenHash String?         @unique @map("verification_token_hash") @db.VarChar(64)
+  consumedAt            DateTime?       @map("consumed_at") @db.Timestamptz(6)
+  createdAt             DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  restaurant Restaurant? @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@index([phone, purpose, createdAt])
+  @@index([restaurantId])
+  @@index([expiresAt])
+  @@map("phone_otp_challenges")
 }
 
 /// Pre-authentication abuse controls cannot always be tenant scoped. Subject keys are HMAC hashes;
@@ -770,12 +811,13 @@ model TableStatusAuditLog {
 // ----------------------------------------------------------------------------
 
 model Guest {
-  id           String   @id @default(uuid()) @db.Uuid
-  restaurantId String   @map("restaurant_id") @db.Uuid
-  guestName    String   @map("guest_name") @db.VarChar(255)
-  phoneNumber  String   @map("phone_number") @db.VarChar(30)
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id              String    @id @default(uuid()) @db.Uuid
+  restaurantId    String    @map("restaurant_id") @db.Uuid
+  guestName       String    @map("guest_name") @db.VarChar(255)
+  phoneNumber     String    @map("phone_number") @db.VarChar(30)
+  phoneVerifiedAt DateTime? @map("phone_verified_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   restaurant   Restaurant    @relation(fields: [restaurantId], references: [id])
   reservations Reservation[]
