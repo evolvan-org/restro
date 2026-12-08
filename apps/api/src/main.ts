@@ -10,7 +10,8 @@ import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 
 async function bootstrap() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // rawBody keeps the exact request bytes so the WhatsApp webhook can check Meta's signature.
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
   const config = app.get(ConfigService);
   // Express's 100 KB default is too small for the base64 UPI QR image (≤ 1 MB, REST-88) and for an
   // onboarding draft with scanned menu rows, drafted recipes and invoices (REST-89); the request

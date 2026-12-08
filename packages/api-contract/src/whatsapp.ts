@@ -197,34 +197,42 @@ export const billWhatsAppChipSchema = z
 export type BillWhatsAppChip = z.infer<typeof billWhatsAppChipSchema>;
 
 // ---------------------------------------------------------------------------
-// Meta webhook payload (inbound delivery status)
+// Meta webhook payload
+// The envelope is parsed loosely: Meta sends many fields, and only some of them matter.
+// Each change's `value` is then parsed with the schema for its `field`.
 // ---------------------------------------------------------------------------
 
-export const metaWebhookEntrySchema = z.object({
-  id: z.string(),
-  changes: z.array(
+export const metaWebhookPayloadSchema = z.object({
+  object: z.literal('whatsapp_business_account'),
+  entry: z.array(
     z.object({
-      value: z.object({
-        messaging_product: z.literal('whatsapp'),
-        statuses: z
-          .array(
-            z.object({
-              id: z.string(),
-              status: z.enum(['sent', 'delivered', 'read', 'failed']),
-              timestamp: z.string(),
-              errors: z.array(z.object({ code: z.number(), title: z.string() })).optional(),
-            }),
-          )
-          .optional(),
-      }),
-      field: z.literal('messages'),
+      /** The WABA ID the event is about. */
+      id: z.string(),
+      changes: z.array(z.object({ field: z.string(), value: z.unknown() })),
     }),
   ),
 });
 
-export const metaWebhookPayloadSchema = z.object({
-  object: z.literal('whatsapp_business_account'),
-  entry: z.array(metaWebhookEntrySchema),
+/** field = "messages": delivery statuses (inbound messages are ignored). */
+export const metaMessagesValueSchema = z.object({
+  statuses: z
+    .array(
+      z.object({
+        id: z.string(),
+        status: z.enum(['sent', 'delivered', 'read', 'failed']),
+        timestamp: z.string(),
+        errors: z.array(z.object({ code: z.number(), title: z.string() })).optional(),
+      }),
+    )
+    .optional(),
+});
+
+/** field = "message_template_status_update". */
+export const metaTemplateStatusValueSchema = z.object({
+  event: z.string(),
+  message_template_name: z.string(),
+  message_template_language: z.string().optional(),
+  reason: z.string().nullish(),
 });
 
 export type MetaWebhookPayload = z.infer<typeof metaWebhookPayloadSchema>;
