@@ -568,7 +568,8 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
                               isMutating ||
                               dirtyEditors.size > 0 ||
                               isSendDialogOpen ||
-                              orderBill.isFetching
+                              orderBill.isFetching ||
+                              !order.readyToServe
                             }
                             onClick={() => void generateCurrentBill()}
                           >
@@ -577,6 +578,11 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
                           {dirtyEditors.size > 0 && (
                             <p className="text-xs text-muted-foreground">
                               Save order item changes before generating a bill.
+                            </p>
+                          )}
+                          {!order.readyToServe && (
+                            <p className="text-xs text-muted-foreground">
+                              The bill can be generated once every item has been served.
                             </p>
                           )}
                         </div>

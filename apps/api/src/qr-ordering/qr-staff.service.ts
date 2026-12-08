@@ -31,6 +31,7 @@ import { Prisma } from '@rms/db';
 import { Permission } from '@rms/permissions';
 import { formatRupees } from '@rms/shared';
 
+import { isOrderServed, ORDER_NOT_SERVED_MESSAGE } from '../bills/billing-calc';
 import { BillsService } from '../bills/bills.service';
 import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
@@ -654,6 +655,9 @@ export class QrStaffService {
     if (!session) throw new NotFoundException('Bill not found');
     const { remaining, settled } = computeSessionBill(session, restaurant.defaultGstRate);
     if (settled || remaining.lte(0)) throw new ConflictException('This bill is already paid');
+    if (!isOrderServed(session.order?.kots ?? [])) {
+      throw new ConflictException(ORDER_NOT_SERVED_MESSAGE);
+    }
     if (amount.gt(remaining)) {
       throw new BadRequestException({
         message: [`amount: Only ${formatRupees(remaining.toFixed(2))} is left to pay`],
