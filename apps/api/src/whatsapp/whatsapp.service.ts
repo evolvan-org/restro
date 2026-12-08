@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import type { Env } from '../config/env.validation';
+import { WaTokenCipher } from './wa-token-cipher';
 import {
   type BillPaidVariables,
   type OnboardingWelcomeVariables,
@@ -33,6 +34,7 @@ export class WhatsAppService {
   constructor(
     @Inject(WHATSAPP_ADAPTER) private readonly adapter: WhatsAppAdapter,
     private readonly config: ConfigService<Env, false>,
+    private readonly tokens: WaTokenCipher,
   ) {
     this.platformPhoneNumberId =
       this.config.get<string>('WA_PLATFORM_PHONE_NUMBER_ID') ?? undefined;
@@ -108,7 +110,7 @@ export class WhatsAppService {
             variables,
             idempotencyKey,
             phoneNumberId: restaurant.wabaPhoneNumberId!,
-            accessToken: restaurant.wabaAccessToken!,
+            accessToken: this.tokens.decrypt(restaurant.wabaAccessToken!),
           });
           return result.metaMessageId;
         },
@@ -243,7 +245,9 @@ export class WhatsAppService {
       restaurant.waBillTemplateStatus === 'APPROVED';
 
     const phoneNumberId = ownReady ? restaurant.wabaPhoneNumberId! : this.platformPhoneNumberId;
-    const accessToken = ownReady ? restaurant.wabaAccessToken! : this.platformAccessToken;
+    const accessToken = ownReady
+      ? this.tokens.decrypt(restaurant.wabaAccessToken!)
+      : this.platformAccessToken;
 
     if (!phoneNumberId || !accessToken) {
       throw new WhatsAppDeliveryError(undefined, 'No WhatsApp credentials available');

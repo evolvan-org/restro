@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.validation';
 import { FakeWhatsAppAdapter } from './fake-whatsapp.adapter';
 import { MetaCloudApiAdapter } from './meta-cloud-api.adapter';
+import { WaTokenCipher } from './wa-token-cipher';
 import { WhatsAppService } from './whatsapp.service';
 import { WHATSAPP_ADAPTER } from './whatsapp.types';
 
@@ -32,7 +33,8 @@ import { WHATSAPP_ADAPTER } from './whatsapp.types';
       inject: [ConfigService, FakeWhatsAppAdapter, MetaCloudApiAdapter],
     },
     WhatsAppService,
+    WaTokenCipher,
   ],
-  exports: [WhatsAppService],
+  exports: [WhatsAppService, WaTokenCipher],
 })
 export class WhatsAppModule {}

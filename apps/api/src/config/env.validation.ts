@@ -91,6 +91,17 @@ export const envSchema = z.object({
   /** Meta App Secret (used to exchange short-lived token from Embedded Signup). */
   WA_APP_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   /**
+   * 32-byte key (64 hex chars) that encrypts restaurants' WhatsApp access tokens at rest.
+   * Generate with `openssl rand -hex 32`. Changing it makes stored tokens unreadable.
+   */
+  WA_TOKEN_ENCRYPTION_KEY: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .regex(/^[0-9a-fA-F]{64}$/, 'WA_TOKEN_ENCRYPTION_KEY must be 64 hex characters')
+      .optional(),
+  ),
+  /**
    * Testing only: send Meta's pre-approved sample templates (`hello_world`,
    * `jaspers_market_order_confirmation_v1`) instead of Restro's own, while those are in review.
    */
