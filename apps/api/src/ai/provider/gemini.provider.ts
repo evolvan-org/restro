@@ -33,7 +33,7 @@ function isRetryable(error: unknown): boolean {
 /**
  * Google's own explanation of a failed call ("model ... is no longer available", "API key not
  * valid"). The SDK wraps the JSON error body in `message`, sometimes twice; this unwraps it. These
- * messages never echo prompt or image content, so they are safe to log.
+ * messages don't echo prompt or image content; anything shaped like an API key is masked anyway.
  */
 export function geminiErrorMessage(error: unknown): string {
   let message = error instanceof Error ? error.message : String(error);
@@ -51,7 +51,10 @@ export function geminiErrorMessage(error: unknown): string {
     const { name, code } = (error ?? {}) as { name?: unknown; code?: unknown };
     message = [name, code].filter((part) => typeof part === 'string').join(' ') || 'unknown error';
   }
-  return message.slice(0, 500);
+  return message
+    .replace(/AIza[\w-]{10,}/g, '[redacted]')
+    .replace(/([?&]key=|api[_ -]?key[=:]\s*)[\w-]{8,}/gi, '$1[redacted]')
+    .slice(0, 500);
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));

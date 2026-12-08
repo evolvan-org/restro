@@ -100,6 +100,7 @@ services:
       WASTE_PHOTO_DIR: /app/data/waste-photos
       AI_DAILY_MENU_SCANS: ${AI_DAILY_MENU_SCANS:-10}
       AI_DAILY_INVOICE_SCANS: ${AI_DAILY_INVOICE_SCANS:-20}
+      AI_DAILY_RECIPE_DRAFTS: ${AI_DAILY_RECIPE_DRAFTS:-10}
       # CORS: the origin browsers load the web app from.
       WEB_ORIGIN: ${WEB_ORIGIN:?WEB_ORIGIN is required (public web origin, for CORS)}
     volumes:

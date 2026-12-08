@@ -8,6 +8,7 @@ import {
   type ScanPageResult,
 } from '@rms/api-contract';
 
+import { errorDiagnostics } from '../../common/logging/error-diagnostics';
 import type { AiJobHandler, JobOutcome, JobRunContext } from '../jobs/ai-job-runner';
 import type { AiJobRecord, AiJobResult } from '../jobs/ai-jobs.repository';
 import { AiJobsRepository } from '../jobs/ai-jobs.repository';
@@ -299,6 +300,10 @@ abstract class PageScanHandler implements AiJobHandler {
           await resumeDelay(attempt);
           continue;
         }
+        this.logger.warn(
+          `job=${context.job.id} page=${pageResult.page} read failed`,
+          errorDiagnostics(error),
+        );
         return { kind: 'failed', unavailable: error instanceof AiUnavailableError };
       }
     }

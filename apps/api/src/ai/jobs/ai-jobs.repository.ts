@@ -236,10 +236,27 @@ export class AiJobsRepository {
     });
   }
 
-  /** Puts a finished scan back in the queue (a retaken page needs reading). */
+  /**
+   * Takes a finished scan out of circulation while its page is replaced. RUNNING keeps the runner
+   * off it until `requeue`; false means another request changed the job first.
+   */
+  async claimForRetake(id: string, from: AiJobStatus): Promise<boolean> {
+    const claimed = await this.prisma.aiJob.updateMany({
+      where: { id, status: from },
+      data: { status: 'RUNNING' },
+    });
+    return claimed.count === 1;
+  }
+
+  /** The new photo could not be stored: the scan goes back to how it was. */
+  async abandonRetake(id: string, to: AiJobStatus): Promise<void> {
+    await this.prisma.aiJob.updateMany({ where: { id, status: 'RUNNING' }, data: { status: to } });
+  }
+
+  /** Puts a claimed scan back in the queue (a retaken page needs reading). */
   async requeue(id: string, result: AiJobResult): Promise<void> {
-    await this.prisma.aiJob.update({
-      where: { id },
+    await this.prisma.aiJob.updateMany({
+      where: { id, status: 'RUNNING' },
       data: {
         status: 'QUEUED',
         errorCode: null,

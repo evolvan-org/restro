@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Permission } from '@rms/permissions';
 
 import type { AiJobRunner } from '../ai/jobs/ai-job-runner';
+import type { AiRateLimitService } from '../ai/usage/ai-rate-limit.service';
 import type { Actor } from '../common/auth/authenticated-request';
 import type { NotificationsService } from '../notifications/notifications.service';
 import type { LossCasesRepository } from './loss-cases.repository';
@@ -67,6 +68,7 @@ function setup(current = state()) {
     read as unknown as LossReadService,
     notifications as unknown as NotificationsService,
     runner as unknown as AiJobRunner,
+    { consume: jest.fn() } as unknown as AiRateLimitService,
   );
   return { service, cases, read, notifications, runner };
 }

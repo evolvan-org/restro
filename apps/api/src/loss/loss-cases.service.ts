@@ -18,6 +18,7 @@ import { NotificationEntity, NotificationType, type Prisma } from '@rms/db';
 import { Permission } from '@rms/permissions';
 
 import { AiJobRunner } from '../ai/jobs/ai-job-runner';
+import { AiRateLimitService } from '../ai/usage/ai-rate-limit.service';
 import type { Actor } from '../common/auth/authenticated-request';
 import { NotificationsService } from '../notifications/notifications.service';
 import { toLossCaseActions } from './loss.mapper';
@@ -39,6 +40,7 @@ export class LossCasesService {
     private readonly read: LossReadService,
     private readonly notifications: NotificationsService,
     private readonly runner: AiJobRunner,
+    private readonly rateLimit: AiRateLimitService,
   ) {}
 
   async setStatus(
@@ -173,6 +175,7 @@ export class LossCasesService {
 
   /** Re-queues a LOSS_CASE job to retry AI narrative generation. */
   async retryNarrative(actor: Actor, id: string): Promise<LossCaseDetail> {
+    await this.rateLimit.consume(actor, 'loss-retry-narrative');
     const state = await this.require(actor, id);
     if (state.narrativeStatus === 'READY') {
       throw new ConflictException('The AI summary is already ready');
@@ -192,6 +195,7 @@ export class LossCasesService {
 
   /** Re-queues a LOSS_COUNT_SUMMARY job to retry combined summary generation. */
   async retrySummary(actor: Actor, analysisId: string): Promise<LossAnalysisDetail> {
+    await this.rateLimit.consume(actor, 'loss-retry-summary');
     const context = await this.cases.countSummaryContext(actor.restaurantId, analysisId);
     if (!context) throw new NotFoundException('Analysis not found');
     if (context.analysis.summaryStatus === 'READY') {

@@ -55,11 +55,15 @@ import type { Actor } from '../common/auth/authenticated-request';
 import { CurrentActor } from '../common/auth/current-actor.decorator';
 import { JwtAuthGuard } from '../common/auth/jwt-auth.guard';
 import { PermissionsGuard } from '../common/auth/permissions.guard';
-import { RequirePermissions } from '../common/auth/require-permissions.decorator';
+import {
+  RequireAnyPermission,
+  RequirePermissions,
+} from '../common/auth/require-permissions.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { apiError, ApiZodQuery, zodOpenApiSchema } from '../common/swagger/zod-openapi';
 import { AiJobsService, type UploadedPage } from './jobs/ai-jobs.service';
 import { AiRealtimePublisher } from './jobs/ai-realtime.publisher';
+import { AiRateLimitService } from './usage/ai-rate-limit.service';
 
 const scanUpload = FilesInterceptor('pages', SCAN_MAX_PAGES, {
   limits: { fileSize: SCAN_MAX_PAGE_BYTES, files: SCAN_MAX_PAGES, fields: 4 },
@@ -78,6 +82,13 @@ const scanBody = {
     },
   },
 };
+/** Shared routes: open to anyone who can start some kind of AI job. */
+const AnyAiPermission = (): MethodDecorator =>
+  RequireAnyPermission(
+    Permission.MENU_SCAN,
+    Permission.INVENTORY_SCAN_INVOICE,
+    Permission.MENU_WRITE,
+  );
 const cancelBodySchema = z.object({ purge: z.boolean().optional() }).strict();
 
 /**
@@ -94,9 +105,11 @@ export class AiController {
   constructor(
     private readonly jobs: AiJobsService,
     private readonly realtime: AiRealtimePublisher,
+    private readonly rateLimit: AiRateLimitService,
   ) {}
 
   @Get('usage')
+  @AnyAiPermission()
   @ApiOperation({ summary: "Whether AI is available, and today's scan usage" })
   @ApiOkResponse({ schema: zodOpenApiSchema(aiUsageResponseSchema) })
   usage(@CurrentActor() actor: Actor): Promise<AiUsageResponse> {
@@ -104,6 +117,7 @@ export class AiController {
   }
 
   @Get('realtime')
+  @AnyAiPermission()
   @ApiOperation({ summary: "Pusher settings and the caller's private AI progress channel" })
   @ApiOkResponse({ schema: zodOpenApiSchema(aiRealtimeConfigSchema) })
   realtimeConfig(@CurrentActor() actor: Actor): AiRealtimeConfig {
@@ -111,13 +125,15 @@ export class AiController {
   }
 
   @Post('realtime/auth')
+  @AnyAiPermission()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Authorize only the caller's own AI progress channel" })
-  realtimeAuth(
+  async realtimeAuth(
     @CurrentActor() actor: Actor,
     @Body(new ZodValidationPipe(notificationChannelAuthRequestSchema))
     input: NotificationChannelAuthRequest,
-  ): NotificationChannelAuthResponse {
+  ): Promise<NotificationChannelAuthResponse> {
+    await this.rateLimit.consume(actor, 'realtime-auth');
     return this.realtime.authorize(actor, input);
   }
 
@@ -201,6 +217,7 @@ export class AiController {
   }
 
   @Get('jobs/:id')
+  @AnyAiPermission()
   @ApiOperation({ summary: 'A job with its rows after `afterSeq` (resume after refresh)' })
   @ApiZodQuery(aiJobItemsQuerySchema)
   @ApiOkResponse({ schema: zodOpenApiSchema(aiJobDetailResponseSchema) })
@@ -213,6 +230,7 @@ export class AiController {
   }
 
   @Get('jobs/:id/pages/:page')
+  @AnyAiPermission()
   @ApiOperation({ summary: 'One scanned photo (for the review screen), while it is kept' })
   async pageImage(
     @CurrentActor() actor: Actor,
@@ -228,6 +246,7 @@ export class AiController {
   }
 
   @Post('jobs/:id/cancel')
+  @AnyAiPermission()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Stop a job; rows read so far are kept unless `purge` deletes photos too',
@@ -242,6 +261,7 @@ export class AiController {
   }
 
   @Post('jobs/:id/release')
+  @AnyAiPermission()
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Done with this scan: delete its photos from the server' })
   release(@CurrentActor() actor: Actor, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
