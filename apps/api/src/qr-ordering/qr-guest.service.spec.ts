@@ -8,6 +8,7 @@ import { Prisma } from '@rms/db';
 
 import type { RateLimitService } from '../common/rate-limit/rate-limit.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
+import type { PhoneVerificationService } from '../phone-verification/phone-verification.service';
 import type { QrEscalationService } from './qr-escalation.service';
 import type { QrGuestRepository, QrTableContext } from './qr-guest.repository';
 import { hashGuestSecret, QrGuestService } from './qr-guest.service';
@@ -90,6 +91,10 @@ function setup(context: QrTableContext = table()) {
     requestSharePayment: jest.fn(),
     findSessionView: jest.fn().mockResolvedValue(null),
     findUserNames: jest.fn().mockResolvedValue(new Map()),
+    join: jest.fn(async (input: { verifyPhone: (tx: unknown) => Promise<Date> }) => {
+      await input.verifyPhone(tx);
+      return { guestId: 'g9', sessionId: 's1' };
+    }),
   };
   const notifier = {
     noCaptainScan: jest.fn(),
@@ -103,14 +108,20 @@ function setup(context: QrTableContext = table()) {
   };
   const rateLimit = { consume: jest.fn().mockResolvedValue(undefined) };
   const escalation = { sweep: jest.fn().mockResolvedValue(1) };
+  const phoneVerification = {
+    send: jest.fn().mockResolvedValue({ challengeId: 'c' }),
+    verify: jest.fn(),
+    consumeIn: jest.fn().mockResolvedValue(new Date('2026-12-08T10:00:00Z')),
+  };
   const service = new QrGuestService(
     repository as unknown as QrGuestRepository,
     notifier as unknown as QrNotifier,
     realtime as unknown as QrRealtimePublisher,
     rateLimit as unknown as RateLimitService,
     escalation as unknown as QrEscalationService,
+    phoneVerification as unknown as PhoneVerificationService,
   );
-  return { service, repository, notifier, escalation, rateLimit };
+  return { service, repository, notifier, escalation, rateLimit, phoneVerification };
 }
 
 describe('QrGuestService.state', () => {
@@ -162,9 +173,13 @@ describe('QrGuestService reserved and cleaning tables (option B)', () => {
 
   it('refuses to join or send an order at a reserved table', async () => {
     const { service, repository } = setup(table({ onHold: true }));
-    await expect(service.join(TOKEN, { name: 'Riya', phone: '9876543210' }, 'ip')).rejects.toThrow(
-      'This table is reserved',
-    );
+    await expect(
+      service.join(
+        TOKEN,
+        { name: 'Riya', phone: '+919876543210', verificationToken: 'v'.repeat(43) },
+        'ip',
+      ),
+    ).rejects.toThrow('This table is reserved');
     await expect(
       service.submitRound(TOKEN, SECRET, {
         idempotencyKey: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
@@ -473,5 +488,44 @@ describe('QrGuestService.split (paise-exact shares)', () => {
       .catch(() => undefined);
     const share = repository.replaceMyShare.mock.calls[0]?.[5] as { amount: Prisma.Decimal };
     expect(share.amount.toFixed(2)).toBe('35.00');
+  });
+});
+
+describe('QrGuestService phone verification (REST-116)', () => {
+  const JOIN = { name: 'Riya', phone: '+919876543210', verificationToken: 'v'.repeat(43) };
+
+  it('spends a QR_GUEST_JOIN proof for this restaurant on every join', async () => {
+    const { service, phoneVerification } = setup(table());
+    await service.join(TOKEN, JOIN, 'ip');
+    expect(phoneVerification.consumeIn).toHaveBeenCalledWith(
+      expect.anything(),
+      { purpose: 'QR_GUEST_JOIN', restaurantId: 'r1' },
+      '+919876543210',
+      JOIN.verificationToken,
+      'verificationToken',
+    );
+  });
+
+  it('does not join when the proof is refused', async () => {
+    const { service, phoneVerification, notifier } = setup(table());
+    phoneVerification.consumeIn.mockRejectedValue(new Error('verify first'));
+    await expect(service.join(TOKEN, JOIN, 'ip')).rejects.toThrow('verify first');
+    expect(notifier.live).not.toHaveBeenCalled();
+  });
+
+  it('sends join codes only while the table takes orders, scoped to its restaurant', async () => {
+    const open = setup(table());
+    await open.service.sendJoinOtp(TOKEN, { phone: '+919876543210' }, '9.9.9.9');
+    expect(open.phoneVerification.send).toHaveBeenCalledWith(
+      { purpose: 'QR_GUEST_JOIN', restaurantId: 'r1' },
+      '+919876543210',
+      { ip: '9.9.9.9' },
+    );
+
+    const reserved = setup(table({ onHold: true }));
+    await expect(
+      reserved.service.sendJoinOtp(TOKEN, { phone: '+919876543210' }, '9.9.9.9'),
+    ).rejects.toThrow('This table is reserved');
+    expect(reserved.phoneVerification.send).not.toHaveBeenCalled();
   });
 });

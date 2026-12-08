@@ -12,6 +12,7 @@ import {
   Req,
 } from '@nestjs/common';
 import {
+  ApiBadRequestResponse,
   ApiBody,
   ApiConflictResponse,
   ApiGoneResponse,
@@ -20,6 +21,7 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiResponse,
+  ApiServiceUnavailableResponse,
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
@@ -53,6 +55,14 @@ import {
   qrSubmitRoundRequestSchema,
   type QrUpdateCartItemRequest,
   qrUpdateCartItemRequestSchema,
+  type SendPhoneOtpRequest,
+  sendPhoneOtpRequestSchema,
+  type SendPhoneOtpResponse,
+  sendPhoneOtpResponseSchema,
+  type VerifyPhoneOtpRequest,
+  verifyPhoneOtpRequestSchema,
+  type VerifyPhoneOtpResponse,
+  verifyPhoneOtpResponseSchema,
 } from '@rms/api-contract';
 import type { Request } from 'express';
 
@@ -118,11 +128,44 @@ export class QrGuestController {
     return this.service.menu(token);
   }
 
+  @Post('phone-otp/send')
+  @HttpCode(200)
+  @ApiOperation({ summary: "Send a WhatsApp code to the guest's phone; needed before every join" })
+  @ApiBody({ schema: zodOpenApiSchema(sendPhoneOtpRequestSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(sendPhoneOtpResponseSchema) })
+  @ApiConflictResponse(apiError('Ordering is not available at this table'))
+  @ApiServiceUnavailableResponse(
+    apiError('WhatsApp delivery is unavailable (code OTP_DELIVERY_UNAVAILABLE)'),
+  )
+  sendPhoneOtp(
+    @Param('token', QrTokenPipe) token: string,
+    @Body(new ZodValidationPipe(sendPhoneOtpRequestSchema)) input: SendPhoneOtpRequest,
+    @Req() request: Request,
+  ): Promise<SendPhoneOtpResponse> {
+    return this.service.sendJoinOtp(token, input, clientIp(request));
+  }
+
+  @Post('phone-otp/verify')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Check the code; returns the proof to send with join' })
+  @ApiBody({ schema: zodOpenApiSchema(verifyPhoneOtpRequestSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(verifyPhoneOtpResponseSchema) })
+  @ApiBadRequestResponse(apiError('Wrong, expired or used code (code PHONE_OTP_INVALID)'))
+  verifyPhoneOtp(
+    @Param('token', QrTokenPipe) token: string,
+    @Body(new ZodValidationPipe(verifyPhoneOtpRequestSchema)) input: VerifyPhoneOtpRequest,
+    @Req() request: Request,
+  ): Promise<VerifyPhoneOtpResponse> {
+    return this.service.verifyJoinOtp(token, input, clientIp(request));
+  }
+
   @Post('join')
   @HttpCode(200)
   @ApiOperation({
-    summary: 'Join the table with name and phone (both required); returns the device secret',
+    summary:
+      'Join the table with name and a WhatsApp-verified phone (both required); returns the device secret',
   })
+  @ApiBadRequestResponse(apiError('Phone not verified (code PHONE_VERIFICATION_REQUIRED)'))
   @ApiBody({ schema: zodOpenApiSchema(qrJoinRequestSchema) })
   @ApiOkResponse({ schema: zodOpenApiSchema(qrJoinResponseSchema) })
   @ApiConflictResponse(apiError('Ordering is not available at this table'))
