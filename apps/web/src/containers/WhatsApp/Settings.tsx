@@ -520,6 +520,7 @@ export default function WhatsAppSettings(): ReactElement {
       {/* Setup flow modal */}
       {showSetup && (
         <SetupFlow
+          signup={data.signup}
           onClose={() => setShowSetup(false)}
           onConnected={() => {
             setShowSetup(false);

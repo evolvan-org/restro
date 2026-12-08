@@ -109,19 +109,19 @@ export function useConnectWhatsApp(): UseMutationResult<
   ConnectWhatsAppRequest
 > {
   const qc = useQueryClient();
-  const showError = useShowApiError();
   return useMutation({
     mutationFn: async (input: ConnectWhatsAppRequest) => {
+      // The setup dialog shows the error next to the Connect button.
       const { data } = await api.post(
         '/restaurant/whatsapp/connect',
         connectWhatsAppRequestSchema.parse(input),
+        { errorDisplay: 'inline' },
       );
       return whatsAppSettingsSchema.parse(data);
     },
     onSuccess: (data) => {
       qc.setQueryData([WA_SETTINGS_QUERY_KEY], data);
     },
-    onError: showError,
   });
 }
 

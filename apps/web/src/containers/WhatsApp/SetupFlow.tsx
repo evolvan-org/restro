@@ -1,6 +1,7 @@
 'use client';
 
-import { ChevronRight, ExternalLink, Smartphone, X } from 'lucide-react';
+import type { ConnectWhatsAppRequest, WhatsAppSettings } from '@rms/api-contract';
+import { AlertCircle, ChevronRight, Loader2, Phone, Smartphone, X } from 'lucide-react';
 import { type ReactElement, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -12,9 +13,21 @@ import {
   DialogPortal,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useEmbeddedSignup } from '@/hooks/useEmbeddedSignup';
+import { getApiErrorMessage } from '@/lib/api-error';
+import { useConnectWhatsApp } from '@/services/api/requests/whatsapp';
 
-type Step = 'choose' | 'details';
-type SetupOption = 'existing' | 'create' | 'coexistence';
+type NumberType = ConnectWhatsAppRequest['numberType'];
+type Problem = { kind: 'cancelled' | 'error'; message: string } | null;
+
+/** Readable names for the step Meta reports when the owner closes the popup early. */
+const CANCEL_STEPS: Record<string, string> = {
+  BUSINESS_ACCOUNT_SELECTION: 'choosing a business',
+  WABA_SELECTION: 'choosing a WhatsApp account',
+  PHONE_NUMBER_SETUP: 'adding the phone number',
+  PHONE_NUMBER_VERIFICATION: 'verifying the phone number',
+  PERMISSIONS: 'granting permissions',
+};
 
 function OptionCard({
   selected,
@@ -63,152 +76,145 @@ function OptionCard({
 }
 
 export default function SetupFlow({
+  signup,
   onClose,
+  onConnected,
 }: {
+  signup: WhatsAppSettings['signup'];
   onClose: () => void;
   onConnected: () => void;
 }): ReactElement {
-  const [step, setStep] = useState<Step>('choose');
-  const [option, setOption] = useState<SetupOption>('coexistence');
+  const [numberType, setNumberType] = useState<NumberType>('APP_COEXISTENCE');
+  const [problem, setProblem] = useState<Problem>(null);
+  const embedded = useEmbeddedSignup(signup);
+  const connect = useConnectWhatsApp();
+  const busy = embedded.isOpen || connect.isPending;
 
-  const stepTitle: Record<Step, string> = {
-    choose: 'Set up your WhatsApp number',
-    details:
-      option === 'create'
-        ? 'Create a WhatsApp Business Account'
-        : 'Connect your WhatsApp Business Account',
+  const handleConnect = async () => {
+    setProblem(null);
+    const result = await embedded.start(numberType);
+    if (result.status === 'cancelled') {
+      const step = result.step ? CANCEL_STEPS[result.step] : undefined;
+      setProblem({
+        kind: 'cancelled',
+        message: step
+          ? `Setup was closed while ${step}. Nothing was connected.`
+          : 'Setup was closed before it finished. Nothing was connected.',
+      });
+      return;
+    }
+    if (result.status === 'error') {
+      setProblem({ kind: 'error', message: result.message });
+      return;
+    }
+    try {
+      await connect.mutateAsync(result.request);
+      onConnected();
+    } catch (error) {
+      setProblem({
+        kind: 'error',
+        message: getApiErrorMessage(error, "Couldn't finish connecting. Try again."),
+      });
+    }
   };
 
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open && !busy) onClose();
       }}
     >
       <DialogPortal>
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>{stepTitle[step]}</DialogTitle>
+            <DialogTitle>Connect your WhatsApp number</DialogTitle>
             <DialogClose
               className="absolute right-4 top-4 size-8 inline-flex items-center justify-center rounded-md hover:bg-muted"
               aria-label="Close"
+              disabled={busy}
             >
               <X className="size-4" />
             </DialogClose>
           </DialogHeader>
 
-          {/* ── Step: choose ── */}
-          {step === 'choose' && (
-            <div className="space-y-3 p-4">
-              <p className="text-sm text-muted-foreground">
-                How do you want to use WhatsApp for guest receipts?
+          <div className="space-y-4 p-4">
+            <p className="text-sm text-muted-foreground">
+              Guests will get receipts from your restaurant&apos;s own number. Which number do you
+              want to use?
+            </p>
+            <div className="space-y-2">
+              <OptionCard
+                selected={numberType === 'APP_COEXISTENCE'}
+                onClick={() => setNumberType('APP_COEXISTENCE')}
+                icon={<Smartphone className="size-4 text-green-600" />}
+                title="The number on our WhatsApp Business app"
+                description="Your team keeps using the app as usual. You'll scan a QR code in the app to link it."
+                badge="Recommended"
+              />
+              <OptionCard
+                selected={numberType === 'API_ONLY'}
+                onClick={() => setNumberType('API_ONLY')}
+                icon={<Phone className="size-4 text-green-600" />}
+                title="A number that isn't on WhatsApp"
+                description="A spare number used only for receipts. You'll verify it with an SMS or call."
+              />
+            </div>
+
+            <div className="rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground space-y-1">
+              <p className="font-medium text-foreground">What happens next</p>
+              <ol className="list-decimal pl-4 space-y-0.5">
+                <li>A Facebook window opens. Log in and pick or create your business.</li>
+                <li>
+                  {numberType === 'APP_COEXISTENCE'
+                    ? 'Choose your WhatsApp Business app number and scan the QR code with the app.'
+                    : 'Add the number and enter the code Meta sends to it.'}
+                </li>
+                <li>Allow Restro to send messages for you.</li>
+              </ol>
+              <p className="pt-1">
+                Receipts keep going from Restro&apos;s number until Meta approves your receipt
+                message, usually within minutes.
               </p>
-              <div className="space-y-2">
-                <OptionCard
-                  selected={option === 'coexistence'}
-                  onClick={() => setOption('coexistence')}
-                  icon={<Smartphone className="size-4 text-green-600" />}
-                  title="Keep using WhatsApp Business app"
-                  description="Your team keeps the app. The same number also sends receipts through Restro. Recommended for most restaurants."
-                  badge="Recommended"
-                />
-                <OptionCard
-                  selected={option === 'existing'}
-                  onClick={() => setOption('existing')}
-                  icon={<Smartphone className="size-4 text-green-600" />}
-                  title="I already have a WhatsApp Business Account"
-                  description="Connect an existing WABA you manage in Meta Business Suite."
-                />
-                <OptionCard
-                  selected={option === 'create'}
-                  onClick={() => setOption('create')}
-                  icon={<Smartphone className="size-4 text-green-600" />}
-                  title="Create a new WhatsApp Business Account"
-                  description="Set up a brand-new WABA. You'll need a phone number that isn't already on WhatsApp."
-                />
-              </div>
-
-              {option === 'coexistence' && (
-                <div className="rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-900/20 p-3">
-                  <p className="text-xs text-amber-800 dark:text-amber-200">
-                    <strong>How it works:</strong> Your WhatsApp Business app keeps working as usual
-                    — you can still message guests manually. When a cashier records a payment,
-                    Restro also sends the receipt through the same number via Meta&apos;s Cloud API
-                    (WhatsApp Coexistence).
-                  </p>
-                </div>
-              )}
-
-              <div className="flex justify-end pt-2">
-                <Button onClick={() => setStep('details')}>Continue</Button>
-              </div>
             </div>
-          )}
 
-          {/* ── Step: details ── */}
-          {step === 'details' && (
-            <div className="space-y-4 p-4">
-              {option === 'create' && (
-                <div className="rounded-md border bg-muted/40 p-4 space-y-2 text-sm">
-                  <p className="font-medium">Before you continue:</p>
-                  <ol className="list-decimal pl-4 space-y-1 text-muted-foreground">
-                    <li>
-                      Open{' '}
-                      <a
-                        href="https://business.facebook.com"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-primary underline-offset-2 hover:underline inline-flex items-center gap-1"
-                      >
-                        Meta Business Suite <ExternalLink className="size-3" />
-                      </a>{' '}
-                      and create a WhatsApp Business Account.
-                    </li>
-                    <li>Add your restaurant phone number and verify it via SMS or call.</li>
-                    <li>Submit your display name for review (usually approved in minutes).</li>
-                    <li>Come back here and paste your WABA ID below.</li>
-                  </ol>
-                </div>
-              )}
-
-              {(option === 'existing' || option === 'coexistence') && (
-                <div className="rounded-md border bg-muted/40 p-4 text-sm space-y-1">
-                  <p className="font-medium">Where to find your WABA ID:</p>
-                  <p className="text-muted-foreground">
-                    Meta Business Suite → WhatsApp Manager → Account info →{' '}
-                    <em>WhatsApp Business Account ID</em>.
-                  </p>
-                </div>
-              )}
-
-              {option === 'coexistence' && (
-                <div className="rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-900/20 p-3">
-                  <p className="text-xs text-amber-800 dark:text-amber-200">
-                    You may need to approve the connection in your WhatsApp Business app. Meta will
-                    prompt you once Restro requests access.
-                  </p>
-                </div>
-              )}
-
-              <div className="rounded-md border bg-muted/40 p-4 text-sm text-muted-foreground">
-                <p className="font-medium text-foreground mb-1">Coming soon</p>
-                <p>
-                  The Meta Embedded Signup flow will launch here, letting you authorise Restro in a
-                  single click. Until then, ask your Restro account manager to connect your WABA.
-                </p>
+            {problem && (
+              <div
+                role="alert"
+                className={`flex items-start gap-2 rounded-md border p-3 text-sm ${
+                  problem.kind === 'error'
+                    ? 'border-destructive/40 bg-destructive/5 text-destructive'
+                    : 'border-amber-300 bg-amber-50 text-amber-900 dark:bg-amber-900/20 dark:text-amber-200'
+                }`}
+              >
+                <AlertCircle className="size-4 shrink-0 mt-0.5" />
+                <p>{problem.message}</p>
               </div>
+            )}
 
-              <div className="flex justify-between pt-2">
-                <Button variant="ghost" onClick={() => setStep('choose')}>
-                  Back
-                </Button>
-                <Button variant="outline" onClick={onClose}>
-                  Close
-                </Button>
+            {!embedded.isAvailable && (
+              <div className="rounded-md border bg-muted/40 p-3 text-sm text-muted-foreground">
+                WhatsApp sign-up isn&apos;t switched on for this server yet. Contact Restro support
+                to connect your number.
               </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <Button variant="outline" onClick={onClose} disabled={busy}>
+                Cancel
+              </Button>
+              <Button onClick={() => void handleConnect()} disabled={busy || !embedded.isAvailable}>
+                {busy && <Loader2 className="size-4 animate-spin" />}
+                {embedded.isOpen
+                  ? 'Finish in the Facebook window…'
+                  : connect.isPending
+                    ? 'Connecting…'
+                    : problem
+                      ? 'Try again'
+                      : 'Connect with Facebook'}
+              </Button>
             </div>
-          )}
+          </div>
         </DialogContent>
       </DialogPortal>
     </Dialog>
