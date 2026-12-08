@@ -18,6 +18,7 @@ export const notificationTypeSchema = z.enum([
   'loss.case-opened',
   'loss.flag',
   'stock-count.recount-requested',
+  'table.moved',
 ]);
 /** Low-key notification types: shown in the bell, but no chime or vibration. */
 export const SILENT_NOTIFICATION_TYPES = ['qr.no-captain'] as const;
