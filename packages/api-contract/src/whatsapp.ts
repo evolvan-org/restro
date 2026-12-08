@@ -47,6 +47,17 @@ export const whatsAppSettingsSchema = z
         fallbackReason: z.string().nullable(),
       })
       .nullable(),
+    /**
+     * What the web needs to open Meta's Embedded Signup popup. Null when the server isn't set
+     * up for it (no Meta app, config ID or token encryption key).
+     */
+    signup: z
+      .object({
+        appId: z.string(),
+        configId: z.string(),
+        apiVersion: z.string(),
+      })
+      .nullable(),
   })
   .strict();
 
@@ -67,18 +78,22 @@ export type UpdateWhatsAppSettingsRequest = z.infer<typeof updateWhatsAppSetting
 
 // ---------------------------------------------------------------------------
 // Connect – POST /restaurant/whatsapp/connect
-// Called by the front-end after Meta's Embedded Signup completes and passes
-// us the short-lived code.  We exchange it, register the sender and provision
-// the bill-paid template.
+// Called by the web after Meta's Embedded Signup popup finishes. The popup gives us a
+// short-lived code (valid ~30 seconds) plus the WABA and phone-number IDs the owner picked.
+// The server exchanges the code, subscribes Restro to the WABA, registers a new number and
+// submits the bill-paid template.
 // ---------------------------------------------------------------------------
+
+const metaIdSchema = z.string().regex(/^\d{1,30}$/, 'Invalid Meta ID');
 
 export const connectWhatsAppRequestSchema = z
   .object({
-    /** Short-lived code from Meta Embedded Signup OAuth callback. */
-    code: z.string().min(1),
-    /** Config ID of the Embedded Signup configuration used. */
-    configId: z.string().min(1),
-    /** "app" (coexistence) or "new" (API-only). */
+    /** Code from FB.login's authResponse (response_type: 'code'). */
+    code: z.string().min(1).max(2000),
+    /** From the WA_EMBEDDED_SIGNUP FINISH message. */
+    wabaId: metaIdSchema,
+    phoneNumberId: metaIdSchema,
+    /** APP_COEXISTENCE keeps the WhatsApp Business app; API_ONLY is a number not on WhatsApp. */
     numberType: z.enum(['APP_COEXISTENCE', 'API_ONLY']),
   })
   .strict();

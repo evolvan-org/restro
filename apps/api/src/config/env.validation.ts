@@ -90,6 +90,8 @@ export const envSchema = z.object({
   WA_APP_ID: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   /** Meta App Secret (used to exchange short-lived token from Embedded Signup). */
   WA_APP_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  /** Facebook Login for Business configuration ID for WhatsApp Embedded Signup. */
+  WA_ES_CONFIG_ID: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   /**
    * 32-byte key (64 hex chars) that encrypts restaurants' WhatsApp access tokens at rest.
    * Generate with `openssl rand -hex 32`. Changing it makes stored tokens unreadable.

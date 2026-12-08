@@ -43,6 +43,25 @@ export class WhatsAppSettingsRepository {
     });
   }
 
+  /** Another restaurant already using this phone number, if any. */
+  findOtherByPhoneNumberId(
+    phoneNumberId: string,
+    restaurantId: string,
+  ): Promise<{ id: string } | null> {
+    return this.prisma.restaurant.findFirst({
+      where: { wabaPhoneNumberId: phoneNumberId, id: { not: restaurantId } },
+      select: { id: true },
+    });
+  }
+
+  /** Restaurants connected to a WABA (webhook events are keyed by WABA ID). */
+  findByWabaId(wabaId: string): Promise<Array<{ id: string } & WaSettingsRecord>> {
+    return this.prisma.restaurant.findMany({
+      where: { wabaId },
+      select: { id: true, ...waSettingsSelect },
+    });
+  }
+
   /** Find the user name for display in settings (connected-by). */
   findUserName(userId: string): Promise<{ name: string } | null> {
     return this.prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
