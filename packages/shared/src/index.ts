@@ -10,3 +10,4 @@ export * from './reservation-overlap';
 export * from './color-contrast';
 export * from './money';
 export * from './date-range';
+export * from './phone';
