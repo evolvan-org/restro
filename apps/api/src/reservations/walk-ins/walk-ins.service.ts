@@ -9,10 +9,14 @@ import { getReservationOverlapWindow } from '@rms/shared';
 import type { Actor } from '../../common/auth/authenticated-request';
 import { toReservation } from '../reservations.mapper';
 import { ReservationsRepository } from '../reservations.repository';
+import { ReservationsService } from '../reservations.service';
 
 @Injectable()
 export class WalkInsService {
-  constructor(private readonly reservations: ReservationsRepository) {}
+  constructor(
+    private readonly reservations: ReservationsRepository,
+    private readonly bookings: ReservationsService,
+  ) {}
 
   async create(actor: Actor, input: CreateWalkInRequest): Promise<Reservation> {
     const created = await this.reservations.createWalkIn(
@@ -46,7 +50,13 @@ export class WalkInsService {
           ...getReservationOverlapWindow(now),
         });
         if (overlap) throw new ConflictException('This table is reserved within 90 minutes');
-        return { captainUserId: table.captainUserId };
+        const phoneVerifiedAt = await this.bookings.guestPhoneProof(
+          context,
+          actor.restaurantId,
+          input.phoneNumber,
+          input.phoneVerificationToken,
+        );
+        return { captainUserId: table.captainUserId, phoneVerifiedAt };
       },
     );
     return toReservation(created, actor);

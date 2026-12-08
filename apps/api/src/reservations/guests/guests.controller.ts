@@ -1,10 +1,24 @@
-import { Controller, Get, Header, Query, Res, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  HttpCode,
+  Post,
+  Query,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiBody,
   ApiForbiddenResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiResponse,
+  ApiServiceUnavailableResponse,
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
@@ -13,15 +27,24 @@ import {
   guestLookupQuerySchema,
   type GuestLookupResponse,
   guestLookupResponseSchema,
+  type SendPhoneOtpRequest,
+  sendPhoneOtpRequestSchema,
+  type SendPhoneOtpResponse,
+  sendPhoneOtpResponseSchema,
+  type VerifyPhoneOtpRequest,
+  verifyPhoneOtpRequestSchema,
+  type VerifyPhoneOtpResponse,
+  verifyPhoneOtpResponseSchema,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 
 import type { Actor } from '../../common/auth/authenticated-request';
 import { CurrentActor } from '../../common/auth/current-actor.decorator';
 import { JwtAuthGuard } from '../../common/auth/jwt-auth.guard';
 import { PermissionsGuard } from '../../common/auth/permissions.guard';
 import { RequirePermissions } from '../../common/auth/require-permissions.decorator';
+import { clientIp } from '../../common/http/client-ip';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { apiError, ApiZodQuery, zodOpenApiSchema } from '../../common/swagger/zod-openapi';
 import { GuestsService } from './guests.service';
@@ -57,5 +80,43 @@ export class GuestsController {
     const guest = await this.service.lookup(actor, query);
     // Nest sends an empty body for a null return; the shared nullable schema requires JSON null.
     response.json(guest);
+  }
+
+  @Post('phone-otp/send')
+  @HttpCode(200)
+  @RequirePermissions(Permission.RESERVATION_WRITE)
+  @ApiOperation({
+    summary: "Send a WhatsApp verification code to a guest's phone",
+    description:
+      'Needed before a walk-in or reservation for a new or unverified guest, or when an edit ' +
+      'changes the guest phone. Requires `reservation:write`.',
+  })
+  @ApiBody({ schema: zodOpenApiSchema(sendPhoneOtpRequestSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(sendPhoneOtpResponseSchema) })
+  @ApiResponse({ status: 429, ...apiError('Resend cooldown or hourly limit reached') })
+  @ApiServiceUnavailableResponse(
+    apiError('WhatsApp delivery is unavailable (code OTP_DELIVERY_UNAVAILABLE)'),
+  )
+  sendPhoneOtp(
+    @CurrentActor() actor: Actor,
+    @Body(new ZodValidationPipe(sendPhoneOtpRequestSchema)) input: SendPhoneOtpRequest,
+    @Req() request: Request,
+  ): Promise<SendPhoneOtpResponse> {
+    return this.service.sendPhoneOtp(actor, input, clientIp(request));
+  }
+
+  @Post('phone-otp/verify')
+  @HttpCode(200)
+  @RequirePermissions(Permission.RESERVATION_WRITE)
+  @ApiOperation({ summary: "Check the guest's code; returns the proof to send with the booking" })
+  @ApiBody({ schema: zodOpenApiSchema(verifyPhoneOtpRequestSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(verifyPhoneOtpResponseSchema) })
+  @ApiBadRequestResponse(apiError('Wrong, expired or used code (code PHONE_OTP_INVALID)'))
+  verifyPhoneOtp(
+    @CurrentActor() actor: Actor,
+    @Body(new ZodValidationPipe(verifyPhoneOtpRequestSchema)) input: VerifyPhoneOtpRequest,
+    @Req() request: Request,
+  ): Promise<VerifyPhoneOtpResponse> {
+    return this.service.verifyPhoneOtp(actor, input, clientIp(request));
   }
 }
