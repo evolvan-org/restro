@@ -135,7 +135,7 @@ export class ReservationsRepository {
         await tx.$queryRaw`SELECT id FROM restaurant_tables WHERE id = ${tableId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
       }
 
-      return edit({
+      const updated = await edit({
         reservation,
         findActiveOrder: () =>
           tx.order.findFirst({
@@ -160,6 +160,69 @@ export class ReservationsRepository {
           });
         },
       });
+
+      // REST-143: a new time or table changes which table the booking holds right now; update
+      // both tables in this transaction instead of leaving them stale until the next sweep.
+      if (
+        updated.tableId !== reservation.tableId ||
+        updated.reservationAt.getTime() !== reservation.reservationAt.getTime()
+      ) {
+        for (const tableId of [...new Set([reservation.tableId, updated.tableId])].sort()) {
+          if (tableId) await reconcileTableStatus(tx, restaurantId, tableId);
+        }
+        // Re-read so the response carries the table's reconciled status.
+        return tx.reservation.findFirstOrThrow({
+          where: { id, restaurantId },
+          select: reservationSelect,
+        });
+      }
+      return updated;
+    });
+  }
+
+  /**
+   * REST-143: staff mark a BOOKED guest who didn't turn up. The row is locked, re-checked and
+   * updated in one transaction; the table keeps its id for history (NO_SHOW is not an active
+   * status, so it no longer holds the table or blocks overlap checks) and is reconciled at once.
+   */
+  markNoShow(
+    restaurantId: string,
+    id: string,
+    now: Date,
+  ): Promise<
+    | { outcome: 'marked'; reservation: ReservationRecord }
+    | { outcome: 'not-found' | 'not-booked' | 'not-due' | 'active-order' }
+  > {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM reservations WHERE id = ${id}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
+      const existing = await tx.reservation.findFirst({
+        where: { id, restaurantId },
+        select: { id: true, tableId: true, status: true, reservationAt: true },
+      });
+      if (!existing) return { outcome: 'not-found' };
+      if (existing.status !== ReservationStatus.BOOKED) return { outcome: 'not-booked' };
+      if (existing.reservationAt.getTime() > now.getTime()) return { outcome: 'not-due' };
+
+      if (existing.tableId) {
+        await tx.$queryRaw`SELECT id FROM restaurant_tables WHERE id = ${existing.tableId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
+      }
+      const activeOrder = await tx.order.findFirst({
+        where: { restaurantId, reservationId: id, status: { in: ['OPEN', 'SUBMITTED'] } },
+        select: { id: true },
+      });
+      if (activeOrder) return { outcome: 'active-order' };
+
+      await tx.reservation.update({
+        where: { id, restaurantId },
+        data: { status: ReservationStatus.NO_SHOW },
+        select: { id: true },
+      });
+      if (existing.tableId) await reconcileTableStatus(tx, restaurantId, existing.tableId);
+      const reservation = await tx.reservation.findFirstOrThrow({
+        where: { id, restaurantId },
+        select: reservationSelect,
+      });
+      return { outcome: 'marked', reservation };
     });
   }
 
@@ -337,7 +400,7 @@ export class ReservationsRepository {
         details.phoneNumber,
       );
 
-      return tx.reservation.create({
+      const reservation = await tx.reservation.create({
         data: {
           restaurantId,
           guestId: guest.id,
@@ -351,6 +414,16 @@ export class ReservationsRepository {
         },
         select: reservationSelect,
       });
+      // REST-143: a booking already inside its hold window shows Reserved now, not after the
+      // next sweep. Re-read so the response carries the table's updated status.
+      if (details.tableId) {
+        await reconcileTableStatus(tx, restaurantId, details.tableId);
+        return tx.reservation.findFirstOrThrow({
+          where: { id: reservation.id, restaurantId },
+          select: reservationSelect,
+        });
+      }
+      return reservation;
     });
   }
 }

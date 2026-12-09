@@ -138,6 +138,33 @@ export function useCancelReservation(): UseMutationResult<
   });
 }
 
+/**
+ * REST-143: mark a BOOKED guest who didn't turn up as a no-show. The table it held is released, so
+ * the floor board and the reservations list both refresh.
+ */
+export function useMarkReservationNoShow(): UseMutationResult<Reservation, Error, { id: string }> {
+  const queryClient = useQueryClient();
+  const showApiError = useShowApiError('Unable to mark the reservation as a no-show.');
+
+  return useMutation<Reservation, Error, { id: string }>({
+    mutationFn: async ({ id }): Promise<Reservation> => {
+      const response = await api.patch(`/reservations/${id}/no-show`);
+      return reservationSchema.parse(response.data);
+    },
+    onSuccess: async (): Promise<void> => {
+      await queryClient.cancelQueries({ queryKey: [ReservationQueryKey.Reservations] });
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: [ReservationQueryKey.Reservations],
+          refetchType: 'all',
+        }),
+        queryClient.invalidateQueries({ queryKey: [TableQueryKey.Tables] }),
+      ]);
+    },
+    onError: showApiError,
+  });
+}
+
 /** One page of reservations; the previous page stays visible while the next one loads. */
 export function useReservations(
   query: ReservationListQuery,

@@ -51,9 +51,11 @@ export const reservationStatusSchema = z.enum([
   'NO_SHOW',
 ]);
 
+/** Final states: a NO_SHOW (REST-143) can't be cancelled, edited or seated any more. */
 export const TERMINAL_RESERVATION_STATUSES: readonly ReservationStatus[] = [
   'CANCELLED',
   'COMPLETED',
+  'NO_SHOW',
 ];
 
 export const EDITABLE_RESERVATION_STATUSES: readonly ReservationStatus[] = ['BOOKED', 'SEATED'];

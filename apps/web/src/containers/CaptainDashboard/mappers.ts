@@ -7,6 +7,7 @@ import {
   compareUrgency,
   elapsedMinutes,
   getTableAttention,
+  minutesLate,
   minutesUntil,
   TURN_TARGET_MIN,
 } from '@/components/FloorTile/attention';
@@ -65,6 +66,7 @@ export const CAPTAIN_EVENT_FILTERS: readonly { value: CaptainEventKind; label: s
   { value: 'ready-to-serve', label: 'Ready to serve' },
   { value: 'long-seated', label: 'Seated too long' },
   { value: 'cleaning-overdue', label: 'Cleaning' },
+  { value: 'arriving-late', label: 'Late' },
   { value: 'arriving-soon', label: 'Arriving' },
 ];
 
@@ -95,6 +97,15 @@ export function buildCaptainEvents(
         table,
         title: `${table.tableNumber} · needs cleaning ${Math.round(elapsedMinutes(table.statusChangedAt, nowMs))} min`,
         detail: `Past the ${CLEANING_TARGET_MIN} min cleaning target`,
+      });
+    } else if (level === 'arriving-late' && table.activeReservation) {
+      const reservation = table.activeReservation;
+      events.push({
+        key: `${table.id}:${level}`,
+        kind: level,
+        table,
+        title: `${table.tableNumber} · booked guests late`,
+        detail: `${reservation.guest.guestName} · ${reservation.partySize} ${reservation.partySize === 1 ? 'guest' : 'guests'} · booked ${formatClockTime(reservation.reservationAt)}, ${minutesLate(reservation.reservationAt, nowMs)} min late`,
       });
     } else if (level === 'arriving-soon' && table.activeReservation) {
       const reservation = table.activeReservation;

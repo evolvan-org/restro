@@ -30,11 +30,11 @@ import useMediaQuery from '@/hooks/useMediaQuery';
 import useTableStatusTransition from '@/hooks/useTableStatusTransition';
 import { firstNameOf, initialsOf } from '@/lib/qr';
 import { getReservation } from '@/services/api/requests/reservations';
-import { useShowChangeTableModal } from '@/store/hooks/modal';
+import { useShowChangeTableModal, useShowReservationNoShowModal } from '@/store/hooks/modal';
 import { useShowSidePane } from '@/store/hooks/sidepane';
 import { SidePaneType } from '@/store/types/sidepane';
 
-import { elapsedMinutes, getTableAttention, minutesUntil } from './attention';
+import { elapsedMinutes, getTableAttention, minutesLate, minutesUntil } from './attention';
 import { qrAriaSuffix, QrTileLine, type QrTileMarker, qrTileStyle } from './qr';
 import styles from './ready.module.css';
 
@@ -212,11 +212,13 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
     ? `${table.readyKotCount} ready to serve`
     : statusCode === 'AVAILABLE'
       ? 'Free'
-      : table.captain
-        ? firstNameOf(table.captain.name)
-        : reservation
-          ? `${reservation.guest.guestName} ×${reservation.partySize}`
-          : '—';
+      : attention === 'arriving-late' && reservation
+        ? `Late · ${minutesLate(reservation.reservationAt, nowMs)} min`
+        : table.captain
+          ? firstNameOf(table.captain.name)
+          : reservation
+            ? `${reservation.guest.guestName} ×${reservation.partySize}`
+            : '—';
 
   const ariaLabel = `Table ${table.tableNumber}, ${table.capacity} seats, ${table.currentStatus.name}${
     attention ? ', needs attention' : ''
@@ -530,6 +532,7 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
   const { table, colorClasses, nowMs, attention, elapsed, statuses } = props;
   const showSidePane = useShowSidePane();
   const showChangeTable = useShowChangeTableModal();
+  const showNoShow = useShowReservationNoShowModal();
   const { can } = usePermissions();
 
   const statusCode = table.currentStatus.code;
@@ -648,6 +651,28 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
       >
         <ArrowRightLeft className="size-4" aria-hidden />
         Change table
+      </Button>,
+    );
+  }
+  // REST-143: the booked guest is late and the table is still held for them.
+  if (attention === 'arriving-late' && reservation && props.canEditReservation) {
+    secondary.push(
+      <Button
+        key="no-show"
+        variant="outline"
+        className="h-11 w-full xl:h-9"
+        onClick={() => {
+          props.onClose();
+          showNoShow({
+            id: reservation.id,
+            guestName: reservation.guest.guestName,
+            partySize: reservation.partySize,
+            reservationAt: reservation.reservationAt,
+            tableNumber: table.tableNumber,
+          });
+        }}
+      >
+        Mark no-show
       </Button>,
     );
   }
@@ -853,6 +878,9 @@ function AttentionCallout({
     message = `Seated past the 90 min turn target`;
   } else if (attention === 'cleaning-overdue') {
     message = `Cleaning overdue past the 10 min target`;
+  } else if (attention === 'arriving-late') {
+    const late = reservation ? minutesLate(reservation.reservationAt, nowMs) : 0;
+    message = `Booked guest is ${late} min late. The table stays held until the late-arrival grace ends, then the booking becomes a no-show.`;
   } else {
     const until = reservation
       ? Math.max(0, Math.round(minutesUntil(reservation.reservationAt, nowMs)))

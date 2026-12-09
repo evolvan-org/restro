@@ -10,10 +10,12 @@ import { formatElapsed } from '@/components/FloorTile';
 import {
   type AttentionLevel,
   elapsedMinutes,
+  minutesLate,
   minutesUntil,
 } from '@/components/FloorTile/attention';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { useTransitionTableStatus } from '@/services/api/requests/tables';
+import { useShowReservationNoShowModal } from '@/store/hooks/modal';
 import { useShowSidePane } from '@/store/hooks/sidepane';
 import { SidePaneType } from '@/store/types/sidepane';
 
@@ -49,6 +51,10 @@ const LEVEL_STYLE: Record<AttentionLevel, { icon: typeof Clock; tile: string }> 
     icon: Sparkles,
     tile: 'bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-300',
   },
+  'arriving-late': {
+    icon: Clock,
+    tile: 'bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300',
+  },
   'arriving-soon': {
     icon: Calendar,
     tile: 'bg-blue-100 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300',
@@ -60,6 +66,7 @@ function AttentionCard({
   nowMs,
   canViewOrder,
   canTransitionStatus,
+  canMarkNoShow,
   highlighted,
   onLocate,
 }: {
@@ -67,11 +74,13 @@ function AttentionCard({
   nowMs: number;
   canViewOrder: boolean;
   canTransitionStatus: boolean;
+  canMarkNoShow: boolean;
   highlighted: boolean;
   onLocate: () => void;
 }): ReactElement {
   const { mutateAsync: transitionTableStatus, isPending: isTransitionPending } =
     useTransitionTableStatus();
+  const showNoShow = useShowReservationNoShowModal();
   const { table, level } = entry;
   const reservation = table.activeReservation;
   const style = LEVEL_STYLE[level];
@@ -115,6 +124,28 @@ function AttentionCard({
         >
           View order
         </Link>
+      );
+    }
+  } else if (level === 'arriving-late' && reservation) {
+    title = `${reservation.guest.guestName} ×${reservation.partySize}`;
+    reason = `${table.tableNumber} · ${minutesLate(reservation.reservationAt, nowMs)} min late`;
+    if (canMarkNoShow) {
+      action = (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() =>
+            showNoShow({
+              id: reservation.id,
+              guestName: reservation.guest.guestName,
+              partySize: reservation.partySize,
+              reservationAt: reservation.reservationAt,
+              tableNumber: table.tableNumber,
+            })
+          }
+        >
+          No-show
+        </Button>
       );
     }
   } else {
@@ -235,6 +266,7 @@ export default function AttentionRail(props: AttentionRailProps): ReactElement {
                 nowMs={props.nowMs}
                 canViewOrder={props.canViewOrder}
                 canTransitionStatus={props.canTransitionStatus}
+                canMarkNoShow={props.canEditReservation}
                 highlighted={props.highlightedId === entry.table.id}
                 onLocate={() => props.onLocate(entry.table.id)}
               />
