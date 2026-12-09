@@ -177,6 +177,8 @@ export type GuestIdentity = {
   sessionId: string;
   restaurantId: string;
   tableId: string;
+  /** The session's current table (it changes when staff move the party, REST-118). */
+  table: { qrToken: string; tableNumber: string };
   displayName: string;
   sessionStatus: 'OPEN' | 'CLOSED';
   closedAt: Date | null;
@@ -308,7 +310,15 @@ export class QrGuestRepository {
         id: true,
         displayName: true,
         restaurantId: true,
-        session: { select: { id: true, tableId: true, status: true, closedAt: true } },
+        session: {
+          select: {
+            id: true,
+            tableId: true,
+            status: true,
+            closedAt: true,
+            table: { select: { qrToken: true, tableNumber: true } },
+          },
+        },
       },
     });
     if (!guest) return null;
@@ -317,6 +327,7 @@ export class QrGuestRepository {
       sessionId: guest.session.id,
       restaurantId: guest.restaurantId,
       tableId: guest.session.tableId,
+      table: guest.session.table,
       displayName: guest.displayName,
       sessionStatus: guest.session.status,
       closedAt: guest.session.closedAt,

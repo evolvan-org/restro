@@ -14,6 +14,7 @@ import {
   onboardingIncompleteErrorSchema,
   onboardingStageErrorSchema,
   orderAlreadyOpenErrorSchema,
+  qrTableMovedErrorSchema,
 } from '@rms/api-contract';
 import type { Request, Response } from 'express';
 
@@ -29,6 +30,7 @@ const ERROR_EXTENSIONS = [
   onboardingStageErrorSchema,
   onboardingDraftConflictErrorSchema,
   aiQuotaErrorSchema,
+  qrTableMovedErrorSchema,
 ] as const;
 
 /** Extra properties an exception body may carry for one of `ERROR_EXTENSIONS`. */
@@ -39,6 +41,7 @@ const EXTENSION_FIELDS = [
   'draft',
   'limit',
   'used',
+  'movedTo',
 ] as const;
 
 /**

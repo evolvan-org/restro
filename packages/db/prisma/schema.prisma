@@ -96,6 +96,7 @@ enum NotificationType {
   LOSS_CASE_OPENED     @map("loss.case-opened")
   LOSS_FLAG            @map("loss.flag")
   STOCK_COUNT_RECOUNT  @map("stock-count.recount-requested")
+  TABLE_MOVED          @map("table.moved")
 }
 
 enum NotificationEntity {
@@ -327,6 +328,7 @@ model Restaurant {
   lossCases               LossCase[]
   lossVariances           LossVariance[]
   lossFlags               LossFlag[]
+  tableMoveLogs           TableMoveLog[]
 
   @@map("restaurants")
 }
@@ -440,6 +442,7 @@ model User {
   staffLeaveReviewed      StaffLeave[]        @relation("LeaveReviewer")
   workforceEvents         WorkforceEvent[]    @relation("WorkforceSubject")
   workforceEventsRecorded WorkforceEvent[]    @relation("WorkforceRecorder")
+  tableMovesMade          TableMoveLog[]      @relation("TableMoveActor")
 
   @@index([restaurantId])
   @@index([roleId])
@@ -642,24 +645,23 @@ model RestaurantTable {
   /// Unguessable, rotatable token printed on the table's QR card (REST-88). Never derived from the
   /// table number; regenerating it invalidates the old card. Globally unique so the tenant is
   /// resolved from the token alone.
-  qrToken           String   @unique @default(dbgenerated("(replace((gen_random_uuid())::text, '-'::text, ''::text) || replace((gen_random_uuid())::text, '-'::text, ''::text))")) @map("qr_token") @db.VarChar(64)
-  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  qrToken         String   @unique @default(dbgenerated("(replace((gen_random_uuid())::text, '-'::text, ''::text) || replace((gen_random_uuid())::text, '-'::text, ''::text))")) @map("qr_token") @db.VarChar(64)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  restaurant        Restaurant            @relation(fields: [restaurantId], references: [id])
-  section           DiningSection         @relation(fields: [sectionId], references: [id])
-  currentStatus     TableStatus           @relation(fields: [currentStatusId], references: [id])
-  captain           User?                 @relation("TableCaptain", fields: [captainUserId], references: [id])
-  mergedInto        RestaurantTable?      @relation("TableMerge", fields: [mergedIntoTableId], references: [id])
-  mergedTables      RestaurantTable[]     @relation("TableMerge")
-  reservations      Reservation[]
-  orders            Order[]
-  qrSessions        QrSession[]
-  qrRounds          QrRound[]
-  statusAuditLogs   TableStatusAuditLog[]
-  qrAlerts          QrAlert[]
-  qrFeedback        QrFeedback[]
-  reservationTables ReservationTable[]
+  restaurant      Restaurant            @relation(fields: [restaurantId], references: [id])
+  section         DiningSection         @relation(fields: [sectionId], references: [id])
+  currentStatus   TableStatus           @relation(fields: [currentStatusId], references: [id])
+  captain         User?                 @relation("TableCaptain", fields: [captainUserId], references: [id])
+  reservations    Reservation[]
+  orders          Order[]
+  qrSessions      QrSession[]
+  qrRounds        QrRound[]
+  statusAuditLogs TableStatusAuditLog[]
+  qrAlerts        QrAlert[]
+  qrFeedback      QrFeedback[]
+  movesFrom       TableMoveLog[]        @relation("TableMoveFrom")
+  movesTo         TableMoveLog[]        @relation("TableMoveTo")
 
   // Case-insensitive uniqueness per section is enforced by a raw index on
   // (restaurant_id, section_id, lower(table_number))
@@ -693,6 +695,38 @@ model TableStatusAuditLog {
   @@index([restaurantId, tableId])
   @@index([restaurantId, createdAt])
   @@map("table_status_audit_logs")
+}
+
+/// One guest party moved from one table to another (REST-118): booked or seated, with whatever
+/// order and QR session came along. Append-only history; `reason` is the optional preset or note.
+model TableMoveLog {
+  id                String   @id @default(uuid()) @db.Uuid
+  restaurantId      String   @map("restaurant_id") @db.Uuid
+  reservationId     String?  @map("reservation_id") @db.Uuid
+  orderId           String?  @map("order_id") @db.Uuid
+  qrSessionId       String?  @map("qr_session_id") @db.Uuid
+  fromTableId       String   @map("from_table_id") @db.Uuid
+  toTableId         String   @map("to_table_id") @db.Uuid
+  fromCaptainUserId String?  @map("from_captain_user_id") @db.Uuid
+  toCaptainUserId   String?  @map("to_captain_user_id") @db.Uuid
+  actorUserId       String   @map("actor_user_id") @db.Uuid
+  reason            String?  @db.VarChar(255)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  restaurant  Restaurant      @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  reservation Reservation?    @relation(fields: [reservationId], references: [id], onDelete: SetNull)
+  order       Order?          @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  fromTable   RestaurantTable @relation("TableMoveFrom", fields: [fromTableId], references: [id], onDelete: Cascade)
+  toTable     RestaurantTable @relation("TableMoveTo", fields: [toTableId], references: [id], onDelete: Cascade)
+  actorUser   User            @relation("TableMoveActor", fields: [actorUserId], references: [id])
+
+  @@index([restaurantId, createdAt])
+  @@index([reservationId])
+  @@index([orderId])
+  @@index([fromTableId])
+  @@index([toTableId])
+  @@index([actorUserId])
+  @@map("table_move_logs")
 }
 
 // ----------------------------------------------------------------------------
@@ -730,14 +764,13 @@ model Reservation {
   createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  restaurant      Restaurant         @relation(fields: [restaurantId], references: [id])
-  guest           Guest              @relation(fields: [guestId], references: [id])
-  table           RestaurantTable?   @relation(fields: [tableId], references: [id])
-  captain         User?              @relation("ReservationCaptain", fields: [captainUserId], references: [id])
-  createdByUser   User               @relation("ReservationCreatedBy", fields: [createdByUserId], references: [id])
-  orders          Order[]
-  /// Secondary (merged) tables; the primary stays `tableId` (REST-117).
-  secondaryTables ReservationTable[]
+  restaurant    Restaurant       @relation(fields: [restaurantId], references: [id])
+  guest         Guest            @relation(fields: [guestId], references: [id])
+  table         RestaurantTable? @relation(fields: [tableId], references: [id])
+  captain       User?            @relation("ReservationCaptain", fields: [captainUserId], references: [id])
+  createdByUser User             @relation("ReservationCreatedBy", fields: [createdByUserId], references: [id])
+  orders        Order[]
+  tableMoves    TableMoveLog[]
 
   @@index([restaurantId])
   @@index([guestId])
@@ -1216,6 +1249,7 @@ model Order {
   bill          Bill?
   qrSessions    QrSession[]
   itemVoids     KotItemVoid[]
+  tableMoves    TableMoveLog[]
 
   @@index([restaurantId])
   @@index([restaurantId, createdAt])
