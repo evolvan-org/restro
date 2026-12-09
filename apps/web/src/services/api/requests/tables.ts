@@ -209,7 +209,9 @@ export function useTableBoard(
   includeUnassignedMergeMembers = false,
 ): UseQueryResult<TableBoardResponse> {
   return useQuery({
-    queryKey: includeUnassignedMergeMembers ? [...BOARD_QUERY_KEY, 'merge-members'] : BOARD_QUERY_KEY,
+    queryKey: includeUnassignedMergeMembers
+      ? [...BOARD_QUERY_KEY, 'merge-members']
+      : BOARD_QUERY_KEY,
     queryFn: async ({ signal }): Promise<TableBoardResponse> => {
       const response = await api.get('/tables/board', {
         signal,

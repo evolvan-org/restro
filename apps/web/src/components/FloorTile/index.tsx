@@ -11,6 +11,7 @@ import {
   Calendar,
   Check,
   Clock,
+  Link2,
   Trash2,
   TriangleAlert,
   Users,
@@ -566,6 +567,9 @@ type TablePopoverBodyProps = FloorTileProps & {
 function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
   const { table, colorClasses, nowMs, attention, elapsed, statuses } = props;
   const showSidePane = useShowSidePane();
+  const [mergingAnother, setMergingAnother] = useState(false);
+  const group = table.mergeGroup;
+  const canMerge = props.canTransitionStatus && table.canUpdateStatus && Boolean(props.merge);
   const showChangeTable = useShowChangeTableModal();
   const { can } = usePermissions();
 

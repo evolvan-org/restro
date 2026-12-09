@@ -645,23 +645,26 @@ model RestaurantTable {
   /// Unguessable, rotatable token printed on the table's QR card (REST-88). Never derived from the
   /// table number; regenerating it invalidates the old card. Globally unique so the tenant is
   /// resolved from the token alone.
-  qrToken         String   @unique @default(dbgenerated("(replace((gen_random_uuid())::text, '-'::text, ''::text) || replace((gen_random_uuid())::text, '-'::text, ''::text))")) @map("qr_token") @db.VarChar(64)
-  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  qrToken           String   @unique @default(dbgenerated("(replace((gen_random_uuid())::text, '-'::text, ''::text) || replace((gen_random_uuid())::text, '-'::text, ''::text))")) @map("qr_token") @db.VarChar(64)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  restaurant      Restaurant            @relation(fields: [restaurantId], references: [id])
-  section         DiningSection         @relation(fields: [sectionId], references: [id])
-  currentStatus   TableStatus           @relation(fields: [currentStatusId], references: [id])
-  captain         User?                 @relation("TableCaptain", fields: [captainUserId], references: [id])
-  reservations    Reservation[]
-  orders          Order[]
-  qrSessions      QrSession[]
-  qrRounds        QrRound[]
-  statusAuditLogs TableStatusAuditLog[]
-  qrAlerts        QrAlert[]
-  qrFeedback      QrFeedback[]
-  movesFrom       TableMoveLog[]        @relation("TableMoveFrom")
-  movesTo         TableMoveLog[]        @relation("TableMoveTo")
+  restaurant        Restaurant            @relation(fields: [restaurantId], references: [id])
+  section           DiningSection         @relation(fields: [sectionId], references: [id])
+  currentStatus     TableStatus           @relation(fields: [currentStatusId], references: [id])
+  captain           User?                 @relation("TableCaptain", fields: [captainUserId], references: [id])
+  mergedInto        RestaurantTable?      @relation("TableMerge", fields: [mergedIntoTableId], references: [id])
+  mergedTables      RestaurantTable[]     @relation("TableMerge")
+  reservations      Reservation[]
+  orders            Order[]
+  qrSessions        QrSession[]
+  qrRounds          QrRound[]
+  statusAuditLogs   TableStatusAuditLog[]
+  qrAlerts          QrAlert[]
+  qrFeedback        QrFeedback[]
+  reservationTables ReservationTable[]
+  movesFrom         TableMoveLog[]        @relation("TableMoveFrom")
+  movesTo           TableMoveLog[]        @relation("TableMoveTo")
 
   // Case-insensitive uniqueness per section is enforced by a raw index on
   // (restaurant_id, section_id, lower(table_number))
@@ -764,13 +767,15 @@ model Reservation {
   createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  restaurant    Restaurant       @relation(fields: [restaurantId], references: [id])
-  guest         Guest            @relation(fields: [guestId], references: [id])
-  table         RestaurantTable? @relation(fields: [tableId], references: [id])
-  captain       User?            @relation("ReservationCaptain", fields: [captainUserId], references: [id])
-  createdByUser User             @relation("ReservationCreatedBy", fields: [createdByUserId], references: [id])
-  orders        Order[]
-  tableMoves    TableMoveLog[]
+  restaurant      Restaurant         @relation(fields: [restaurantId], references: [id])
+  guest           Guest              @relation(fields: [guestId], references: [id])
+  table           RestaurantTable?   @relation(fields: [tableId], references: [id])
+  captain         User?              @relation("ReservationCaptain", fields: [captainUserId], references: [id])
+  createdByUser   User               @relation("ReservationCreatedBy", fields: [createdByUserId], references: [id])
+  orders          Order[]
+  /// Secondary (merged) tables; the primary stays `tableId` (REST-117).
+  secondaryTables ReservationTable[]
+  tableMoves      TableMoveLog[]
 
   @@index([restaurantId])
   @@index([guestId])

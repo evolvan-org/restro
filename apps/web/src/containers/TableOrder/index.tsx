@@ -4,6 +4,7 @@ import { Dialog as SheetPrimitive } from '@base-ui/react/dialog';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { currentOrderQuerySchema, type MenuItem } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
+import { formatTableLabel } from '@rms/shared';
 import { ArrowLeft, ArrowRightLeft, ShoppingCart, Trash2, Utensils } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
