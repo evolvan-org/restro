@@ -117,7 +117,15 @@ const sessionViewSelect = {
         },
         orderBy: { id: 'asc' },
       },
-      kots: { select: { status: true, guestNotifiedAt: true, completedAt: true, updatedAt: true } },
+      kots: {
+        select: {
+          status: true,
+          voidedAt: true,
+          guestNotifiedAt: true,
+          completedAt: true,
+          updatedAt: true,
+        },
+      },
     },
     orderBy: { roundNumber: 'asc' },
   },
@@ -329,8 +337,12 @@ export class QrGuestRepository {
     });
   }
 
-  findSessionView(restaurantId: string, sessionId: string): Promise<QrSessionView | null> {
-    return this.prisma.qrSession.findFirst({
+  findSessionView(
+    restaurantId: string,
+    sessionId: string,
+    tx: Tx = this.prisma,
+  ): Promise<QrSessionView | null> {
+    return tx.qrSession.findFirst({
       where: { id: sessionId, restaurantId },
       select: sessionViewSelect,
     });
@@ -350,12 +362,21 @@ export class QrGuestRepository {
   withLockedSession<T>(
     restaurantId: string,
     sessionId: string,
-    run: (tx: Tx, session: { id: string; status: 'OPEN' | 'CLOSED' } | null) => Promise<T>,
+    run: (
+      tx: Tx,
+      session: { id: string; status: 'OPEN' | 'CLOSED'; tableId: string } | null,
+    ) => Promise<T>,
+    tableId?: string,
   ): Promise<T> {
     return this.prisma.$transaction(
       async (tx) => {
-        const rows = await tx.$queryRaw<{ id: string; status: 'OPEN' | 'CLOSED' }[]>`
-          SELECT id, status FROM qr_sessions
+        if (tableId) {
+          await tx.$queryRaw`SELECT id FROM restaurant_tables WHERE id = ${tableId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR NO KEY UPDATE`;
+        }
+        const rows = await tx.$queryRaw<
+          { id: string; status: 'OPEN' | 'CLOSED'; tableId: string }[]
+        >`
+          SELECT id, status, table_id AS "tableId" FROM qr_sessions
           WHERE id = ${sessionId}::uuid AND restaurant_id = ${restaurantId}::uuid
           FOR UPDATE
         `;

@@ -331,8 +331,8 @@ function OrderingApp({
   const [tipState, setTipState] = useState<TipState | null>(null);
   const [notice, setNotice] = useState<CheckoutNotice>(null);
   const [checkout, setCheckout] = useState<
-    | { stage: 'verifying'; attempt: Attempt; shareId: string; paymentId: string; since: number }
-    | { stage: 'paid'; shareId: string; paymentId: string }
+    | { stage: 'verifying'; attempt: Attempt; paymentId: string; since: number }
+    | { stage: 'paid'; paymentId: string }
     | null
   >(null);
   const [fakeCheckout, setFakeCheckout] = useState<{
@@ -429,12 +429,8 @@ function OrderingApp({
     options?.enabled && bill
       ? { options, tip, onTipChange: setTipState, notice, busy: checkoutBusy }
       : undefined;
-  const paidOnline = (shareId: string, paymentId: string): QrShare | undefined =>
-    bill?.shares.find(
-      (share) =>
-        share.status === 'PAID' &&
-        (share.id === shareId || (paymentId !== '' && share.razorpayPaymentId === paymentId)),
-    );
+  const paidOnline = (paymentId: string): QrShare | undefined =>
+    bill?.shares.find((share) => share.status === 'PAID' && share.razorpayPaymentId === paymentId);
 
   if (data.status === 'CLOSED' && bill) {
     return (
@@ -458,15 +454,13 @@ function OrderingApp({
       <>
         <VerifyingView attempt={checkout.attempt} />
         <VerifyWatcher
-          paid={Boolean(paidOnline(checkout.shareId, checkout.paymentId))}
+          paid={Boolean(paidOnline(checkout.paymentId))}
           since={checkout.since}
-          onPaid={() =>
-            setCheckout({ stage: 'paid', shareId: checkout.shareId, paymentId: checkout.paymentId })
-          }
+          onPaid={() => setCheckout({ stage: 'paid', paymentId: checkout.paymentId })}
           onGiveUp={() => {
             setCheckout(null);
             setToast(
-              'We couldn’t confirm the payment yet. If you were charged, it shows here soon.',
+              'We couldn’t confirm the payment yet. If you were charged, ask staff before paying again.',
             );
           }}
         />
@@ -474,7 +468,7 @@ function OrderingApp({
     );
   }
   if (checkout?.stage === 'paid' && bill) {
-    const share = paidOnline(checkout.shareId, checkout.paymentId);
+    const share = paidOnline(checkout.paymentId);
     if (share) {
       return (
         <PaidOnlineSummary
@@ -550,17 +544,23 @@ function OrderingApp({
       mode,
     };
     const paymentId = outcome.payment.razorpay_payment_id;
-    setCheckout({ stage: 'verifying', attempt, shareId: share.id, paymentId, since: Date.now() });
+    setCheckout({ stage: 'verifying', attempt, paymentId, since: Date.now() });
     try {
-      await verify.mutateAsync({
+      const session = await verify.mutateAsync({
         razorpayOrderId: outcome.payment.razorpay_order_id,
         razorpayPaymentId: paymentId,
         razorpaySignature: outcome.payment.razorpay_signature,
       });
-      setCheckout({ stage: 'paid', shareId: share.id, paymentId });
+      if (session.bill?.shares.some((paid) => paid.razorpayPaymentId === paymentId)) {
+        setCheckout({ stage: 'paid', paymentId });
+      } else {
+        setCheckout(null);
+        setToast(
+          'Razorpay received your payment, but it could not be applied to this bill. Ask staff for help before paying again.',
+        );
+      }
     } catch (error) {
-      // A rejected signature is a failed payment. Anything else (network) keeps waiting: the
-      // webhook settles it and the session refresh picks it up.
+      // Pending capture or a transient error keeps the confirmation screen open for the webhook.
       if (errorStatus(error) === 400) {
         setCheckout(null);
         setNotice('failed');

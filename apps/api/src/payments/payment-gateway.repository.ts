@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@rms/db';
 
+import {
+  lockOrderLifecycle,
+  retryOnOrderLifecycleChange,
+} from '../common/database/order-lifecycle';
 import { PrismaService } from '../common/database/prisma.service';
 
 type Tx = Prisma.TransactionClient;
@@ -203,7 +207,7 @@ export class PaymentGatewayRepository {
 
   findCapturedForBill(restaurantId: string, billId: string): Promise<GatewayTransaction[]> {
     return this.prisma.paymentGatewayTransaction.findMany({
-      where: { restaurantId, billId, status: 'CAPTURED', failureReason: null },
+      where: { restaurantId, billId, status: 'CAPTURED' },
       select: transactionSelect,
       orderBy: [{ capturedAt: 'asc' }, { id: 'asc' }],
     });
@@ -272,33 +276,43 @@ export class PaymentGatewayRepository {
   }
 
   /**
-   * Locks the QR session (when given), then the transaction row, in that order everywhere, so a
-   * client `/verify` and a webhook for the same payment serialize.
+   * Lock the order lifecycle before the QR session so bill edits, share payments and captures
+   * all see a consistent balance. The gateway row comes last, including for duplicate events.
    */
   withLockedTransaction<T>(
-    transactionId: string,
-    qrSessionId: string | null,
+    payment: Pick<GatewayTransaction, 'id' | 'restaurantId' | 'billId' | 'qrSessionId'>,
     run: (tx: Tx, transaction: GatewayTransaction | null, sessionOpen: boolean) => Promise<T>,
   ): Promise<T> {
-    return this.prisma.$transaction(
-      async (tx) => {
-        let sessionOpen = false;
-        if (qrSessionId) {
-          const rows = await tx.$queryRaw<{ status: string }[]>`
-            SELECT status FROM qr_sessions WHERE id = ${qrSessionId}::uuid FOR UPDATE
+    return retryOnOrderLifecycleChange(() =>
+      this.prisma.$transaction(
+        async (tx) => {
+          let sessionOpen = false;
+          if (payment.qrSessionId) {
+            const bill = await tx.bill.findFirst({
+              where: { id: payment.billId, restaurantId: payment.restaurantId },
+              select: { orderId: true },
+            });
+            if (bill) await lockOrderLifecycle(tx, payment.restaurantId, bill.orderId);
+            const rows = await tx.$queryRaw<{ status: string }[]>`
+            SELECT status FROM qr_sessions
+            WHERE id = ${payment.qrSessionId}::uuid AND restaurant_id = ${payment.restaurantId}::uuid
+            FOR UPDATE
           `;
           sessionOpen = rows[0]?.status === 'OPEN';
         }
         await tx.$queryRaw`
-          SELECT id FROM payment_gateway_transactions WHERE id = ${transactionId}::uuid FOR UPDATE
+          SELECT id FROM payment_gateway_transactions
+          WHERE id = ${payment.id}::uuid AND restaurant_id = ${payment.restaurantId}::uuid
+          FOR UPDATE
         `;
-        const transaction = await tx.paymentGatewayTransaction.findUnique({
-          where: { id: transactionId },
-          select: transactionSelect,
-        });
-        return run(tx, transaction, sessionOpen);
-      },
-      { timeout: 15_000 },
+          const transaction = await tx.paymentGatewayTransaction.findUnique({
+            where: { id: payment.id, restaurantId: payment.restaurantId },
+            select: transactionSelect,
+          });
+          return run(tx, transaction, sessionOpen);
+        },
+        { timeout: 15_000 },
+      ),
     );
   }
 
@@ -398,15 +412,6 @@ export class PaymentGatewayRepository {
         paidAt: data.paidAt,
       },
     });
-  }
-
-  /** Sum of the session's paid shares (bill part only, tips excluded). */
-  async paidShareTotal(tx: Tx, sessionId: string): Promise<Prisma.Decimal> {
-    const result = await tx.qrBillShare.aggregate({
-      where: { sessionId, status: 'PAID' },
-      _sum: { paidAmount: true },
-    });
-    return result._sum.paidAmount ?? new Prisma.Decimal(0);
   }
 
   /** Lets a guest claim an unassigned share they are paying for. */

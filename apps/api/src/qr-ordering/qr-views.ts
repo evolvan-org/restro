@@ -7,6 +7,7 @@ import type {
   QrQueueCard,
   QrShare,
 } from '@rms/api-contract';
+import { canRequestQrBill } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 import { z } from 'zod';
 
@@ -88,6 +89,19 @@ export function cartLines(
       })),
     ),
   };
+}
+
+export function allGuestRoundsServed(session: QrSessionView): boolean {
+  if (!session.order?.items.length) return false;
+  return canRequestQrBill(
+    session.rounds.flatMap((round) => {
+      const activeTickets = round.kots.filter((kot) => !kot.voidedAt);
+      if (round.status === 'APPROVED' && round.kots.length > 0 && activeTickets.length === 0) {
+        return [];
+      }
+      return [roundDisplayStatus(round, activeTickets)];
+    }),
+  );
 }
 
 export function guestRound(

@@ -23,6 +23,8 @@ import {
   RAZORPAY_MAX_TIP,
   RAZORPAY_TIP_PRESETS,
   type RazorpayLink,
+  razorpayWebhookEnvelopeSchema,
+  razorpayWebhookEventSchema,
   type TipBreakdownEntry,
   type TipRecipientOption,
 } from '@rms/api-contract';
@@ -46,6 +48,9 @@ const ZERO = new Prisma.Decimal(0);
 const ORDER_REUSE_MS = 10 * 60_000;
 /** Razorpay requires payment links to stay valid for at least 15 minutes. */
 const LINK_TTL_MS = 16 * 60_000;
+const WEBHOOK_EVENTS = new Set<string>(
+  razorpayWebhookEventSchema.options.map(({ shape }) => shape.event.value),
+);
 
 /** The authenticated guest (from `QrGuestService`) a checkout is for. */
 export type GuestPaymentContext = {
@@ -204,7 +209,8 @@ export class RazorpayPaymentsService {
     if (
       !transaction ||
       transaction.restaurantId !== context.restaurantId ||
-      transaction.qrSessionId !== context.sessionId
+      transaction.qrSessionId !== context.sessionId ||
+      transaction.provider !== this.gateway.provider
     ) {
       throw new NotFoundException('Payment not found');
     }
@@ -217,6 +223,22 @@ export class RazorpayPaymentsService {
       this.gateway.keySecret,
     );
     if (!valid) throw new BadRequestException('Payment signature is invalid');
+    if (transaction.provider === 'razorpay' && transaction.status !== 'CAPTURED') {
+      const state = await this.callGateway(() =>
+        this.gateway.fetchOrderPayment(input.razorpayOrderId),
+      );
+      if (state.status !== 'paid' || state.paymentId !== input.razorpayPaymentId) {
+        throw new ConflictException('Razorpay has not confirmed this payment yet');
+      }
+      await this.capture(transaction, { razorpayPaymentId: state.paymentId, method: state.method });
+      return;
+    }
+    if (
+      transaction.status === 'CAPTURED' &&
+      transaction.razorpayPaymentId !== input.razorpayPaymentId
+    ) {
+      throw new ConflictException('A different payment was already recorded for this order');
+    }
     await this.capture(transaction, { razorpayPaymentId: input.razorpayPaymentId, method: null });
   }
 
@@ -448,38 +470,28 @@ export class RazorpayPaymentsService {
   // Webhook (signature already verified by the controller)
 
   async handleWebhookEvent(eventId: string | undefined, body: unknown): Promise<void> {
-    const event = body as {
-      event?: string;
-      payload?: {
-        payment?: {
-          entity?: {
-            id?: string;
-            order_id?: string | null;
-            method?: string | null;
-            error_description?: string | null;
-            notes?: Record<string, string> | unknown[];
-          };
-        };
-        payment_link?: { entity?: { id?: string } };
-      };
-    };
-    const payment = event.payload?.payment?.entity;
-    const linkId = event.payload?.payment_link?.entity?.id;
-    let transaction: GatewayTransaction | null = null;
-    if (linkId) transaction = await this.repository.findByLinkId(linkId);
-    if (!transaction && payment?.order_id) {
-      transaction = await this.repository.findByOrderId(payment.order_id);
-    }
+    const envelope = razorpayWebhookEnvelopeSchema.safeParse(body);
+    if (!envelope.success) throw new BadRequestException('Invalid webhook body');
+    if (!WEBHOOK_EVENTS.has(envelope.data.event)) return;
+    const parsed = razorpayWebhookEventSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException('Invalid Razorpay event payload');
+    const event = parsed.data;
+    const payment = event.payload.payment.entity;
+    const transaction =
+      event.event === 'payment_link.paid'
+        ? await this.repository.findByLinkId(event.payload.payment_link.entity.id)
+        : payment.order_id
+          ? await this.repository.findByOrderId(payment.order_id)
+          : null;
     if (!transaction) {
       // Not ours (another integration on the account) or a link payment's own order: ignore.
-      this.logger.log(`Ignoring Razorpay ${event.event ?? 'event'} with no matching transaction`);
+      this.logger.log(`Ignoring Razorpay ${event.event} with no matching transaction`);
       return;
     }
     switch (event.event) {
       case 'payment.captured':
       case 'payment_link.paid':
       case 'order.paid':
-        if (!payment?.id) return;
         await this.capture(transaction, {
           razorpayPaymentId: payment.id,
           method: payment.method ?? null,
@@ -489,10 +501,8 @@ export class RazorpayPaymentsService {
       case 'payment.failed':
         // Checkout lets the guest retry the same order, so a later capture still wins.
         if (transaction.source === 'QR_GUEST') {
-          await this.repository.markFailed(transaction.id, payment?.error_description ?? null);
+          await this.repository.markFailed(transaction.id, payment.error_description ?? null);
         }
-        return;
-      default:
         return;
     }
   }
@@ -507,8 +517,7 @@ export class RazorpayPaymentsService {
    */
   async capture(transaction: GatewayTransaction, payment: Capture): Promise<void> {
     const outcome = await this.repository.withLockedTransaction(
-      transaction.id,
-      transaction.qrSessionId,
+      transaction,
       async (tx, locked, sessionOpen) => {
         if (!locked) throw new NotFoundException('Payment not found');
         if (payment.webhookEventId) {
@@ -520,8 +529,9 @@ export class RazorpayPaymentsService {
             this.logger.warn(
               `Extra Razorpay payment ${payment.razorpayPaymentId} on transaction ${locked.id}; refund it from the Razorpay dashboard`,
             );
+            return null;
           }
-          return { locked, applied: false };
+          return locked;
         }
         const capturedAt = new Date();
         let note: string | null = null;
@@ -534,13 +544,13 @@ export class RazorpayPaymentsService {
           capturedAt,
           note,
         });
-        return { locked, applied: true };
+        return locked;
       },
     );
-    if (outcome.locked.source === 'QR_GUEST' && outcome.locked.qrSessionId) {
-      await this.settleSession(outcome.locked.restaurantId, outcome.locked.qrSessionId);
-    } else if (outcome.locked.source === 'STAFF_POS') {
-      await this.settleStaffLink(outcome.locked, payment.razorpayPaymentId);
+    if (outcome?.source === 'QR_GUEST' && outcome.qrSessionId) {
+      await this.settleSession(outcome.restaurantId, outcome.qrSessionId);
+    } else if (outcome?.source === 'STAFF_POS') {
+      await this.settleStaffLink(outcome, payment.razorpayPaymentId);
     }
   }
 
@@ -554,6 +564,16 @@ export class RazorpayPaymentsService {
   ): Promise<string | null> {
     const refund = 'Paid after the bill was settled. Refund it from the Razorpay dashboard.';
     if (!sessionOpen || !transaction.qrSessionId) return refund;
+    const [session, restaurant] = await Promise.all([
+      this.qrGuests.findSessionView(transaction.restaurantId, transaction.qrSessionId, tx),
+      this.repository.findRestaurant(transaction.restaurantId),
+    ]);
+    if (!session?.order || !restaurant) return refund;
+    const { remaining, settled } = computeSessionBill(session, restaurant.defaultGstRate);
+    if (settled || remaining.lte(0)) return refund;
+    if (transaction.baseAmount.gt(remaining)) {
+      return 'This payment exceeded the remaining balance and was not applied. Refund the full payment from the Razorpay dashboard.';
+    }
     const shareData = {
       amount: transaction.baseAmount,
       tipAmount: transaction.tipAmount,
@@ -569,17 +589,6 @@ export class RazorpayPaymentsService {
     }
     // The share was replaced by a re-split (or paid another way) while checkout was open. Keep the
     // money on the bill as its own paid share if it still fits.
-    const session = await this.qrGuests.findSessionView(
-      transaction.restaurantId,
-      transaction.qrSessionId,
-    );
-    const restaurant = await this.repository.findRestaurant(transaction.restaurantId);
-    if (!session || !restaurant) return refund;
-    const { totals } = computeSessionBill(session, restaurant.defaultGstRate);
-    const paid = await this.repository.paidShareTotal(tx, transaction.qrSessionId);
-    if (paid.plus(transaction.baseAmount).gt(totals.payable)) {
-      return 'This payment is more than what was left on the bill. Refund the difference from the Razorpay dashboard.';
-    }
     await this.repository.createPaidOnlineShare(tx, {
       ...shareData,
       restaurantId: transaction.restaurantId,
@@ -633,9 +642,11 @@ export class RazorpayPaymentsService {
   ): Promise<void> {
     const bill = await this.repository.findBill(transaction.restaurantId, transaction.billId);
     if (!bill || bill.status === 'PAID') {
-      if (bill?.status === 'PAID' && transaction.failureReason === null) {
+      if (bill?.status === 'PAID') {
         const reference = await this.repository.findCompletedPaymentReference(bill.id);
-        if (reference !== razorpayPaymentId) {
+        if (reference === razorpayPaymentId && transaction.failureReason) {
+          await this.repository.setFailureReason(transaction.id, null);
+        } else if (reference !== razorpayPaymentId && !transaction.failureReason) {
           await this.repository.setFailureReason(
             transaction.id,
             'The bill was already settled another way. Refund this payment from the Razorpay dashboard.',
@@ -666,14 +677,22 @@ export class RazorpayPaymentsService {
           tipBreakdown,
         },
       );
-      if (transaction.failureReason) await this.repository.setFailureReason(transaction.id, null);
+      await this.repository.setFailureReason(transaction.id, null);
     } catch (error) {
-      const reason = error instanceof HttpException ? error.message : 'Unexpected error';
-      this.logger.warn('Razorpay link payment could not settle the bill', errorDiagnostics(error));
-      await this.repository.setFailureReason(
-        transaction.id,
-        `Payment received, but the bill couldn't be closed: ${reason}`,
-      );
+      // A webhook and a refresh can both see an open bill before the first settlement commits.
+      if ((await this.repository.findCompletedPaymentReference(bill.id)) === razorpayPaymentId) {
+        await this.repository.setFailureReason(transaction.id, null);
+      } else {
+        const reason = error instanceof HttpException ? error.message : 'Unexpected error';
+        this.logger.warn(
+          'Razorpay link payment could not settle the bill',
+          errorDiagnostics(error),
+        );
+        await this.repository.setFailureReason(
+          transaction.id,
+          `Payment received, but the bill couldn't be closed: ${reason}`,
+        );
+      }
     }
     await this.realtime.publish(transaction.restaurantId, [], {
       kind: 'bill.changed',
@@ -811,15 +830,20 @@ export class RazorpayPaymentsService {
   }
 
   private async cancelLink(link: GatewayTransaction): Promise<void> {
+    if (!link.razorpayPaymentLinkId) {
+      throw new ConflictException('There is no payment link to cancel');
+    }
     try {
-      if (link.razorpayPaymentLinkId) {
-        await this.gateway.cancelPaymentLink(link.razorpayPaymentLinkId);
-      }
+      await this.gateway.cancelPaymentLink(link.razorpayPaymentLinkId);
     } catch (error) {
       // Already paid/expired links refuse to cancel; the status check below sorts it out.
       this.logger.warn('Razorpay link could not be cancelled', errorDiagnostics(error));
       const latest = await this.reconcileLink(link);
       if (latest.status === 'CAPTURED') throw new ConflictException('This bill was just paid');
+      if (latest.status === 'CANCELLED') return;
+      throw new ServiceUnavailableException(
+        'Razorpay hasn’t confirmed that the previous payment link is closed. Try again shortly.',
+      );
     }
     await this.repository.markCancelled(link.id);
   }

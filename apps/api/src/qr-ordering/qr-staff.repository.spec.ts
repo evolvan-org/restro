@@ -31,8 +31,9 @@ function fakeTx(options: Options) {
   const findFirstOrder = jest.fn().mockResolvedValue(options.existingOrder ?? null);
   const tx = {
     $queryRaw: jest.fn((strings: TemplateStringsArray) => {
-      sql.push(strings.join('?'));
-      return Promise.resolve([]);
+      const query = strings.join('?');
+      sql.push(query);
+      return Promise.resolve(query.includes('round_number') ? [{ tableId: T7 }] : []);
     }),
     qrRoundItem: {
       findMany: jest.fn().mockResolvedValue([
@@ -88,7 +89,11 @@ function fakeTx(options: Options) {
       ),
       update: jest.fn(),
     },
-    qrRound: { update: jest.fn(), updateMany: jest.fn() },
+    qrRound: {
+      findFirst: jest.fn().mockResolvedValue({ tableId: T7, sessionId: 'session-a' }),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+    },
     qrAlert: { updateMany: jest.fn() },
     restaurantTable: {
       findFirst: jest
@@ -108,24 +113,33 @@ function fakeTx(options: Options) {
 }
 
 async function approve(tx: unknown, partyResolution?: QrPartyResolution) {
-  const repository = new QrStaffRepository({} as PrismaService);
+  const repository = new QrStaffRepository({
+    $transaction: (run: (tx: unknown) => unknown) => run(tx),
+  } as PrismaService);
   jest
     .spyOn(
       repository as unknown as { resolveRoundAlerts: () => Promise<void> },
       'resolveRoundAlerts',
     )
     .mockResolvedValue(undefined);
-  return repository.approveRound(tx as Prisma.TransactionClient, {
-    restaurantId: RESTAURANT,
-    roundId: 'round-1',
-    sessionId: 'session-a',
-    tableId: T7,
-    approverUserId: 'captain',
-    edits: new Map(),
-    note: null,
-    now: new Date('2026-12-04T19:00:00Z'),
-    ...(partyResolution && { partyResolution }),
-  });
+  return repository.withLockedRound(
+    RESTAURANT,
+    'round-1',
+    ({ tx, seatedIds }) =>
+      repository.approveRound(tx, {
+        restaurantId: RESTAURANT,
+        roundId: 'round-1',
+        sessionId: 'session-a',
+        tableId: T7,
+        seatedIds,
+        approverUserId: 'captain',
+        edits: new Map(),
+        note: null,
+        now: new Date('2026-12-04T19:00:00Z'),
+        ...(partyResolution && { partyResolution }),
+      }),
+    partyResolution?.kind === 'move' ? { moveToTableId: partyResolution.tableId } : {},
+  );
 }
 
 const createdWith = (reservationId: string | null) =>
@@ -138,13 +152,14 @@ describe('QrStaffRepository.approveRound · whose visit is it', () => {
     expect(tx.order.create).toHaveBeenCalledWith(createdWith(PARTY_B));
   });
 
-  it('locks the seated parties before the table (reservation → table → order)', async () => {
+  it('locks the seated parties before the table and the table before the round', async () => {
     const { tx, sql } = fakeTx({ seated: [PARTY_B], claimedBy: PARTY_B });
     await approve(tx);
     const reservationLock = sql.findIndex((text) => text.includes('FROM reservations'));
     const tableLock = sql.findIndex((text) => text.includes('FROM restaurant_tables'));
     expect(reservationLock).toBeGreaterThanOrEqual(0);
     expect(reservationLock).toBeLessThan(tableLock);
+    expect(tableLock).toBeLessThan(sql.findIndex((text) => text.includes('FROM qr_rounds')));
   });
 
   it('opens an unlinked bill when nobody has been seated yet (QR before the host)', async () => {
@@ -204,7 +219,7 @@ describe('QrStaffRepository.approveRound · whose visit is it', () => {
   });
 
   it('moves Party A to another table and approves on its own bill there', async () => {
-    const { tx } = fakeTx({ seated: [PARTY_B], target: { status: 'AVAILABLE' } });
+    const { tx, sql } = fakeTx({ seated: [PARTY_B], target: { status: 'AVAILABLE' } });
     await expect(approve(tx, { kind: 'move', tableId: T12 })).resolves.toMatchObject({
       kind: 'approved',
       tableId: T12,
@@ -217,6 +232,11 @@ describe('QrStaffRepository.approveRound · whose visit is it', () => {
       where: { sessionId: 'session-a' },
       data: { tableId: T12 },
     });
+    const sessionLock = sql.findIndex((query) => query.includes('FROM qr_sessions'));
+    expect(
+      sql.slice(0, sessionLock).filter((query) => query.includes('FROM restaurant_tables')),
+    ).toHaveLength(2);
+    expect(sql[sessionLock + 1]).toMatch(/FROM qr_rounds.*ORDER BY id FOR UPDATE/);
     expect(tx.order.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ tableId: T12, reservationId: null }),

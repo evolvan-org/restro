@@ -116,7 +116,9 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
   const onlineState = razorpay.data;
   const onlineLink = onlineState?.link ?? null;
   const canCollectOnline = open && can(Permission.PAYMENT_WRITE) && Boolean(onlineState?.enabled);
-  const capturedOnline = onlineState?.captured ?? [];
+  const capturedOnline = onlineState?.captured.filter((payment) => !payment.failureReason) ?? [];
+  const paymentsNeedingAttention =
+    onlineState?.captured.filter((payment) => payment.failureReason) ?? [];
   const paidOnline = bill.status === 'PAID' && capturedOnline.length > 0;
   const [paymentTab, setPaymentTab] = useState<'manual' | 'razorpay' | null>(null);
   const activeTab =
@@ -171,6 +173,15 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
   }
   return (
     <>
+      {paymentsNeedingAttention.map((payment) => (
+        <p
+          key={payment.transactionId}
+          role="alert"
+          className="mt-3 rounded-md border border-destructive/40 px-4 py-3 text-sm text-destructive"
+        >
+          {payment.failureReason} Payment reference {payment.razorpayPaymentId}.
+        </p>
+      ))}
       {paidOnline && (
         <div
           role="status"

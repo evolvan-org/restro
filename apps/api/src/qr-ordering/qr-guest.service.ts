@@ -11,7 +11,6 @@ import {
 } from '@nestjs/common';
 import {
   API_ERROR_CODES,
-  canRequestQrBill,
   QR_DEFAULT_BRAND_COLOR,
   QR_MAX_CART_LINES,
   QR_MAX_LINE_QUANTITY,
@@ -63,9 +62,9 @@ import {
   firstName,
   initials,
   isCaptainAvailable,
-  roundDisplayStatus,
 } from './qr-status';
 import {
+  allGuestRoundsServed,
   cartLines,
   computeSessionBill,
   guestBill,
@@ -279,6 +278,7 @@ export class QrGuestService {
       sessionId,
       async (tx, session) => {
         if (session?.status !== 'OPEN') throw new GoneException('This visit has ended');
+        if (session.tableId !== table.id) return 'moved' as const;
         // Double-tap safe: the same key returns the round already sent.
         if (await this.repository.findRoundByIdempotencyKey(tx, sessionId, input.idempotencyKey)) {
           return null;
@@ -332,8 +332,14 @@ export class QrGuestService {
           total: computeTotals({ subtotal, gstRate: table.restaurant.defaultGstRate }).payable,
         };
       },
+      table.id,
     );
 
+    if (result === 'moved') {
+      // Authentication can race a table move. Re-read it to return the new QR destination.
+      await this.authenticate(token, secret);
+      throw new ConflictException('This visit changed tables. Try again.');
+    }
     if (result) {
       await this.notifier.roundSubmitted({
         restaurantId,
@@ -436,10 +442,7 @@ export class QrGuestService {
       throw new ConflictException('Nothing has been sent to the kitchen yet');
     }
     const alreadyRequested = session.billRequestedAt !== null;
-    if (
-      !alreadyRequested &&
-      !canRequestQrBill(session.rounds.map((round) => roundDisplayStatus(round, round.kots)))
-    ) {
+    if (!alreadyRequested && !allGuestRoundsServed(session)) {
       throw new ConflictException('You can ask for the bill once everything you ordered is served');
     }
     if (await this.repository.markBillRequested(restaurantId, sessionId)) {
@@ -825,7 +828,7 @@ export class QrGuestService {
       },
       rounds: session.rounds.map((round) => guestRound(round, gstRate, previousNames)),
       billRequestedAt: session.billRequestedAt?.toISOString() ?? null,
-      allServed: Boolean(session.order?.items.length) && isOrderServed(session.order?.kots ?? []),
+      allServed: allGuestRoundsServed(session),
       splitBillsEnabled: table.restaurant.qrSplitBillsEnabled,
       bill: guestBill(session, gstRate, guest.guestId),
       realtimeChannel: this.realtime.sessionChannel(session.id),

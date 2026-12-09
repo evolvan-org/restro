@@ -1,7 +1,14 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { API_ERROR_CODES, type CreateWalkInRequest, MAX_PARTY_SIZE } from '@rms/api-contract';
+import {
+  API_ERROR_CODES,
+  type CreateWalkInRequest,
+  errorResponseSchema,
+  MAX_PARTY_SIZE,
+  walkInOpenVisitErrorSchema,
+} from '@rms/api-contract';
+import { QrCode } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
@@ -14,7 +21,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
 import useDebouncedValue from '@/hooks/useDebouncedValue';
-import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
+import { getApiErrorBody } from '@/lib/api-error';
 import {
   useCreateReservation,
   useCreateWalkIn,
@@ -61,9 +68,10 @@ export default function GuestIntakeSidePane({
   } = useCreateReservation();
   const hideSidePane = useHideSidePane();
   const existingGuestRef = useRef<{ guestName: string } | null>(null);
+  const visitPromptRef = useRef<HTMLDivElement>(null);
   // Set when guests at the chosen table are already ordering by QR and no party is recorded yet.
   const [openVisitWalkIn, setOpenVisitWalkIn] = useState<{
-    input: CreateWalkInRequest;
+    input: (CreateWalkInRequest & Required<Pick<CreateWalkInRequest, 'attachToOpenOrder'>>) | null;
     message: string;
   } | null>(null);
   const form = useForm<GuestIntakeValues>({
@@ -94,6 +102,9 @@ export default function GuestIntakeSidePane({
     clearErrors(['tableId', 'reservationAt']);
   }, [mode, clearErrors]);
   useEffect(() => {
+    if (openVisitWalkIn) visitPromptRef.current?.focus();
+  }, [openVisitWalkIn]);
+  useEffect(() => {
     if (seated && walkIn) {
       toast.success(`${walkIn.guest.guestName} is seated.`);
       hideSidePane();
@@ -109,32 +120,37 @@ export default function GuestIntakeSidePane({
   const partySizeField = form.register('partySize', {
     setValueAs: (value: string) => (value === '' ? value : Number(value)),
   });
+  function showOpenVisit(input: CreateWalkInRequest, error: unknown): void {
+    const body = getApiErrorBody(error, errorResponseSchema);
+    if (body?.code !== API_ERROR_CODES.WALK_IN_TABLE_HAS_OPEN_VISIT) {
+      setOpenVisitWalkIn(null);
+      return;
+    }
+    const conflict = getApiErrorBody(error, walkInOpenVisitErrorSchema);
+    setOpenVisitWalkIn({
+      input: conflict ? { ...input, attachToOpenOrder: conflict.openVisit } : null,
+      message: Array.isArray(body.message) ? body.message.join(' ') : body.message,
+    });
+  }
   const submit = form.handleSubmit(async (values) => {
-    setOpenVisitWalkIn(null);
+    if (openVisitWalkIn) return;
     const request = toGuestIntakeRequest(values, table?.id);
     try {
       if (request.mode === 'WALK_IN') await createWalkIn(request.input);
       else await createReservation(request.input);
     } catch (error) {
-      if (
-        request.mode === 'WALK_IN' &&
-        getApiErrorCode(error) === API_ERROR_CODES.WALK_IN_TABLE_HAS_OPEN_VISIT
-      ) {
-        setOpenVisitWalkIn({
-          input: request.input,
-          message: getApiErrorMessage(error, 'Guests at this table are already ordering by QR.'),
-        });
-      }
+      if (request.mode === 'WALK_IN') showOpenVisit(request.input, error);
       /* Request hooks report other API failures; keep the form and its draft open. */
     }
   });
   const attachToOpenVisit = async (): Promise<void> => {
-    if (!openVisitWalkIn) return;
+    const input = openVisitWalkIn?.input;
+    if (!input) return;
     try {
-      await createWalkIn({ ...openVisitWalkIn.input, attachToOpenOrder: true });
+      await createWalkIn(input);
       setOpenVisitWalkIn(null);
-    } catch {
-      /* Reported by the request hook. */
+    } catch (error) {
+      showOpenVisit(input, error);
     }
   };
 
@@ -144,7 +160,15 @@ export default function GuestIntakeSidePane({
         <SheetTitle>Walk-in / Reservation</SheetTitle>
         <SheetDescription>{settings.description}</SheetDescription>
       </SheetHeader>
-      <form id={FORM_ID} noValidate onSubmit={submit} className="flex-1 overflow-y-auto px-4 pb-4">
+      <form
+        id={FORM_ID}
+        noValidate
+        onChange={() => {
+          if (openVisitWalkIn) setOpenVisitWalkIn(null);
+        }}
+        onSubmit={submit}
+        className="flex-1 overflow-y-auto px-4 pb-4"
+      >
         <FieldGroup className="gap-5">
           <fieldset className="min-w-0" disabled={busy}>
             <legend className="mb-2 text-sm font-medium">Visit type</legend>
@@ -297,49 +321,71 @@ export default function GuestIntakeSidePane({
           </Field>
         </FieldGroup>
       </form>
-      <SheetFooter>
-        {openVisitWalkIn && (
-          <div
-            role="alert"
-            className="flex flex-col gap-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"
-          >
-            <p>{openVisitWalkIn.message}</p>
-            <div className="flex flex-col gap-2 sm:flex-row">
+      <SheetFooter className={openVisitWalkIn ? 'border-t' : undefined}>
+        {openVisitWalkIn ? (
+          <>
+            <div
+              ref={visitPromptRef}
+              role="group"
+              tabIndex={-1}
+              aria-labelledby="walk-in-visit-title"
+              aria-describedby="walk-in-visit-description"
+              className="mb-1 flex items-start gap-3 rounded-lg bg-muted/60 p-3"
+            >
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-amber-100 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300">
+                <QrCode className="size-4" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+                <p id="walk-in-visit-title" className="font-semibold">
+                  {openVisitWalkIn.input ? 'Is this the same party?' : 'QR visit in progress'}
+                </p>
+                <p id="walk-in-visit-description" className="text-sm text-muted-foreground">
+                  {openVisitWalkIn.message}
+                </p>
+              </div>
+            </div>
+            {openVisitWalkIn.input && (
               <Button
                 type="button"
-                className="min-h-11"
+                className="min-h-11 w-full whitespace-normal"
                 disabled={busy}
                 onClick={() => void attachToOpenVisit()}
               >
-                Same party: attach to their visit
+                {seating ? 'Attaching…' : 'Yes, attach to QR visit'}
               </Button>
-              <Button
-                type="button"
-                className="min-h-11"
-                variant="outline"
-                disabled={busy}
-                onClick={() => {
-                  setOpenVisitWalkIn(null);
-                  toast.error('This table is occupied. Choose another table for this party.');
-                }}
-              >
-                Different party
-              </Button>
-            </div>
-          </div>
+            )}
+            <Button
+              type="button"
+              className="min-h-11 w-full whitespace-normal"
+              variant="outline"
+              disabled={busy}
+              onClick={() => {
+                setOpenVisitWalkIn(null);
+                if (openVisitWalkIn.input) {
+                  toast.info('Choose another table for this party.');
+                  if (!table) form.setFocus('tableId');
+                }
+              }}
+            >
+              {openVisitWalkIn.input ? 'No, different party' : 'Back to form'}
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button type="submit" className="min-h-11" form={FORM_ID} disabled={busy}>
+              {busy ? settings.pending : settings.submit}
+            </Button>
+            <Button
+              type="button"
+              className="min-h-11"
+              variant="outline"
+              disabled={busy}
+              onClick={onCancel}
+            >
+              Cancel
+            </Button>
+          </>
         )}
-        <Button type="submit" className="min-h-11" form={FORM_ID} disabled={busy}>
-          {busy ? settings.pending : settings.submit}
-        </Button>
-        <Button
-          type="button"
-          className="min-h-11"
-          variant="outline"
-          disabled={busy}
-          onClick={onCancel}
-        >
-          Cancel
-        </Button>
       </SheetFooter>
     </>
   );

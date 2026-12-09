@@ -68,7 +68,7 @@ function setup(context: QrTableContext = table()) {
     }),
     withLockedSession: jest.fn(
       (_r: string, _s: string, run: (tx: unknown, s: unknown) => unknown) =>
-        run(tx, { id: 's1', status: 'OPEN' }),
+        run(tx, { id: 's1', status: 'OPEN', tableId: context.id }),
     ),
     findRoundByIdempotencyKey: jest.fn().mockResolvedValue(null),
     findCartForSubmit: jest.fn().mockResolvedValue([
@@ -427,21 +427,41 @@ describe('QrGuestService.requestPayment', () => {
 });
 
 describe('QrGuestService.requestBill (only once everything is served)', () => {
-  type Kot = { status: 'PENDING' | 'PREPARING' | 'READY' | 'COMPLETED' };
+  type Kot = { status: 'PENDING' | 'PREPARING' | 'READY' | 'COMPLETED'; voidedAt?: Date };
   const round = (status: 'AWAITING_APPROVAL' | 'APPROVED' | 'REJECTED', kots: Kot[] = []) => ({
     status,
     escalatedAt: null,
+    submittedAt: new Date(),
+    reassignedFromUserId: null,
+    items: [],
     kots,
   });
   const served = round('APPROVED', [{ status: 'COMPLETED' }]);
+  const retired = { status: 'PENDING', voidedAt: new Date() } as const;
 
   function withRounds(rounds: ReturnType<typeof round>[], billRequestedAt: Date | null = null) {
     const ctx = setup();
     ctx.repository.findSessionView.mockResolvedValue({
       billRequestedAt,
+      id: 's1',
+      status: 'OPEN',
       rounds,
-      order: { id: 'o1', bill: null, items: [{ id: 'i1' }] },
+      order: {
+        id: 'o1',
+        bill: null,
+        items: [
+          {
+            id: 'i1',
+            quantity: 1,
+            unitPrice: new Prisma.Decimal(100),
+            menuItem: { name: 'Rice' },
+            qrRoundItems: [],
+          },
+        ],
+      },
       shares: [],
+      cartItems: [],
+      guests: [],
     });
     Object.assign(ctx.repository, { markBillRequested: jest.fn().mockResolvedValue(false) });
     return ctx as typeof ctx & {
@@ -466,7 +486,16 @@ describe('QrGuestService.requestBill (only once everything is served)', () => {
 
   it('allows it once every round is served (rejected rounds do not count)', async () => {
     const { service, repository } = withRounds([served, round('REJECTED')]);
-    await service.requestBill(TOKEN, SECRET).catch(() => undefined);
+    await expect(service.requestBill(TOKEN, SECRET)).resolves.toMatchObject({ allServed: true });
+    expect(repository.markBillRequested).toHaveBeenCalledWith('r1', 's1');
+  });
+
+  it('enables bill requests for a served round alongside fully or partially voided tickets', async () => {
+    const { service, repository } = withRounds([
+      round('APPROVED', [{ status: 'COMPLETED' }, retired]),
+      round('APPROVED', [retired]),
+    ]);
+    await expect(service.requestBill(TOKEN, SECRET)).resolves.toMatchObject({ allServed: true });
     expect(repository.markBillRequested).toHaveBeenCalledWith('r1', 's1');
   });
 

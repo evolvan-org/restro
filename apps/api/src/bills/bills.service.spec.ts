@@ -38,6 +38,39 @@ function setup(
   return { service: new BillsService(repository, qrRealtime, flags), createPayment, flags };
 }
 
+describe('BillsService.update', () => {
+  it('rejects a discount that would put the total below collected QR payments', async () => {
+    const update = jest.fn();
+    const repository = {
+      withLockedOrder: (
+        _restaurantId: string,
+        _target: unknown,
+        run: (context: unknown) => unknown,
+      ) =>
+        run({
+          bill: {
+            status: 'OPEN',
+            subtotal: D('100.00'),
+            totalAmount: D('100.00'),
+            gstRate: D('0'),
+            discountAmount: D('0'),
+          },
+          restaurant: async () => ({ maxDiscountPercent: D('30') }),
+          paidQrShares: async () => [{ paidAmount: D('95.00') }],
+          update,
+        }),
+    } as unknown as BillsRepository;
+    const service = new BillsService(repository, {} as QrRealtimePublisher, {} as LossFlagService);
+
+    await expect(
+      service.update({ ...actor, isOwner: true }, 'b', {
+        discount: { type: 'AMOUNT', value: '10.00' },
+      }),
+    ).rejects.toThrow('The new total is less than the QR payments already collected');
+    expect(update).not.toHaveBeenCalled();
+  });
+});
+
 describe('BillsService.recordPayment', () => {
   const open = { status: 'OPEN', subtotal: D('100.00'), totalAmount: D('118.00') };
 

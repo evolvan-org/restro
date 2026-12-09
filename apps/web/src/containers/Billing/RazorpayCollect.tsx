@@ -92,14 +92,6 @@ export default function RazorpayCollect({
           one.
         </p>
       )}
-      {lastLink?.status === 'CAPTURED' && lastLink.failureReason && (
-        <p
-          role="alert"
-          className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive"
-        >
-          {lastLink.failureReason}
-        </p>
-      )}
       <p className="text-[13px] text-muted-foreground">
         The guest pays on their own phone with UPI, cards, netbanking or wallets. The bill closes by
         itself when Razorpay confirms.

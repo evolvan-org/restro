@@ -11,6 +11,7 @@ import {
   Calendar,
   Check,
   Clock,
+  QrCode,
   Trash2,
   TriangleAlert,
   Users,
@@ -549,6 +550,7 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
 
   const statusCode = table.currentStatus.code;
   const reservation = table.activeReservation;
+  const waitingRoundId = can(Permission.QR_ORDER_READ) ? props.qr?.waitingRoundId : null;
   // REST-118: a seated visit moves by table (it may have no reservation, e.g. QR-only); a held
   // booking moves by reservation.
   const moveSource =
@@ -772,9 +774,19 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
       </div>
 
       {/* Actions */}
-      {(primary || secondary.length > 0) && (
+      {(primary || waitingRoundId || secondary.length > 0) && (
         <div className="space-y-2 py-3">
           {primary}
+          {waitingRoundId && (
+            <Link
+              href={`/qr-orders/rounds/${waitingRoundId}`}
+              prefetch={false}
+              className={cn(buttonVariants({ variant: 'outline' }), 'h-11 w-full xl:h-9')}
+            >
+              <QrCode className="size-4" aria-hidden />
+              Review QR order
+            </Link>
+          )}
           {secondary.length > 0 && <div className="grid grid-cols-2 gap-2">{secondary}</div>}
         </div>
       )}

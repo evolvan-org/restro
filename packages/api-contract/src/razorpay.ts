@@ -88,6 +88,31 @@ export const qrRazorpayVerifyRequestSchema = z
   .strict();
 export type QrRazorpayVerifyRequest = z.infer<typeof qrRazorpayVerifyRequestSchema>;
 
+// Razorpay sends additional fields. Validate the fields used for lookup and settlement.
+const razorpayWebhookIdSchema = z.string().min(1).max(100);
+const razorpayWebhookPaymentSchema = z.object({
+  entity: z.object({
+    id: razorpayWebhookIdSchema,
+    order_id: razorpayWebhookIdSchema.nullish(),
+    method: z.string().min(1).max(30).nullish(),
+    error_description: z.string().nullish(),
+  }),
+});
+const razorpayWebhookPaymentPayloadSchema = z.object({ payment: razorpayWebhookPaymentSchema });
+
+export const razorpayWebhookEnvelopeSchema = z.object({ event: z.string().min(1) });
+export const razorpayWebhookEventSchema = z.discriminatedUnion('event', [
+  z.object({ event: z.literal('payment.captured'), payload: razorpayWebhookPaymentPayloadSchema }),
+  z.object({ event: z.literal('order.paid'), payload: razorpayWebhookPaymentPayloadSchema }),
+  z.object({ event: z.literal('payment.failed'), payload: razorpayWebhookPaymentPayloadSchema }),
+  z.object({
+    event: z.literal('payment_link.paid'),
+    payload: razorpayWebhookPaymentPayloadSchema.extend({
+      payment_link: z.object({ entity: z.object({ id: razorpayWebhookIdSchema }) }),
+    }),
+  }),
+]);
+
 /**
  * A Razorpay payment link (shown as a QR) for an unpaid share at the table, so someone else, such
  * as a tablemate without the app open, can scan it and pay that share by UPI. Answered with a

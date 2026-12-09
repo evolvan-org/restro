@@ -16,6 +16,7 @@ import {
   orderAlreadyOpenErrorSchema,
   qrRoundOtherPartyErrorSchema,
   qrTableMovedErrorSchema,
+  walkInOpenVisitErrorSchema,
 } from '@rms/api-contract';
 import type { Request, Response } from 'express';
 
@@ -33,6 +34,7 @@ const ERROR_EXTENSIONS = [
   aiQuotaErrorSchema,
   qrRoundOtherPartyErrorSchema,
   qrTableMovedErrorSchema,
+  walkInOpenVisitErrorSchema,
 ] as const;
 
 /** Extra properties an exception body may carry for one of `ERROR_EXTENSIONS`. */
@@ -46,6 +48,7 @@ const EXTENSION_FIELDS = [
   'seatedParties',
   'qrGuests',
   'movedTo',
+  'openVisit',
 ] as const;
 
 /**

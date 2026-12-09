@@ -8,6 +8,7 @@ import {
 import { getReservationOverlapWindow } from '@rms/shared';
 
 import type { Actor } from '../../common/auth/authenticated-request';
+import { NotificationsService } from '../../notifications/notifications.service';
 import { toReservation } from '../reservations.mapper';
 import {
   type OpenVisit,
@@ -18,7 +19,10 @@ import {
 
 @Injectable()
 export class WalkInsService {
-  constructor(private readonly reservations: ReservationsRepository) {}
+  constructor(
+    private readonly reservations: ReservationsRepository,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   async create(actor: Actor, input: CreateWalkInRequest): Promise<Reservation> {
     try {
@@ -51,14 +55,22 @@ export class WalkInsService {
               ? await context.findOpenVisit(input.tableId)
               : null;
           const unclaimed = visit && unclaimedVisit(visit);
-          if (unclaimed && input.attachToOpenOrder) {
-            return { captainUserId: table.captainUserId, attach: unclaimed.attach };
-          }
           if (unclaimed) {
+            const { attach, who } = unclaimed;
+            const openVisit = attach.qrSessionId
+              ? { kind: 'qr-session', id: attach.qrSessionId }
+              : { kind: 'order', id: attach.orderId };
+            if (
+              input.attachToOpenOrder?.kind === openVisit.kind &&
+              input.attachToOpenOrder.id === openVisit.id
+            ) {
+              return { captainUserId: table.captainUserId, attach };
+            }
             throw new ConflictException({
-              message: `${unclaimed.who} already ordering at this table by QR. If this is the same party, attach their details to that visit. Otherwise choose another table.`,
+              message: `${who} already ordering at this table by QR.`,
               error: 'Conflict',
               code: API_ERROR_CODES.WALK_IN_TABLE_HAS_OPEN_VISIT,
+              openVisit,
             });
           }
           if (table.currentStatus.code !== 'AVAILABLE') {
@@ -77,7 +89,9 @@ export class WalkInsService {
           return { captainUserId: table.captainUserId, attach: null };
         },
       );
-      return toReservation(created, actor);
+      const reservation = toReservation(created, actor);
+      await this.notifications.reservationCreated(actor.restaurantId, reservation);
+      return reservation;
     } catch (error) {
       if (error instanceof OpenVisitChangedError) throw new ConflictException(error.message);
       throw error;

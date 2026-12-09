@@ -361,7 +361,7 @@ export const qrSessionResponseSchema = z
     billRequestedAt: z.string().datetime().nullable(),
     allServed: z
       .boolean()
-      .describe('True once items were sent and every KOT on the order is served; gates the bill'),
+      .describe('True once all active QR rounds are served; gates the bill request'),
     splitBillsEnabled: z.boolean(),
     bill: qrGuestBillSchema.nullable(),
     realtimeChannel: z.string(),
@@ -732,6 +732,7 @@ export type QrAlertsResponse = z.infer<typeof qrAlertsResponseSchema>;
 export const qrFloorTableSchema = z
   .object({
     tableId: z.string().uuid(),
+    waitingRoundId: z.string().uuid().nullable().optional(),
     waitingSince: z.string().datetime().nullable(),
     escalated: z.boolean(),
     billRequested: z.boolean(),

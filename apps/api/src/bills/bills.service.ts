@@ -213,6 +213,18 @@ export class BillsService {
           maxDiscountPercent: restaurant.maxDiscountPercent,
           discount: input.discount,
         });
+        if (amounts.totalAmount.lt(current.totalAmount)) {
+          const shares = await context.paidQrShares();
+          const paid = shares.reduce(
+            (sum, share) => sum.plus(share.paidAmount ?? 0),
+            new Prisma.Decimal(0),
+          );
+          if (paid.gt(amounts.totalAmount)) {
+            throw new ConflictException(
+              'The new total is less than the QR payments already collected',
+            );
+          }
+        }
         const updated = await context.update(amounts);
         const changed = !amounts.discountAmount.equals(current.discountAmount);
         if (changed) {

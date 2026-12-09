@@ -12,6 +12,8 @@ import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher
 import type { QrGuestRepository } from '../qr-ordering/qr-guest.repository';
 import { FakeRazorpayGateway } from './fake-razorpay.gateway';
 import type { GatewayTransaction, PaymentGatewayRepository } from './payment-gateway.repository';
+import type { RazorpayGateway } from './razorpay.gateway';
+import { RazorpayHttpGateway } from './razorpay-http.gateway';
 import {
   type GuestPaymentContext,
   RazorpayPaymentsService,
@@ -91,10 +93,12 @@ function sessionView(shares: { status: string; paidAmount: Prisma.Decimal | null
   };
 }
 
-function setup(options: { stored?: GatewayTransaction; nodeEnv?: string } = {}) {
+function setup(
+  options: { stored?: GatewayTransaction; nodeEnv?: string; gateway?: RazorpayGateway } = {},
+) {
   const nodeEnv = options.nodeEnv ?? 'test';
   let stored = options.stored ?? transaction();
-  const gateway = new FakeRazorpayGateway();
+  const gateway = options.gateway ?? new FakeRazorpayGateway();
   const repository = {
     findTipRecipients: jest.fn().mockResolvedValue([
       { id: WAITER_ID, name: 'Ravi Kumar' },
@@ -111,18 +115,19 @@ function setup(options: { stored?: GatewayTransaction; nodeEnv?: string } = {}) 
     findByLinkId: jest.fn().mockResolvedValue(null),
     findOpenShareLink: jest.fn().mockResolvedValue(null),
     findById: jest.fn(async () => stored),
+    findCompletedPaymentReference: jest.fn().mockResolvedValue(null),
+    setFailureReason: jest.fn(),
     markCancelled: jest.fn(),
     create: jest.fn(async (data: Partial<GatewayTransaction>) => {
       stored = transaction({ ...data, id: 'tx-new' } as Partial<GatewayTransaction>);
       return stored;
     }),
     claimShare: jest.fn(),
-    withLockedTransaction: jest.fn(async (_id, _session, run) => run({}, stored, true)),
+    withLockedTransaction: jest.fn(async (_payment, run) => run({}, stored, true)),
     transaction: jest.fn(async (run: (tx: unknown) => unknown) => run({})),
     recordWebhookEvent: jest.fn().mockResolvedValue(true),
     markSharePaidOnline: jest.fn().mockResolvedValue(true),
     createPaidOnlineShare: jest.fn(),
-    paidShareTotal: jest.fn().mockResolvedValue(D('0')),
     markCaptured: jest.fn(async (_tx, _id, data: { razorpayPaymentId: string }) => {
       stored = { ...stored, status: 'CAPTURED', razorpayPaymentId: data.razorpayPaymentId };
     }),
@@ -142,7 +147,7 @@ function setup(options: { stored?: GatewayTransaction; nodeEnv?: string } = {}) 
       guestId: null,
       amount: D('640.00'),
     }),
-    findSessionView: jest.fn().mockResolvedValue(sessionView(shares)),
+    findSessionView: jest.fn().mockResolvedValue(sessionView(shares.slice(0, 3))),
   };
   const bills = {
     ensureOpenBill: jest.fn().mockResolvedValue({ id: 'b1', status: 'OPEN', billNumber: 'INV-1' }),
@@ -159,7 +164,7 @@ function setup(options: { stored?: GatewayTransaction; nodeEnv?: string } = {}) 
     realtime as unknown as QrRealtimePublisher,
     { get: () => nodeEnv } as unknown as ConfigService,
   );
-  return { service, gateway, repository, qrGuests, bills, realtime, current: () => stored };
+  return { service, gateway, repository, qrGuests, bills, realtime, shares, current: () => stored };
 }
 
 describe('RazorpayPaymentsService', () => {
@@ -358,6 +363,19 @@ describe('RazorpayPaymentsService', () => {
       expect(repository.markCancelled).toHaveBeenCalledWith('tx1');
     });
 
+    it('keeps the old link open and blocks Checkout when cancellation cannot be confirmed', async () => {
+      const link = openLink();
+      const { service, gateway, repository } = setup({ stored: link });
+      repository.findOpenShareLink.mockResolvedValue(link);
+      jest.spyOn(gateway, 'cancelPaymentLink').mockRejectedValue(new Error('Gateway timed out'));
+      jest.spyOn(gateway, 'fetchPaymentLink').mockRejectedValue(new Error('Gateway timed out'));
+      await expect(service.createGuestOrder(context, { shareId: SHARE_ID })).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+      expect(repository.markCancelled).not.toHaveBeenCalled();
+      expect(repository.create).not.toHaveBeenCalled();
+    });
+
     it('is refused while online payment is off (production on the fake gateway)', async () => {
       const { service, repository } = setup({ nodeEnv: 'production' });
       await expect(service.createGuestShareLink(context, SHARE_ID)).rejects.toBeInstanceOf(
@@ -401,7 +419,9 @@ describe('RazorpayPaymentsService', () => {
     });
 
     it('marks the share paid with its tip and waiter, then settles the covered bill', async () => {
-      const { service, repository, bills } = setup();
+      const { service, repository, bills, qrGuests, shares } = setup();
+      qrGuests.findSessionView.mockResolvedValueOnce(sessionView(shares.slice(0, 3)));
+      qrGuests.findSessionView.mockResolvedValue(sessionView(shares));
       await service.verifyGuestPayment(context, signed);
       expect(repository.markSharePaidOnline).toHaveBeenCalledWith({}, SHARE_ID, {
         amount: D('640.00'),
@@ -418,6 +438,54 @@ describe('RazorpayPaymentsService', () => {
         's1',
       );
       expect(bills.announceClosedSessions).toHaveBeenCalledWith('r1', 't1', ['s1']);
+    });
+
+    it('requires capture of the same payment on the real gateway', async () => {
+      const gateway = new RazorpayHttpGateway('key', 'fake_key_secret', 'webhook');
+      const fetchPayment = jest
+        .spyOn(gateway, 'fetchOrderPayment')
+        .mockResolvedValueOnce({ status: 'pending' })
+        .mockResolvedValueOnce({ status: 'paid', paymentId: 'pay_other', method: 'upi' })
+        .mockResolvedValueOnce({ status: 'paid', paymentId: 'pay_1', method: 'upi' });
+      const { service, repository } = setup({
+        stored: transaction({ provider: 'razorpay' }),
+        gateway,
+      });
+      await expect(service.verifyGuestPayment(context, signed)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      await expect(service.verifyGuestPayment(context, signed)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      expect(repository.markCaptured).not.toHaveBeenCalled();
+      await service.verifyGuestPayment(context, signed);
+      expect(fetchPayment).toHaveBeenCalledWith('order_1');
+      expect(repository.markCaptured).toHaveBeenCalledWith(
+        {},
+        'tx1',
+        expect.objectContaining({ razorpayPaymentId: 'pay_1', method: 'upi' }),
+      );
+    });
+
+    it('records a full refund note when a discount makes the existing share too large', async () => {
+      const { service, repository, qrGuests, bills } = setup();
+      const view = sessionView([]);
+      qrGuests.findSessionView.mockResolvedValue({
+        ...view,
+        order: {
+          ...view.order,
+          bill: { status: 'OPEN', discountAmount: D('2000.00'), gstRate: D('0.00') },
+        },
+      });
+      await service.verifyGuestPayment(context, signed);
+      expect(repository.markSharePaidOnline).not.toHaveBeenCalled();
+      expect(repository.createPaidOnlineShare).not.toHaveBeenCalled();
+      expect(bills.settleQrSession).not.toHaveBeenCalled();
+      expect(repository.markCaptured).toHaveBeenCalledWith(
+        {},
+        'tx1',
+        expect.objectContaining({ note: expect.stringMatching(/Refund the full payment/) }),
+      );
     });
 
     it('does not settle while tablemates still owe', async () => {
@@ -439,7 +507,9 @@ describe('RazorpayPaymentsService', () => {
 
   describe('capture idempotency (verify + webhook, duplicate deliveries)', () => {
     it('applies the payment once however often it is reported', async () => {
-      const { service, repository, bills, current } = setup();
+      const { service, repository, bills, qrGuests, shares, current } = setup();
+      qrGuests.findSessionView.mockResolvedValueOnce(sessionView(shares.slice(0, 3)));
+      qrGuests.findSessionView.mockResolvedValue(sessionView(shares));
       const body = {
         event: 'payment.captured',
         payload: { payment: { entity: { id: 'pay_1', order_id: 'order_1', method: 'upi' } } },
@@ -473,7 +543,7 @@ describe('RazorpayPaymentsService', () => {
 
     it('records a refund note instead of a share when the visit already closed', async () => {
       const { service, repository } = setup();
-      repository.withLockedTransaction.mockImplementation(async (_id, _s, run) =>
+      repository.withLockedTransaction.mockImplementation(async (_payment, run) =>
         run({}, transaction(), false),
       );
       await service.handleWebhookEvent(undefined, {
@@ -507,9 +577,40 @@ describe('RazorpayPaymentsService', () => {
       });
       expect(repository.withLockedTransaction).not.toHaveBeenCalled();
     });
+
+    it.each([
+      null,
+      {
+        event: 'payment.captured',
+        payload: { payment: { entity: { id: 42, order_id: 'order_1' } } },
+      },
+      { event: 'payment_link.paid', payload: { payment: { entity: { id: 'pay_1' } } } },
+    ])('rejects a malformed webhook before looking up any payment (%j)', async (body) => {
+      const { service, repository } = setup();
+      await expect(service.handleWebhookEvent('evt', body)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(repository.findByOrderId).not.toHaveBeenCalled();
+      expect(repository.findByLinkId).not.toHaveBeenCalled();
+    });
   });
 
   describe('staff payment link', () => {
+    it('keeps the receipt when another delivery recorded the same staff payment first', async () => {
+      const link = transaction({ source: 'STAFF_POS', qrSessionId: null });
+      const { service, repository, bills } = setup({ stored: link });
+      Object.assign(repository, {
+        findBill: jest
+          .fn()
+          .mockResolvedValue({ id: 'b1', status: 'OPEN', order: { table: { id: 't1' } } }),
+      });
+      bills.recordPayment.mockRejectedValue(new ConflictException('Bill is already paid'));
+      repository.findCompletedPaymentReference.mockResolvedValue('pay_9');
+      await service.capture(link, { razorpayPaymentId: 'pay_9', method: 'upi' });
+      expect(repository.setFailureReason).toHaveBeenCalledTimes(1);
+      expect(repository.setFailureReason).toHaveBeenCalledWith('tx1', null);
+    });
+
     it('settles the bill with the link total, tip and waiter, recorded by no staff user', async () => {
       const link = transaction({
         source: 'STAFF_POS',

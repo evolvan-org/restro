@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { qrFloorResponseSchema } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 import { Permission } from '@rms/permissions';
 
@@ -46,12 +47,14 @@ function setup(round: { status: string; ownerCaptainUserId: string | null }) {
       run({
         round: { id: 'round-1', sessionId: 's1', tableId: 't7', roundNumber: 1, ...round },
         tx: {},
+        seatedIds: [],
       }),
     ),
     approveRound,
     rejectRound: jest.fn(),
     findRound: jest.fn().mockResolvedValue(null),
     findCaptainCandidate: jest.fn(),
+    floor: jest.fn(),
     resolveStaleAlerts: jest.fn().mockResolvedValue(1),
     findAlerts: jest.fn().mockResolvedValue([]),
     countMyWaiting: jest.fn().mockResolvedValue({ count: 0, oldest: null }),
@@ -173,6 +176,53 @@ describe('QrStaffService alerts', () => {
     const captainSetup = setup({ status: 'AWAITING_APPROVAL', ownerCaptainUserId: 'arjun' });
     await captainSetup.service.summary(captain('arjun'));
     expect(captainSetup.repository.resolveStaleAlerts).not.toHaveBeenCalled();
+  });
+});
+
+describe('QrStaffService.floor', () => {
+  const tableId = '00000000-0000-4000-8000-000000000001';
+  const emptyTableId = '00000000-0000-4000-8000-000000000002';
+  const firstRoundId = '00000000-0000-4000-8000-000000000003';
+  const secondRoundId = '00000000-0000-4000-8000-000000000004';
+  const submittedAt = new Date('2026-12-09T10:00:00Z');
+
+  it('links the oldest pending round only for staff with QR order read permission', async () => {
+    const { service, repository } = setup({
+      status: 'AWAITING_APPROVAL',
+      ownerCaptainUserId: 'arjun',
+    });
+    repository.floor.mockResolvedValue({
+      tables: [
+        { id: tableId, captainUserId: 'arjun' },
+        { id: emptyTableId, captainUserId: null },
+      ],
+      waiting: [
+        { id: firstRoundId, tableId, submittedAt, escalatedAt: null },
+        {
+          id: secondRoundId,
+          tableId,
+          submittedAt: new Date('2026-12-09T10:01:00Z'),
+          escalatedAt: null,
+        },
+      ],
+      billRequested: [],
+    });
+
+    const captainFloor = qrFloorResponseSchema.parse(await service.floor(captain('arjun')));
+    expect(captainFloor.tables).toMatchObject([
+      { tableId, waitingRoundId: firstRoundId, waitingSince: submittedAt.toISOString() },
+      { tableId: emptyTableId, waitingRoundId: null, waitingSince: null },
+    ]);
+
+    const floorOnly = await service.floor({
+      ...captain('arjun'),
+      permissions: [Permission.FLOOR_READ],
+    });
+    expect(floorOnly.tables[0]).toMatchObject({
+      tableId,
+      waitingRoundId: null,
+      waitingSince: submittedAt.toISOString(),
+    });
   });
 });
 

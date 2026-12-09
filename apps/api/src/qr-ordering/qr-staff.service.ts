@@ -180,13 +180,14 @@ export class QrStaffService {
       outcome = await this.repository.withLockedRound(
         actor.restaurantId,
         roundId,
-        async ({ round, tx }) => {
+        async ({ round, tx, seatedIds }) => {
           this.requireActionable(actor, round);
           const result = await this.repository.approveRound(tx, {
             restaurantId: actor.restaurantId,
             roundId,
             sessionId: round.sessionId,
             tableId: round.tableId,
+            seatedIds,
             approverUserId: actor.userId,
             edits,
             note: input.note?.trim() || null,
@@ -225,6 +226,9 @@ export class QrStaffService {
           }
           return { kotIds: result.kotIds, sessionId: round.sessionId, tableId: result.tableId };
         },
+        input.partyResolution?.kind === 'move'
+          ? { moveToTableId: input.partyResolution.tableId }
+          : {},
       );
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -530,10 +534,12 @@ export class QrStaffService {
   async floor(actor: Actor): Promise<QrFloorResponse> {
     const restaurant = await this.restaurant(actor);
     const floor = await this.repository.floor(actor.restaurantId);
-    const waiting = new Map<string, { submittedAt: Date; escalated: boolean }>();
+    const canReadQrOrders = actorCan(actor, Permission.QR_ORDER_READ);
+    const waiting = new Map<string, { id: string; submittedAt: Date; escalated: boolean }>();
     for (const round of floor.waiting) {
       const current = waiting.get(round.tableId);
       waiting.set(round.tableId, {
+        id: current?.id ?? round.id,
         submittedAt: current?.submittedAt ?? round.submittedAt,
         escalated: (current?.escalated ?? false) || round.escalatedAt !== null,
       });
@@ -543,6 +549,7 @@ export class QrStaffService {
       enabled: restaurant.qrOrderingEnabled,
       tables: floor.tables.map((table) => ({
         tableId: table.id,
+        waitingRoundId: canReadQrOrders ? (waiting.get(table.id)?.id ?? null) : null,
         waitingSince: waiting.get(table.id)?.submittedAt.toISOString() ?? null,
         escalated: waiting.get(table.id)?.escalated ?? false,
         billRequested: billRequested.has(table.id),

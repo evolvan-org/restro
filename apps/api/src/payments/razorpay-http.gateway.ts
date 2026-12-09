@@ -59,7 +59,13 @@ export class RazorpayHttpGateway implements RazorpayGateway {
   }
 
   async cancelPaymentLink(id: string): Promise<void> {
-    await this.request('POST', `/payment_links/${encodeURIComponent(id)}/cancel`);
+    const link = await this.request<{ status: string }>(
+      'POST',
+      `/payment_links/${encodeURIComponent(id)}/cancel`,
+    );
+    if (link.status !== 'cancelled' && link.status !== 'expired') {
+      throw new RazorpayGatewayError('Razorpay did not confirm that the payment link is closed');
+    }
   }
 
   async fetchPaymentLink(id: string): Promise<GatewayPaymentState> {
