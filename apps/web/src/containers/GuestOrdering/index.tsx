@@ -10,7 +10,7 @@ import type {
   QrShare,
 } from '@rms/api-contract';
 import { useQueryClient } from '@tanstack/react-query';
-import { BellRing, PartyPopper } from 'lucide-react';
+import { ArrowRightLeft, BellRing, PartyPopper } from 'lucide-react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   type CSSProperties,
@@ -26,8 +26,10 @@ import { type CheckoutOutcome, openRazorpayCheckout } from '@/lib/razorpay-check
 import {
   clearGuest,
   errorStatus,
+  followMovedGuest,
   guestErrorMessage,
   guestKeys,
+  tableMovedTarget,
   useAddToCart,
   useCallServer,
   useCreateRazorpayOrder,
@@ -59,6 +61,7 @@ import {
   OfflineBanner,
   RestaurantClosed,
   TableInactive,
+  TableMoved,
   TableUnavailable,
 } from './EdgeStates';
 import ItemSheet from './ItemSheet';
@@ -114,6 +117,30 @@ export default function GuestOrdering({ token }: { token: string }): ReactElemen
     : null;
   const menu = useQrMenu(token, Boolean(data));
 
+  // REST-118: staff may move this phone's group to another table. Probe the session (shared cache
+  // with the ordering app) so the old table's own state (often "being got ready") can't hide it.
+  const router = useRouter();
+  const params = useSearchParams();
+  const secret = useGuestSecret(token);
+  const probe = useQrSession(token, secret, true);
+  const movedTo = tableMovedTarget(probe.error);
+  const wasOrdering = useRef(false);
+  if (probe.data && !movedTo) wasOrdering.current = true;
+  const followMove = useCallback(() => {
+    if (!movedTo) return;
+    followMovedGuest(token, movedTo.token);
+    const from = data?.table.number;
+    router.replace(`/t/${movedTo.token}${from ? `?moved=${encodeURIComponent(from)}` : ''}`, {
+      scroll: true,
+    });
+  }, [movedTo, token, data?.table.number, router]);
+  useEffect(() => {
+    // Live move while ordering: follow without asking (the cart and orders came along).
+    if (movedTo && wasOrdering.current) followMove();
+  }, [movedTo, followMove]);
+  const movedFrom = params.get('moved');
+  const [movedBannerSeen, setMovedBannerSeen] = useState(false);
+
   useEffect(() => {
     if (!data) return;
     if (previousState.current === 'NO_CAPTAIN' && data.state === 'OPEN') setUnblockedBanner(true);
@@ -124,6 +151,17 @@ export default function GuestOrdering({ token }: { token: string }): ReactElemen
   let content: ReactElement;
   if (resolve.isPending) content = <MenuSkeleton />;
   else if (errorStatus(resolve.error) === 404) content = <InvalidQr />;
+  else if (movedTo && brand)
+    content = wasOrdering.current ? (
+      <MenuSkeleton />
+    ) : (
+      <TableMoved
+        brand={brand}
+        fromTable={data?.table.number ?? null}
+        toTable={movedTo.tableNumber}
+        onOpen={followMove}
+      />
+    );
   else if (!data || !brand)
     content = (
       <>
@@ -179,7 +217,38 @@ export default function GuestOrdering({ token }: { token: string }): ReactElemen
         menu={menu.data}
         realtime={data.realtime}
         banner={
-          unblockedBanner ? (
+          movedFrom && !movedBannerSeen ? (
+            <div
+              className="qr-slidein row"
+              role="status"
+              style={{
+                gap: 10,
+                margin: '12px 16px 0',
+                padding: '12px 14px',
+                borderRadius: 14,
+                background: 'var(--qs-rd-b)',
+                color: 'var(--qs-rd-f)',
+                alignItems: 'flex-start',
+              }}
+            >
+              <ArrowRightLeft size={18} aria-hidden style={{ flex: 'none', marginTop: 2 }} />
+              <div className="col" style={{ gap: 2, flex: 1 }}>
+                <strong>Your table changed to {data.table.number}</strong>
+                <span>Your cart and orders came with you. Nothing to redo.</span>
+              </div>
+              <button
+                type="button"
+                className="gb o"
+                style={{ width: 'auto', minHeight: 44, padding: '0 14px' }}
+                onClick={() => {
+                  setMovedBannerSeen(true);
+                  router.replace(`/t/${token}`, { scroll: false });
+                }}
+              >
+                Got it
+              </button>
+            </div>
+          ) : unblockedBanner ? (
             <div
               className="qr-slidein row"
               role="status"

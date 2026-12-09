@@ -38,6 +38,8 @@ export const API_ERROR_CODES = {
    * `partyResolution`: `same-party` to join their bill, or `move` to another table.
    */
   QR_ROUND_TABLE_HAS_OTHER_PARTY: 'QR_ROUND_TABLE_HAS_OTHER_PARTY',
+  /** A guest phone opened the old table after its session moved; `movedTo` is attached (409). */
+  QR_TABLE_MOVED: 'QR_TABLE_MOVED',
 } as const;
 
 export const apiErrorCodeSchema = z.nativeEnum(API_ERROR_CODES);

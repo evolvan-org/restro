@@ -236,6 +236,43 @@ describe('QrGuestService guest authentication', () => {
   });
 });
 
+describe('QrGuestService after a table move (REST-118)', () => {
+  it('sends a phone of the moved session to the new table instead of logging it out', async () => {
+    const { service, repository } = setup();
+    repository.findGuestBySecret.mockResolvedValue({
+      guestId: 'g1',
+      sessionId: 's1',
+      restaurantId: 'r1',
+      tableId: 't9',
+      table: { qrToken: 'new-token', tableNumber: 'T9' },
+      displayName: 'Riya',
+      sessionStatus: 'OPEN',
+      closedAt: null,
+    });
+    const error = await service.session(TOKEN, SECRET).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ConflictException);
+    expect((error as ConflictException).getResponse()).toMatchObject({
+      code: 'QR_TABLE_MOVED',
+      movedTo: { token: 'new-token', tableNumber: 'T9' },
+    });
+  });
+
+  it('never reveals another restaurant table to a foreign secret', async () => {
+    const { service, repository } = setup();
+    repository.findGuestBySecret.mockResolvedValue({
+      guestId: 'g9',
+      sessionId: 's9',
+      restaurantId: 'other-tenant',
+      tableId: 't9',
+      table: { qrToken: 'secret-token', tableNumber: 'T9' },
+      displayName: 'Eve',
+      sessionStatus: 'OPEN',
+      closedAt: null,
+    });
+    await expect(service.session(TOKEN, SECRET)).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+});
+
 describe('QrGuestService.submitRound', () => {
   it('prices from the menu, routes to the table captain and notifies only them', async () => {
     const { service, repository, notifier, escalation } = setup();
@@ -452,7 +489,7 @@ describe('QrGuestService.split (paise-exact shares)', () => {
       { id: 'g1', displayName: 'Riya' },
       { id: 'g2', displayName: 'Kabir' },
     ],
-    order: { id: 'o1', items, bill: null },
+    order: { id: 'o1', items, kots: [{ status: 'COMPLETED' }], bill: null },
     shares,
   });
 

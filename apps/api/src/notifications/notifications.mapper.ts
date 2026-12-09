@@ -19,6 +19,7 @@ const notificationTypes = {
   [NotificationType.LOSS_CASE_OPENED]: 'loss.case-opened',
   [NotificationType.LOSS_FLAG]: 'loss.flag',
   [NotificationType.STOCK_COUNT_RECOUNT]: 'stock-count.recount-requested',
+  [NotificationType.TABLE_MOVED]: 'table.moved',
 } satisfies Record<NotificationType, Notification['type']>;
 
 const notificationEntities = {

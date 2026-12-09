@@ -10,6 +10,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import {
+  API_ERROR_CODES,
   canRequestQrBill,
   QR_DEFAULT_BRAND_COLOR,
   QR_MAX_CART_LINES,
@@ -37,6 +38,7 @@ import {
 import { Prisma } from '@rms/db';
 import { formatRupees, readableBrandColor } from '@rms/shared';
 
+import { isOrderServed } from '../bills/billing-calc';
 import { isOrderable } from '../common/database/menu-setup';
 import { RateLimitService } from '../common/rate-limit/rate-limit.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
@@ -73,6 +75,7 @@ import {
 
 /** A closed visit stays readable for its "All paid" screen, then the phone must scan afresh. */
 const CLOSED_SESSION_GRACE_MS = 2 * 60 * 60_000;
+const GUEST_NOT_SERVED_MESSAGE = 'You can ask for the bill once all your food has been served';
 
 type GuestContext = { table: QrTableContext; guest: GuestIdentity };
 
@@ -472,6 +475,9 @@ export class QrGuestService {
       if (locked?.status !== 'OPEN') throw new GoneException('This visit has ended');
       const session = await this.repository.findSessionView(restaurantId, sessionId);
       if (!session?.order?.items.length) throw new ConflictException('There is no bill yet');
+      if (!isOrderServed(session.order.kots)) {
+        throw new ConflictException(GUEST_NOT_SERVED_MESSAGE);
+      }
       const bill = computeSessionBill(session, gstRate);
       if (bill.settled) throw new ConflictException('This bill is already paid');
       const anyPaid = session.shares.some((share) => share.status === 'PAID');
@@ -744,6 +750,21 @@ export class QrGuestService {
       this.findTable(token),
       this.repository.findGuestBySecret(hashGuestSecret(secret)),
     ]);
+    // Staff moved this phone's open session to another table (REST-118): send it there instead of
+    // logging the guest out. Only a phone holding the moved session's secret learns the new link.
+    if (
+      guest &&
+      guest.tableId !== table.id &&
+      guest.restaurantId === table.restaurantId &&
+      guest.sessionStatus === 'OPEN'
+    ) {
+      throw new ConflictException({
+        message: `Your group has moved to Table ${guest.table.tableNumber}`,
+        error: 'Conflict',
+        code: API_ERROR_CODES.QR_TABLE_MOVED,
+        movedTo: { token: guest.table.qrToken, tableNumber: guest.table.tableNumber },
+      });
+    }
     // The secret must belong to a phone at THIS table; a rotated token invalidates everything.
     if (!guest || guest.tableId !== table.id || guest.restaurantId !== table.restaurantId) {
       throw new UnauthorizedException('Enter your name and phone number to continue');
@@ -793,6 +814,7 @@ export class QrGuestService {
       },
       rounds: session.rounds.map((round) => guestRound(round, gstRate, previousNames)),
       billRequestedAt: session.billRequestedAt?.toISOString() ?? null,
+      allServed: Boolean(session.order?.items.length) && isOrderServed(session.order?.kots ?? []),
       bill: guestBill(session, gstRate, guest.guestId),
       realtimeChannel: this.realtime.sessionChannel(session.id),
       serverTime: new Date().toISOString(),

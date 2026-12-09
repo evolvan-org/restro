@@ -61,6 +61,8 @@ export const Permission = {
   RESERVATION_READ: 'reservation:read',
   RESERVATION_WRITE: 'reservation:write',
   RESERVATION_ASSIGN_TABLE: 'reservation:assign-table',
+  /** Move booked or seated guests, with their order and QR session, to another table (REST-118). */
+  RESERVATION_MOVE_TABLE: 'reservation:move-table',
 
   // Orders
   ORDER_READ: 'order:read',

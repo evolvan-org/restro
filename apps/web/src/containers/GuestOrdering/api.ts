@@ -22,6 +22,7 @@ import {
   type QrSessionResponse,
   qrSessionResponseSchema,
   type QrSplitRequest,
+  qrTableMovedErrorSchema,
   type RazorpayLink,
   razorpayLinkSchema,
 } from '@rms/api-contract';
@@ -57,6 +58,16 @@ export function guestErrorMessage(
 
 export function errorStatus(error: unknown): number | undefined {
   return axios.isAxiosError(error) ? error.response?.status : undefined;
+}
+
+/**
+ * Staff moved this phone's table visit to another table (REST-118): the new table's link, or null.
+ * Only a phone holding the moved session's secret ever receives it.
+ */
+export function tableMovedTarget(error: unknown): { token: string; tableNumber: string } | null {
+  if (!axios.isAxiosError(error)) return null;
+  const parsed = qrTableMovedErrorSchema.safeParse(error.response?.data);
+  return parsed.success ? parsed.data.movedTo : null;
 }
 
 // ----- Device secret (one per table token) -----
@@ -110,6 +121,15 @@ export function clearGuest(token: string): void {
 }
 
 const memory = new Map<string, StoredGuest>();
+
+/**
+ * Carry this device's guest identity to the table its visit moved to. The old entry stays, so
+ * scanning the old card again still points the phone at its group instead of a fresh join.
+ */
+export function followMovedGuest(fromToken: string, toToken: string): void {
+  const stored = read(fromToken) ?? memory.get(fromToken) ?? null;
+  if (stored) saveGuest(toToken, stored);
+}
 
 export function useGuestSecret(token: string): string | null {
   const subscribe = useCallback((listener: () => void) => {

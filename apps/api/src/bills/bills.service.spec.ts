@@ -24,6 +24,7 @@ function setup(
         order: {
           status: orderStatus,
           items: [{ quantity: 1, unitPrice: D('100.00'), kotItems: [{ quantity: 1 }] }],
+          kots: [{ status: 'COMPLETED' }],
         },
         createPayment,
         paidQrShares,
@@ -259,6 +260,7 @@ describe('BillsService.settleQrSession', () => {
           order: {
             status: 'SUBMITTED',
             items: [{ quantity: 1, unitPrice: D('250.00'), kotItems: [{ quantity: 1 }] }],
+            kots: [{ status: 'COMPLETED' }],
           },
           createPayment,
           paidQrShares: jest.fn().mockResolvedValue(shares),
