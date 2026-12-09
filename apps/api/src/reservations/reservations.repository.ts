@@ -2,7 +2,13 @@ import { Injectable } from '@nestjs/common';
 import { Prisma, ReservationStatus } from '@rms/db';
 
 import { PrismaService } from '../common/database/prisma.service';
-import { reconcileTableStatus, setTableLifecycleStatus } from '../common/database/table-lifecycle';
+import {
+  linkMergedTables,
+  lockTables,
+  reconcileTableStatus,
+  releaseMergedTables,
+  setTableLifecycleStatus,
+} from '../common/database/table-lifecycle';
 import { guestSelect, GuestsRepository, type GuestUpdateDetails } from './guests/guests.repository';
 
 const reservationSelect = {
@@ -21,6 +27,19 @@ const reservationSelect = {
       tableNumber: true,
       capacity: true,
       currentStatus: { select: { id: true, code: true, name: true } },
+    },
+  },
+  secondaryTables: {
+    orderBy: { table: { tableNumber: 'asc' as const } },
+    select: {
+      table: {
+        select: {
+          id: true,
+          tableNumber: true,
+          capacity: true,
+          currentStatus: { select: { id: true, code: true, name: true } },
+        },
+      },
     },
   },
   createdByUserId: true,
@@ -55,6 +74,8 @@ export type WalkInDetails = {
   notes: string | null;
   reservationAt: Date;
   tableId: string;
+  /** Merged same-section tables beside the primary `tableId` (REST-117). */
+  secondaryTableIds: string[];
 };
 
 export type BookingDetails = Omit<WalkInDetails, 'tableId'> & {
@@ -64,6 +85,8 @@ export type BookingDetails = Omit<WalkInDetails, 'tableId'> & {
 export type ReservationUpdateDetails = {
   captainUserId?: string | null;
   tableId?: string | null;
+  /** Replaces the merged tables; the reservation's tables are then reconciled. */
+  secondaryTableIds?: string[];
   reservationAt?: Date;
   partySize?: number;
   notes?: string | null;
@@ -79,6 +102,10 @@ export type ReservationOverlapFilters = {
 
 export type ReservationTableContext = {
   findTable: (tableId: string) => Promise<{
+    id: string;
+    sectionId: string;
+    tableNumber: string;
+    mergedIntoTableId: string | null;
     captainUserId: string | null;
     capacity: number;
     isActive: boolean;
@@ -117,7 +144,7 @@ export class ReservationsRepository {
     restaurantId: string,
     id: string,
     edit: (context: ReservationEditContext) => Promise<ReservationRecord>,
-    targetTableId?: string | null,
+    targetTableIds: string[] = [],
   ): Promise<ReservationRecord | null> {
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM reservations WHERE id = ${id}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
@@ -128,12 +155,8 @@ export class ReservationsRepository {
       if (!reservation) return null;
 
       // Stable ordering also serializes two parties swapping tables without a lock cycle.
-      const tableIds = [reservation.tableId, targetTableId].filter(
-        (tableId): tableId is string => typeof tableId === 'string',
-      );
-      for (const tableId of [...new Set(tableIds)].sort()) {
-        await tx.$queryRaw`SELECT id FROM restaurant_tables WHERE id = ${tableId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
-      }
+      const heldTableIds = heldTables(reservation);
+      await lockTables(tx, restaurantId, [...heldTableIds, ...targetTableIds]);
 
       return edit({
         reservation,
@@ -143,9 +166,35 @@ export class ReservationsRepository {
             select: { id: true },
           }),
         ...this.tableContext(tx, restaurantId),
-        update: async (data, guest) => {
+        update: async ({ secondaryTableIds, ...data }, guest) => {
           if (guest && Object.keys(guest).length > 0) {
             await this.guests.updateIn(tx, restaurantId, reservation.guestId, guest);
+          }
+          if (secondaryTableIds) {
+            const primaryTableId = data.tableId !== undefined ? data.tableId : reservation.tableId;
+            const updated = await tx.reservation.update({
+              where: { id, restaurantId },
+              data: {
+                ...data,
+                secondaryTables: {
+                  deleteMany: {},
+                  create: secondaryTableIds.map((tableId) => ({ restaurantId, tableId })),
+                },
+              },
+              select: reservationSelect,
+            });
+            // A seated party's tables are merged right now, so move the live links with them.
+            if (reservation.status === 'SEATED') {
+              if (reservation.tableId)
+                await releaseMergedTables(tx, restaurantId, reservation.tableId);
+              if (primaryTableId) {
+                await linkMergedTables(tx, restaurantId, primaryTableId, secondaryTableIds);
+              }
+            }
+            for (const tableId of new Set([...heldTableIds, ...heldTables(updated)])) {
+              await reconcileTableStatus(tx, restaurantId, tableId);
+            }
+            return updated;
           }
           if (Object.keys(data).length > 0) {
             return tx.reservation.update({
@@ -172,6 +221,10 @@ export class ReservationsRepository {
         tx.restaurantTable.findFirst({
           where: { id: tableId, restaurantId },
           select: {
+            id: true,
+            sectionId: true,
+            tableNumber: true,
+            mergedIntoTableId: true,
             captainUserId: true,
             capacity: true,
             isActive: true,
@@ -190,7 +243,11 @@ export class ReservationsRepository {
     return tx.reservation.findFirst({
       where: {
         restaurantId,
-        tableId: filters.tableId,
+        // A booking holds its primary and every merged table (REST-117).
+        OR: [
+          { tableId: filters.tableId },
+          { secondaryTables: { some: { tableId: filters.tableId } } },
+        ],
         status: { in: filters.statuses },
         ...(filters.excludeId && { id: { not: filters.excludeId } }),
         reservationAt: { gt: filters.from, lt: filters.to },
@@ -212,14 +269,18 @@ export class ReservationsRepository {
       await tx.$queryRaw`SELECT id FROM reservations WHERE id = ${id}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
       const existing = await tx.reservation.findFirst({
         where: { id, restaurantId },
-        select: { id: true, tableId: true, status: true },
+        select: {
+          id: true,
+          tableId: true,
+          status: true,
+          secondaryTables: { select: { table: { select: { id: true } } } },
+        },
       });
       if (!existing) return { outcome: 'not-found' };
       if (!allowedStatuses.includes(existing.status)) return { outcome: 'terminal' };
 
-      if (existing.tableId) {
-        await tx.$queryRaw`SELECT id FROM restaurant_tables WHERE id = ${existing.tableId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
-      }
+      const heldTableIds = heldTables(existing);
+      await lockTables(tx, restaurantId, heldTableIds);
 
       const activeOrder = await tx.order.findFirst({
         where: {
@@ -236,11 +297,19 @@ export class ReservationsRepository {
 
       const reservation = await tx.reservation.update({
         where: { id, restaurantId },
-        data: { status: 'CANCELLED', tableId: null, cancellationReason },
+        data: {
+          status: 'CANCELLED',
+          tableId: null,
+          cancellationReason,
+          secondaryTables: { deleteMany: {} },
+        },
         select: reservationSelect,
       });
-      if (existing.tableId) {
-        await reconcileTableStatus(tx, restaurantId, existing.tableId);
+      if (existing.status === 'SEATED' && existing.tableId) {
+        await releaseMergedTables(tx, restaurantId, existing.tableId);
+      }
+      for (const tableId of heldTableIds) {
+        await reconcileTableStatus(tx, restaurantId, tableId);
       }
       return { outcome: 'cancelled', reservation };
     });
@@ -283,7 +352,7 @@ export class ReservationsRepository {
     validate: (context: ReservationTableContext) => Promise<{ captainUserId: string | null }>,
   ): Promise<ReservationRecord> {
     return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM restaurant_tables WHERE id = ${details.tableId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
+      await lockTables(tx, restaurantId, [details.tableId, ...details.secondaryTableIds]);
       const { captainUserId } = await validate(this.tableContext(tx, restaurantId));
 
       const guest = await this.guests.findOrCreate(
@@ -293,7 +362,16 @@ export class ReservationsRepository {
         details.phoneNumber,
       );
 
-      await setTableLifecycleStatus(tx, restaurantId, details.tableId, 'OCCUPIED', createdByUserId);
+      // Seating a merged party links every table to the primary and occupies them together,
+      // including tables already linked to it by an earlier "Merge only".
+      await linkMergedTables(tx, restaurantId, details.tableId, details.secondaryTableIds);
+      const linked = await tx.restaurantTable.findMany({
+        where: { restaurantId, mergedIntoTableId: details.tableId },
+        select: { id: true },
+      });
+      for (const tableId of [details.tableId, ...linked.map((table) => table.id)]) {
+        await setTableLifecycleStatus(tx, restaurantId, tableId, 'OCCUPIED', createdByUserId);
+      }
 
       return tx.reservation.create({
         data: {
@@ -306,6 +384,9 @@ export class ReservationsRepository {
           partySize: details.partySize,
           status: ReservationStatus.SEATED,
           notes: details.notes,
+          secondaryTables: {
+            create: details.secondaryTableIds.map((tableId) => ({ restaurantId, tableId })),
+          },
         },
         select: reservationSelect,
       });
@@ -325,7 +406,7 @@ export class ReservationsRepository {
   ): Promise<ReservationRecord> {
     return this.prisma.$transaction(async (tx) => {
       if (details.tableId) {
-        await tx.$queryRaw`SELECT id FROM restaurant_tables WHERE id = ${details.tableId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
+        await lockTables(tx, restaurantId, [details.tableId, ...details.secondaryTableIds]);
       }
 
       const { captainUserId } = await validate(this.tableContext(tx, restaurantId));
@@ -348,9 +429,25 @@ export class ReservationsRepository {
           partySize: details.partySize,
           status: ReservationStatus.BOOKED,
           notes: details.notes,
+          ...(details.tableId && {
+            secondaryTables: {
+              create: details.secondaryTableIds.map((tableId) => ({ restaurantId, tableId })),
+            },
+          }),
         },
         select: reservationSelect,
       });
     });
   }
+}
+
+/** Primary plus merged tables a reservation currently holds. */
+function heldTables(reservation: {
+  tableId: string | null;
+  secondaryTables: { table: { id: string } }[];
+}): string[] {
+  return [
+    ...(reservation.tableId ? [reservation.tableId] : []),
+    ...reservation.secondaryTables.map((link) => link.table.id),
+  ];
 }

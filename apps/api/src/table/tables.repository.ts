@@ -1,12 +1,25 @@
 import { Injectable } from '@nestjs/common';
+import { ACTIVE_RESERVATION_STATUSES } from '@rms/api-contract';
 import { Prisma, UserStatus } from '@rms/db';
+import { getReservationOverlapWindow } from '@rms/shared';
 
 import { roleAccessSelect } from '../common/auth/role-access';
 import { PrismaService } from '../common/database/prisma.service';
 import {
+  linkMergedTables,
+  lockTables,
   reconcileRestaurantTableStatuses,
+  reconcileTableStatus,
+  setTableLifecycleStatus,
   updateTableStatusIfCurrent,
 } from '../common/database/table-lifecycle';
+
+const mergeMemberSelect = { id: true, tableNumber: true, capacity: true } as const;
+const mergeMembersOrder = [{ tableNumber: 'asc' as const }, { id: 'asc' as const }];
+const secondaryTablesSelect = {
+  select: { table: { select: mergeMemberSelect } },
+  orderBy: { table: { tableNumber: 'asc' as const } },
+} as const;
 
 const restaurantTableSelect = (restaurantId: string, completedOrderIds: string[] = []) =>
   ({
@@ -19,6 +32,28 @@ const restaurantTableSelect = (restaurantId: string, completedOrderIds: string[]
     updatedAt: true,
     captainUserId: true,
     captain: { select: { id: true, name: true, role: { select: roleAccessSelect } } },
+    // Merged groups (REST-117): live links, plus bookings that hold this table with others.
+    mergedIntoTableId: true,
+    mergedTables: { select: mergeMemberSelect, orderBy: mergeMembersOrder },
+    mergedInto: {
+      select: {
+        ...mergeMemberSelect,
+        mergedTables: { select: mergeMemberSelect, orderBy: mergeMembersOrder },
+      },
+    },
+    reservationTables: {
+      where: { reservation: { status: 'BOOKED' } },
+      select: {
+        reservation: {
+          select: {
+            id: true,
+            reservationAt: true,
+            table: { select: mergeMemberSelect },
+            secondaryTables: secondaryTablesSelect,
+          },
+        },
+      },
+    },
     reservations: {
       where: { status: { in: ['BOOKED', 'SEATED'] } },
       select: {
@@ -28,6 +63,7 @@ const restaurantTableSelect = (restaurantId: string, completedOrderIds: string[]
         status: true,
         notes: true,
         guest: { select: { id: true, guestName: true, phoneNumber: true } },
+        secondaryTables: secondaryTablesSelect,
       },
       orderBy: [{ reservationAt: 'asc' }, { id: 'asc' }],
     },
@@ -134,6 +170,29 @@ export type TableActiveContext = {
   sectionChanged: boolean;
 };
 
+export type MergeCandidate = {
+  id: string;
+  tableNumber: string;
+  sectionId: string;
+  isActive: boolean;
+  mergedIntoTableId: string | null;
+  linkedCount: number;
+  statusCode: string;
+  /** A booking that holds the table within 90 minutes of now. */
+  hasUpcomingBooking: boolean;
+};
+
+export type MergeContext = {
+  primary: MergeCandidate | null;
+  added: (MergeCandidate | null)[];
+};
+
+export type UnmergeContext = {
+  table: { id: string; tableNumber: string; mergedIntoTableId: string | null } | null;
+  linkedCount: number;
+  hasActiveOrder: boolean;
+};
+
 export class TableNumberConflictError extends Error {
   constructor() {
     super('Table number is already in use in this section');
@@ -165,11 +224,37 @@ export class TablesRepository {
     }
   }
 
-  /** Every active table, or only those `captainUserId` captains when given. */
-  async findActiveBoard(restaurantId: string, captainUserId?: string): Promise<TableRecord[]> {
+  async findActiveBoard(
+    restaurantId: string,
+    captainUserId?: string,
+    includeUnassignedMergeMembers = false,
+  ): Promise<TableRecord[]> {
     const completedOrderIds = await this.latestCompletedOrderIds(restaurantId);
+    const active = { restaurantId, isActive: true };
+    let where: Prisma.RestaurantTableWhereInput = {
+      ...active,
+      ...(captainUserId && { captainUserId }),
+    };
+    if (captainUserId && includeUnassignedMergeMembers) {
+      const assigned = { ...active, captainUserId };
+      where = {
+        ...active,
+        OR: [
+          { captainUserId },
+          {
+            captainUserId: null,
+            OR: [
+              { mergedTables: { some: assigned } },
+              { mergedInto: { is: assigned } },
+              // An assigned secondary can make its unassigned siblings visible too.
+              { mergedInto: { is: { ...active, mergedTables: { some: assigned } } } },
+            ],
+          },
+        ],
+      };
+    }
     return this.prisma.restaurantTable.findMany({
-      where: { restaurantId, isActive: true, ...(captainUserId && { captainUserId }) },
+      where,
       select: restaurantTableSelect(restaurantId, completedOrderIds),
       orderBy: [{ tableNumber: 'asc' }, { id: 'asc' }],
     });
@@ -504,6 +589,129 @@ export class TablesRepository {
     });
   }
 
+  /**
+   * Links `tableIds` to the primary in one transaction (REST-117). The primary keeps its order,
+   * bill and QR session; added tables take an Occupied primary's status and join its seated party.
+   * Returns every table id of the group, primary first, or null when the primary is missing.
+   */
+  mergeTables(
+    restaurantId: string,
+    primaryTableId: string,
+    tableIds: string[],
+    actorUserId: string,
+    validate: (context: MergeContext) => void,
+  ): Promise<string[]> {
+    return this.prisma.$transaction(async (tx) => {
+      await lockTables(tx, restaurantId, [primaryTableId, ...tableIds]);
+      const now = new Date();
+      const window = getReservationOverlapWindow(now);
+      const load = async (tableId: string): Promise<MergeCandidate | null> => {
+        const table = await tx.restaurantTable.findFirst({
+          where: { id: tableId, restaurantId },
+          select: {
+            id: true,
+            tableNumber: true,
+            sectionId: true,
+            isActive: true,
+            mergedIntoTableId: true,
+            currentStatus: { select: { code: true } },
+            _count: { select: { mergedTables: true } },
+          },
+        });
+        if (!table) return null;
+        const booking = await tx.reservation.findFirst({
+          where: {
+            restaurantId,
+            status: { in: [...ACTIVE_RESERVATION_STATUSES] },
+            reservationAt: { gt: window.from, lt: window.to },
+            OR: [{ tableId }, { secondaryTables: { some: { tableId } } }],
+          },
+          select: { id: true },
+        });
+        return {
+          id: table.id,
+          tableNumber: table.tableNumber,
+          sectionId: table.sectionId,
+          isActive: table.isActive,
+          mergedIntoTableId: table.mergedIntoTableId,
+          linkedCount: table._count.mergedTables,
+          statusCode: table.currentStatus.code,
+          hasUpcomingBooking: Boolean(booking),
+        };
+      };
+      const primary = await load(primaryTableId);
+      const added = [];
+      for (const tableId of tableIds) added.push(await load(tableId));
+      validate({ primary, added });
+
+      await linkMergedTables(tx, restaurantId, primaryTableId, tableIds);
+      if (primary?.statusCode === 'OCCUPIED') {
+        for (const tableId of tableIds) {
+          await setTableLifecycleStatus(tx, restaurantId, tableId, 'OCCUPIED', actorUserId);
+        }
+        const seated = await tx.reservation.findFirst({
+          where: { restaurantId, tableId: primaryTableId, status: 'SEATED' },
+          select: { id: true },
+        });
+        if (seated) {
+          await tx.reservationTable.createMany({
+            data: tableIds.map((tableId) => ({ restaurantId, reservationId: seated.id, tableId })),
+            skipDuplicates: true,
+          });
+        }
+      }
+      const linked = await tx.restaurantTable.findMany({
+        where: { restaurantId, mergedIntoTableId: primaryTableId },
+        select: { id: true },
+      });
+      return [primaryTableId, ...linked.map((table) => table.id)];
+    });
+  }
+
+  /**
+   * Dissolves the group (primary id) or detaches one linked table, then reconciles the detached
+   * tables so a seated party stays only on the primary. Returns every table id of the old group.
+   */
+  unmergeTables(
+    restaurantId: string,
+    tableId: string,
+    validate: (context: UnmergeContext) => void,
+  ): Promise<string[]> {
+    return this.prisma.$transaction(async (tx) => {
+      const table = await tx.restaurantTable.findFirst({
+        where: { id: tableId, restaurantId },
+        select: { id: true, tableNumber: true, mergedIntoTableId: true },
+      });
+      const primaryTableId = table?.mergedIntoTableId ?? tableId;
+      const members = await tx.restaurantTable.findMany({
+        where: { restaurantId, mergedIntoTableId: primaryTableId },
+        select: { id: true },
+      });
+      const memberIds = members.map((member) => member.id);
+      await lockTables(tx, restaurantId, [primaryTableId, ...memberIds]);
+      const activeOrder = await tx.order.findFirst({
+        where: { restaurantId, tableId: primaryTableId, status: { in: ['OPEN', 'SUBMITTED'] } },
+        select: { id: true },
+      });
+      validate({ table, linkedCount: memberIds.length, hasActiveOrder: Boolean(activeOrder) });
+
+      const detached = tableId === primaryTableId ? memberIds : [tableId];
+      await tx.restaurantTable.updateMany({
+        where: { restaurantId, id: { in: detached }, mergedIntoTableId: primaryTableId },
+        data: { mergedIntoTableId: null },
+      });
+      await tx.reservationTable.deleteMany({
+        where: {
+          restaurantId,
+          tableId: { in: detached },
+          reservation: { tableId: primaryTableId, status: { in: ['BOOKED', 'SEATED'] } },
+        },
+      });
+      for (const id of detached) await reconcileTableStatus(tx, restaurantId, id);
+      return [primaryTableId, ...memberIds];
+    });
+  }
+
   async updateStatus(
     restaurantId: string,
     tableId: string,
@@ -518,12 +726,21 @@ export class TablesRepository {
     return this.prisma.$transaction(async (tx) => {
       // Read the current assignment under the same lock used for the status write.
       const [current] = await tx.$queryRaw<
-        { currentStatusId: string; captainUserId: string | null }[]
+        {
+          currentStatusId: string;
+          captainUserId: string | null;
+          mergedIntoTableId?: string | null;
+          hasLinkedTables?: boolean;
+        }[]
       >`
-        SELECT current_status_id AS "currentStatusId", captain_user_id AS "captainUserId"
-        FROM restaurant_tables
+        SELECT current_status_id AS "currentStatusId", captain_user_id AS "captainUserId",
+          merged_into_table_id AS "mergedIntoTableId",
+          EXISTS (
+            SELECT 1 FROM restaurant_tables linked WHERE linked.merged_into_table_id = rt.id
+          ) AS "hasLinkedTables"
+        FROM restaurant_tables rt
         WHERE id = ${tableId}::uuid AND restaurant_id = ${restaurantId}::uuid
-        FOR UPDATE
+        FOR UPDATE OF rt
       `;
       if (!current) return 'missing';
       if (input.captainUserId && current.captainUserId !== input.captainUserId) return 'forbidden';
@@ -552,6 +769,44 @@ export class TablesRepository {
           createdAt: changedAt,
         },
       });
+
+      // A merged group changes status together (REST-117): members still on the old status follow.
+      if (!current.mergedIntoTableId && !current.hasLinkedTables) return 'updated';
+      const primaryTableId = current.mergedIntoTableId ?? tableId;
+      const members = await tx.restaurantTable.findMany({
+        where: {
+          restaurantId,
+          id: { not: tableId },
+          currentStatusId: input.fromStatusId,
+          OR: [{ id: primaryTableId }, { mergedIntoTableId: primaryTableId }],
+        },
+        select: { id: true },
+      });
+      for (const member of members) {
+        if (
+          await updateTableStatusIfCurrent(
+            tx,
+            restaurantId,
+            member.id,
+            input.fromStatusId,
+            input.toStatusId,
+            changedAt,
+          )
+        ) {
+          await tx.tableStatusAuditLog.create({
+            data: {
+              restaurantId,
+              tableId: member.id,
+              fromStatusId: input.fromStatusId,
+              toStatusId: input.toStatusId,
+              actorUserId: input.actorUserId,
+              isManual: true,
+              reason: input.reason,
+              createdAt: changedAt,
+            },
+          });
+        }
+      }
       return 'updated';
     });
   }

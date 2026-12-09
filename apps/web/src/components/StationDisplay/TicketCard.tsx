@@ -1,6 +1,7 @@
 'use client';
 
 import type { KotQueueItem } from '@rms/api-contract';
+import { formatTableLabel } from '@rms/shared';
 import { useIsMutating } from '@tanstack/react-query';
 import {
   ArrowRight,
@@ -81,7 +82,8 @@ function TicketCard({
   const isPending =
     useIsMutating({ mutationKey: [KotQueryKey.Transition, destination, ticket.id] }) > 0;
   const lane = LANES[ticket.status];
-  const { tableNumber, section } = ticket.table;
+  const { section } = ticket.table;
+  const tableNumber = formatTableLabel(ticket.table.tableNumber, ticket.table.mergedTableNumbers);
   const late = urgency === 'late';
 
   async function advance(): Promise<void> {

@@ -43,8 +43,8 @@ function Badge({ value, tone }: { value: number; tone: 'alert' | 'count' }): Rea
 
 /**
  * Captain-only dashboard (shown to roles holding the `table:be-captain` eligibility marker): the
- * captain's own tables, orders and attention events. Every list is scoped by the API to tables the
- * caller is assigned to.
+ * captain's tables, orders and attention events. The Floor tab also shows unassigned tables that
+ * are actively merged with an assigned table.
  */
 export default function CaptainDashboard(): ReactElement {
   const { can } = usePermissions();
@@ -76,13 +76,14 @@ export default function CaptainDashboard(): ReactElement {
 
   const options = useTableOptions(canReadFloor);
   const tables = useTableBoard(canReadFloor);
+  const floorTables = useTableBoard(canReadFloor && tab === 'floor', true);
   // Open orders always load: they feed the Orders count even while another tab is showing.
   const openOrders = useCaptainOrders('open', canViewOrder);
   const closedOrders = useCaptainOrders('closed', canViewOrder && orderView === 'closed');
 
   useEffect(() => {
-    if (!tables.isFetching) setNowMs(Date.now());
-  }, [tables.isFetching]);
+    if (!tables.isFetching && !floorTables.isFetching) setNowMs(Date.now());
+  }, [tables.isFetching, floorTables.isFetching]);
 
   const rows = tables.data?.data ?? [];
   const statuses = options.data?.statuses ?? [];
@@ -130,15 +131,15 @@ export default function CaptainDashboard(): ReactElement {
     }
     return (
       <CaptainFloor
-        tables={rows}
+        tables={floorTables.data?.data ?? []}
         sections={options.data?.sections ?? []}
         statuses={statuses}
         colorMap={buildStatusColorMap(statuses)}
         nowMs={nowMs}
         permissions={permissions}
-        isPending={tables.isPending || options.isPending}
-        error={tables.error}
-        onRetry={() => void tables.refetch()}
+        isPending={floorTables.isPending || options.isPending}
+        error={floorTables.error}
+        onRetry={() => void floorTables.refetch()}
       />
     );
   };

@@ -4,7 +4,7 @@ import { useDroppable } from '@dnd-kit/core';
 import type { RestaurantTable, TableCaptain } from '@rms/api-contract';
 import { cn } from 'cn';
 import { Eye } from 'lucide-react';
-import { type ReactElement, useId, useState } from 'react';
+import { type ReactElement, type ReactNode, useId, useState } from 'react';
 
 import { CaptainAvatar } from '@/components/FloorTile';
 import { Badge } from '@/components/ui/badge';
@@ -253,9 +253,12 @@ export function CaptainDock({
   totalSeats,
   assignment,
   raised = false,
+  extra,
 }: Omit<CaptainListProps, 'isLoading'> & {
   /** Lifted above the drag backdrop while a drag is in progress. */
   raised?: boolean;
+  /** Extra selection actions under the summary (REST-117 merge controls). */
+  extra?: ReactNode;
 }): ReactElement {
   const count = assignment.selected.length;
   return (
@@ -277,6 +280,7 @@ export function CaptainDock({
           </Button>
         )}
       </div>
+      {extra}
       <div className="flex gap-2 overflow-x-auto pb-1">
         {cards.map((data) => (
           <CaptainCard

@@ -35,19 +35,28 @@ describe('TablesService.board', () => {
     await service.board(
       actor({ permissions: [Permission.FLOOR_READ, Permission.TABLE_BE_CAPTAIN] }),
     );
-    expect(findActiveBoard).toHaveBeenCalledWith('r1', 'u1');
+    expect(findActiveBoard).toHaveBeenCalledWith('r1', 'u1', false);
+  });
+
+  it('opts into unassigned merge members for the captain Floor tab', async () => {
+    const { service, findActiveBoard } = setup();
+    await service.board(
+      actor({ permissions: [Permission.FLOOR_READ, Permission.TABLE_BE_CAPTAIN] }),
+      true,
+    );
+    expect(findActiveBoard).toHaveBeenCalledWith('r1', 'u1', true);
   });
 
   it('returns the whole floor to callers without the captain marker', async () => {
     const { service, findActiveBoard } = setup();
     await service.board(actor({}));
-    expect(findActiveBoard).toHaveBeenCalledWith('r1', undefined);
+    expect(findActiveBoard).toHaveBeenCalledWith('r1', undefined, false);
   });
 
   it('does not scope the Owner, whose bypass never grants eligibility markers', async () => {
     const { service, findActiveBoard } = setup();
     await service.board(actor({ isOwner: true, permissions: [] }));
-    expect(findActiveBoard).toHaveBeenCalledWith('r1', undefined);
+    expect(findActiveBoard).toHaveBeenCalledWith('r1', undefined, false);
   });
 });
 
@@ -62,6 +71,10 @@ describe('TablesService table number uniqueness per section', () => {
     captain: null,
     reservations: [],
     orders: [],
+    mergedIntoTableId: null,
+    mergedTables: [],
+    mergedInto: null,
+    reservationTables: [],
     currentStatus: { id: 's1', code: 'AVAILABLE', name: 'Available' },
     statusChangedAt: new Date(),
     createdAt: new Date(),
@@ -172,6 +185,10 @@ describe('TablesService.assignCaptains', () => {
       captain: captainUserId ? { id: captainUserId, name: 'Raj K', role: captainRole } : null,
       reservations: [],
       orders: [],
+      mergedIntoTableId: null,
+      mergedTables: [],
+      mergedInto: null,
+      reservationTables: [],
       currentStatus: { id: 's1', code: 'AVAILABLE', name: 'Available' },
       statusChangedAt: new Date(),
       createdAt: new Date(),
@@ -286,6 +303,10 @@ describe('TablesService.transitionStatus', () => {
     captain: null,
     reservations: [],
     orders: [],
+    mergedIntoTableId: null,
+    mergedTables: [],
+    mergedInto: null,
+    reservationTables: [],
     statusChangedAt: new Date(),
     createdAt: new Date(),
     updatedAt: new Date(),

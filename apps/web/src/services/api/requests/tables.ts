@@ -8,6 +8,9 @@ import {
   type CreateTableRequest,
   type CreateTableResponse,
   createTableResponseSchema,
+  type MergeTablesRequest,
+  type MergeTablesResponse,
+  mergeTablesResponseSchema,
   type RestaurantTable,
   restaurantTableSchema,
   type TableBoardResponse,
@@ -18,6 +21,8 @@ import {
   type TableOptionsResponse,
   tableOptionsResponseSchema,
   type TransitionTableStatusRequest,
+  type UnmergeTablesResponse,
+  unmergeTablesResponseSchema,
   type UpdateTableActiveRequest,
   type UpdateTableRequest,
 } from '@rms/api-contract';
@@ -38,6 +43,7 @@ import { api } from '@/lib/api';
 import { BOARD_REFRESH_MS } from '@/lib/board-refresh';
 
 import { QrQueryKey } from '../types/QrQueryKey';
+import { ReservationQueryKey } from '../types/ReservationQueryKey';
 import { TableQueryKey } from '../types/TableQueryKey';
 
 type UpdateTableVariables = { id: string; input: UpdateTableRequest };
@@ -198,11 +204,19 @@ export function useAssignableTables(enabled: boolean): UseQueryResult<Restaurant
   return query;
 }
 
-export function useTableBoard(enabled: boolean): UseQueryResult<TableBoardResponse> {
+export function useTableBoard(
+  enabled: boolean,
+  includeUnassignedMergeMembers = false,
+): UseQueryResult<TableBoardResponse> {
   return useQuery({
-    queryKey: BOARD_QUERY_KEY,
+    queryKey: includeUnassignedMergeMembers ? [...BOARD_QUERY_KEY, 'merge-members'] : BOARD_QUERY_KEY,
     queryFn: async ({ signal }): Promise<TableBoardResponse> => {
-      const response = await api.get('/tables/board', { signal });
+      const response = await api.get('/tables/board', {
+        signal,
+        params: includeUnassignedMergeMembers
+          ? { includeUnassignedMergeMembers: 'true' }
+          : undefined,
+      });
       return tableBoardResponseSchema.parse(response.data);
     },
     enabled,
@@ -315,5 +329,47 @@ export function useTransitionTableStatus(): UseMutationResult<
         queryClient.invalidateQueries({ queryKey: [TableQueryKey.Options] }),
       ]);
     },
+  });
+}
+
+type MergeTablesVariables = { primaryTableId: string; input: MergeTablesRequest };
+
+/** Merge only / Add table (REST-117): link Available tables to a primary table. */
+export function useMergeTables(): UseMutationResult<
+  MergeTablesResponse,
+  Error,
+  MergeTablesVariables
+> {
+  const queryClient = useQueryClient();
+  const showApiError = useShowApiError('Unable to merge the tables.');
+  return useMutation<MergeTablesResponse, Error, MergeTablesVariables>({
+    mutationFn: async ({ primaryTableId, input }): Promise<MergeTablesResponse> => {
+      const response = await api.post(`/tables/${primaryTableId}/merge`, input);
+      return mergeTablesResponseSchema.parse(response.data);
+    },
+    onSuccess: () =>
+      Promise.all([
+        invalidateTablesAndQr(queryClient),
+        queryClient.invalidateQueries({ queryKey: [ReservationQueryKey.Reservations] }),
+      ]),
+    onError: showApiError,
+  });
+}
+
+/** Unmerge (REST-117): a primary id dissolves its group; a linked id detaches that table. */
+export function useUnmergeTables(): UseMutationResult<UnmergeTablesResponse, Error, string> {
+  const queryClient = useQueryClient();
+  const showApiError = useShowApiError('Unable to unmerge the tables.');
+  return useMutation<UnmergeTablesResponse, Error, string>({
+    mutationFn: async (tableId): Promise<UnmergeTablesResponse> => {
+      const response = await api.delete(`/tables/${tableId}/merge`);
+      return unmergeTablesResponseSchema.parse(response.data);
+    },
+    onSuccess: () =>
+      Promise.all([
+        invalidateTablesAndQr(queryClient),
+        queryClient.invalidateQueries({ queryKey: [ReservationQueryKey.Reservations] }),
+      ]),
+    onError: showApiError,
   });
 }

@@ -4,6 +4,7 @@ import { Dialog as SheetPrimitive } from '@base-ui/react/dialog';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { currentOrderQuerySchema, type MenuItem } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
+import { formatTableLabel } from '@rms/shared';
 import { ArrowLeft, ShoppingCart, Trash2, Utensils } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -192,7 +193,9 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
     !orderStarted;
   const voidingItem = activeItems.find((item) => item.id === voidingItemId) ?? null;
   const error = current.error ?? table.error;
-  const tableNumber = order?.table.tableNumber ?? table.data?.tableNumber;
+  const tableNumber = order
+    ? formatTableLabel(order.table.tableNumber, order.table.mergedTableNumbers)
+    : table.data?.tableNumber;
 
   return (
     <section className={styles.screen}>

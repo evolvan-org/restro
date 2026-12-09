@@ -11,7 +11,10 @@ import { resolveDateRangePreset, todayInTimeZone } from '@rms/shared';
 
 import { lockOrderLifecycle, lockRestaurantPayments } from '../common/database/order-lifecycle';
 import { PrismaService } from '../common/database/prisma.service';
-import { updateTableStatusIfCurrent } from '../common/database/table-lifecycle';
+import {
+  releaseMergedTables,
+  updateTableStatusIfCurrent,
+} from '../common/database/table-lifecycle';
 
 const restaurantSelect = {
   name: true,
@@ -26,7 +29,13 @@ const orderSelect = {
   id: true,
   status: true,
   reservationId: true,
-  table: { select: { id: true, tableNumber: true } },
+  table: {
+    select: {
+      id: true,
+      tableNumber: true,
+      mergedTables: { select: { tableNumber: true }, orderBy: { tableNumber: 'asc' as const } },
+    },
+  },
   items: {
     where: { status: 'ACTIVE' as const },
     select: {
@@ -142,8 +151,15 @@ export type LockedBillingContext = {
     completedAt: Date,
   ) => Promise<boolean>;
   completeReservation: (reservationId: string, expectedStatus: ReservationStatus) => Promise<void>;
-  getTableStatus: () => Promise<{ id: string; code: string } | null>;
-  updateTableStatus: (expectedStatusId: string, targetStatusCode: string) => Promise<boolean>;
+  /** Defaults to the order's (primary) table. */
+  getTableStatus: (tableId?: string) => Promise<{ id: string; code: string } | null>;
+  updateTableStatus: (
+    expectedStatusId: string,
+    targetStatusCode: string,
+    tableId?: string,
+  ) => Promise<boolean>;
+  /** Dissolves the order table's merged group (REST-117); returns the tables that were linked. */
+  releaseMergedTables: () => Promise<string[]>;
   withTableStatusSavepoint: (change: () => Promise<void>) => Promise<{ error: unknown } | null>;
   /** Ends the QR visits on this order's table (bill paid). Returns their ids. */
   closeQrSessions: (closedAt: Date) => Promise<string[]>;
@@ -277,10 +293,10 @@ export class BillsRepository {
           data: { status: 'COMPLETED' },
         });
       },
-      getTableStatus: async () => {
+      getTableStatus: async (tableId = lockedOrder!.tableId) => {
         const table = await tx.restaurantTable.findFirst({
           where: {
-            id: lockedOrder!.tableId,
+            id: tableId,
             restaurantId,
             isActive: true,
             currentStatus: { restaurantId },
@@ -289,7 +305,7 @@ export class BillsRepository {
         });
         return table?.currentStatus ?? null;
       },
-      updateTableStatus: async (expectedStatusId, code) => {
+      updateTableStatus: async (expectedStatusId, code, tableId = lockedOrder!.tableId) => {
         const targetStatus = await tx.tableStatus.findFirst({
           where: { restaurantId, code, isActive: true },
           select: { id: true },
@@ -298,11 +314,12 @@ export class BillsRepository {
         return updateTableStatusIfCurrent(
           tx,
           restaurantId,
-          lockedOrder!.tableId,
+          tableId,
           expectedStatusId,
           targetStatus.id,
         );
       },
+      releaseMergedTables: () => releaseMergedTables(tx, restaurantId, lockedOrder!.tableId),
       withTableStatusSavepoint: (change) => this.withTableStatusSavepoint(tx, change),
       closeQrSessions: async (closedAt) => {
         // Every open QR visit on the table ends with the bill, including guests who only

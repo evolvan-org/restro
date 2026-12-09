@@ -19,7 +19,8 @@ type FloorHeaderProps = {
   /** Below `lg` the activity rail is hidden: this button opens it in a sheet. */
   attentionCount: number;
   onOpenAttention: () => void;
-  canAssignCaptains: boolean;
+  /** Select mode: merge tables (REST-117) and/or assign captains. */
+  canSelectTables: boolean;
   assignMode: boolean;
   onToggleAssignMode: () => void;
   /** Some QR tables have no captain: highlight and blink the Assign button until all are covered. */
@@ -80,7 +81,7 @@ export default function FloorHeader(props: FloorHeaderProps): ReactElement {
           )}
         </div>
 
-        {props.canAssignCaptains && (
+        {props.canSelectTables && (
           <Button
             variant={props.assignMode ? 'default' : 'outline'}
             className={cn(
@@ -99,11 +100,9 @@ export default function FloorHeader(props: FloorHeaderProps): ReactElement {
             ) : (
               <Users className="size-4" aria-hidden />
             )}
-            <span className="hidden sm:inline">
-              {props.assignMode ? 'Done' : 'Assign captains'}
-            </span>
+            <span className="hidden sm:inline">{props.assignMode ? 'Done' : 'Select tables'}</span>
             <span className="sr-only sm:hidden">
-              {props.assignMode ? 'Done assigning captains' : 'Assign captains'}
+              {props.assignMode ? 'Done selecting tables' : 'Select tables'}
             </span>
           </Button>
         )}

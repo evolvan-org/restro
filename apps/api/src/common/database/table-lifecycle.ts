@@ -77,6 +77,8 @@ export async function reconcileRestaurantTableStatuses(
     }
   }
   // A matching audit timestamp identifies the current status as a manual override.
+  // Merged tables (REST-117): a linked table is occupied by its primary's order or seated party,
+  // and a booking holds every table it lists in reservation_tables, not only its primary.
   await db.$executeRaw`
     WITH desired AS (
       SELECT rt.id, rt.current_status_id, rt.status_changed_at, booking.created_by_user_id,
@@ -84,12 +86,20 @@ export async function reconcileRestaurantTableStatuses(
           WHEN current_status.code = 'NEEDS_CLEANING' THEN 'NEEDS_CLEANING'
           WHEN EXISTS (
             SELECT 1 FROM orders o
-            WHERE o.table_id = rt.id AND o.restaurant_id = ${restaurantId}::uuid
+            WHERE o.table_id IN (rt.id, rt.merged_into_table_id)
+              AND o.restaurant_id = ${restaurantId}::uuid
               AND o.status IN ('OPEN', 'SUBMITTED')
           ) OR EXISTS (
             SELECT 1 FROM reservations r
-            WHERE r.table_id = rt.id AND r.restaurant_id = ${restaurantId}::uuid
+            WHERE r.restaurant_id = ${restaurantId}::uuid
               AND r.status = 'SEATED'
+              AND (
+                r.table_id IN (rt.id, rt.merged_into_table_id)
+                OR EXISTS (
+                  SELECT 1 FROM reservation_tables link
+                  WHERE link.reservation_id = r.id AND link.table_id = rt.id
+                )
+              )
           ) THEN 'OCCUPIED'
           WHEN booking.created_by_user_id IS NOT NULL THEN 'RESERVED'
           WHEN current_status.code IN ('RESERVED', 'OCCUPIED') THEN 'AVAILABLE'
@@ -99,7 +109,14 @@ export async function reconcileRestaurantTableStatuses(
       JOIN table_statuses current_status ON current_status.id = rt.current_status_id
       LEFT JOIN LATERAL (
         SELECT r.created_by_user_id FROM reservations r
-        WHERE r.table_id = rt.id AND r.restaurant_id = rt.restaurant_id
+        WHERE r.restaurant_id = rt.restaurant_id
+          AND (
+            r.table_id = rt.id
+            OR EXISTS (
+              SELECT 1 FROM reservation_tables link
+              WHERE link.reservation_id = r.id AND link.table_id = rt.id
+            )
+          )
           AND r.status = 'BOOKED'
           AND r.reservation_at BETWEEN NOW() AND NOW() + (${RESERVATION_DURATION_MINUTES} * INTERVAL '1 minute')
         ORDER BY r.reservation_at, r.id
@@ -145,25 +162,34 @@ export async function reconcileTableStatus(
 ): Promise<void> {
   const table = await db.restaurantTable.findFirst({
     where: { id: tableId, restaurantId },
-    select: { currentStatus: { select: { code: true } } },
+    select: { mergedIntoTableId: true, currentStatus: { select: { code: true } } },
   });
   if (!table || table.currentStatus.code === 'NEEDS_CLEANING') return;
 
+  // A linked table follows its primary's order and seated party (REST-117).
+  const anchorTableIds = table.mergedIntoTableId ? [tableId, table.mergedIntoTableId] : [tableId];
+  const holdsTable = (ids: string[]): Prisma.ReservationWhereInput => ({
+    OR: [{ tableId: { in: ids } }, { secondaryTables: { some: { tableId } } }],
+  });
   const now = new Date();
   const reservationWindowEnd = new Date(now.getTime() + RESERVATION_DURATION_MINUTES * 60_000);
   const [activeOrder, seatedReservation, protectedReservation] = await Promise.all([
     db.order.findFirst({
-      where: { restaurantId, tableId, status: { in: ['OPEN', 'SUBMITTED'] } },
+      where: {
+        restaurantId,
+        tableId: { in: anchorTableIds },
+        status: { in: ['OPEN', 'SUBMITTED'] },
+      },
       select: { id: true },
     }),
     db.reservation.findFirst({
-      where: { restaurantId, tableId, status: 'SEATED' },
+      where: { restaurantId, status: 'SEATED', ...holdsTable(anchorTableIds) },
       select: { id: true },
     }),
     db.reservation.findFirst({
       where: {
         restaurantId,
-        tableId,
+        ...holdsTable([tableId]),
         status: 'BOOKED',
         reservationAt: { gte: now, lte: reservationWindowEnd },
       },
@@ -181,4 +207,47 @@ export async function reconcileTableStatus(
     status,
     status === 'RESERVED' ? protectedReservation?.createdByUserId : undefined,
   );
+}
+
+/** Row-lock tables in a stable id order so concurrent multi-table edits cannot deadlock. */
+export async function lockTables(
+  db: DatabaseClient,
+  restaurantId: string,
+  tableIds: Iterable<string>,
+): Promise<void> {
+  for (const tableId of [...new Set(tableIds)].sort()) {
+    await db.$queryRaw`SELECT id FROM restaurant_tables WHERE id = ${tableId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
+  }
+}
+
+/** Link tables to a primary (REST-117); the primary keeps the order, bill and QR session. */
+export async function linkMergedTables(
+  db: DatabaseClient,
+  restaurantId: string,
+  primaryTableId: string,
+  tableIds: string[],
+): Promise<void> {
+  if (tableIds.length === 0) return;
+  await db.restaurantTable.updateMany({
+    where: { restaurantId, id: { in: tableIds } },
+    data: { mergedIntoTableId: primaryTableId },
+  });
+}
+
+/** Dissolve a primary's active group, returning the tables that were linked to it. */
+export async function releaseMergedTables(
+  db: DatabaseClient,
+  restaurantId: string,
+  primaryTableId: string,
+): Promise<string[]> {
+  const linked = await db.restaurantTable.findMany({
+    where: { restaurantId, mergedIntoTableId: primaryTableId },
+    select: { id: true },
+  });
+  if (linked.length === 0) return [];
+  await db.restaurantTable.updateMany({
+    where: { restaurantId, mergedIntoTableId: primaryTableId },
+    data: { mergedIntoTableId: null },
+  });
+  return linked.map((table) => table.id);
 }
