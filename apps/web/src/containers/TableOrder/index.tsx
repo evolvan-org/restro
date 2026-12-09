@@ -2,7 +2,7 @@
 
 import { Dialog as SheetPrimitive } from '@base-ui/react/dialog';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { currentOrderQuerySchema, type MenuItem } from '@rms/api-contract';
+import { currentOrderQuerySchema, type MenuItem, type OrderItem } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 import { ArrowLeft, ArrowRightLeft, ShoppingCart, Trash2, Users, Utensils } from 'lucide-react';
 import Link from 'next/link';
@@ -51,6 +51,20 @@ import {
 import styles from './order.module.css';
 
 type Props = { tableId: string };
+
+function ItemKitchenStatus({ item }: { item: OrderItem }): ReactElement {
+  const chip = kitchenChip(item);
+  const unsentQuantity = Math.max(0, item.quantity - item.sentQuantity);
+
+  return (
+    <>
+      {chip ? <KitchenChip chip={chip} /> : <Badge variant="secondary">Sent to kitchen</Badge>}
+      {unsentQuantity > 0 && (
+        <span className="text-xs text-muted-foreground">{unsentQuantity} unsent</span>
+      )}
+    </>
+  );
+}
 
 export default function TableOrder({ tableId }: Props): ReactElement | null {
   const searchParams = useSearchParams();
@@ -500,12 +514,7 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
                           ))}
                           {item.sentQuantity > 0 && (
                             <div className="flex flex-wrap items-center gap-2">
-                              <Badge variant="secondary">
-                                {item.sentQuantity === item.quantity
-                                  ? 'Sent to kitchen'
-                                  : `${item.sentQuantity} of ${item.quantity} sent to kitchen`}
-                              </Badge>
-                              {kitchenChip(item) && <KitchenChip chip={kitchenChip(item)!} />}
+                              <ItemKitchenStatus item={item} />
                               {canVoidItems && (
                                 <Button
                                   type="button"
