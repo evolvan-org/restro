@@ -89,6 +89,15 @@ export const tableLifecycleStatusListResponseSchema = z.array(tableLifecycleStat
 export const TABLE_STATUS_REASON_REQUIRED =
   'A reason (5-255 characters) is required for manual table status changes';
 
+export const TABLE_STATUS_OPEN_ORDER =
+  'Complete or void the open order before changing the table to Available, Reserved, or Cleaning.';
+export const TABLE_STATUS_SEATED_RESERVATION =
+  'Complete or cancel the seated reservation before changing the table to Available, Reserved, or Cleaning.';
+
+export function requiresTableWithoutActiveService(statusCode: string): boolean {
+  return ['AVAILABLE', 'RESERVED', 'NEEDS_CLEANING'].includes(statusCode);
+}
+
 export const tableStatusReasonSchema = z
   .string()
   .trim()
