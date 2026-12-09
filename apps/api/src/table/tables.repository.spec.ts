@@ -7,6 +7,7 @@ describe('TablesRepository.updateStatus', () => {
   const input = {
     fromStatusId: 'occupied',
     toStatusId: 'available',
+    toStatusCode: 'AVAILABLE',
     actorUserId: 'u1',
     reason: 'Guests left',
   };
@@ -17,6 +18,8 @@ describe('TablesRepository.updateStatus', () => {
         .fn()
         .mockResolvedValue([{ currentStatusId: input.fromStatusId, captainUserId }]),
       restaurantTable: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      order: { findFirst: jest.fn().mockResolvedValue(null) },
+      reservation: { findFirst: jest.fn().mockResolvedValue(null) },
       tableStatusAuditLog: { create: jest.fn().mockResolvedValue({ id: 'audit' }) },
     };
     const transaction = jest.fn((run: (client: typeof tx) => Promise<unknown>) => run(tx));

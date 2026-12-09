@@ -155,7 +155,10 @@ export function useFireOrder(): UseMutationResult<FireOrderResponse, Error, stri
   });
 }
 
-/** Fetch only this table’s active reservations; retain paging for long booking histories. */
+/**
+ * Fetch only this table’s live reservations (seated, or booked and not past the late-arrival grace;
+ * REST-144), so an overdue booking can't be picked to start an order. Paging kept for long lists.
+ */
 export function useOrderReservations(
   tableId: string,
   enabled: boolean,
@@ -169,7 +172,7 @@ export function useOrderReservations(
         let totalPages = 1;
         do {
           const response = await api.get('/reservations', {
-            params: { tableId, status, page, pageSize: MAX_PAGE_SIZE },
+            params: { tableId, status, live: true, page, pageSize: MAX_PAGE_SIZE },
             signal,
             errorDisplay: 'inline',
           });

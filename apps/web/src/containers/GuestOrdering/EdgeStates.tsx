@@ -97,7 +97,8 @@ export function TableInactive({ brand }: { brand: Brand }): ReactElement {
 }
 
 /**
- * The table is held for a booking (Reserved from 90 minutes before it) or waiting to be cleaned.
+ * The table is held for a booking (Reserved from 90 minutes before it until the late-arrival grace
+ * after it has passed) or waiting to be cleaned.
  * New guests can't order here; staff seat them elsewhere. Styled like G7c.
  */
 export function TableUnavailable({
