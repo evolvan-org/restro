@@ -95,6 +95,7 @@ export type QrAlertRecord = Prisma.QrAlertGetPayload<{ select: typeof alertSelec
 
 const settingsSelect = {
   qrOrderingEnabled: true,
+  qrSplitBillsEnabled: true,
   qrEscalationMinutes: true,
   guestPhone: true,
   brandColor: true,
@@ -896,6 +897,7 @@ export class QrStaffRepository {
     restaurantId: string,
     data: {
       qrOrderingEnabled: boolean;
+      qrSplitBillsEnabled?: boolean;
       qrEscalationMinutes: number;
       guestPhone: string | null;
       brandColor: string | null;

@@ -362,6 +362,7 @@ export const qrSessionResponseSchema = z
     allServed: z
       .boolean()
       .describe('True once items were sent and every KOT on the order is served; gates the bill'),
+    splitBillsEnabled: z.boolean(),
     bill: qrGuestBillSchema.nullable(),
     realtimeChannel: z.string(),
     serverTime: z.string().datetime(),
@@ -753,6 +754,7 @@ export type QrFloorResponse = z.infer<typeof qrFloorResponseSchema>;
 export const qrSettingsSchema = z
   .object({
     enabled: z.boolean(),
+    splitBillsEnabled: z.boolean(),
     escalationMinutes: z.number().int(),
     guestPhone: z.string().nullable(),
     brandColor: z.string().nullable(),
@@ -763,6 +765,7 @@ export const qrSettingsSchema = z
 export const updateQrSettingsRequestSchema = z
   .object({
     enabled: z.boolean(),
+    splitBillsEnabled: z.boolean().optional(),
     escalationMinutes: z
       .number()
       .int()

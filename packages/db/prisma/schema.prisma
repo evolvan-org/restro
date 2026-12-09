@@ -246,6 +246,8 @@ model Restaurant {
   targetFoodCostMax      Decimal                @default(35) @map("target_food_cost_max") @db.Decimal(5, 2)
   /// Master switch for guest QR ordering (REST-88). Off by default.
   qrOrderingEnabled      Boolean                @default(false) @map("qr_ordering_enabled")
+  /// Whether QR guests can create or change split bill shares.
+  qrSplitBillsEnabled    Boolean                @default(false) @map("qr_split_bills_enabled")
   /// Minutes a guest round may wait for its captain before managers are alerted (1–15).
   qrEscalationMinutes    Int                    @default(3) @map("qr_escalation_minutes")
   /// Phone number on the guest "Call restaurant" button.

@@ -467,9 +467,12 @@ export class QrGuestService {
     input: QrSplitRequest,
   ): Promise<QrSessionResponse> {
     const context = await this.authenticate(token, secret);
+    const { defaultGstRate: gstRate, qrSplitBillsEnabled } = context.table.restaurant;
+    if (!qrSplitBillsEnabled && input.mode !== 'FULL') {
+      throw new ForbiddenException('This restaurant has turned off bill splitting');
+    }
     await this.consumeWrite(context.guest.guestId);
     const { restaurantId, sessionId, guestId, displayName } = context.guest;
-    const gstRate = context.table.restaurant.defaultGstRate;
 
     await this.repository.withLockedSession(restaurantId, sessionId, async (tx, locked) => {
       if (locked?.status !== 'OPEN') throw new GoneException('This visit has ended');
@@ -480,6 +483,14 @@ export class QrGuestService {
       }
       const bill = computeSessionBill(session, gstRate);
       if (bill.settled) throw new ConflictException('This bill is already paid');
+      if (
+        !qrSplitBillsEnabled &&
+        session.splitMode !== null &&
+        session.splitMode !== 'FULL' &&
+        session.shares.length > 0
+      ) {
+        throw new ConflictException('Pay an existing share or ask your server to collect the bill');
+      }
       const anyPaid = session.shares.some((share) => share.status === 'PAID');
 
       if (input.mode === 'FULL' || input.mode === 'EQUAL') {
@@ -815,6 +826,7 @@ export class QrGuestService {
       rounds: session.rounds.map((round) => guestRound(round, gstRate, previousNames)),
       billRequestedAt: session.billRequestedAt?.toISOString() ?? null,
       allServed: Boolean(session.order?.items.length) && isOrderServed(session.order?.kots ?? []),
+      splitBillsEnabled: table.restaurant.qrSplitBillsEnabled,
       bill: guestBill(session, gstRate, guest.guestId),
       realtimeChannel: this.realtime.sessionChannel(session.id),
       serverTime: new Date().toISOString(),

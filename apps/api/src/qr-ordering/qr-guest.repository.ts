@@ -21,6 +21,7 @@ const tableContextSelect = {
       currency: true,
       defaultGstRate: true,
       qrOrderingEnabled: true,
+      qrSplitBillsEnabled: true,
       qrEscalationMinutes: true,
       guestPhone: true,
       brandColor: true,

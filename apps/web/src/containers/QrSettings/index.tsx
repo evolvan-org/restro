@@ -72,6 +72,7 @@ export default function QrSettings(): ReactElement {
   const settings = useQrSettings(true);
   const update = useUpdateQrSettings();
   const [enabled, setEnabled] = useState(false);
+  const [splitBillsEnabled, setSplitBillsEnabled] = useState(false);
   const [minutes, setMinutes] = useState(3);
   const [phone, setPhone] = useState('');
   const [phoneTouched, setPhoneTouched] = useState(false);
@@ -81,6 +82,7 @@ export default function QrSettings(): ReactElement {
   useEffect(() => {
     if (!settings.data) return;
     setEnabled(settings.data.enabled);
+    setSplitBillsEnabled(settings.data.splitBillsEnabled);
     setMinutes(settings.data.escalationMinutes);
     setPhone(settings.data.guestPhone ?? '');
     setBrand(settings.data.brandColor ?? '');
@@ -89,6 +91,7 @@ export default function QrSettings(): ReactElement {
   const dirty =
     settings.data &&
     (enabled !== settings.data.enabled ||
+      splitBillsEnabled !== settings.data.splitBillsEnabled ||
       minutes !== settings.data.escalationMinutes ||
       phone !== (settings.data.guestPhone ?? '') ||
       brand.toUpperCase() !== (settings.data.brandColor ?? ''));
@@ -104,6 +107,7 @@ export default function QrSettings(): ReactElement {
     try {
       await update.mutateAsync({
         enabled,
+        splitBillsEnabled,
         escalationMinutes: minutes,
         guestPhone: phone,
         brandColor: brand,
@@ -135,6 +139,17 @@ export default function QrSettings(): ReactElement {
             checked={enabled}
             onChange={setEnabled}
             label="QR ordering"
+            disabled={!canWrite}
+          />
+        </Row>
+        <Row
+          title="Guest bill splitting"
+          description="Guests can split a QR bill equally, by item, or by a custom amount. Existing shares can still be paid if you turn this off."
+        >
+          <Switch
+            checked={splitBillsEnabled}
+            onChange={setSplitBillsEnabled}
+            label="Guest bill splitting"
             disabled={!canWrite}
           />
         </Row>

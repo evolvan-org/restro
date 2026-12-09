@@ -75,7 +75,7 @@ export function BillView({
   tableNumber: string;
   captainName: string;
   onBack: () => void;
-  onSplit: () => void;
+  onSplit?: () => void;
   onPayFull: () => void;
   busy: boolean;
   online?: OnlineCheckout;
@@ -85,6 +85,7 @@ export function BillView({
   const [showItems, setShowItems] = useState(!online);
   const itemCount = bill.lines.reduce((count, line) => count + line.quantity, 0);
   const partlyPaid = Number(bill.paid) > 0;
+  const existingSharesOnly = !session.splitBillsEnabled && Boolean(onSplit);
   return (
     <div>
       <TopBar title={`Bill · Table ${tableNumber}`} onBack={onBack} />
@@ -169,15 +170,26 @@ export function BillView({
           </div>
         </div>
       </div>
-      {online && onPayFullOnline && onPayFullAtTable ? (
+      {existingSharesOnly ? (
+        <div style={{ padding: 16 }}>
+          <button type="button" className="gb" onClick={onSplit}>
+            View shares
+          </button>
+        </div>
+      ) : online && onPayFullOnline && onPayFullAtTable ? (
         partlyPaid ? (
           <div style={{ padding: 16 }}>
             <p className="gm" style={{ marginBottom: 10, fontSize: 14 }}>
-              {formatRupees(bill.paid)} is already paid. Pay what’s left from Split the bill.
+              {formatRupees(bill.paid)} is already paid.{' '}
+              {onSplit
+                ? 'Pay what’s left from Split the bill.'
+                : 'Ask your server to collect the remaining balance.'}
             </p>
-            <button type="button" className="gb" onClick={onSplit}>
-              Split the bill
-            </button>
+            {onSplit && (
+              <button type="button" className="gb" onClick={onSplit}>
+                Split the bill
+              </button>
+            )}
           </div>
         ) : (
           <>
@@ -200,14 +212,16 @@ export function BillView({
         )
       ) : (
         <div style={{ padding: 16 }}>
-          <button type="button" className="gb" onClick={onSplit}>
-            Split the bill
-          </button>
+          {onSplit && (
+            <button type="button" className="gb" onClick={onSplit}>
+              Split the bill
+            </button>
+          )}
           <button
             type="button"
-            className="gb o"
-            style={{ marginTop: 10 }}
-            disabled={busy || Number(bill.paid) > 0}
+            className={onSplit ? 'gb o' : 'gb'}
+            style={onSplit ? { marginTop: 10 } : undefined}
+            disabled={busy || partlyPaid}
             onClick={onPayFull}
           >
             <QrCode size={20} aria-hidden /> Pay full amount · {formatRupees(bill.payable)}
@@ -306,6 +320,7 @@ export function SplitView({
   online?: OnlineCheckout;
   onPayOnline?: (share: QrShare) => void;
 }): ReactElement {
+  const canChangeSplit = session.splitBillsEnabled;
   const initialMode: Mode =
     bill.splitMode === 'BY_ITEM' || bill.splitMode === 'CUSTOM' ? bill.splitMode : 'EQUAL';
   const [mode, setMode] = useState<Mode>(initialMode);
@@ -313,6 +328,7 @@ export function SplitView({
   const [people, setPeople] = useState(Math.max(2, equalShares || session.guests.length));
   const myShare = bill.shares.find((share) => share.isMine && share.status !== 'PAID');
   const firstUnclaimed = bill.shares.find((share) => !share.guestId && share.status === 'UNPAID');
+  const existingShare = myShare ?? firstUnclaimed;
   const payable = Number(bill.payable);
   // Same split as the server: paise, with the first shares carrying the leftover paise.
   const payablePaise = Math.round(payable * 100);
@@ -359,8 +375,12 @@ export function SplitView({
       if (method === 'ONLINE') onPayOnline?.(share);
       else onPay(share.id, method);
     };
+    if (!canChangeSplit) {
+      if (existingShare) pay(existingShare);
+      return;
+    }
     if (mode === 'EQUAL') {
-      let share = myShare ?? firstUnclaimed;
+      let share = existingShare;
       if (!equalApplied) {
         const next = await onSplit({ mode: 'EQUAL', people });
         const shares = next?.bill?.shares ?? [];
@@ -384,52 +404,65 @@ export function SplitView({
     if (share) pay(share);
   }
 
-  const payAmount =
-    mode === 'EQUAL'
-      ? Number((myShare ?? firstUnclaimed)?.amount ?? preview)
+  const payAmount = !canChangeSplit
+    ? Number(existingShare?.amount ?? 0)
+    : mode === 'EQUAL'
+      ? Number(existingShare?.amount ?? preview)
       : mode === 'BY_ITEM'
         ? byItemAmount
         : customAmount;
   const canPay =
     !busy &&
-    (mode === 'EQUAL'
-      ? !anyPaid || equalApplied
-      : mode === 'BY_ITEM'
-        ? pickedSubtotal > 0
-        : customAmount > 0 && customAmount <= remaining);
+    (!canChangeSplit
+      ? payAmount > 0 && payAmount <= remaining
+      : mode === 'EQUAL'
+        ? !anyPaid || equalApplied
+        : mode === 'BY_ITEM'
+          ? pickedSubtotal > 0
+          : customAmount > 0 && customAmount <= remaining);
 
   return (
     <div style={{ paddingBottom: 24 }}>
-      <TopBar title="Split the bill" onBack={onBack} />
+      <TopBar title={canChangeSplit ? 'Split the bill' : 'Bill shares'} onBack={onBack} />
       <div style={{ height: 12 }} />
-      <div
-        className="row"
-        role="tablist"
-        aria-label="How to split"
-        style={{ gap: 6, padding: '0 16px' }}
-      >
-        {(
-          [
-            ['EQUAL', 'Equally'],
-            ['BY_ITEM', 'My items'],
-            ['CUSTOM', 'Custom'],
-          ] as const
-        ).map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            role="tab"
-            aria-selected={mode === value}
-            className="gtab"
-            style={{ flex: 1, justifyContent: 'center', padding: '0 6px' }}
-            onClick={() => setMode(value)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      {canChangeSplit && (
+        <div
+          className="row"
+          role="tablist"
+          aria-label="How to split"
+          style={{ gap: 6, padding: '0 16px' }}
+        >
+          {(
+            [
+              ['EQUAL', 'Equally'],
+              ['BY_ITEM', 'My items'],
+              ['CUSTOM', 'Custom'],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={mode === value}
+              className="gtab"
+              style={{ flex: 1, justifyContent: 'center', padding: '0 6px' }}
+              onClick={() => setMode(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
 
-      {mode === 'EQUAL' && (
+      {!canChangeSplit && (
+        <div style={{ padding: '0 16px' }}>
+          {bill.shares.map((share) => (
+            <ShareRow key={share.id} share={share} />
+          ))}
+        </div>
+      )}
+
+      {canChangeSplit && mode === 'EQUAL' && (
         <>
           <div className="gc" style={{ margin: 16, padding: 16 }}>
             <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -478,7 +511,7 @@ export function SplitView({
         </>
       )}
 
-      {mode === 'BY_ITEM' && (
+      {canChangeSplit && mode === 'BY_ITEM' && (
         <div style={{ padding: '8px 16px 0' }}>
           <div className="gm" style={{ margin: '10px 0 2px' }}>
             Tick what you had. Shared dishes can be split with others.
@@ -567,7 +600,7 @@ export function SplitView({
         </div>
       )}
 
-      {mode === 'CUSTOM' && (
+      {canChangeSplit && mode === 'CUSTOM' && (
         <div className="gc" style={{ margin: 16, padding: 16 }}>
           <label className="col">
             <span className="gm" style={{ fontSize: 13, fontWeight: 700 }}>
@@ -609,9 +642,13 @@ export function SplitView({
         </p>
       )}
 
-      {online && onPayOnline ? (
+      {!canChangeSplit && !existingShare ? (
+        <p className="gm" style={{ padding: '0 16px' }}>
+          Ask your server if you need to pay the remaining balance.
+        </p>
+      ) : online && onPayOnline ? (
         <div style={{ marginTop: 4 }}>
-          {mode === 'BY_ITEM' && (
+          {canChangeSplit && mode === 'BY_ITEM' && (
             <div className="row" style={{ justifyContent: 'space-between', margin: '0 16px 12px' }}>
               <span className="gm">Your items + GST</span>
               <b style={{ fontSize: 20 }}>{formatRupees(byItemAmount)}</b>
@@ -633,7 +670,7 @@ export function SplitView({
         </div>
       ) : (
         <div className="footer" style={{ marginTop: 16 }}>
-          {mode === 'BY_ITEM' && (
+          {canChangeSplit && mode === 'BY_ITEM' && (
             <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
               <span className="gm">Your items + GST</span>
               <b style={{ fontSize: 20 }}>{formatRupees(byItemAmount)}</b>

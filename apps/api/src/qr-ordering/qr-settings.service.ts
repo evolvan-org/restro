@@ -54,6 +54,7 @@ export class QrSettingsService {
     return toSettings(
       await this.repository.updateSettings(actor.restaurantId, {
         qrOrderingEnabled: input.enabled,
+        qrSplitBillsEnabled: input.splitBillsEnabled,
         qrEscalationMinutes: input.escalationMinutes,
         guestPhone: input.guestPhone,
         brandColor: input.brandColor,
@@ -130,6 +131,7 @@ export class QrSettingsService {
 function toSettings(record: QrSettingsRecord): QrSettings {
   return {
     enabled: record.qrOrderingEnabled,
+    splitBillsEnabled: record.qrSplitBillsEnabled,
     escalationMinutes: record.qrEscalationMinutes,
     guestPhone: record.guestPhone,
     brandColor: record.brandColor,

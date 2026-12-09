@@ -418,6 +418,10 @@ function OrderingApp({
   const data: QrSessionResponse = session.data;
   const offline = !online || (session.isError && status === undefined);
   const bill = data.bill;
+  const hasExistingSplit = Boolean(
+    bill && bill.splitMode !== null && bill.splitMode !== 'FULL' && bill.shares.length > 0,
+  );
+  const canViewSplit = data.splitBillsEnabled || hasExistingSplit;
   const pendingShare = bill?.shares.find((share) => share.id === pendingShareId) ?? null;
   const options = paymentOptions.data;
   const tip = tipState ?? initialTip(options);
@@ -655,14 +659,14 @@ function OrderingApp({
     );
   } else if ((view === 'bill' || view === 'split') && bill) {
     body =
-      view === 'bill' ? (
+      view === 'bill' || !canViewSplit ? (
         <BillView
           session={data}
           bill={bill}
           tableNumber={tableNumber}
           captainName={captainName}
           onBack={() => router.back()}
-          onSplit={() => go('split')}
+          onSplit={canViewSplit ? () => go('split') : undefined}
           busy={split.isPending || pay.isPending}
           onPayFull={() =>
             void doSplit({ mode: 'FULL' }).then((next) => {
