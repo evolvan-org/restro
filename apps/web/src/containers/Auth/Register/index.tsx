@@ -38,11 +38,13 @@ export default function Register({ accessKey }: RegisterProps): ReactElement {
       restaurantName: '',
       email: '',
       phone: '',
+      waOptIn: false,
       password: '',
       confirmPassword: '',
     },
   });
   const phone = useWatch({ control: form.control, name: 'phone' });
+  const waOptIn = useWatch({ control: form.control, name: 'waOptIn' });
   const otpApi = useMemo(
     () =>
       phoneOtpApi(SIGNUP_PHONE_OTP_PATH, {
@@ -55,6 +57,8 @@ export default function Register({ accessKey }: RegisterProps): ReactElement {
   useEffect(() => {
     if (otp.token) clearErrors('phone');
   }, [otp.token, clearErrors]);
+  // Sign-up stays blocked until the phone shown is verified (or verification is off here).
+  const phoneVerified = Boolean(otp.token) && otp.phone !== null;
 
   const onSubmit = form.handleSubmit(({ confirmPassword: _confirmPassword, ...payload }) => {
     if (!otp.token || otp.phone !== payload.phone) {
@@ -95,6 +99,9 @@ export default function Register({ accessKey }: RegisterProps): ReactElement {
       phone={phone}
       onPhoneChange={(value) => form.setValue('phone', value, { shouldDirty: true })}
       otp={otp}
+      phoneVerified={phoneVerified}
+      waOptIn={waOptIn}
+      onWaOptInChange={(value) => form.setValue('waOptIn', value, { shouldDirty: true })}
       submitError={
         registerUser.isError
           ? getApiErrorMessage(registerUser.error, 'Unable to create account.')

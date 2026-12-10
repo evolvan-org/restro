@@ -98,6 +98,7 @@ describe('AuthService.register gate', () => {
     email: 'a@b.co',
     phone: '+919876543210',
     phoneVerificationToken: 't'.repeat(43),
+    waOptIn: false,
     password: 'password123',
   };
 

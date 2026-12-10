@@ -13,6 +13,8 @@ export type ProvisionOwnerCommand = {
   /** E.164; must come with a proof from the OWNER_SIGNUP phone OTP (REST-116). */
   phone: string;
   phoneVerificationToken: string;
+  /** Consent to WhatsApp updates at that phone; omitted means no. */
+  waOptIn?: boolean;
   password: string;
 };
 
@@ -51,6 +53,7 @@ export class ProvisioningService {
           email: command.email,
           phone: command.phone,
           passwordHash,
+          waOptIn: command.waOptIn ?? false,
         },
         // Consumed in the provisioning transaction: if anything fails, the proof stays usable.
         verifyPhone: (tx) =>

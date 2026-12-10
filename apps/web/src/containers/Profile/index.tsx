@@ -236,7 +236,7 @@ export default function Profile({ security = false }: { security?: boolean }): R
             <CardTitle>WhatsApp</CardTitle>
           </CardHeader>
           <CardContent>
-            <OwnerWhatsAppNumber variant="profile" />
+            <OwnerWhatsAppNumber />
           </CardContent>
         </Card>
       )}

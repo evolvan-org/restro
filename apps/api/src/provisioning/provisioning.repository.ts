@@ -19,6 +19,8 @@ export type ProvisionOwnerInput = {
     email: string;
     phone: string;
     passwordHash: string;
+    /** Consent to WhatsApp updates at `phone`. */
+    waOptIn: boolean;
   };
   /** Runs first inside the transaction; returns when the owner's phone was verified. */
   verifyPhone: (tx: Prisma.TransactionClient) => Promise<Date>;
@@ -141,6 +143,11 @@ export class ProvisioningRepository {
           email: input.owner.email,
           phone: input.owner.phone,
           phoneVerifiedAt,
+          // The phone verified at sign-up is also the owner's WhatsApp number (welcome message,
+          // Profile), so onboarding doesn't ask for it again.
+          waPhone: input.owner.phone,
+          waPhoneVerifiedAt: phoneVerifiedAt,
+          waOptIn: input.owner.waOptIn,
           passwordHash: input.owner.passwordHash,
         },
         select: { id: true },

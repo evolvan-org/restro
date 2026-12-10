@@ -16,11 +16,12 @@ import {
   useVerifyOwnerWhatsAppCode,
 } from '@/services/api/requests/whatsapp';
 
-type Variant = 'onboarding' | 'profile';
 type Pending = NonNullable<OwnerWhatsApp['pending']>;
 
 function pretty(phone: string): string {
-  const digits = phone.replace(/^\+91/, '');
+  // The sign-up phone can be from any country; only Indian numbers get the 5-5 grouping.
+  if (!/^\+91\d{10}$/.test(phone)) return phone;
+  const digits = phone.slice(3);
   return `+91 ${digits.slice(0, 5)} ${digits.slice(5)}`;
 }
 
@@ -38,14 +39,11 @@ function useSecondsUntil(iso: string | undefined): number {
 }
 
 /**
- * The user's WhatsApp number, confirmed with a one-time code sent over WhatsApp. A delivered code
- * also proves the number is on WhatsApp; Meta reports a number that isn't as an undeliverable send.
+ * The user's WhatsApp number in Profile. Sign-up saves the verified phone here; changing it needs a
+ * one-time code sent over WhatsApp. A delivered code also proves the number is on WhatsApp; Meta
+ * reports a number that isn't as an undeliverable send.
  */
-export default function OwnerWhatsAppNumber({
-  variant,
-}: {
-  variant: Variant;
-}): ReactElement | null {
+export default function OwnerWhatsAppNumber(): ReactElement | null {
   const state = useOwnerWhatsApp();
   const [editing, setEditing] = useState(false);
 
@@ -84,7 +82,7 @@ export default function OwnerWhatsAppNumber({
   } else if (pending) {
     body = <EnterCode pending={pending} onChange={() => setEditing(true)} />;
   } else {
-    body = <Verified data={data} variant={variant} onChange={() => setEditing(true)} />;
+    body = <Verified data={data} onChange={() => setEditing(true)} />;
   }
 
   return (
@@ -94,12 +92,7 @@ export default function OwnerWhatsAppNumber({
           <MessageCircle className="size-4" aria-hidden />
         </span>
         <div className="flex flex-col gap-0.5">
-          <span className="text-sm font-semibold text-foreground">
-            Your WhatsApp number{' '}
-            {variant === 'onboarding' && (
-              <span className="font-normal text-muted-foreground">(optional)</span>
-            )}
-          </span>
+          <span className="text-sm font-semibold text-foreground">Your WhatsApp number</span>
           <span className="text-sm text-muted-foreground">
             We&apos;ll send your welcome message and important account alerts here. Guests never see
             this number.
@@ -360,15 +353,7 @@ function Undeliverable({
   );
 }
 
-function Verified({
-  data,
-  variant,
-  onChange,
-}: {
-  data: OwnerWhatsApp;
-  variant: Variant;
-  onChange: () => void;
-}): ReactElement {
+function Verified({ data, onChange }: { data: OwnerWhatsApp; onChange: () => void }): ReactElement {
   const update = useUpdateOwnerWhatsApp();
   const remove = useRemoveOwnerWhatsApp();
   const phone = data.phone ?? '';
@@ -391,36 +376,32 @@ function Verified({
           />
           <span>
             <b>{pretty(phone)}</b> is verified.
-            {variant === 'onboarding' &&
-              ' Your welcome message will arrive here when setup finishes.'}
           </span>
         </span>
         <button type="button" className="text-sm font-semibold text-primary" onClick={onChange}>
           Change
         </button>
       </div>
-      {variant === 'profile' && (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <label className="flex cursor-pointer items-center gap-2.5 text-sm text-foreground">
-            <Checkbox
-              checked={data.optIn}
-              disabled={update.isPending}
-              onCheckedChange={(checked) => update.mutate({ optIn: checked })}
-            />
-            Account updates from Restro on WhatsApp
-          </label>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-            disabled={remove.isPending}
-            onClick={() => remove.mutate()}
-          >
-            Remove number
-          </Button>
-        </div>
-      )}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <label className="flex cursor-pointer items-center gap-2.5 text-sm text-foreground">
+          <Checkbox
+            checked={data.optIn}
+            disabled={update.isPending}
+            onCheckedChange={(checked) => update.mutate({ optIn: checked })}
+          />
+          Account updates from Restro on WhatsApp
+        </label>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+          disabled={remove.isPending}
+          onClick={() => remove.mutate()}
+        >
+          Remove number
+        </Button>
+      </div>
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}

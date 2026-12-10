@@ -5,6 +5,7 @@ import type { UseFormRegister } from 'react-hook-form';
 
 import PhoneOtpVerification from '@/components/PhoneOtpVerification';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { PasswordInput } from '@/components/ui/password-input';
@@ -28,6 +29,9 @@ export function RegisterForm({
   phone,
   onPhoneChange,
   otp,
+  phoneVerified,
+  waOptIn,
+  onWaOptInChange,
   submitError,
   ...props
 }: React.ComponentProps<'div'> & {
@@ -38,6 +42,10 @@ export function RegisterForm({
   phone: string;
   onPhoneChange: (value: string) => void;
   otp: PhoneOtp;
+  /** The create button stays disabled until this is true. */
+  phoneVerified: boolean;
+  waOptIn: boolean;
+  onWaOptInChange: (value: boolean) => void;
   submitError?: string;
 }) {
   return (
@@ -115,6 +123,18 @@ export function RegisterForm({
                 hint="We'll send a code on WhatsApp to confirm it's yours."
               />
               <FieldError>{errors?.phone}</FieldError>
+              <label className="flex cursor-pointer items-start gap-2.5 text-sm text-foreground">
+                <Checkbox
+                  className="mt-0.5"
+                  checked={waOptIn}
+                  disabled={isSubmitting}
+                  onCheckedChange={(checked) => onWaOptInChange(checked)}
+                />
+                <span>
+                  Send me account updates from Restro on WhatsApp. You can turn this off any time in
+                  Profile.
+                </span>
+              </label>
             </Field>
             <div className="grid gap-5 sm:grid-cols-2">
               <Field data-invalid={!!errors?.password}>
@@ -148,10 +168,15 @@ export function RegisterForm({
                 type="submit"
                 size="lg"
                 className="h-11 w-full text-sm"
-                disabled={isSubmitting}
+                disabled={isSubmitting || !phoneVerified}
               >
                 {isSubmitting ? 'Creating account...' : 'Create account'}
               </Button>
+              {!phoneVerified && (
+                <FieldDescription className="text-center">
+                  Verify your mobile number to create your account.
+                </FieldDescription>
+              )}
             </Field>
             <FieldDescription className="text-center">
               Already have an account?{' '}

@@ -17,7 +17,6 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { formatRoleLabel } from '@/lib/utils';
 import { isOnboardingEmailAvailable } from '@/services/api/requests/onboarding';
 
-import OwnerWhatsAppNumber from '../../WhatsApp/OwnerWhatsAppNumber';
 import { newKey } from '../keys';
 import { useOnboarding } from '../OnboardingProvider';
 import Shell, { Section } from '../Shell';
@@ -91,10 +90,6 @@ export default function TeamStep(): ReactElement {
       <div className="flex flex-col rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
         When setup finishes, we email each person an invitation to set their own password.
         <OwnerEmailVerification />
-      </div>
-
-      <div className="rounded-lg border border-border bg-card p-4">
-        <OwnerWhatsAppNumber variant="onboarding" />
       </div>
 
       <Section title="People">

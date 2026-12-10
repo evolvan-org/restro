@@ -30,6 +30,8 @@ export const registerRequestSchema = z.object({
   phone: e164PhoneSchema,
   /** From `POST /auth/phone-otp/verify` for this same phone. */
   phoneVerificationToken: phoneVerificationTokenSchema,
+  /** The owner agreed to get updates from Restro on WhatsApp at this phone (Meta needs consent). */
+  waOptIn: z.boolean().default(false),
   password: userPasswordSchema,
 });
 
