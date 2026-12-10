@@ -2,7 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { Prisma, ReservationStatus } from '@rms/db';
 
 import { PrismaService } from '../common/database/prisma.service';
-import { reconcileTableStatus, setTableLifecycleStatus } from '../common/database/table-lifecycle';
+import {
+  reconcileTableStatus,
+  reconcileTableStatuses,
+  setTableLifecycleStatus,
+} from '../common/database/table-lifecycle';
 import { guestSelect, GuestsRepository, type GuestUpdateDetails } from './guests/guests.repository';
 
 const reservationSelect = {
@@ -128,10 +132,11 @@ export class ReservationsRepository {
       if (!reservation) return null;
 
       // Stable ordering also serializes two parties swapping tables without a lock cycle.
-      const tableIds = [reservation.tableId, targetTableId].filter(
+      const assignedIds = [reservation.tableId, targetTableId].filter(
         (tableId): tableId is string => typeof tableId === 'string',
       );
-      for (const tableId of [...new Set(tableIds)].sort()) {
+      const tableIds = [...new Set(assignedIds)].sort();
+      for (const tableId of tableIds) {
         await tx.$queryRaw`SELECT id FROM restaurant_tables WHERE id = ${tableId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
       }
 
@@ -148,11 +153,15 @@ export class ReservationsRepository {
             await this.guests.updateIn(tx, restaurantId, reservation.guestId, guest);
           }
           if (Object.keys(data).length > 0) {
-            return tx.reservation.update({
+            const reconcile = data.tableId !== undefined || data.reservationAt !== undefined;
+            const updated = await tx.reservation.update({
               where: { id, restaurantId },
               data,
               select: reservationSelect,
             });
+            if (!reconcile || tableIds.length === 0) return updated;
+
+            await reconcileTableStatuses(tx, restaurantId, tableIds);
           }
           return tx.reservation.findFirstOrThrow({
             where: { id, restaurantId },
@@ -337,7 +346,7 @@ export class ReservationsRepository {
         details.phoneNumber,
       );
 
-      return tx.reservation.create({
+      const reservation = await tx.reservation.create({
         data: {
           restaurantId,
           guestId: guest.id,
@@ -349,6 +358,13 @@ export class ReservationsRepository {
           status: ReservationStatus.BOOKED,
           notes: details.notes,
         },
+        select: reservationSelect,
+      });
+      if (!details.tableId) return reservation;
+
+      await reconcileTableStatus(tx, restaurantId, details.tableId);
+      return tx.reservation.findFirstOrThrow({
+        where: { id: reservation.id, restaurantId },
         select: reservationSelect,
       });
     });

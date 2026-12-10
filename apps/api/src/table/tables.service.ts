@@ -18,7 +18,9 @@ import {
   type CreateTableResponse,
   getTableStatusTransition,
   type RestaurantTable,
+  TABLE_STATUS_OPEN_ORDER,
   TABLE_STATUS_REASON_REQUIRED,
+  TABLE_STATUS_SEATED_RESERVATION,
   type TableBoardResponse,
   type TableLifecycleStatusListResponse,
   type TableListQuery,
@@ -33,7 +35,7 @@ import {
   type UpdateTableResponse,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
-import { buildPageMeta } from '@rms/shared';
+import { buildPageMeta, RESERVATION_DURATION_MINUTES } from '@rms/shared';
 
 import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
@@ -168,14 +170,14 @@ export class TablesService implements OnApplicationBootstrap, OnApplicationShutd
    * gets the full floor.
    */
   async board(actor: Actor): Promise<TableBoardResponse> {
-    await this.tablesRepository.reconcileStatuses(actor.restaurantId);
+    const asOf = await this.tablesRepository.reconcileStatuses(actor.restaurantId);
     const captainUserId = actorCan(actor, Permission.TABLE_BE_CAPTAIN) ? actor.userId : undefined;
     const items = await this.tablesRepository.findActiveBoard(actor.restaurantId, captainUserId);
-    return { data: items.map((record) => toRestaurantTable(record, actor)) };
+    return { data: items.map((record) => toRestaurantTable(record, actor, asOf)) };
   }
 
   async list(actor: Actor, query: TableListQuery): Promise<TableListResponse> {
-    await this.tablesRepository.reconcileStatuses(actor.restaurantId);
+    const asOf = await this.tablesRepository.reconcileStatuses(actor.restaurantId);
     const { page, pageSize, search, sectionId, statusId, isActive } = query;
     const { items, total } = await this.tablesRepository.findPage(actor.restaurantId, {
       search: search || undefined,
@@ -187,7 +189,7 @@ export class TablesService implements OnApplicationBootstrap, OnApplicationShutd
     });
 
     return {
-      data: items.map((record) => toRestaurantTable(record, actor)),
+      data: items.map((record) => toRestaurantTable(record, actor, asOf)),
       meta: buildPageMeta(page, pageSize, total),
     };
   }
@@ -334,6 +336,7 @@ export class TablesService implements OnApplicationBootstrap, OnApplicationShutd
     const outcome = await this.tablesRepository.updateStatus(actor.restaurantId, tableId, {
       fromStatusId: table.currentStatus.id,
       toStatusId: target.id,
+      toStatusCode: target.code,
       actorUserId: actor.userId,
       reason: transition === 'DIRECT' ? null : (reason.data ?? null),
       ...(captainUserId && { captainUserId }),
@@ -342,6 +345,10 @@ export class TablesService implements OnApplicationBootstrap, OnApplicationShutd
     if (outcome === 'forbidden') throw new ForbiddenException(CAPTAIN_STATUS_FORBIDDEN);
     if (outcome === 'stale') {
       throw new ConflictException('Table status changed; refresh and retry');
+    }
+    if (outcome === 'open-order') throw new ConflictException(TABLE_STATUS_OPEN_ORDER);
+    if (outcome === 'seated-reservation') {
+      throw new ConflictException(TABLE_STATUS_SEATED_RESERVATION);
     }
 
     // A cleaned table starts fresh: no QR visit may carry over to the next party.
@@ -492,11 +499,18 @@ function canAccessTableStatus(actor: Actor, table: TableRecord): boolean {
   return !actorCan(actor, Permission.TABLE_BE_CAPTAIN) || table.captainUserId === actor.userId;
 }
 
-function toRestaurantTable(record: TableRecord, actor: Actor): RestaurantTable {
-  const activeReservation =
-    record.reservations.find((reservation) => reservation.status === 'SEATED') ??
-    record.reservations[0] ??
-    null;
+function toRestaurantTable(record: TableRecord, actor: Actor, asOf = new Date()): RestaurantTable {
+  let activeReservation: TableRecord['reservations'][number] | undefined;
+  if (record.isActive && record.currentStatus.code === 'RESERVED') {
+    const start = asOf.getTime();
+    const end = start + RESERVATION_DURATION_MINUTES * 60_000;
+    activeReservation = record.reservations.find(({ status, reservationAt }) => {
+      const time = reservationAt.getTime();
+      return status === 'BOOKED' && time >= start && time <= end;
+    });
+  } else if (record.isActive && record.currentStatus.code === 'OCCUPIED') {
+    activeReservation = record.reservations.find(({ status }) => status === 'SEATED');
+  }
   const activeOrders = record.orders.filter(
     (order) => order.status === 'OPEN' || order.status === 'SUBMITTED',
   );
@@ -530,11 +544,13 @@ function toRestaurantTable(record: TableRecord, actor: Actor): RestaurantTable {
       role: record.captain.role.name,
     },
     statusChangedAt: record.statusChangedAt.toISOString(),
-    activeReservation: activeReservation && {
-      ...activeReservation,
-      status: activeReservation.status as 'BOOKED' | 'SEATED',
-      reservationAt: activeReservation.reservationAt.toISOString(),
-    },
+    activeReservation: activeReservation
+      ? {
+          ...activeReservation,
+          status: activeReservation.status as 'BOOKED' | 'SEATED',
+          reservationAt: activeReservation.reservationAt.toISOString(),
+        }
+      : null,
     openOrderId: currentOrder?.id ?? null,
     openOrderStarted: Boolean(currentOrder?.kots.length),
     readyKotCount: activeOrders.reduce((count, order) => count + order._count.kots, 0),

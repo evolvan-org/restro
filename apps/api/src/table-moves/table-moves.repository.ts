@@ -2,7 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@rms/db';
 
 import { PrismaService } from '../common/database/prisma.service';
-import { reconcileTableStatus, setTableLifecycleStatus } from '../common/database/table-lifecycle';
+import {
+  reconcileTableStatus,
+  reconcileTableStatuses,
+  setTableLifecycleStatus,
+} from '../common/database/table-lifecycle';
 
 const ACTIVE_ORDER_STATUSES = ['OPEN', 'SUBMITTED'] as const;
 const ACTIVE_RESERVATION_STATUSES = ['BOOKED', 'SEATED'] as const;
@@ -377,8 +381,7 @@ export class TableMovesRepository {
         where: { id: reservationId, restaurantId },
         data: { tableId: write.toTableId, captainUserId: write.captainUserId },
       });
-      await reconcileTableStatus(tx, restaurantId, fromTableId);
-      await reconcileTableStatus(tx, restaurantId, write.toTableId);
+      await reconcileTableStatuses(tx, restaurantId, [fromTableId, write.toTableId]);
       await tx.tableMoveLog.create({
         data: {
           restaurantId,
