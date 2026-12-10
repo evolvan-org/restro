@@ -16,7 +16,6 @@ import { useForm, useWatch } from 'react-hook-form';
 import { reservationTablesLabel } from '@/components/SidePanes/ReservationTableSidePane/mapper';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import {
   Table,
   TableBody,
@@ -25,6 +24,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useNow from '@/hooks/useNow';
@@ -130,18 +130,18 @@ export default function Reservations(): ReactElement | null {
         onSubmit={(event) => event.preventDefault()}
         className="mb-4 flex flex-wrap items-center gap-3"
       >
-        <NativeSelect
+        <TomSelect
           aria-label="Filter by status"
           {...filters.register('status', {
             onChange: () => filters.setValue('page', 1),
           })}
         >
           {STATUS_FILTERS.map((filter) => (
-            <NativeSelectOption key={filter.value} value={filter.value}>
+            <TomSelectOption key={filter.value} value={filter.value}>
               {filter.label}
-            </NativeSelectOption>
+            </TomSelectOption>
           ))}
-        </NativeSelect>
+        </TomSelect>
       </form>
 
       {reservations.isError ? (
