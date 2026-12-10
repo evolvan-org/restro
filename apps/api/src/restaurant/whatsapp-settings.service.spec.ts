@@ -5,6 +5,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
+import type { ConnectWhatsAppResponse } from '@rms/api-contract';
 
 import type { Actor } from '../common/auth/authenticated-request';
 import { type MetaGraphClient, MetaGraphError } from '../whatsapp/meta-graph.client';
@@ -63,6 +64,12 @@ function setup(overrides: Record<string, string | undefined> = {}) {
     findBillTemplate: jest.fn().mockResolvedValue(null),
     createBillTemplate: jest.fn().mockResolvedValue({ id: 't1', status: 'PENDING' }),
     resubmitBillTemplate: jest.fn(),
+    sharedWabaIds: jest.fn().mockResolvedValue(['111']),
+    listPhoneNumbers: jest
+      .fn()
+      .mockResolvedValue([
+        { id: '222', displayPhoneNumber: '+91 75890 08005', verifiedName: 'Spice Garden' },
+      ]),
   };
   const service = new WhatsAppSettingsService(
     repo as unknown as WhatsAppSettingsRepository,
@@ -74,12 +81,18 @@ function setup(overrides: Record<string, string | undefined> = {}) {
   return { service, repo, graph, tokens, record: () => record };
 }
 
+function connected(result: ConnectWhatsAppResponse) {
+  if (result.status !== 'connected') throw new Error(`Expected connected, got ${result.status}`);
+  return result.settings;
+}
+
 describe('WhatsAppSettingsService.connect', () => {
   it('connects a Coexistence number without registering it and submits the template', async () => {
     const ctx = setup();
-    const result = await ctx.service.connect(actor, input);
+    const result = connected(await ctx.service.connect(actor, input));
 
     expect(ctx.graph.exchangeCode).toHaveBeenCalledWith('code-1');
+    expect(ctx.graph.sharedWabaIds).not.toHaveBeenCalled();
     expect(ctx.graph.subscribeApp).toHaveBeenCalledWith('111', 'EAAG-token');
     expect(ctx.graph.registerPhone).not.toHaveBeenCalled();
     expect(ctx.graph.createBillTemplate).toHaveBeenCalledWith('111', 'EAAG-token');
@@ -129,7 +142,7 @@ describe('WhatsAppSettingsService.connect', () => {
   it('keeps the connection but shows a rejection when the template submit fails', async () => {
     const ctx = setup();
     ctx.graph.createBillTemplate.mockRejectedValue(new MetaGraphError(400, 100, 'Bad body'));
-    const result = await ctx.service.connect(actor, input);
+    const result = connected(await ctx.service.connect(actor, input));
     expect(result.connection?.billTemplateStatus).toBe('REJECTED');
     expect(result.connection?.billTemplateRejection).toContain('Bad body');
   });
@@ -142,6 +155,119 @@ describe('WhatsAppSettingsService.connect', () => {
       );
       expect((await ctx.service.getSettings(actor)).signup).toBeNull();
     }
+  });
+});
+
+describe('WhatsAppSettingsService.connect without the IDs from Meta', () => {
+  const twoNumbers = [
+    { id: '222', displayPhoneNumber: '+91 75890 08005', verifiedName: 'Spice Garden' },
+    { id: '333', displayPhoneNumber: '+91 98100 00000', verifiedName: 'Spice Garden Bar' },
+  ];
+
+  it('finds the number on the WABA Meta named (Coexistence sends no phone ID)', async () => {
+    const ctx = setup();
+    const result = connected(
+      await ctx.service.connect(actor, { ...input, phoneNumberId: undefined }),
+    );
+    expect(ctx.graph.sharedWabaIds).not.toHaveBeenCalled();
+    expect(ctx.graph.listPhoneNumbers).toHaveBeenCalledWith('111', 'EAAG-token');
+    expect(ctx.graph.subscribeApp).toHaveBeenCalledWith('111', 'EAAG-token');
+    expect(ctx.record()).toMatchObject({ wabaId: '111', wabaPhoneNumberId: '222' });
+    expect(result.connection?.phoneNumberId).toBe('222');
+  });
+
+  it('finds the WABA from the token when Meta sent no FINISH message', async () => {
+    const ctx = setup();
+    connected(await ctx.service.connect(actor, { code: 'code-1', numberType: 'APP_COEXISTENCE' }));
+    expect(ctx.graph.sharedWabaIds).toHaveBeenCalledWith('EAAG-token');
+    expect(ctx.record()).toMatchObject({ wabaId: '111', wabaPhoneNumberId: '222' });
+  });
+
+  it('explains what to do when nothing was shared, and saves nothing', async () => {
+    const ctx = setup();
+    ctx.graph.sharedWabaIds.mockResolvedValue([]);
+    const attempt = ctx.service.connect(actor, { code: 'code-1', numberType: 'APP_COEXISTENCE' });
+    await expect(attempt).rejects.toBeInstanceOf(BadRequestException);
+    await expect(attempt).rejects.toThrow(/isn't on WhatsApp/);
+    expect(ctx.graph.subscribeApp).not.toHaveBeenCalled();
+    expect(ctx.repo.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses a discovered number that another restaurant already uses', async () => {
+    const ctx = setup();
+    ctx.repo.findOtherByPhoneNumberId.mockResolvedValue({ id: 'r2' });
+    await expect(
+      ctx.service.connect(actor, { code: 'code-1', numberType: 'APP_COEXISTENCE' }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(ctx.repo.update).not.toHaveBeenCalled();
+  });
+
+  it('asks the owner to pick when several numbers were shared, then connects the pick', async () => {
+    const ctx = setup();
+    ctx.graph.listPhoneNumbers.mockResolvedValue(twoNumbers);
+    const result = await ctx.service.connect(actor, { ...input, phoneNumberId: undefined });
+
+    if (result.status !== 'choose_number') throw new Error('expected choose_number');
+    expect(result.numbers.map((n) => n.phoneNumberId)).toEqual(['222', '333']);
+    expect(result.pendingToken).not.toContain('EAAG-token');
+    expect(ctx.graph.subscribeApp).not.toHaveBeenCalled();
+    expect(ctx.repo.update).not.toHaveBeenCalled();
+
+    const settings = await ctx.service.chooseNumber(actor, {
+      pendingToken: result.pendingToken,
+      wabaId: '111',
+      phoneNumberId: '333',
+    });
+    expect(ctx.graph.subscribeApp).toHaveBeenCalledWith('111', 'EAAG-token');
+    expect(ctx.record()).toMatchObject({ wabaPhoneNumberId: '333' });
+    expect(settings.connection?.phoneNumberId).toBe('333');
+  });
+
+  it('rejects a pick that was not shared, from another restaurant, or forged', async () => {
+    const ctx = setup();
+    ctx.graph.listPhoneNumbers.mockResolvedValue(twoNumbers);
+    const result = await ctx.service.connect(actor, { ...input, phoneNumberId: undefined });
+    if (result.status !== 'choose_number') throw new Error('expected choose_number');
+    const pick = { pendingToken: result.pendingToken, wabaId: '111', phoneNumberId: '333' };
+
+    await expect(
+      ctx.service.chooseNumber(actor, { ...pick, phoneNumberId: '999' }),
+    ).rejects.toThrow(BadRequestException);
+    await expect(ctx.service.chooseNumber(actor, { ...pick, wabaId: '999' })).rejects.toThrow(
+      BadRequestException,
+    );
+    await expect(
+      ctx.service.chooseNumber({ ...actor, restaurantId: 'r2' } as Actor, pick),
+    ).rejects.toThrow(/expired/);
+    const forged = JSON.stringify({
+      token: 'stolen',
+      restaurantId: 'r1',
+      numberType: 'API_ONLY',
+      wabaIds: ['111'],
+      expiresAt: Date.now() + 60_000,
+    });
+    await expect(
+      ctx.service.chooseNumber(actor, { ...pick, pendingToken: forged }),
+    ).rejects.toThrow(/expired/);
+    expect(ctx.repo.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects a pick after the handle expires', async () => {
+    const ctx = setup();
+    ctx.graph.listPhoneNumbers.mockResolvedValue(twoNumbers);
+    const now = Date.now();
+    const spy = jest.spyOn(Date, 'now').mockReturnValue(now);
+    const result = await ctx.service.connect(actor, { ...input, phoneNumberId: undefined });
+    if (result.status !== 'choose_number') throw new Error('expected choose_number');
+    spy.mockReturnValue(now + 16 * 60 * 1000);
+    await expect(
+      ctx.service.chooseNumber(actor, {
+        pendingToken: result.pendingToken,
+        wabaId: '111',
+        phoneNumberId: '333',
+      }),
+    ).rejects.toThrow(/expired/);
+    spy.mockRestore();
   });
 });
 

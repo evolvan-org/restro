@@ -90,9 +90,13 @@ export const connectWhatsAppRequestSchema = z
   .object({
     /** Code from FB.login's authResponse (response_type: 'code'). */
     code: z.string().min(1).max(2000),
-    /** From the WA_EMBEDDED_SIGNUP FINISH message. */
-    wabaId: metaIdSchema,
-    phoneNumberId: metaIdSchema,
+    /**
+     * From the WA_EMBEDDED_SIGNUP FINISH message, when Meta sends one. Coexistence onboarding
+     * reports only the WABA, and sometimes no message arrives at all; the server then finds
+     * the WABA and number the owner shared from the access token.
+     */
+    wabaId: metaIdSchema.optional(),
+    phoneNumberId: metaIdSchema.optional(),
     /** APP_COEXISTENCE keeps the WhatsApp Business app; API_ONLY is a number not on WhatsApp. */
     numberType: z.enum(['APP_COEXISTENCE', 'API_ONLY']),
   })
@@ -100,13 +104,49 @@ export const connectWhatsAppRequestSchema = z
 
 export type ConnectWhatsAppRequest = z.infer<typeof connectWhatsAppRequestSchema>;
 
-export const connectWhatsAppResponseSchema = z
+/** A number the owner shared with Restro during Embedded Signup. */
+export const sharedWhatsAppNumberSchema = z
   .object({
-    connection: whatsAppSettingsSchema.shape.connection.unwrap(),
+    wabaId: z.string(),
+    phoneNumberId: z.string(),
+    displayPhoneNumber: z.string(),
+    verifiedName: z.string(),
   })
   .strict();
 
+export type SharedWhatsAppNumber = z.infer<typeof sharedWhatsAppNumberSchema>;
+
+/**
+ * Either the restaurant is connected, or the owner shared several numbers and must pick one.
+ * `pendingToken` is an opaque, encrypted, short-lived handle the web sends back with the choice.
+ */
+export const connectWhatsAppResponseSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('connected'), settings: whatsAppSettingsSchema }).strict(),
+  z
+    .object({
+      status: z.literal('choose_number'),
+      pendingToken: z.string().min(1),
+      numbers: z.array(sharedWhatsAppNumberSchema).min(2),
+    })
+    .strict(),
+]);
+
 export type ConnectWhatsAppResponse = z.infer<typeof connectWhatsAppResponseSchema>;
+
+// ---------------------------------------------------------------------------
+// Choose number – POST /restaurant/whatsapp/connect/number
+// Finishes a connect that returned `choose_number`.
+// ---------------------------------------------------------------------------
+
+export const chooseWhatsAppNumberRequestSchema = z
+  .object({
+    pendingToken: z.string().min(1).max(4000),
+    wabaId: metaIdSchema,
+    phoneNumberId: metaIdSchema,
+  })
+  .strict();
+
+export type ChooseWhatsAppNumberRequest = z.infer<typeof chooseWhatsAppNumberRequestSchema>;
 
 // ---------------------------------------------------------------------------
 // Disconnect – DELETE /restaurant/whatsapp/connect

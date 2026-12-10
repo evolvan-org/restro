@@ -20,8 +20,12 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import {
+  type ChooseWhatsAppNumberRequest,
+  chooseWhatsAppNumberRequestSchema,
   type ConnectWhatsAppRequest,
   connectWhatsAppRequestSchema,
+  type ConnectWhatsAppResponse,
+  connectWhatsAppResponseSchema,
   type DisconnectWhatsAppResponse,
   disconnectWhatsAppResponseSchema,
   type ResubmitTemplateResponse,
@@ -83,13 +87,29 @@ export class WhatsAppSettingsController {
   @RequirePermissions(Permission.RESTAURANT_WRITE)
   @ApiOperation({ summary: 'Complete Meta Embedded Signup and register WABA' })
   @ApiBody({ schema: zodOpenApiSchema(connectWhatsAppRequestSchema) })
-  @ApiOkResponse({ schema: zodOpenApiSchema(whatsAppSettingsSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(connectWhatsAppResponseSchema) })
   @ApiBadRequestResponse(apiError('Meta auth failed or no WABA found'))
   connect(
     @CurrentActor() actor: Actor,
     @Body(new ZodValidationPipe(connectWhatsAppRequestSchema)) input: ConnectWhatsAppRequest,
-  ): Promise<WhatsAppSettings> {
+  ): Promise<ConnectWhatsAppResponse> {
     return this.service.connect(actor, input);
+  }
+
+  // POST /restaurant/whatsapp/connect/number
+  @Post('connect/number')
+  @RequirePermissions(Permission.RESTAURANT_WRITE)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Finish Embedded Signup with the number the owner picked' })
+  @ApiBody({ schema: zodOpenApiSchema(chooseWhatsAppNumberRequestSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(whatsAppSettingsSchema) })
+  @ApiBadRequestResponse(apiError('Sign-in expired or the number was not shared'))
+  chooseNumber(
+    @CurrentActor() actor: Actor,
+    @Body(new ZodValidationPipe(chooseWhatsAppNumberRequestSchema))
+    input: ChooseWhatsAppNumberRequest,
+  ): Promise<WhatsAppSettings> {
+    return this.service.chooseNumber(actor, input);
   }
 
   // DELETE /restaurant/whatsapp/connect

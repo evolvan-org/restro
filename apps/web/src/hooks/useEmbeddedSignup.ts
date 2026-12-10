@@ -37,7 +37,7 @@ type SignupMessage =
   | { type: 'WA_EMBEDDED_SIGNUP'; event: 'ERROR'; data: { error_message?: string } };
 
 export type EmbeddedSignupResult =
-  | { status: 'connected'; request: ConnectWhatsAppRequest }
+  | { status: 'ready'; request: ConnectWhatsAppRequest }
   | { status: 'cancelled'; step: string | null }
   | { status: 'error'; message: string };
 
@@ -89,7 +89,8 @@ function isFacebookOrigin(origin: string): boolean {
 /**
  * Opens Meta's WhatsApp Embedded Signup popup. Meta reports the result in two parts: FB.login's
  * callback carries the auth code, and a window message carries the WABA and phone-number IDs
- * (or where the owner cancelled). `start` resolves once both have arrived.
+ * (or where the owner cancelled). `start` resolves once both have arrived, or a few seconds
+ * after the code if no message comes. Missing IDs are left for the server to look up.
  */
 export function useEmbeddedSignup(config: SignupConfig | null) {
   const [isOpen, setIsOpen] = useState(false);
@@ -170,6 +171,18 @@ export function useEmbeddedSignup(config: SignupConfig | null) {
       }
 
       const { code, message } = current;
+      // Redacted trace of what Meta sent, for support: never the code or the IDs themselves.
+      console.info('[WhatsApp signup] Meta reported', {
+        gotCode: !!code,
+        event: message?.event ?? null,
+        hasWabaId: !!(message && 'waba_id' in message.data && message.data.waba_id),
+        hasPhoneNumberId: !!(
+          message &&
+          'phone_number_id' in message.data &&
+          message.data.phone_number_id
+        ),
+        step: message?.event === 'CANCEL' ? (message.data.current_step ?? null) : null,
+      });
       if (message?.event === 'ERROR') {
         return {
           status: 'error',
@@ -182,16 +195,20 @@ export function useEmbeddedSignup(config: SignupConfig | null) {
           step: message?.event === 'CANCEL' ? (message.data.current_step ?? null) : null,
         };
       }
+      // Coexistence reports only the WABA, and sometimes no message arrives at all. The server
+      // then finds what the owner shared from the access token, so send whatever Meta gave us.
       const wabaId = message && 'waba_id' in message.data ? message.data.waba_id : undefined;
       const phoneNumberId =
         message && 'phone_number_id' in message.data ? message.data.phone_number_id : undefined;
-      if (!wabaId || !phoneNumberId) {
-        return {
-          status: 'error',
-          message: 'Meta didn’t say which WhatsApp number you picked. Try connecting again.',
-        };
-      }
-      return { status: 'connected', request: { code, wabaId, phoneNumberId, numberType } };
+      return {
+        status: 'ready',
+        request: {
+          code,
+          numberType,
+          ...(wabaId && { wabaId }),
+          ...(phoneNumberId && { phoneNumberId }),
+        },
+      };
     },
     [config],
   );

@@ -27,6 +27,12 @@ export type MetaPhoneNumber = {
   messagingLimitTier: string | undefined;
 };
 
+export type MetaListedPhoneNumber = {
+  id: string;
+  displayPhoneNumber: string;
+  verifiedName: string;
+};
+
 export type MetaTemplate = {
   id: string;
   /** APPROVED | PENDING | REJECTED | PAUSED | DISABLED | … */
@@ -84,6 +90,36 @@ export class MetaGraphClient {
     );
     if (!data.access_token) throw new MetaGraphError(200, undefined, 'No access token returned');
     return data.access_token;
+  }
+
+  /**
+   * The WABA IDs the business granted this token during Embedded Signup, read from the token's
+   * granular scopes. Used when the popup's FINISH message is missing or has no WABA ID.
+   */
+  async sharedWabaIds(token: string): Promise<string[]> {
+    const appToken = `${this.config.get<string>('WA_APP_ID') ?? ''}|${this.config.get<string>('WA_APP_SECRET') ?? ''}`;
+    const params = new URLSearchParams({ input_token: token, access_token: appToken });
+    const data = await this.request<{
+      data?: { granular_scopes?: Array<{ scope: string; target_ids?: string[] }> };
+    }>('GET', `/debug_token?${params.toString()}`);
+    const ids = new Set<string>();
+    for (const grant of data.data?.granular_scopes ?? []) {
+      if (grant.scope !== 'whatsapp_business_management') continue;
+      for (const id of grant.target_ids ?? []) ids.add(id);
+    }
+    return [...ids];
+  }
+
+  /** The phone numbers on a WABA. */
+  async listPhoneNumbers(wabaId: string, token: string): Promise<MetaListedPhoneNumber[]> {
+    const data = await this.request<{
+      data?: Array<{ id: string; display_phone_number?: string; verified_name?: string }>;
+    }>('GET', `/${wabaId}/phone_numbers?fields=id,display_phone_number,verified_name`, token);
+    return (data.data ?? []).map((n) => ({
+      id: n.id,
+      displayPhoneNumber: n.display_phone_number ?? '',
+      verifiedName: n.verified_name ?? '',
+    }));
   }
 
   /** Subscribes Restro's app to the WABA so its webhooks reach us. */

@@ -11,11 +11,14 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
+  type ChooseWhatsAppNumberRequest,
   type ConnectWhatsAppRequest,
+  type ConnectWhatsAppResponse,
   type DisconnectWhatsAppResponse,
   type ResubmitTemplateResponse,
   type SendTestWhatsAppRequest,
   type SendTestWhatsAppResponse,
+  type SharedWhatsAppNumber,
   type UpdateWhatsAppSettingsRequest,
   type WhatsAppSettings,
 } from '@rms/api-contract';
@@ -76,19 +79,11 @@ export class WhatsAppSettingsService {
   // Connect (Embedded Signup callback)
   // ---------------------------------------------------------------------------
 
-  async connect(actor: Actor, input: ConnectWhatsAppRequest): Promise<WhatsAppSettings> {
-    if (!this.signupConfig()) {
-      throw new ServiceUnavailableException(
-        'WhatsApp sign-up is not set up on this server. Contact support.',
-      );
-    }
-    if (await this.repo.findOtherByPhoneNumberId(input.phoneNumberId, actor.restaurantId)) {
-      throw new ConflictException(
-        'This WhatsApp number is already connected to another restaurant on Restro.',
-      );
-    }
+  async connect(actor: Actor, input: ConnectWhatsAppRequest): Promise<ConnectWhatsAppResponse> {
+    this.requireSignup();
+    if (input.phoneNumberId) await this.assertNumberFree(input.phoneNumberId, actor.restaurantId);
 
-    // The code expires about 30 seconds after the popup closes, so exchange it first.
+    // The code is short-lived and single-use, so exchange it before anything else.
     const token = await this.metaStep(
       () => this.graph.exchangeCode(input.code),
       (e) =>
@@ -96,8 +91,79 @@ export class WhatsAppSettingsService {
           `Meta didn't accept the sign-in (${e.metaMessage}). Close the window and connect again.`,
         ),
     );
+
+    // Coexistence reports only the WABA, and sometimes Meta sends no FINISH message at all.
+    // Then the token's granted WABAs and their numbers tell us what the owner shared.
+    if (input.wabaId && input.phoneNumberId) {
+      const target = { wabaId: input.wabaId, phoneNumberId: input.phoneNumberId };
+      return {
+        status: 'connected',
+        settings: await this.finishConnect(actor, token, target, input.numberType),
+      };
+    }
+    const wabaIds = input.wabaId ? [input.wabaId] : await this.grantedWabaIds(token);
+    const numbers = await this.numbersOn(wabaIds, token);
+    const candidates = input.phoneNumberId
+      ? numbers.filter((n) => n.phoneNumberId === input.phoneNumberId)
+      : numbers;
+
+    this.logger.log('Resolved WhatsApp number after Embedded Signup', {
+      restaurantId: actor.restaurantId,
+      hadWabaId: !!input.wabaId,
+      hadPhoneNumberId: !!input.phoneNumberId,
+      wabaCount: wabaIds.length,
+      numberCount: candidates.length,
+    });
+
+    const [only] = candidates;
+    if (!only) throw new BadRequestException(noNumberMessage(input.numberType));
+    if (candidates.length === 1) {
+      return {
+        status: 'connected',
+        settings: await this.finishConnect(actor, token, only, input.numberType),
+      };
+    }
+    return {
+      status: 'choose_number',
+      pendingToken: this.sealPending({
+        token,
+        restaurantId: actor.restaurantId,
+        numberType: input.numberType,
+        wabaIds: [...new Set(candidates.map((n) => n.wabaId))],
+      }),
+      numbers: candidates,
+    };
+  }
+
+  /** Finishes a connect that returned `choose_number`, with the number the owner picked. */
+  async chooseNumber(actor: Actor, input: ChooseWhatsAppNumberRequest): Promise<WhatsAppSettings> {
+    this.requireSignup();
+    const pending = this.openPending(input.pendingToken, actor.restaurantId);
+    if (!pending.wabaIds.includes(input.wabaId)) {
+      throw new BadRequestException(
+        "That number wasn't one of the numbers you shared. Connect again.",
+      );
+    }
+    const numbers = await this.numbersOn([input.wabaId], pending.token);
+    const pick = numbers.find((n) => n.phoneNumberId === input.phoneNumberId);
+    if (!pick) {
+      throw new BadRequestException(
+        "That number wasn't one of the numbers you shared. Connect again.",
+      );
+    }
+    return this.finishConnect(actor, pending.token, pick, pending.numberType);
+  }
+
+  /** Subscribes, registers (API-only), reads the number and saves the connection. */
+  private async finishConnect(
+    actor: Actor,
+    token: string,
+    target: { wabaId: string; phoneNumberId: string },
+    numberType: ConnectWhatsAppRequest['numberType'],
+  ): Promise<WhatsAppSettings> {
+    await this.assertNumberFree(target.phoneNumberId, actor.restaurantId);
     await this.metaStep(
-      () => this.graph.subscribeApp(input.wabaId, token),
+      () => this.graph.subscribeApp(target.wabaId, token),
       (e) =>
         new BadGatewayException(
           `Couldn't link Restro to your WhatsApp Business Account: ${e.metaMessage}`,
@@ -105,23 +171,23 @@ export class WhatsAppSettingsService {
     );
     // Coexistence numbers are already registered by the WhatsApp Business app; registering
     // them again would log the app out. Only a number that isn't on WhatsApp gets registered.
-    if (input.numberType === 'API_ONLY') {
+    if (numberType === 'API_ONLY') {
       const pin = randomInt(0, 1_000_000).toString().padStart(6, '0');
       await this.metaStep(
-        () => this.graph.registerPhone(input.phoneNumberId, token, pin),
+        () => this.graph.registerPhone(target.phoneNumberId, token, pin),
         (e) => new BadGatewayException(`Meta couldn't register the number: ${e.metaMessage}`),
       );
     }
     const phone = await this.metaStep(
-      () => this.graph.getPhoneNumber(input.phoneNumberId, token),
+      () => this.graph.getPhoneNumber(target.phoneNumberId, token),
       (e) => new BadGatewayException(`Couldn't read the number from Meta: ${e.metaMessage}`),
     );
 
     await this.repo.update(actor.restaurantId, {
-      wabaId: input.wabaId,
-      wabaPhoneNumberId: input.phoneNumberId,
+      wabaId: target.wabaId,
+      wabaPhoneNumberId: target.phoneNumberId,
       wabaAccessToken: this.tokens.encrypt(token),
-      wabaNumberType: input.numberType,
+      wabaNumberType: numberType,
       ...phoneFields(phone),
       waBillTemplateStatus: 'NONE',
       waBillTemplateRejection: null,
@@ -132,16 +198,83 @@ export class WhatsAppSettingsService {
 
     const updated = await this.repo.update(
       actor.restaurantId,
-      await this.provisionBillTemplate(input.wabaId, token),
+      await this.provisionBillTemplate(target.wabaId, token),
     );
 
     this.logger.log('Restaurant connected WhatsApp', {
       restaurantId: actor.restaurantId,
-      wabaId: input.wabaId,
-      numberType: input.numberType,
+      wabaId: target.wabaId,
+      numberType,
       templateStatus: updated.waBillTemplateStatus,
     });
     return this.toResponse(updated);
+  }
+
+  private requireSignup(): void {
+    if (!this.signupConfig()) {
+      throw new ServiceUnavailableException(
+        'WhatsApp sign-up is not set up on this server. Contact support.',
+      );
+    }
+  }
+
+  private async assertNumberFree(phoneNumberId: string, restaurantId: string): Promise<void> {
+    if (await this.repo.findOtherByPhoneNumberId(phoneNumberId, restaurantId)) {
+      throw new ConflictException(
+        'This WhatsApp number is already connected to another restaurant on Restro.',
+      );
+    }
+  }
+
+  private grantedWabaIds(token: string): Promise<string[]> {
+    return this.metaStep(
+      () => this.graph.sharedWabaIds(token),
+      (e) => new BadGatewayException(`Couldn't read what you shared with Restro: ${e.metaMessage}`),
+    );
+  }
+
+  private async numbersOn(wabaIds: string[], token: string): Promise<SharedWhatsAppNumber[]> {
+    const numbers: SharedWhatsAppNumber[] = [];
+    for (const wabaId of wabaIds) {
+      const listed = await this.metaStep(
+        () => this.graph.listPhoneNumbers(wabaId, token),
+        (e) =>
+          new BadGatewayException(
+            `Couldn't read your WhatsApp numbers from Meta: ${e.metaMessage}`,
+          ),
+      );
+      for (const n of listed) {
+        numbers.push({
+          wabaId,
+          phoneNumberId: n.id,
+          displayPhoneNumber: n.displayPhoneNumber,
+          verifiedName: n.verifiedName,
+        });
+      }
+    }
+    return numbers;
+  }
+
+  /** Encrypts the token and context so the web can hand them back with the owner's pick. */
+  private sealPending(pending: Omit<PendingConnect, 'expiresAt'>): string {
+    const sealed: PendingConnect = { ...pending, expiresAt: Date.now() + PENDING_TTL_MS };
+    return this.tokens.encrypt(JSON.stringify(sealed));
+  }
+
+  private openPending(handle: string, restaurantId: string): PendingConnect {
+    const expired = new BadRequestException(
+      'This sign-in has expired. Close the window and connect again.',
+    );
+    // Only sealed handles are accepted: the cipher passes unprefixed text through as-is.
+    if (!handle.startsWith('v1:')) throw expired;
+    let pending: PendingConnect;
+    try {
+      pending = JSON.parse(this.tokens.decrypt(handle)) as PendingConnect;
+    } catch {
+      throw expired;
+    }
+    if (pending.restaurantId !== restaurantId || pending.expiresAt < Date.now()) throw expired;
+    return pending;
   }
 
   // ---------------------------------------------------------------------------
@@ -396,6 +529,28 @@ export class WhatsAppSettingsService {
 }
 
 type TemplateStatus = 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED';
+
+/** How long the owner has to pick a number after the popup closes. */
+const PENDING_TTL_MS = 15 * 60 * 1000;
+
+type PendingConnect = {
+  token: string;
+  restaurantId: string;
+  numberType: ConnectWhatsAppRequest['numberType'];
+  wabaIds: string[];
+  expiresAt: number;
+};
+
+/** Why nothing could be connected when the owner shared no number. */
+function noNumberMessage(numberType: ConnectWhatsAppRequest['numberType']): string {
+  return numberType === 'APP_COEXISTENCE'
+    ? "Meta didn't share a WhatsApp Business app number with Restro. In the Facebook window, " +
+        'finish every step, including approving the link in the WhatsApp Business app on your ' +
+        "phone. If you don't use the WhatsApp Business app, choose “A number that isn't on " +
+        'WhatsApp” instead.'
+    : "Meta didn't share a WhatsApp number with Restro. In the Facebook window, finish every " +
+        'step, including adding the number and entering the code Meta sends to it.';
+}
 
 /** Maps Meta's template status (or webhook event) onto ours. */
 function templateState(

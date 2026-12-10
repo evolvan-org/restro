@@ -1,6 +1,10 @@
 import {
+  type ChooseWhatsAppNumberRequest,
+  chooseWhatsAppNumberRequestSchema,
   type ConnectWhatsAppRequest,
   connectWhatsAppRequestSchema,
+  type ConnectWhatsAppResponse,
+  connectWhatsAppResponseSchema,
   type DisconnectWhatsAppResponse,
   disconnectWhatsAppResponseSchema,
   type OwnerWhatsApp,
@@ -104,7 +108,7 @@ export function useUpdateWhatsAppSettings(): UseMutationResult<
 }
 
 export function useConnectWhatsApp(): UseMutationResult<
-  WhatsAppSettings,
+  ConnectWhatsAppResponse,
   unknown,
   ConnectWhatsAppRequest
 > {
@@ -115,6 +119,28 @@ export function useConnectWhatsApp(): UseMutationResult<
       const { data } = await api.post(
         '/restaurant/whatsapp/connect',
         connectWhatsAppRequestSchema.parse(input),
+        { errorDisplay: 'inline' },
+      );
+      return connectWhatsAppResponseSchema.parse(data);
+    },
+    onSuccess: (data) => {
+      if (data.status === 'connected') qc.setQueryData([WA_SETTINGS_QUERY_KEY], data.settings);
+    },
+  });
+}
+
+/** Finishes a connect that asked the owner to pick one of several shared numbers. */
+export function useChooseWhatsAppNumber(): UseMutationResult<
+  WhatsAppSettings,
+  unknown,
+  ChooseWhatsAppNumberRequest
+> {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: ChooseWhatsAppNumberRequest) => {
+      const { data } = await api.post(
+        '/restaurant/whatsapp/connect/number',
+        chooseWhatsAppNumberRequestSchema.parse(input),
         { errorDisplay: 'inline' },
       );
       return whatsAppSettingsSchema.parse(data);
