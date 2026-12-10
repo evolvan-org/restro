@@ -2,7 +2,7 @@
 
 import type { Reservation, RestaurantTable } from '@rms/api-contract';
 import { cn } from 'cn';
-import { Calendar, ChevronDown, Clock, Sparkles } from 'lucide-react';
+import { Calendar, ChevronDown, Clock, Link2, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import { type ReactElement, useState } from 'react';
 
@@ -13,6 +13,7 @@ import {
   minutesLate,
   minutesUntil,
 } from '@/components/FloorTile/attention';
+import { reservationTablesLabel } from '@/components/SidePanes/ReservationTableSidePane/mapper';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { useTransitionTableStatus } from '@/services/api/requests/tables';
 import { useShowReservationNoShowModal } from '@/store/hooks/modal';
@@ -216,8 +217,11 @@ function UpNextRow({
         {reservation.guest.guestName} ×{reservation.partySize}
       </span>
       {reservation.table ? (
-        <span className="h-[22px] shrink-0 rounded-md bg-blue-50 px-2 text-xs font-semibold leading-[22px] text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
-          {reservation.table.tableNumber}
+        <span className="inline-flex h-[22px] max-w-[45%] shrink-0 items-center gap-1 rounded-md bg-blue-50 px-2 text-xs font-semibold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
+          {reservation.secondaryTables.length > 0 && (
+            <Link2 className="size-3 shrink-0" aria-hidden />
+          )}
+          <span className="truncate">{reservationTablesLabel(reservation)}</span>
         </span>
       ) : canEditReservation ? (
         <button

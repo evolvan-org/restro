@@ -19,6 +19,14 @@ import type {
   OrderRecord,
 } from './orders.repository';
 
+/** A table reference with the numbers of tables merged into it while the group is live. */
+export function toTableRef<T extends { mergedTables: { tableNumber: string }[] }>(
+  table: T,
+): Omit<T, 'mergedTables'> & { mergedTableNumbers: string[] } {
+  const { mergedTables, ...rest } = table;
+  return { ...rest, mergedTableNumbers: mergedTables.map((merged) => merged.tableNumber) };
+}
+
 /** "Chicken Tikka (Half)" for a portion; the plain name otherwise. */
 export function lineName(name: string, variantName: string | null | undefined): string {
   return variantName ? `${name} (${variantName})` : name;
@@ -30,6 +38,7 @@ export function toOrder(record: OrderRecord): Order {
   const qrSession = qrSessions?.[0] ?? null;
   return {
     ...order,
+    table: toTableRef(order.table),
     reservation: reservation
       ? {
           id: reservation.id,
@@ -146,7 +155,7 @@ export function toKotQueueItem(record: KotQueueRecord): KotQueueItem {
   const { order, source, guestNotifiedAt, approvedByUser } = record;
   return {
     ...toKot(record),
-    table: order.table,
+    table: toTableRef(order.table),
     qr:
       source === 'QR'
         ? {
@@ -260,7 +269,7 @@ export function toCaptainOrderSummary(record: CaptainOrderRecord): CaptainOrderS
 
   return {
     id: record.id,
-    table: record.table,
+    table: toTableRef(record.table),
     status: record.status,
     guest: summarizeOrderGuest(record),
     bill: record.bill ? { billNumber: record.bill.billNumber, status: record.bill.status } : null,

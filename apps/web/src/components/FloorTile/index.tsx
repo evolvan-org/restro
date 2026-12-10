@@ -18,6 +18,7 @@ import {
   Calendar,
   Check,
   Clock,
+  Link2,
   QrCode,
   Trash2,
   TriangleAlert,
@@ -43,6 +44,15 @@ import { useShowSidePane } from '@/store/hooks/sidepane';
 import { SidePaneType } from '@/store/types/sidepane';
 
 import { elapsedMinutes, getTableAttention, minutesLate, minutesUntil } from './attention';
+import {
+  groupLabel,
+  groupSeats,
+  MergedTablesList,
+  MergeGroupActions,
+  MergeInlinePicker,
+  MergeMarker,
+  type TileMerge,
+} from './merge';
 import { qrAriaSuffix, QrTileLine, type QrTileMarker, qrTileStyle } from './qr';
 import styles from './ready.module.css';
 
@@ -187,6 +197,8 @@ type FloorTileProps = {
    * Base UI flips them below the tile instead of drawing them over those bars.
    */
   popupTopInset?: number;
+  /** Merged groups (REST-117): the group's primary row and the section's tables. */
+  merge?: TileMerge;
 };
 
 export default function FloorTile(props: FloorTileProps): ReactElement {
@@ -214,29 +226,39 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
     left: 12,
   };
 
+  const group = table.mergeGroup;
+  const isPrimary = group?.primaryTableId === table.id;
+  // A linked table defers to its primary: no timer of its own, just where it belongs.
+  const linkedTo = group && !isPrimary ? (group.tables[0]?.tableNumber ?? '') : null;
   const showsTimer = statusCode === 'OCCUPIED' || statusCode === 'NEEDS_CLEANING';
-  const tileTime = showsTimer
-    ? formatElapsed(elapsed)
-    : statusCode === 'RESERVED' && reservation
-      ? formatClockTime(reservation.reservationAt)
-      : null;
-  const subLine = hasReadyTickets
-    ? `${table.readyKotCount} ready to serve`
-    : statusCode === 'AVAILABLE'
-      ? 'Free'
-      : attention === 'arriving-late' && reservation
-        ? `Late · ${minutesLate(reservation.reservationAt, nowMs)} min`
-        : table.captain
-          ? firstNameOf(table.captain.name)
-          : reservation
-            ? `${reservation.guest.guestName} ×${reservation.partySize}`
-            : firstQrGuest && qrSession
-              ? `${firstNameOf(firstQrGuest.displayName)} ×${qrSession.guestCount}`
-              : '—';
+  const tileTime = linkedTo
+    ? null
+    : showsTimer
+      ? formatElapsed(elapsed)
+      : statusCode === 'RESERVED' && reservation
+        ? formatClockTime(reservation.reservationAt)
+        : null;
+  const subLine = linkedTo
+    ? `↳ Linked · ${linkedTo}`
+    : hasReadyTickets
+      ? `${table.readyKotCount} ready to serve`
+      : statusCode === 'AVAILABLE'
+        ? 'Free'
+        : attention === 'arriving-late' && reservation
+          ? `Late · ${minutesLate(reservation.reservationAt, nowMs)} min`
+          : table.captain
+            ? firstNameOf(table.captain.name)
+            : reservation
+              ? `${reservation.guest.guestName} ×${reservation.partySize}`
+              : firstQrGuest && qrSession
+                ? `${firstNameOf(firstQrGuest.displayName)} ×${qrSession.guestCount}`
+                : '—';
 
   const ariaLabel = `Table ${table.tableNumber}, ${table.capacity} seats, ${table.currentStatus.name}${
     attention ? ', needs attention' : ''
-  }${hasReadyTickets ? `, ${table.readyKotCount} tickets ready to serve` : ''}${qrAriaSuffix(props.qr)}. Open actions`;
+  }${hasReadyTickets ? `, ${table.readyKotCount} tickets ready to serve` : ''}${
+    group ? `, merged group ${groupLabel(group)}${isPrimary ? ', primary table' : ''}` : ''
+  }${qrAriaSuffix(props.qr)}. Open actions`;
   const qrLine =
     props.qr && (props.qr.waitingSince || props.qr.noCaptain || props.qr.billRequested);
 
@@ -289,8 +311,11 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
         )
       )}
       <div className="flex w-full items-start justify-between">
-        <span className="max-w-[70%] truncate text-base font-bold leading-none xl:text-lg">
-          {table.tableNumber}
+        <span className="flex min-w-0 max-w-[70%] items-center gap-1">
+          <span className="truncate text-base font-bold leading-none xl:text-lg">
+            {table.tableNumber}
+          </span>
+          {group && <MergeMarker primary={isPrimary} />}
         </span>
         <span className="flex items-center gap-0.5 text-xs text-muted-foreground">
           <Users className="size-3" aria-hidden />
@@ -377,37 +402,49 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
     );
   }
 
+  // A linked tile opens the whole group's popover, driven by the primary's row.
+  const popoverTable = linkedTo && props.merge?.primary ? props.merge.primary : table;
+  // An unassigned linked tile can change status through an assigned primary.
+  const statusTable = table.canUpdateStatus ? table : popoverTable;
   const popoverBody = (
     <TablePopoverBody
       {...props}
-      attention={attention}
-      elapsed={elapsed}
+      table={popoverTable}
+      attention={popoverTable === table ? attention : getTableAttention(popoverTable, nowMs)}
+      elapsed={
+        popoverTable === table ? elapsed : elapsedMinutes(popoverTable.statusChangedAt, nowMs)
+      }
       onClose={() => setOpen(false)}
       onVoidOrder={() => {
         setOpen(false);
         setVoiding(true);
       }}
+      canChangeStatus={props.canTransitionStatus && statusTable.canUpdateStatus}
       statusChangePending={statusTransition.isPending}
       onRequestStatusChange={(change) => {
         if (statusTransition.isPending) return;
         setOpen(false);
-        void statusTransition.request(table, change, setStatusChange).catch(() => {
+        void statusTransition.request(statusTable, change, setStatusChange).catch(() => {
           // The mutation hook reports API failures.
         });
       }}
     />
   );
   const voidDialog =
-    voiding && table.openOrderId ? (
+    voiding && popoverTable.openOrderId ? (
       <VoidOrderDialog
-        orderId={table.openOrderId}
-        tableNumber={table.tableNumber}
+        orderId={popoverTable.openOrderId}
+        tableNumber={popoverTable.tableNumber}
         onClose={() => setVoiding(false)}
       />
     ) : null;
 
   const statusDialog = statusChange && (
-    <TableStatusDialog table={table} change={statusChange} onClose={() => setStatusChange(null)} />
+    <TableStatusDialog
+      table={statusTable}
+      change={statusChange}
+      onClose={() => setStatusChange(null)}
+    />
   );
 
   // Phone: the actions render in a bottom Sheet instead of an anchored popover.
@@ -426,7 +463,7 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
           <SheetContent
             side="bottom"
             showCloseButton={false}
-            className="max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-t-2xl p-4"
+            className="max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-t-2xl p-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             {popoverBody}
           </SheetContent>
@@ -480,7 +517,7 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
                   <path d="M0 7 L7 0 L14 7" className="stroke-border" strokeWidth="1" />
                 </svg>
               </Popover.Arrow>
-              <div className="max-h-[var(--available-height)] overflow-y-auto rounded-[inherit] p-4">
+              <div className="max-h-[var(--available-height)] overflow-y-auto rounded-[inherit] p-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {popoverBody}
               </div>
             </Popover.Popup>
@@ -550,12 +587,16 @@ type TablePopoverBodyProps = FloorTileProps & {
   onClose: () => void;
   onVoidOrder: () => void;
   onRequestStatusChange: (change: StatusChange) => void;
+  canChangeStatus: boolean;
   statusChangePending: boolean;
 };
 
 function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
   const { table, colorClasses, nowMs, attention, elapsed, statuses } = props;
   const showSidePane = useShowSidePane();
+  const [mergingAnother, setMergingAnother] = useState(false);
+  const group = table.mergeGroup;
+  const canMerge = props.canTransitionStatus && table.canUpdateStatus && Boolean(props.merge);
   const showChangeTable = useShowChangeTableModal();
   const showNoShow = useShowReservationNoShowModal();
   const { can } = usePermissions();
@@ -658,10 +699,7 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
       <Button className="h-11 w-full xl:h-9" onClick={() => props.onWalkInClick(table)}>
         Create walk-in
       </Button>
-    ) : statusCode === 'NEEDS_CLEANING' &&
-      !statusConflict &&
-      props.canTransitionStatus &&
-      table.canUpdateStatus ? (
+    ) : statusCode === 'NEEDS_CLEANING' && !statusConflict && props.canChangeStatus ? (
       <Button
         className="h-11 w-full xl:h-9"
         disabled={props.statusChangePending}
@@ -747,17 +785,58 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
       </Button>,
     );
   }
+  // REST-117: grow a seated single table with an Available one from its section.
+  if (canMerge && !group && statusCode === 'OCCUPIED') {
+    secondary.push(
+      <Button
+        key="merge"
+        variant={mergingAnother ? 'secondary' : 'outline'}
+        className="h-auto min-h-11 w-full gap-1.5 whitespace-normal xl:min-h-9"
+        aria-expanded={mergingAnother}
+        onClick={() => setMergingAnother((open) => !open)}
+      >
+        <Link2 className="size-4 shrink-0" aria-hidden />
+        Merge another table
+      </Button>,
+    );
+  }
 
   return (
     <div className="divide-y divide-border">
       {/* Header */}
       <div className="flex items-center gap-3 pb-3">
-        <span className="text-[22px] font-bold leading-none">{table.tableNumber}</span>
-        <span className="text-sm text-muted-foreground">{table.section.name}</span>
-        <span className="flex items-center gap-1 text-sm text-muted-foreground">
-          <Users className="size-4" aria-hidden />
-          {table.capacity} seats
-        </span>
+        {group ? (
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[22px] font-bold leading-none">{groupLabel(group)}</span>
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium',
+                  group.kind === 'RESERVED'
+                    ? 'bg-blue-100 text-blue-700 dark:bg-blue-400/20 dark:text-blue-300'
+                    : 'bg-muted text-foreground',
+                )}
+              >
+                <Link2 className="size-3" aria-hidden />
+                {group.kind === 'RESERVED' ? 'Booked together' : 'Merged group'}
+              </span>
+            </div>
+            <span className="mt-1 flex items-center gap-1 text-sm text-muted-foreground">
+              {table.section.name} ·
+              <Users className="size-3.5" aria-hidden />
+              {groupSeats(group)} seats
+            </span>
+          </div>
+        ) : (
+          <>
+            <span className="text-[22px] font-bold leading-none">{table.tableNumber}</span>
+            <span className="text-sm text-muted-foreground">{table.section.name}</span>
+            <span className="flex items-center gap-1 text-sm text-muted-foreground">
+              <Users className="size-4" aria-hidden />
+              {table.capacity} seats
+            </span>
+          </>
+        )}
         <Button
           variant="ghost"
           size="icon"
@@ -788,6 +867,8 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
         )}
         <span className="ml-auto text-xs text-muted-foreground">{subtle}</span>
       </div>
+
+      {group && <MergedTablesList group={group} />}
 
       {/* Attention callout */}
       {attention && (
@@ -845,8 +926,31 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
               Review QR order
             </Link>
           )}
-          {secondary.length > 0 && <div className="grid grid-cols-2 gap-2">{secondary}</div>}
+          {secondary.length > 0 && (
+            <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">{secondary}</div>
+          )}
         </div>
+      )}
+
+      {/* REST-117: inline picker for "Merge another table" on a single seated table. */}
+      {mergingAnother && props.merge && (
+        <div className="py-3">
+          <MergeInlinePicker
+            primary={table}
+            sectionTables={props.merge.sectionTables}
+            onMerged={props.onClose}
+          />
+        </div>
+      )}
+
+      {/* REST-117: Add table / Unmerge for a live merged group. */}
+      {canMerge && group?.kind === 'ACTIVE' && props.merge && (
+        <MergeGroupActions
+          primary={table}
+          group={group}
+          sectionTables={props.merge.sectionTables}
+          onDone={props.onClose}
+        />
       )}
 
       {/* REST-115: only while no line of the open order is being prepared. */}
@@ -864,7 +968,7 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
       )}
 
       {/* Status radiogroup */}
-      {props.canTransitionStatus && table.canUpdateStatus && statuses.length > 0 && (
+      {props.canChangeStatus && statuses.length > 0 && (
         <div className="py-3">
           <p className="mb-1.5 text-[13px] text-muted-foreground">Status</p>
           <div

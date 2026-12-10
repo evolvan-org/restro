@@ -8,24 +8,38 @@ import {
   MAX_PARTY_SIZE,
   walkInOpenVisitErrorSchema,
 } from '@rms/api-contract';
-import { QrCode } from 'lucide-react';
+import { Permission } from '@rms/permissions';
+import { MAX_PAGE_SIZE } from '@rms/shared';
+import { Link2, QrCode } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { type ReactElement, useEffect, useRef, useState } from 'react';
+import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
 
+import TablePicker from '@/components/TablePicker';
+import {
+  type PickerTable,
+  seatSummary,
+  selectedTableIds,
+  selectionLabel,
+  slotAvailability,
+  slotWindow,
+  type TableSelection,
+  walkInAvailability,
+} from '@/components/TablePicker/mapper';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
+import usePermissions from '@/hooks/auth/usePermissions';
 import useDebouncedValue from '@/hooks/useDebouncedValue';
 import { getApiErrorBody } from '@/lib/api-error';
 import {
   useCreateReservation,
   useCreateWalkIn,
   useGuestLookup,
+  useReservations,
 } from '@/services/api/requests/reservations';
 import { useAssignableTables } from '@/services/api/requests/tables';
 import { useHideSidePane } from '@/store/hooks/sidepane';
@@ -38,22 +52,32 @@ import {
   intakeModeSettings,
   type IntakeTable,
   localDateTimeNow,
+  reservationDate,
   toGuestIntakeRequest,
 } from './mapper';
 
 const FORM_ID = 'guest-intake-form';
+const NO_TABLES: PickerTable[] = [];
 export type GuestIntakeSidePaneProps = {
   initialMode: IntakeMode;
+  /** Preselects one table (e.g. "Create walk-in" on a floor tile). */
   table?: IntakeTable;
+  /** Preselects a merged group, primary first (floor board "Merge & seat"). */
+  tables?: IntakeTable[];
   onCancel?: () => void;
 };
 
 export default function GuestIntakeSidePane({
   initialMode,
   table,
+  tables: presetTables,
   onCancel,
 }: GuestIntakeSidePaneProps): ReactElement {
   const router = useRouter();
+  const { can } = usePermissions();
+  const canPickTables = can(Permission.FLOOR_READ);
+  const preset = useMemo(() => presetTables ?? (table ? [table] : []), [presetTables, table]);
+  const [combine, setCombine] = useState(preset.length > 1);
   const {
     mutateAsync: createWalkIn,
     isPending: seating,
@@ -69,6 +93,7 @@ export default function GuestIntakeSidePane({
   const hideSidePane = useHideSidePane();
   const existingGuestRef = useRef<{ guestName: string } | null>(null);
   const visitPromptRef = useRef<HTMLDivElement>(null);
+  const tablePickerRef = useRef<HTMLDivElement>(null);
   // Set when guests at the chosen table are already ordering by QR and no party is recorded yet.
   const [openVisitWalkIn, setOpenVisitWalkIn] = useState<{
     input: (CreateWalkInRequest & Required<Pick<CreateWalkInRequest, 'attachToOpenOrder'>>) | null;
@@ -81,7 +106,7 @@ export default function GuestIntakeSidePane({
         context,
         options,
       ),
-    defaultValues: guestIntakeDefaults(initialMode, table),
+    defaultValues: guestIntakeDefaults(initialMode, preset),
   });
   const mode = useWatch({ control: form.control, name: 'mode' });
   const phone = useWatch({ control: form.control, name: 'phoneNumber' });
@@ -90,7 +115,25 @@ export default function GuestIntakeSidePane({
   const debouncedPhone = useDebouncedValue(phone.trim(), 700);
   const lookup = useGuestLookup(debouncedPhone);
   const existingGuest = phone.trim() === debouncedPhone ? (lookup.data ?? null) : null;
-  const tables = useAssignableTables(mode === 'WALK_IN' && !table);
+  const tableId = useWatch({ control: form.control, name: 'tableId' });
+  const secondaryTableIds = useWatch({ control: form.control, name: 'secondaryTableIds' });
+  const reservationAt = useWatch({ control: form.control, name: 'reservationAt' });
+  const tables = useAssignableTables(canPickTables);
+  const tableRows = tables.data ?? NO_TABLES;
+  const tableSummaries = tables.data ?? preset;
+  const slot = mode === 'RESERVATION' ? reservationDate(reservationAt) : null;
+  const slotRange = slot ? slotWindow(slot) : null;
+  // Bookings around the chosen slot, so overlapping tables are greyed out with who and when.
+  const slotBookings = useReservations(
+    { page: 1, pageSize: MAX_PAGE_SIZE, sortDirection: 'asc', ...slotRange },
+    canPickTables && can(Permission.RESERVATION_READ) && slotRange !== null,
+  );
+  const selection: TableSelection = { tableId, secondaryTableIds };
+  const selectedIds = selectedTableIds(selection);
+  const party = Number(partySize) || 1;
+  const seats = seatSummary(selectedIds, tableSummaries, party);
+  const coversParty = selectedIds.length === 0 || seats.fits;
+  const combined = selectedIds.length > 1;
   const busy = seating || booking;
   const settings = intakeModeSettings(mode);
   const { errors } = form.formState;
@@ -101,6 +144,12 @@ export default function GuestIntakeSidePane({
   useEffect(() => {
     clearErrors(['tableId', 'reservationAt']);
   }, [mode, clearErrors]);
+  const setSelection = (next: TableSelection): void => {
+    setOpenVisitWalkIn(null);
+    form.setValue('tableId', next.tableId, { shouldDirty: true });
+    form.setValue('secondaryTableIds', next.secondaryTableIds, { shouldDirty: true });
+    clearErrors('tableId');
+  };
   useEffect(() => {
     if (openVisitWalkIn) visitPromptRef.current?.focus();
   }, [openVisitWalkIn]);
@@ -108,14 +157,14 @@ export default function GuestIntakeSidePane({
     if (seated && walkIn) {
       toast.success(`${walkIn.guest.guestName} is seated.`);
       hideSidePane();
-      if (table && walkIn.tableId) {
+      if (preset.length > 0 && walkIn.tableId) {
         router.push(`/orders/tables/${walkIn.tableId}?reservationId=${walkIn.id}`);
       }
     } else if (booked && reservation) {
       toast.success(`Reservation booked for ${reservation.guest.guestName}.`);
       hideSidePane();
     }
-  }, [seated, walkIn, booked, reservation, hideSidePane, router, table]);
+  }, [seated, walkIn, booked, reservation, hideSidePane, router, preset]);
 
   const partySizeField = form.register('partySize', {
     setValueAs: (value: string) => (value === '' ? value : Number(value)),
@@ -133,13 +182,14 @@ export default function GuestIntakeSidePane({
     });
   }
   const submit = form.handleSubmit(async (values) => {
-    if (openVisitWalkIn) return;
-    const request = toGuestIntakeRequest(values, table?.id);
+    if (openVisitWalkIn || !coversParty) return;
+    let request: ReturnType<typeof toGuestIntakeRequest> | undefined;
     try {
+      request = toGuestIntakeRequest(values);
       if (request.mode === 'WALK_IN') await createWalkIn(request.input);
       else await createReservation(request.input);
     } catch (error) {
-      if (request.mode === 'WALK_IN') showOpenVisit(request.input, error);
+      if (request?.mode === 'WALK_IN') showOpenVisit(request.input, error);
       /* Request hooks report other API failures; keep the form and its draft open. */
     }
   });
@@ -189,36 +239,43 @@ export default function GuestIntakeSidePane({
               ))}
             </div>
           </fieldset>
-          {table && (
-            <div className="rounded-lg border bg-muted/40 px-3 py-2 text-sm">
-              Table {table.tableNumber} · {table.capacity} seats
-            </div>
-          )}
-          {mode === 'WALK_IN' && !table && (
-            <Field data-invalid={Boolean(errors.tableId)}>
-              <FieldLabel htmlFor="guest-intake-table">Table</FieldLabel>
-              <NativeSelect
-                id="guest-intake-table"
-                className="min-h-11"
-                {...form.register('tableId')}
-                disabled={tables.isPending || busy}
-                aria-invalid={Boolean(errors.tableId)}
-              >
-                <NativeSelectOption value="">Select an available table</NativeSelectOption>
-                {(tables.data ?? [])
-                  .filter(
-                    (candidate) =>
-                      candidate.currentStatus.code === 'AVAILABLE' &&
-                      candidate.capacity >= (Number(partySize) || 1),
-                  )
-                  .map((candidate) => (
-                    <NativeSelectOption key={candidate.id} value={candidate.id}>
-                      Table {candidate.tableNumber} · {candidate.capacity} seats
-                    </NativeSelectOption>
-                  ))}
-              </NativeSelect>
-              <FieldError>{errors.tableId?.message}</FieldError>
+          {canPickTables ? (
+            <Field ref={tablePickerRef} tabIndex={-1} data-invalid={Boolean(errors.tableId)}>
+              <FieldLabel>Table{mode === 'RESERVATION' && ' (optional)'}</FieldLabel>
+              {tables.isPending ? (
+                <p className="text-sm text-muted-foreground">Loading tables…</p>
+              ) : (
+                <TablePicker
+                  tables={tableRows}
+                  value={selection}
+                  onChange={setSelection}
+                  combine={combine}
+                  onCombineChange={setCombine}
+                  partySize={party}
+                  disabled={busy}
+                  availability={(candidate) =>
+                    mode === 'WALK_IN'
+                      ? walkInAvailability(candidate)
+                      : slot
+                        ? slotAvailability(candidate, slotBookings.data?.data ?? [], slot)
+                        : { selectable: true, note: 'Available' }
+                  }
+                  placeholder={
+                    mode === 'RESERVATION' && !slot
+                      ? 'Choose a date and time to see which tables are free.'
+                      : undefined
+                  }
+                  error={errors.tableId?.message}
+                />
+              )}
             </Field>
+          ) : (
+            preset.length > 0 && (
+              <div className="rounded-lg border bg-muted/40 px-3 py-2 text-sm">
+                Table {preset.map((t) => t.tableNumber).join(' + ')} ·{' '}
+                {preset.reduce((sum, t) => sum + t.capacity, 0)} seats
+              </div>
+            )
           )}
           <Field data-invalid={Boolean(errors.phoneNumber)}>
             <FieldLabel htmlFor="guest-intake-phone">Phone number</FieldLabel>
@@ -363,7 +420,7 @@ export default function GuestIntakeSidePane({
                 setOpenVisitWalkIn(null);
                 if (openVisitWalkIn.input) {
                   toast.info('Choose another table for this party.');
-                  if (!table) form.setFocus('tableId');
+                  tablePickerRef.current?.focus();
                 }
               }}
             >
@@ -372,8 +429,25 @@ export default function GuestIntakeSidePane({
           </>
         ) : (
           <>
-            <Button type="submit" className="min-h-11" form={FORM_ID} disabled={busy}>
-              {busy ? settings.pending : settings.submit}
+            {!coversParty && (
+              <p className="text-center text-xs text-muted-foreground">
+                Seat button unlocks once selected seats cover the party.
+              </p>
+            )}
+            <Button
+              type="submit"
+              className="min-h-11 gap-1.5"
+              form={FORM_ID}
+              disabled={busy || !coversParty}
+            >
+              {combined && <Link2 className="size-4" aria-hidden />}
+              {busy
+                ? settings.pending
+                : combined && mode === 'WALK_IN'
+                  ? 'Merge & seat guests'
+                  : combined
+                    ? `Book ${selectionLabel(selectedIds, tableSummaries)}`
+                    : settings.submit}
             </Button>
             <Button
               type="button"

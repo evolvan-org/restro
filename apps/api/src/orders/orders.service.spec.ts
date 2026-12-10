@@ -20,7 +20,7 @@ function record(overrides: Partial<CaptainOrderRecord> = {}): CaptainOrderRecord
     status: 'SUBMITTED',
     openedAt: new Date('2026-11-24T10:00:00Z'),
     completedAt: null,
-    table: { id: '22222222-2222-4222-8222-222222222222', tableNumber: 'T2' },
+    table: { id: '22222222-2222-4222-8222-222222222222', tableNumber: 'T2', mergedTables: [] },
     reservation: null,
     qrSessions: [],
     bill: null,
@@ -202,6 +202,7 @@ describe('OrdersService.list', () => {
       table: {
         id: '22222222-2222-4222-8222-222222222222',
         tableNumber: 'T2',
+        mergedTables: [],
         captain: { id: OTHER_CAPTAIN, name: 'Isha Rao' },
       },
     } as OrderListRecord;
@@ -221,7 +222,11 @@ describe('OrdersService.list', () => {
       timezone: 'Asia/Kolkata',
     });
     expect(response.data[0]).toMatchObject({
-      table: { id: '22222222-2222-4222-8222-222222222222', tableNumber: 'T2' },
+      table: {
+        id: '22222222-2222-4222-8222-222222222222',
+        tableNumber: 'T2',
+        mergedTableNumbers: [],
+      },
       captain: { id: OTHER_CAPTAIN, name: 'Isha Rao' },
       total: '350.00',
     });
@@ -247,7 +252,9 @@ describe('OrdersService.updateKotStatus · QR tickets (REST-88)', () => {
       status: 'PREPARING',
       createdAt: new Date(),
       items: [],
-      order: { table: { id: 't7', tableNumber: '7', section: { id: 's', name: 'Main' } } },
+      order: {
+        table: { id: 't7', tableNumber: '7', mergedTables: [], section: { id: 's', name: 'Main' } },
+      },
       source: 'QR',
       guestNotifiedAt: null,
       approvedByUser: { name: 'Arjun Mehta' },
@@ -319,7 +326,9 @@ describe('OrdersService.updateKotStatus · sales deduction (REST-102)', () => {
       targetSeconds: null,
       createdAt: new Date(),
       items: [],
-      order: { table: { id: 't1', tableNumber: '1', section: { id: 's', name: 'Main' } } },
+      order: {
+        table: { id: 't1', tableNumber: '1', mergedTables: [], section: { id: 's', name: 'Main' } },
+      },
       source: 'STAFF',
       guestNotifiedAt: null,
       approvedByUser: null,
@@ -364,7 +373,11 @@ describe('OrdersService.current QR guest details', () => {
     const findCurrent = jest.fn().mockResolvedValue({
       id: '464d11ef-4924-4dba-8e74-99afdc98aefd',
       tableId: 'ae7eb0c0-433f-4ea1-9f8d-75c383f3e905',
-      table: { id: 'ae7eb0c0-433f-4ea1-9f8d-75c383f3e905', tableNumber: 'T2' },
+      table: {
+        id: 'ae7eb0c0-433f-4ea1-9f8d-75c383f3e905',
+        tableNumber: 'T2',
+        mergedTables: [{ tableNumber: 'T3' }],
+      },
       reservationId: null,
       reservation: null,
       qrSessions: [
@@ -403,6 +416,7 @@ describe('OrdersService.current QR guest details', () => {
     const order = await service.current(actor, 'ae7eb0c0-433f-4ea1-9f8d-75c383f3e905');
 
     expect(() => orderSchema.parse(order)).not.toThrow();
+    expect(order.table.mergedTableNumbers).toEqual(['T3']);
     expect(order.qrSession).toEqual({
       id: 'b28f8a67-fd1e-4363-9b27-783b96da620b',
       startedAt: '2026-12-03T11:48:21.517Z',
@@ -444,7 +458,9 @@ describe('OrdersService.create · one party per table visit', () => {
               id: WALK_IN,
               tableId: TABLE,
               status: context.reservationStatus ?? 'SEATED',
+              reservationAt: new Date(),
             },
+            reservationGraceMinutes: 15,
             existingOrder: context.existingOrder ?? null,
             isOnlySeatedParty: context.isOnlySeatedParty ?? true,
             attachToExistingOrder,
@@ -468,7 +484,7 @@ describe('OrdersService.create · one party per table visit', () => {
     return {
       ...qrOrder,
       reservationId: WALK_IN,
-      table: { id: TABLE, tableNumber: 'T7' },
+      table: { id: TABLE, tableNumber: 'T7', mergedTables: [] },
       reservation: null,
       qrSessions: [],
       createdByUserId: '5e7b9ebf-88e6-4cb3-8396-c9cdacf9b830',

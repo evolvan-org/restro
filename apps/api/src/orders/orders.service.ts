@@ -68,6 +68,7 @@ export class OrdersService {
       input.reservationId,
       async ({
         table,
+        secondaryTables,
         reservation,
         reservationGraceMinutes,
         existingOrder,
@@ -79,6 +80,11 @@ export class OrdersService {
         if (!table) throw new NotFoundException('Table not found');
         if (!reservation) throw new NotFoundException('Reservation not found');
         if (!table.isActive) throw new BadRequestException('Table is inactive');
+        if (table.mergedIntoTableId) {
+          throw new ConflictException(
+            'This table is linked to a merged group. Open the order on its primary table.',
+          );
+        }
         if (
           reservation.tableId !== table.id ||
           !ACTIVE_RESERVATION_STATUSES.some((status) => status === reservation.status)
@@ -113,6 +119,19 @@ export class OrdersService {
         }
         if (table.currentStatus.code === 'NEEDS_CLEANING') {
           throw new ConflictException('Mark the table available before starting an order');
+        }
+        // Seating a booked merged party takes every table it holds; none may be in use elsewhere.
+        if (reservation.status === 'BOOKED') {
+          const blocked = secondaryTables.find(
+            (secondary) =>
+              (secondary.mergedIntoTableId && secondary.mergedIntoTableId !== table.id) ||
+              !['AVAILABLE', 'RESERVED'].includes(secondary.currentStatus.code),
+          );
+          if (blocked) {
+            throw new ConflictException(
+              `Table ${blocked.tableNumber} is not available. Free it or change the reservation's tables first.`,
+            );
+          }
         }
         const created = await create({
           createdByUserId: actor.userId,

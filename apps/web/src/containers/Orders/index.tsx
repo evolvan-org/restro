@@ -2,7 +2,7 @@
 
 import type { OrderListQuery } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
-import { DEFAULT_PAGE_SIZE } from '@rms/shared';
+import { DEFAULT_PAGE_SIZE, formatTableLabel } from '@rms/shared';
 import { cn } from 'cn';
 import { X } from 'lucide-react';
 import Link from 'next/link';
@@ -272,7 +272,11 @@ export default function Orders(): ReactElement | null {
                               href={`/orders/tables/${order.table.id}`}
                               className="underline-offset-4 hover:underline"
                             >
-                              Table {order.table.tableNumber}
+                              Table{' '}
+                              {formatTableLabel(
+                                order.table.tableNumber,
+                                order.table.mergedTableNumbers,
+                              )}
                             </Link>
                           </TableCell>
                           <TableCell>

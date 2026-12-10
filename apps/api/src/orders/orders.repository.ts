@@ -19,12 +19,22 @@ import { createKotTickets } from '../common/database/kot-tickets';
 import { menuSetupSelect } from '../common/database/menu-setup';
 import { PrismaService } from '../common/database/prisma.service';
 import { findReservationGraceMinutes } from '../common/database/reservation-scope';
-import { setTableLifecycleStatus } from '../common/database/table-lifecycle';
+import {
+  linkMergedTables,
+  lockTables,
+  setTableLifecycleStatus,
+} from '../common/database/table-lifecycle';
 
 const orderSelect = {
   id: true,
   tableId: true,
-  table: { select: { id: true, tableNumber: true } },
+  table: {
+    select: {
+      id: true,
+      tableNumber: true,
+      mergedTables: { select: { tableNumber: true }, orderBy: { tableNumber: 'asc' as const } },
+    },
+  },
   reservationId: true,
   reservation: {
     select: {
@@ -154,6 +164,7 @@ export const kotQueueSelect = {
         select: {
           id: true,
           tableNumber: true,
+          mergedTables: { select: { tableNumber: true }, orderBy: { tableNumber: 'asc' as const } },
           section: { select: { id: true, name: true } },
         },
       },
@@ -166,7 +177,13 @@ const captainOrderSelect = {
   status: true,
   openedAt: true,
   completedAt: true,
-  table: { select: { id: true, tableNumber: true } },
+  table: {
+    select: {
+      id: true,
+      tableNumber: true,
+      mergedTables: { select: { tableNumber: true }, orderBy: { tableNumber: 'asc' as const } },
+    },
+  },
   reservation: {
     select: {
       partySize: true,
@@ -205,7 +222,12 @@ const captainOrderSelect = {
 const orderListSelect = {
   ...captainOrderSelect,
   table: {
-    select: { id: true, tableNumber: true, captain: { select: { id: true, name: true } } },
+    select: {
+      id: true,
+      tableNumber: true,
+      mergedTables: { select: { tableNumber: true }, orderBy: { tableNumber: 'asc' as const } },
+      captain: { select: { id: true, name: true } },
+    },
   },
 } satisfies Prisma.OrderSelect;
 
@@ -292,7 +314,19 @@ type NewOrder = {
 };
 
 export type OrderOpeningContext = {
-  table: { id: string; isActive: boolean; currentStatus: { code: string } } | null;
+  table: {
+    id: string;
+    isActive: boolean;
+    mergedIntoTableId: string | null;
+    currentStatus: { code: string };
+  } | null;
+  /** The reservation's merged tables (REST-117), linked to the primary when the party is seated. */
+  secondaryTables: {
+    id: string;
+    tableNumber: string;
+    mergedIntoTableId: string | null;
+    currentStatus: { code: string };
+  }[];
   reservation: {
     id: string;
     tableId: string | null;
@@ -844,11 +878,31 @@ export class OrdersRepository {
     return this.prisma.$transaction(async (tx) => {
       // Match reservation editing's lock order: reservation first, then table.
       await tx.$queryRaw`SELECT id FROM reservations WHERE id = ${reservationId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
-      await tx.$queryRaw`SELECT id FROM restaurant_tables WHERE id = ${tableId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
+      const links = await tx.reservationTable.findMany({
+        where: { restaurantId, reservationId },
+        select: { tableId: true },
+      });
+      const secondaryTableIds = links.map((link) => link.tableId);
+      await lockTables(tx, restaurantId, [tableId, ...secondaryTableIds]);
 
       const table = await tx.restaurantTable.findFirst({
         where: { id: tableId, restaurantId },
-        select: { id: true, isActive: true, currentStatus: { select: { code: true } } },
+        select: {
+          id: true,
+          isActive: true,
+          mergedIntoTableId: true,
+          currentStatus: { select: { code: true } },
+        },
+      });
+      const secondaryTables = await tx.restaurantTable.findMany({
+        where: { restaurantId, id: { in: secondaryTableIds } },
+        select: {
+          id: true,
+          tableNumber: true,
+          mergedIntoTableId: true,
+          currentStatus: { select: { code: true } },
+        },
+        orderBy: { tableNumber: 'asc' },
       });
       const reservation = await tx.reservation.findFirst({
         where: { id: reservationId, restaurantId },
@@ -872,6 +926,7 @@ export class OrdersRepository {
 
       return open({
         table,
+        secondaryTables,
         reservation,
         reservationGraceMinutes,
         existingOrder,
@@ -913,6 +968,10 @@ export class OrdersRepository {
             });
           }
           await setTableLifecycleStatus(tx, restaurantId, tableId, 'OCCUPIED');
+          await linkMergedTables(tx, restaurantId, tableId, secondaryTableIds);
+          for (const secondaryTableId of secondaryTableIds) {
+            await setTableLifecycleStatus(tx, restaurantId, secondaryTableId, 'OCCUPIED');
+          }
         },
       });
     });

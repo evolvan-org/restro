@@ -10,7 +10,13 @@ type Booking = { status: string; reservationAt: Date };
 function setup(options: { bookings: Booking[]; graceMinutes?: number; activeOrder?: boolean }) {
   const prisma = {
     restaurantTable: {
-      findUnique: jest.fn().mockResolvedValue({ id: 't3', restaurantId: 'r1' }),
+      findUnique: jest.fn().mockResolvedValue({
+        id: 't3',
+        restaurantId: 'r1',
+        tableNumber: 'T3',
+        mergedIntoTableId: null,
+        mergedTables: [],
+      }),
     },
     restaurant: {
       findUnique: jest

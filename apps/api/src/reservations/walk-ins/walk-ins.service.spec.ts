@@ -13,6 +13,7 @@ import type {
 import { WalkInsService } from './walk-ins.service';
 
 const TABLE = 'ae7eb0c0-433f-4ea1-9f8d-75c383f3e905';
+const SECONDARY_TABLE = '8655432b-f603-468b-8218-f10a2bca727c';
 const actor: Actor = {
   restaurantId: 'r1',
   userId: 'host',
@@ -23,7 +24,13 @@ const actor: Actor = {
   emailVerifiedAt: null,
 };
 // Party B, whom the host is recording.
-const input = { guestName: 'Asha', phoneNumber: '9457536532', partySize: 2, tableId: TABLE };
+const input: CreateWalkInRequest = {
+  guestName: 'Asha',
+  phoneNumber: '9457536532',
+  partySize: 2,
+  tableId: TABLE,
+  secondaryTableIds: [],
+};
 
 type Decision = { captainUserId: string | null; attach: WalkInAttachment | null };
 
@@ -32,26 +39,35 @@ async function validate(
   tableStatus: string,
   visit: OpenVisit,
   attachToOpenOrder?: CreateWalkInRequest['attachToOpenOrder'],
+  secondary?: { status: string; visit?: OpenVisit },
 ): Promise<Decision> {
   let decision: Decision | undefined;
   const repository = {
     createWalkIn: jest.fn(async (_r, _u, _d, check: (c: WalkInTableContext) => Promise<never>) => {
       decision = await check({
-        findTable: jest.fn().mockResolvedValue({
+        findTable: async (id) => ({
+          id,
+          sectionId: 'section',
+          tableNumber: id === TABLE ? 'T4' : 'T5',
+          mergedIntoTableId: null,
           captainUserId: 'captain',
           capacity: 4,
           isActive: true,
-          currentStatus: { code: tableStatus },
+          currentStatus: { code: id === TABLE ? tableStatus : (secondary?.status ?? 'AVAILABLE') },
         }),
         findOverlap: jest.fn().mockResolvedValue(null),
-        findOpenVisit: jest.fn().mockResolvedValue(visit),
+        findOpenVisit: async (id) => (id === TABLE ? visit : (secondary?.visit ?? empty)),
       });
       throw new Error('stop after validation');
     }),
   } as unknown as ReservationsRepository;
   const notifications = { reservationCreated: jest.fn() } as unknown as NotificationsService;
   await new WalkInsService(repository, notifications)
-    .create(actor, { ...input, ...(attachToOpenOrder !== undefined && { attachToOpenOrder }) })
+    .create(actor, {
+      ...input,
+      ...(attachToOpenOrder !== undefined && { attachToOpenOrder }),
+      ...(secondary && { secondaryTableIds: [SECONDARY_TABLE], partySize: 6 }),
+    })
     .catch((error: unknown) => {
       if (!(error instanceof Error && error.message === 'stop after validation')) throw error;
     });
@@ -72,6 +88,7 @@ it('notifies staff once the walk-in reservation has been saved', async () => {
       currentStatus: { id: 'occupied', code: 'OCCUPIED', name: 'Occupied' },
     },
     orders: [],
+    secondaryTables: [],
     createdByUserId: actor.userId,
     reservationAt: now,
     partySize: input.partySize,
@@ -139,6 +156,28 @@ describe('WalkInsService · guests already ordering at the table by QR', () => {
       captainUserId: 'captain',
       attach: { orderId: 'qr-order', qrSessionId: 'qr-a' },
     });
+  });
+
+  it('uses the combined capacity to seat the confirmed QR party with its existing order', async () => {
+    const visit: OpenVisit = { ...partyAWaiting, order: { id: 'qr-order', reservationId: null } };
+    await expect(
+      validate('OCCUPIED', visit, confirmPartyA, { status: 'AVAILABLE' }),
+    ).resolves.toEqual({
+      captainUserId: 'captain',
+      attach: { orderId: 'qr-order', qrSessionId: 'qr-a' },
+    });
+  });
+
+  it('still requires a free secondary table when staff confirm the QR party', async () => {
+    await expect(
+      validate('OCCUPIED', partyAWaiting, confirmPartyA, { status: 'OCCUPIED' }),
+    ).rejects.toThrow('Every merged table must be Available.');
+  });
+
+  it('blocks a secondary table that already has its own QR visit', async () => {
+    await expect(
+      validate('AVAILABLE', empty, undefined, { status: 'AVAILABLE', visit: partyAWaiting }),
+    ).rejects.toThrow('A selected secondary table already has a QR visit.');
   });
 
   it('asks for fresh confirmation if a different QR party is now at the table', async () => {

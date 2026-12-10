@@ -83,6 +83,13 @@ export const reservationTableSchema = restaurantTableSchema.pick({
   currentStatus: true,
 });
 
+/** Secondary (merged) tables beside the primary `tableId`. All must share the primary's section. */
+export const secondaryTableIdsSchema = z
+  .array(z.string().uuid('Table id must be a valid UUID'))
+  .max(20, 'Select at most 20 tables to merge')
+  .refine((ids) => new Set(ids).size === ids.length, { message: 'Tables must not repeat' })
+  .default([]);
+
 export const reservationSchema = z
   .object({
     id: z.string().uuid(),
@@ -90,6 +97,7 @@ export const reservationSchema = z
     guestId: z.string().uuid(),
     tableId: z.string().uuid().nullable(),
     table: reservationTableSchema.nullable(),
+    secondaryTables: z.array(reservationTableSchema),
     captainUserId: z.string().uuid().nullable(),
     createdByUserId: z.string().uuid(),
     reservationAt: z.string().datetime(),
@@ -134,9 +142,13 @@ export const cancelReservationRequestSchema = z
 export const assignReservationTableRequestSchema = z
   .object({
     tableId: z.string().uuid('Table id must be a valid UUID').nullable(),
+    secondaryTableIds: secondaryTableIdsSchema,
   })
   .strict()
-  .describe('Assign or reassign a table; null clears the assignment. BOOKED and SEATED only.');
+  .describe(
+    'Assign or reassign the primary table plus any merged same-section tables; a null tableId ' +
+      'clears the assignment (secondaryTableIds must then be empty). BOOKED and SEATED only.',
+  );
 
 export const assignReservationTableResponseSchema = reservationSchema;
 
@@ -166,6 +178,7 @@ export const createWalkInRequestSchema = z
     phoneNumber: guestPhoneSchema,
     partySize: partySizeSchema,
     tableId: z.string().uuid('Table id must be a valid UUID'),
+    secondaryTableIds: secondaryTableIdsSchema,
     notes: reservationNotesSchema,
     /**
      * Staff confirm these are the guests already ordering at the table (by QR) before anyone
@@ -190,6 +203,7 @@ export const createReservationRequestSchema = z
         message: 'Reservation date and time must be in the future',
       }),
     tableId: z.string().uuid('Table id must be a valid UUID').optional(),
+    secondaryTableIds: secondaryTableIdsSchema,
     notes: reservationNotesSchema,
   })
   .strict();

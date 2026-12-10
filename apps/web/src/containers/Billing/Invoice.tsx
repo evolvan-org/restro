@@ -1,6 +1,7 @@
 'use client';
 
 import { Permission } from '@rms/permissions';
+import { formatTableLabel } from '@rms/shared';
 import { ArrowLeft, Printer } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactElement } from 'react';
@@ -78,7 +79,8 @@ export default function Invoice({
                 {new Date(bill.generatedAt).toLocaleString(undefined, { timeZone: bill.timezone })}
               </p>
               <p className="break-words text-sm">
-                Table {bill.table.tableNumber} · Order {bill.orderId}
+                Table {formatTableLabel(bill.table.tableNumber, bill.table.mergedTableNumbers)} ·
+                Order {bill.orderId}
               </p>
             </header>
             <div className="my-6">
