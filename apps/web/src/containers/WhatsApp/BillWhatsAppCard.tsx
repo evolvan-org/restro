@@ -90,6 +90,13 @@ function MessageRow({ msg }: { msg: WhatsAppMessage }): ReactElement {
           <span className="text-xs text-muted-foreground">via {senderLabel(msg.sender)}</span>
           {time && <span className="text-xs text-muted-foreground">{time}</span>}
         </div>
+        {msg.status !== 'NOT_SENT' && (
+          <p className="text-xs text-muted-foreground mt-0.5">
+            {msg.templateName === 'restro_bill_receipt'
+              ? 'Receipt with PDF'
+              : 'Text receipt (the PDF template isn’t approved yet)'}
+          </p>
+        )}
         {msg.senderReason && (
           <p className="text-xs text-muted-foreground mt-0.5">{msg.senderReason}</p>
         )}
@@ -98,7 +105,7 @@ function MessageRow({ msg }: { msg: WhatsAppMessage }): ReactElement {
         )}
         {msg.status === 'NOT_SENT' && (
           <p className="text-xs text-muted-foreground mt-0.5">
-            No phone number was entered at payment.
+            Skipped at payment (&ldquo;Don&apos;t send&rdquo;).
           </p>
         )}
       </div>

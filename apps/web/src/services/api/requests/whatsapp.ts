@@ -1,4 +1,6 @@
 import {
+  type BillReceiptRecipient,
+  billReceiptRecipientSchema,
   type OwnerWhatsApp,
   ownerWhatsAppSchema,
   type SendOwnerWhatsAppCodeRequest,
@@ -47,6 +49,24 @@ export function useWhatsAppSettings(enabled: boolean): UseQueryResult<WhatsAppSe
       return whatsAppSettingsSchema.parse(data);
     },
     meta: { onError: showError },
+  });
+}
+
+/** Who the WhatsApp receipt will go to when this bill is paid (null phone = ask the cashier). */
+export function useReceiptRecipient(
+  billId: string,
+  enabled: boolean,
+): UseQueryResult<BillReceiptRecipient> {
+  return useQuery({
+    queryKey: [WA_MESSAGES_QUERY_KEY, billId, 'recipient'],
+    enabled,
+    queryFn: async () => {
+      const { data } = await api.get(`/bills/${billId}/whatsapp-recipient`, {
+        errorDisplay: 'inline',
+      });
+      return billReceiptRecipientSchema.parse(data);
+    },
+    staleTime: 30_000,
   });
 }
 

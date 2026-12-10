@@ -9,7 +9,6 @@ import {
   Banknote,
   FileText,
   ListOrdered,
-  MessageCircle,
   RefreshCw,
   RotateCcw,
   Tag,
@@ -60,6 +59,7 @@ import {
 } from './mappers';
 import { withBillingReturnTo } from './navigation';
 import QueryState from './QueryState';
+import ReceiptRecipientField from './ReceiptRecipientField';
 
 export default function BillDetails({
   id,
@@ -389,29 +389,13 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
               <FieldError id="bill-payment-error">
                 {payment.formState.errors.referenceNumber?.message}
               </FieldError>
-              {/* WhatsApp receipt */}
-              <div className="border-t pt-3 space-y-2">
-                <label className="flex items-center justify-between gap-2 cursor-pointer">
-                  <div className="flex items-center gap-2">
-                    <MessageCircle className="size-4 text-muted-foreground" />
-                    <span className="text-sm">Send WhatsApp receipt</span>
-                  </div>
-                  <input
-                    type="checkbox"
-                    {...payment.register('waSendReceipt')}
-                    disabled={busy}
-                    className="size-4 accent-primary"
-                  />
-                </label>
-                {payment.watch('waSendReceipt') && (
-                  <Input
-                    placeholder="+91 98765 43210"
-                    {...payment.register('waPhone')}
-                    disabled={busy}
-                    aria-label="Guest WhatsApp number"
-                  />
-                )}
-              </div>
+              <ReceiptRecipientField
+                billId={bill.id}
+                control={payment.control}
+                setValue={payment.setValue}
+                disabled={busy}
+                error={payment.formState.errors.waPhone?.message}
+              />
               <p className="text-xs leading-relaxed text-muted-foreground">
                 {confirmingPayment
                   ? `Confirm receiving ${bill.currency} ${checkoutTotal}${mixedPayment ? ' across the selected methods' : ` by ${paymentMethod}`}. This closes the bill and order.`

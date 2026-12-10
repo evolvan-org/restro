@@ -1,7 +1,7 @@
 'use client';
 
 import { Permission } from '@rms/permissions';
-import { AlertCircle, Loader2, MessageCircle, RefreshCw, X } from 'lucide-react';
+import { AlertCircle, FileText, Loader2, MessageCircle, RefreshCw, X } from 'lucide-react';
 import { type ReactElement, useState } from 'react';
 import { toast } from 'sonner';
 
@@ -66,7 +66,15 @@ function TestMessage(): ReactElement {
     }
     sendTest.mutate(
       { toPhone: testPhone },
-      { onSuccess: () => toast.success('Test receipt sent. Check WhatsApp on that phone.') },
+      {
+        onSuccess: (result) =>
+          result.pdfAttached
+            ? toast.success('Test receipt with the PDF sent. Check WhatsApp on that phone.')
+            : toast.success('Test receipt sent without the PDF', {
+                description:
+                  'The PDF receipt template (restro_bill_receipt) isn’t approved on WhatsApp yet, so the text receipt went instead.',
+              }),
+      },
     );
   };
 
@@ -181,8 +189,10 @@ export default function WhatsAppSettings(): ReactElement {
           <div>
             <p className="font-medium text-sm">Guest receipts on WhatsApp</p>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Guests get their bill receipt on WhatsApp after a payment is recorded. Turn off to
-              stop all guest WhatsApp messages.
+              When a bill is paid, the guest gets the itemized receipt as a PDF on WhatsApp,
+              automatically at the number from their reservation, walk-in or QR order. If no number
+              is known, the payment screen asks for one. Turn off to stop all guest WhatsApp
+              messages.
             </p>
           </div>
           <Switch
@@ -211,13 +221,16 @@ export default function WhatsAppSettings(): ReactElement {
 
         <div className="rounded-md border bg-muted/40 p-4 text-sm space-y-2">
           <p className="text-xs font-medium text-muted-foreground">Example receipt</p>
-          <p className="font-semibold">Your restaurant</p>
+          <div className="flex items-center gap-2 rounded border bg-background px-3 py-2">
+            <FileText className="size-4 text-destructive" aria-hidden />
+            <span className="text-xs font-medium">Receipt-INV-2026-001042.pdf</span>
+          </div>
           <p>
-            Hi Guest, thank you for dining at Your restaurant. Your bill B-1042 for ₹1,890.00 was
-            paid by UPI on 4 Dec 2026, 10:42 pm.
+            Hi Asha, thank you for dining at Your restaurant. Your receipt for bill INV-2026-001042
+            is attached. Total: INR 1,890.00, paid by UPI on 4 Dec 2026, 10:42 pm.
           </p>
           <p className="text-xs text-muted-foreground">
-            Sent by Restro on behalf of your restaurant
+            Sent by Restro on behalf of the restaurant
           </p>
         </div>
 

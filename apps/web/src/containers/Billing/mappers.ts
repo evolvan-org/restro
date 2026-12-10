@@ -7,7 +7,6 @@ import {
   type UpdateBillRequest,
   updateBillRequestSchema,
 } from '@rms/api-contract';
-import { waPaymentExtensionSchema } from '@rms/api-contract';
 import { z } from 'zod';
 
 export const discountFormSchema = z.object({
@@ -72,8 +71,13 @@ export const paymentFormSchema = z
     upiAmount: z.string(),
     cardReference: optionalPaymentReference,
     upiReference: optionalPaymentReference,
-    waPhone: waPaymentExtensionSchema.shape.waPhone.optional(),
-    waSendReceipt: z.boolean().optional(),
+    /** '' = send to the guest's number on file (if any); a number = send there instead. */
+    waPhone: z.union([
+      z.literal(''),
+      z.string().regex(/^\+91[6-9]\d{9}$/, 'Enter a 10-digit mobile number starting with 6–9'),
+    ]),
+    /** false = "Don't send" for this payment. */
+    waSendReceipt: z.boolean(),
   })
   .superRefine((values, context) => {
     if (values.paymentMethod !== 'MIXED') return;
@@ -151,6 +155,9 @@ export function toPaymentRequest(values: PaymentFormValues, total: string): Reco
     ...(values.tip && { tipAmount: paymentTotalWithTip('0.00', values.tip) }),
     ...(paymentNeedsReference(values.paymentMethod) &&
       values.referenceNumber && { referenceNumber: values.referenceNumber }),
-    ...(values.waSendReceipt && values.waPhone && { waPhone: values.waPhone, waSendReceipt: true }),
+    // The receipt goes automatically to the guest's number on file; a typed number overrides it.
+    ...(values.waSendReceipt
+      ? values.waPhone && { waPhone: values.waPhone }
+      : { waSendReceipt: false }),
   });
 }
