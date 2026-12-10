@@ -18,7 +18,7 @@ import {
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 import type { ReactElement } from 'react';
-import { type DefaultValues, useForm, useWatch } from 'react-hook-form';
+import { Controller, type DefaultValues, useForm, useWatch } from 'react-hook-form';
 
 import usePermissions from '@/hooks/auth/usePermissions';
 import { useInventoryCommand } from '@/services/api/requests/inventory';
@@ -26,6 +26,7 @@ import { useInventoryCommand } from '@/services/api/requests/inventory';
 import {
   InventoryDialog,
   InventoryInput,
+  InventoryPhoneInput,
   InventorySelect,
   InventorySubmit,
   unitLabel,
@@ -220,11 +221,18 @@ export function SupplierForm({
             error={errors.email?.message}
             {...form.register('email')}
           />
-          <InventoryInput
-            label="Phone"
-            type="tel"
-            error={errors.phone?.message}
-            {...form.register('phone')}
+          <Controller
+            name="phone"
+            control={form.control}
+            render={({ field }) => (
+              <InventoryPhoneInput
+                label="Phone"
+                error={errors.phone?.message}
+                value={field.value ?? ''}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+              />
+            )}
           />
         </div>
         <InventoryInput

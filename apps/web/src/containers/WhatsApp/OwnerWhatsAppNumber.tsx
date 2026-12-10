@@ -7,6 +7,7 @@ import { type FormEvent, type ReactElement, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
+import { PhoneInput } from '@/components/ui/phone-input';
 import { getApiErrorMessage } from '@/lib/api-error';
 import {
   useOwnerWhatsApp,
@@ -114,12 +115,11 @@ function EnterNumber({
   onCancel?: () => void;
 }): ReactElement {
   const send = useSendOwnerWhatsAppCode();
-  const [digits, setDigits] = useState(initialPhone?.replace(/^\+91/, '') ?? '');
+  const [phone, setPhone] = useState(initialPhone ?? '');
   const [optIn, setOptIn] = useState(true);
   const [touched, setTouched] = useState(false);
-  const phone = `+91${digits}`;
   const valid = indianMobileSchema.safeParse(phone).success;
-  const showInvalid = touched && digits.length === 10 && !valid;
+  const showInvalid = touched && phone.length === 13 && !valid;
 
   function submit(event: FormEvent): void {
     event.preventDefault();
@@ -133,29 +133,20 @@ function EnterNumber({
         Mobile number on WhatsApp
       </label>
       <div className="flex flex-wrap gap-2">
-        <div
-          className={`flex h-11 w-full max-w-xs overflow-hidden rounded-md border bg-background ${showInvalid ? 'border-destructive' : 'border-input'}`}
-        >
-          <span className="flex items-center border-r border-input bg-muted px-3 text-sm font-medium">
-            +91
-          </span>
-          <Input
-            id="wa-phone"
-            inputMode="numeric"
-            autoComplete="tel-national"
-            maxLength={10}
-            placeholder="98765 43210"
-            className="h-full flex-1 rounded-none border-0 shadow-none focus-visible:ring-0"
-            value={digits}
-            aria-invalid={showInvalid}
-            aria-describedby="wa-phone-help"
-            disabled={send.isPending}
-            onChange={(e) => {
-              setTouched(true);
-              setDigits(e.target.value.replace(/\D/g, '').slice(0, 10));
-            }}
-          />
-        </div>
+        <PhoneInput
+          id="wa-phone"
+          className="w-full max-w-xs"
+          inputClassName="h-11"
+          countryClassName="h-11"
+          value={phone}
+          aria-invalid={showInvalid}
+          aria-describedby="wa-phone-help"
+          disabled={send.isPending}
+          onChange={(value) => {
+            setTouched(true);
+            setPhone(value);
+          }}
+        />
         <Button type="submit" className="h-11 px-5" disabled={!valid || !optIn || send.isPending}>
           {send.isPending ? 'Sending…' : 'Send code'}
         </Button>

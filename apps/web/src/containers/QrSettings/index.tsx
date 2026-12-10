@@ -199,7 +199,7 @@ export default function QrSettings(): ReactElement {
               onChange={setPhone}
               placeholder="98765 43210"
               inputClassName="h-11 rounded-[7px] bg-background"
-              countryClassName="h-11 rounded-[7px] bg-background"
+              countryClassName="h-11 rounded-[7px]"
             />
             {canWrite && phoneChanged && (
               <PhoneOtpVerification

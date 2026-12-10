@@ -6,7 +6,7 @@ import { type ReactElement, useState } from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { PhoneInput } from '@/components/ui/phone-input';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { getApiErrorMessage } from '@/lib/api-error';
 import {
@@ -61,7 +61,7 @@ function TestMessage(): ReactElement {
 
   const handleTest = () => {
     if (!testPhone.match(/^\+91[6-9]\d{9}$/)) {
-      toast.error('Enter a valid Indian mobile number (+91 followed by 10 digits)');
+      toast.error('Enter a 10-digit mobile number starting with 6, 7, 8 or 9.');
       return;
     }
     sendTest.mutate(
@@ -81,10 +81,9 @@ function TestMessage(): ReactElement {
   return (
     <div className="flex gap-2 items-start">
       <div className="flex-1">
-        <Input
-          placeholder="+919876543210"
+        <PhoneInput
           value={testPhone}
-          onChange={(e) => setTestPhone(e.target.value)}
+          onChange={setTestPhone}
           aria-label="Phone number for the test receipt"
         />
       </div>

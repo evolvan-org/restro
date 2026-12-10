@@ -1,63 +1,54 @@
 'use client';
 
-import { DEFAULT_PHONE_DIAL_CODE, PHONE_COUNTRIES, type PhoneCountry } from '@rms/shared';
 import { cn } from 'cn';
-import { ChevronDownIcon } from 'lucide-react';
 import * as React from 'react';
 
-const DEFAULT_COUNTRY =
-  PHONE_COUNTRIES.find((country) => country.dialCode === DEFAULT_PHONE_DIAL_CODE) ??
-  (PHONE_COUNTRIES[0] as PhoneCountry);
+/** Indian mobile numbers only: a fixed +91 block and the 10-digit national number. */
+export const PHONE_DIAL_CODE = '+91';
+export const PHONE_NATIONAL_DIGITS = 10;
 
 /**
- * Splits a value into the picker's country and the typed national part. A value starting with a
- * listed `+code` selects that country (the current one wins a tie, e.g. US/Canada on +1); anything
- * else is national digits for the current country. Unlisted codes stay in the text as typed.
+ * The 10 national digits shown in the box. Accepts `+91…` values in any spacing, and bare digits
+ * from older records; a stored number with another country code is shown as its digits.
  */
-function parse(value: string, current: PhoneCountry): { country: PhoneCountry; national: string } {
-  const trimmed = value.trimStart();
-  if (!trimmed.startsWith('+')) return { country: current, national: value };
-  const digits = trimmed.replace(/\D/g, '');
-  const matches = PHONE_COUNTRIES.filter((country) => digits.startsWith(country.dialCode));
-  const country =
-    matches.find((candidate) => candidate.iso === current.iso) ??
-    matches.sort((a, b) => b.dialCode.length - a.dialCode.length)[0];
-  if (!country) return { country: current, national: value };
-  // Drop "+<code>" (and the separator after it) but keep how the rest was typed.
-  let seen = 0;
-  let index = 1;
-  while (index < trimmed.length && seen < country.dialCode.length) {
-    if (/\d/.test(trimmed[index] ?? '')) seen += 1;
-    index += 1;
-  }
-  return { country, national: trimmed.slice(index).replace(/^[\s-]+/, '') };
+export function nationalDigits(value: string): string {
+  const compact = value.replace(/[\s-]/g, '');
+  const digits = compact.startsWith(PHONE_DIAL_CODE)
+    ? compact.slice(PHONE_DIAL_CODE.length)
+    : compact.replace(/^\+/, '');
+  return digits.replace(/\D/g, '').slice(0, PHONE_NATIONAL_DIGITS + 3);
 }
 
-function compose(country: PhoneCountry, national: string): string {
-  const trimmed = national.trim();
-  if (trimmed === '') return '';
-  // Typing a full international number overrides the picker.
-  if (trimmed.startsWith('+')) return trimmed;
-  return `+${country.dialCode} ${national}`;
+/**
+ * `+91XXXXXXXXXX` for what was typed or pasted, or '' when the box is empty. A pasted
+ * `+91 98765 43210` or `098765 43210` keeps only the 10-digit number.
+ */
+export function toPhoneValue(typed: string): string {
+  let digits = typed.replace(/\D/g, '');
+  if (digits.length > PHONE_NATIONAL_DIGITS && digits.startsWith('91')) digits = digits.slice(2);
+  else if (digits.length > PHONE_NATIONAL_DIGITS && digits.startsWith('0'))
+    digits = digits.slice(1);
+  const clean = digits.slice(0, PHONE_NATIONAL_DIGITS);
+  return clean ? `${PHONE_DIAL_CODE}${clean}` : '';
 }
 
 export type PhoneInputProps = Omit<
   React.ComponentProps<'input'>,
   'value' | 'onChange' | 'type' | 'defaultValue'
 > & {
-  /** `+<code> <number>`, an E.164 number, or legacy national digits. Empty when blank. */
+  /** `+91XXXXXXXXXX` (E.164), legacy national digits, or '' when blank. */
   value: string;
   onChange: (value: string) => void;
   /** Classes for the outer wrapper (layout). */
   className?: string;
-  /** Classes for the number box and the country button, to match the surrounding form. */
+  /** Classes for the number box and the +91 block, to match the surrounding form. */
   inputClassName?: string;
   countryClassName?: string;
 };
 
 /**
- * Phone field with a country-code picker defaulting to India (+91). Emits `+91 98765 43210`-style
- * strings; the API normalizes them to E.164 with the same rules (`normalizePhone`).
+ * Phone field used everywhere in the app: a disabled `+91` block next to a box that takes the
+ * 10-digit number. Emits `+91XXXXXXXXXX`, which the API normalizes with `normalizePhone`.
  */
 export function PhoneInput({
   value,
@@ -67,57 +58,34 @@ export function PhoneInput({
   countryClassName,
   disabled,
   id,
+  placeholder = '98765 43210',
   ...props
 }: PhoneInputProps): React.ReactElement {
-  const [selected, setSelected] = React.useState<PhoneCountry>(DEFAULT_COUNTRY);
-  const { country, national } = parse(value, selected);
-  React.useEffect(() => {
-    if (country.iso !== selected.iso) setSelected(country);
-  }, [country, selected.iso]);
-
   return (
     <div className={cn('flex min-w-0 items-stretch gap-2', className)} data-slot="phone-input">
-      <div
+      <span
+        aria-label="Country code +91"
         className={cn(
-          'relative flex shrink-0 items-center gap-1 rounded-md border border-input bg-transparent px-2.5 text-sm shadow-xs has-[select:focus-visible]:border-ring has-[select:focus-visible]:ring-3 has-[select:focus-visible]:ring-ring/50 has-[select:disabled]:opacity-50 dark:bg-input/30',
+          'flex shrink-0 select-none items-center rounded-md border border-input bg-muted px-3 text-sm tabular-nums text-muted-foreground',
+          disabled && 'opacity-50',
           countryClassName,
         )}
       >
-        <span aria-hidden="true" className="tabular-nums">
-          +{country.dialCode}
-        </span>
-        <ChevronDownIcon aria-hidden="true" className="size-3.5 opacity-60" />
-        <select
-          aria-label="Country code"
-          className="absolute inset-0 cursor-pointer opacity-0 disabled:cursor-not-allowed"
-          value={country.iso}
-          disabled={disabled}
-          onChange={(event) => {
-            const next =
-              PHONE_COUNTRIES.find((candidate) => candidate.iso === event.target.value) ??
-              DEFAULT_COUNTRY;
-            setSelected(next);
-            onChange(compose(next, national.trim().startsWith('+') ? '' : national));
-          }}
-        >
-          {PHONE_COUNTRIES.map((option) => (
-            <option key={option.iso} value={option.iso}>
-              {option.name} (+{option.dialCode})
-            </option>
-          ))}
-        </select>
-      </div>
+        {PHONE_DIAL_CODE}
+      </span>
       <input
         {...props}
         id={id}
         type="tel"
-        inputMode="tel"
+        inputMode="numeric"
+        pattern="[0-9]*"
         autoComplete={props.autoComplete ?? 'tel-national'}
+        placeholder={placeholder}
         disabled={disabled}
-        value={national}
-        onChange={(event) => onChange(compose(country, event.target.value))}
+        value={nationalDigits(value)}
+        onChange={(event) => onChange(toPhoneValue(event.target.value))}
         className={cn(
-          'h-9 w-full min-w-0 rounded-md border border-input bg-transparent px-2.5 py-1 text-base shadow-xs transition-[color,box-shadow] outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30',
+          'h-9 w-full min-w-0 rounded-md border border-input bg-transparent px-2.5 py-1 text-base tabular-nums shadow-xs transition-[color,box-shadow] outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30',
           inputClassName,
         )}
       />

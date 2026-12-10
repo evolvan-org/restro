@@ -16,6 +16,7 @@ import {
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { PhoneInput } from '@/components/ui/phone-input';
 
 type Labelled = { label: string; error?: string };
 export type Choice = { label: string; value: string };
@@ -30,6 +31,26 @@ export function InventoryInput({
     <Field>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
       <Input
+        {...props}
+        id={id}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${id}-error` : undefined}
+      />
+      <FieldError id={`${id}-error`}>{error}</FieldError>
+    </Field>
+  );
+}
+
+export function InventoryPhoneInput({
+  label,
+  error,
+  ...props
+}: Labelled & ComponentProps<typeof PhoneInput>): ReactElement {
+  const id = useId();
+  return (
+    <Field>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <PhoneInput
         {...props}
         id={id}
         aria-invalid={Boolean(error)}
