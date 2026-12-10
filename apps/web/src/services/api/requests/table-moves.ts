@@ -21,6 +21,7 @@ import { OrderQueryKey } from '../types/OrderQueryKey';
 import { QrQueryKey } from '../types/QrQueryKey';
 import { ReservationQueryKey } from '../types/ReservationQueryKey';
 import { TableQueryKey } from '../types/TableQueryKey';
+import { refreshTableStatusQueries } from './dashboard';
 
 /** Who is being moved: the party seated at a table, or one reservation (booked or seated). */
 export type TableMoveSource = { fromTableId: string } | { reservationId: string };
@@ -67,9 +68,9 @@ export function useMoveTable(): UseMutationResult<MoveTableResponse, Error, Move
       return moveTableResponseSchema.parse(response.data);
     },
     onSettled: async () => {
-      await Promise.all(
-        [
-          [TableQueryKey.Tables],
+      await Promise.all([
+        refreshTableStatusQueries(queryClient),
+        ...[
           [TableQueryKey.Options],
           [TableQueryKey.MoveOptions],
           [ReservationQueryKey.Reservations],
@@ -80,7 +81,7 @@ export function useMoveTable(): UseMutationResult<MoveTableResponse, Error, Move
           [QrQueryKey.Floor],
           [QrQueryKey.Queue],
         ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
-      );
+      ]);
     },
   });
 }

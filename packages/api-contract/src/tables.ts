@@ -56,6 +56,11 @@ export const tableCaptainSchema = z
   })
   .strict();
 
+/**
+ * REST-144: the reservation a table represents right now: the seated party, or the booking holding
+ * the table (from the hold lead time before it until the restaurant's late-arrival grace after it).
+ * Never a booking further ahead or one past its grace, so a free table can't show another guest.
+ */
 export const tableActiveReservationSchema = z
   .object({
     id: z.string().uuid(),
@@ -63,6 +68,8 @@ export const tableActiveReservationSchema = z
     partySize: z.number().int(),
     status: z.enum(['BOOKED', 'SEATED']),
     notes: z.string().nullable(),
+    /** BOOKED: when the table stops being held and the booking becomes a no-show. SEATED: null. */
+    holdUntil: z.string().datetime().nullable(),
     guest: z
       .object({
         id: z.string().uuid(),
@@ -88,6 +95,15 @@ export const tableLifecycleStatusListResponseSchema = z.array(tableLifecycleStat
 
 export const TABLE_STATUS_REASON_REQUIRED =
   'A reason (5-255 characters) is required for manual table status changes';
+
+export const TABLE_STATUS_OPEN_ORDER =
+  'Complete or void the open order before changing the table to Available, Reserved, or Cleaning.';
+export const TABLE_STATUS_SEATED_RESERVATION =
+  'Complete or cancel the seated reservation before changing the table to Available, Reserved, or Cleaning.';
+
+export function requiresTableWithoutActiveService(statusCode: string): boolean {
+  return ['AVAILABLE', 'RESERVED', 'NEEDS_CLEANING'].includes(statusCode);
+}
 
 export const tableStatusReasonSchema = z
   .string()

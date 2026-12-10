@@ -1,10 +1,20 @@
 import { Injectable } from '@nestjs/common';
-import { ACTIVE_RESERVATION_STATUSES } from '@rms/api-contract';
+import { requiresTableWithoutActiveService } from '@rms/api-contract';
 import { Prisma, UserStatus } from '@rms/db';
-import { getReservationOverlapWindow } from '@rms/shared';
+import {
+  getLiveReservationFloor,
+  getReservationHoldWindow,
+  getReservationOverlapWindow,
+  MAX_RESERVATION_GRACE_MINUTES,
+} from '@rms/shared';
 
 import { roleAccessSelect } from '../common/auth/role-access';
 import { PrismaService } from '../common/database/prisma.service';
+import {
+  findReservationGraceMinutes,
+  holdingReservationWhere,
+  liveReservationWhere,
+} from '../common/database/reservation-scope';
 import {
   linkMergedTables,
   lockTables,
@@ -21,7 +31,17 @@ const secondaryTablesSelect = {
   orderBy: { table: { tableNumber: 'asc' as const } },
 } as const;
 
-const restaurantTableSelect = (restaurantId: string, completedOrderIds: string[] = []) =>
+/**
+ * REST-144: `reservations` loads only rows that can be the table's current reservation at `asOf`
+ * (the seated party, or a booking in its hold window, bounded with the largest allowed grace so it
+ * is a safe superset). `toRestaurantTable` then applies the exact rule (selectTableReservation)
+ * with the restaurant's own grace, which the record carries in `restaurant`.
+ */
+const restaurantTableSelect = (
+  restaurantId: string,
+  completedOrderIds: string[] = [],
+  asOf: Date = new Date(),
+) =>
   ({
     id: true,
     tableNumber: true,
@@ -42,7 +62,15 @@ const restaurantTableSelect = (restaurantId: string, completedOrderIds: string[]
       },
     },
     reservationTables: {
-      where: { reservation: { status: 'BOOKED' } },
+      where: {
+        reservation: {
+          status: 'BOOKED',
+          reservationAt: {
+            gte: getReservationHoldWindow(asOf, MAX_RESERVATION_GRACE_MINUTES).from,
+            lte: getReservationHoldWindow(asOf, MAX_RESERVATION_GRACE_MINUTES).to,
+          },
+        },
+      },
       select: {
         reservation: {
           select: {
@@ -54,8 +82,9 @@ const restaurantTableSelect = (restaurantId: string, completedOrderIds: string[]
         },
       },
     },
+    restaurant: { select: { reservationGraceMinutes: true } },
     reservations: {
-      where: { status: { in: ['BOOKED', 'SEATED'] } },
+      where: { restaurantId, ...holdingReservationWhere(asOf, MAX_RESERVATION_GRACE_MINUTES) },
       select: {
         id: true,
         reservationAt: true,
@@ -208,10 +237,8 @@ function isUniqueViolation(error: unknown): boolean {
 export class TablesRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  reconcileStatuses(restaurantId: string): Promise<void> {
-    return this.prisma.$transaction(async (tx) => {
-      await reconcileRestaurantTableStatuses(tx, restaurantId);
-    });
+  reconcileStatuses(restaurantId: string): Promise<Date> {
+    return this.prisma.$transaction((tx) => reconcileRestaurantTableStatuses(tx, restaurantId));
   }
 
   async reconcileAllStatuses(): Promise<void> {
@@ -224,10 +251,12 @@ export class TablesRepository {
     }
   }
 
+  /** Every active table, or only those `captainUserId` captains when given. */
   async findActiveBoard(
     restaurantId: string,
     captainUserId?: string,
     includeUnassignedMergeMembers = false,
+    asOf?: Date,
   ): Promise<TableRecord[]> {
     const completedOrderIds = await this.latestCompletedOrderIds(restaurantId);
     const active = { restaurantId, isActive: true };
@@ -255,7 +284,7 @@ export class TablesRepository {
     }
     return this.prisma.restaurantTable.findMany({
       where,
-      select: restaurantTableSelect(restaurantId, completedOrderIds),
+      select: restaurantTableSelect(restaurantId, completedOrderIds, asOf),
       orderBy: [{ tableNumber: 'asc' }, { id: 'asc' }],
     });
   }
@@ -263,6 +292,7 @@ export class TablesRepository {
   async findPage(
     restaurantId: string,
     filters: TablePageFilters,
+    asOf?: Date,
   ): Promise<{ items: TableRecord[]; total: number }> {
     const completedOrderIds = await this.latestCompletedOrderIds(restaurantId);
     const where: Prisma.RestaurantTableWhereInput = {
@@ -278,7 +308,7 @@ export class TablesRepository {
     const [items, total] = await this.prisma.$transaction([
       this.prisma.restaurantTable.findMany({
         where,
-        select: restaurantTableSelect(restaurantId, completedOrderIds),
+        select: restaurantTableSelect(restaurantId, completedOrderIds, asOf),
         orderBy: [{ tableNumber: 'asc' }, { id: 'asc' }],
         skip: filters.skip,
         take: filters.take,
@@ -362,6 +392,11 @@ export class TablesRepository {
         where: { restaurantId, id: { in: tableIds } },
       });
       if (found !== tableIds.length) return null;
+      // REST-144: an overdue booking is a no-show in waiting; it keeps the captain it had.
+      const liveFrom = getLiveReservationFloor(
+        new Date(),
+        await findReservationGraceMinutes(tx, restaurantId),
+      );
 
       const appliedIds: string[] = [];
       const conflictIds: string[] = [];
@@ -376,7 +411,12 @@ export class TablesRepository {
         }
         if (applied.length > 0) {
           await tx.reservation.updateMany({
-            where: { restaurantId, tableId: { in: applied }, status: 'BOOKED' },
+            where: {
+              restaurantId,
+              tableId: { in: applied },
+              status: 'BOOKED',
+              reservationAt: { gte: liveFrom },
+            },
             data: { captainUserId },
           });
           appliedIds.push(...applied);
@@ -551,13 +591,15 @@ export class TablesRepository {
         select: { sectionId: true, currentStatus: { select: { code: true } } },
       });
       if (!table) return false;
+      const graceMinutes = await findReservationGraceMinutes(tx, restaurantId);
       const [order, reservation] = await Promise.all([
         tx.order.findFirst({
           where: { restaurantId, tableId, status: { in: ['OPEN', 'SUBMITTED'] } },
           select: { id: true },
         }),
+        // REST-144: an overdue booking (past its grace, awaiting the no-show sweep) doesn't block.
         tx.reservation.findFirst({
-          where: { restaurantId, tableId, status: { in: ['BOOKED', 'SEATED'] } },
+          where: { restaurantId, tableId, ...liveReservationWhere(new Date(), graceMinutes) },
           select: { id: true },
         }),
       ]);
@@ -605,6 +647,7 @@ export class TablesRepository {
       await lockTables(tx, restaurantId, [primaryTableId, ...tableIds]);
       const now = new Date();
       const window = getReservationOverlapWindow(now);
+      const graceMinutes = await findReservationGraceMinutes(tx, restaurantId);
       const load = async (tableId: string): Promise<MergeCandidate | null> => {
         const table = await tx.restaurantTable.findFirst({
           where: { id: tableId, restaurantId },
@@ -622,9 +665,11 @@ export class TablesRepository {
         const booking = await tx.reservation.findFirst({
           where: {
             restaurantId,
-            status: { in: [...ACTIVE_RESERVATION_STATUSES] },
             reservationAt: { gt: window.from, lt: window.to },
-            OR: [{ tableId }, { secondaryTables: { some: { tableId } } }],
+            AND: [
+              liveReservationWhere(now, graceMinutes),
+              { OR: [{ tableId }, { secondaryTables: { some: { tableId } } }] },
+            ],
           },
           select: { id: true },
         });
@@ -718,11 +763,12 @@ export class TablesRepository {
     input: {
       fromStatusId: string;
       toStatusId: string;
+      toStatusCode: string;
       actorUserId: string;
       reason: string | null;
       captainUserId?: string;
     },
-  ): Promise<'updated' | 'missing' | 'stale' | 'forbidden'> {
+  ): Promise<'updated' | 'missing' | 'stale' | 'forbidden' | 'open-order' | 'seated-reservation'> {
     return this.prisma.$transaction(async (tx) => {
       // Read the current assignment under the same lock used for the status write.
       const [current] = await tx.$queryRaw<
@@ -745,6 +791,19 @@ export class TablesRepository {
       if (!current) return 'missing';
       if (input.captainUserId && current.captainUserId !== input.captainUserId) return 'forbidden';
       if (current.currentStatusId !== input.fromStatusId) return 'stale';
+
+      if (requiresTableWithoutActiveService(input.toStatusCode)) {
+        const order = await tx.order.findFirst({
+          where: { restaurantId, tableId, status: { in: ['OPEN', 'SUBMITTED'] } },
+          select: { id: true },
+        });
+        if (order) return 'open-order';
+        const seated = await tx.reservation.findFirst({
+          where: { restaurantId, tableId, status: 'SEATED' },
+          select: { id: true },
+        });
+        if (seated) return 'seated-reservation';
+      }
 
       const changedAt = new Date();
       const updated = await updateTableStatusIfCurrent(

@@ -18,6 +18,7 @@ import {
 import { createKotTickets } from '../common/database/kot-tickets';
 import { menuSetupSelect } from '../common/database/menu-setup';
 import { PrismaService } from '../common/database/prisma.service';
+import { findReservationGraceMinutes } from '../common/database/reservation-scope';
 import {
   linkMergedTables,
   lockTables,
@@ -282,7 +283,15 @@ export type OrderOpeningContext = {
     mergedIntoTableId: string | null;
     currentStatus: { code: string };
   }[];
-  reservation: { id: string; tableId: string | null; status: string; partySize: number } | null;
+  reservation: {
+    id: string;
+    tableId: string | null;
+    status: string;
+    partySize: number;
+    reservationAt: Date;
+  } | null;
+  /** The restaurant's late-arrival grace, to tell a live booking from an overdue one (REST-144). */
+  reservationGraceMinutes: number;
   existingOrder: OrderRecord | null;
   create: (details: NewOrder) => Promise<OrderRecord>;
   seatAndOccupy: () => Promise<void>;
@@ -849,8 +858,9 @@ export class OrdersRepository {
       });
       const reservation = await tx.reservation.findFirst({
         where: { id: reservationId, restaurantId },
-        select: { id: true, tableId: true, status: true, partySize: true },
+        select: { id: true, tableId: true, status: true, partySize: true, reservationAt: true },
       });
+      const reservationGraceMinutes = await findReservationGraceMinutes(tx, restaurantId);
       const existingOrder = await tx.order.findFirst({
         where: {
           restaurantId,
@@ -865,6 +875,7 @@ export class OrdersRepository {
         table,
         secondaryTables,
         reservation,
+        reservationGraceMinutes,
         existingOrder,
         create: (details) =>
           tx.order.create({

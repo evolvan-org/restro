@@ -3,9 +3,14 @@ import { Prisma, ReservationStatus } from '@rms/db';
 
 import { PrismaService } from '../common/database/prisma.service';
 import {
+  findReservationGraceMinutes,
+  liveReservationWhere,
+} from '../common/database/reservation-scope';
+import {
   linkMergedTables,
   lockTables,
   reconcileTableStatus,
+  reconcileTableStatuses,
   releaseMergedTables,
   setTableLifecycleStatus,
 } from '../common/database/table-lifecycle';
@@ -63,6 +68,8 @@ export type ReservationPageFilters = {
   from?: Date;
   to?: Date;
   sortDirection?: 'asc' | 'desc';
+  /** REST-144: only live reservations (seated, or booked and not past the grace). */
+  live?: boolean;
   skip: number;
   take: number;
 };
@@ -92,9 +99,12 @@ export type ReservationUpdateDetails = {
   notes?: string | null;
 };
 
+/**
+ * Overlap lookups only ever see live reservations (seated, or booked and not past their grace;
+ * REST-144), so an overdue booking awaiting the no-show sweep can't block a table.
+ */
 export type ReservationOverlapFilters = {
   tableId: string;
-  statuses: ReservationStatus[];
   from: Date;
   to: Date;
   excludeId?: string;
@@ -158,7 +168,7 @@ export class ReservationsRepository {
       const heldTableIds = heldTables(reservation);
       await lockTables(tx, restaurantId, [...heldTableIds, ...targetTableIds]);
 
-      return edit({
+      const updated = await edit({
         reservation,
         findActiveOrder: () =>
           tx.order.findFirst({
@@ -209,6 +219,71 @@ export class ReservationsRepository {
           });
         },
       });
+
+      // REST-143: a new time or table changes which table the booking holds right now; update
+      // every table it held or now holds in this transaction instead of leaving them stale
+      // until the next sweep.
+      if (
+        updated.tableId !== reservation.tableId ||
+        updated.reservationAt.getTime() !== reservation.reservationAt.getTime()
+      ) {
+        const affected = [...new Set([...heldTableIds, ...heldTables(updated)])];
+        // Lock any table the edit moved to that wasn't locked up front, in the same stable order.
+        await lockTables(tx, restaurantId, affected);
+        await reconcileTableStatuses(tx, restaurantId, affected);
+        // Re-read so the response carries the table's reconciled status.
+        return tx.reservation.findFirstOrThrow({
+          where: { id, restaurantId },
+          select: reservationSelect,
+        });
+      }
+      return updated;
+    });
+  }
+
+  /**
+   * REST-143: staff mark a BOOKED guest who didn't turn up. The row is locked, re-checked and
+   * updated in one transaction; the table keeps its id for history (NO_SHOW is not an active
+   * status, so it no longer holds the table or blocks overlap checks) and is reconciled at once.
+   */
+  markNoShow(
+    restaurantId: string,
+    id: string,
+    now: Date,
+  ): Promise<
+    | { outcome: 'marked'; reservation: ReservationRecord }
+    | { outcome: 'not-found' | 'not-booked' | 'not-due' | 'active-order' }
+  > {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM reservations WHERE id = ${id}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
+      const existing = await tx.reservation.findFirst({
+        where: { id, restaurantId },
+        select: { id: true, tableId: true, status: true, reservationAt: true },
+      });
+      if (!existing) return { outcome: 'not-found' };
+      if (existing.status !== ReservationStatus.BOOKED) return { outcome: 'not-booked' };
+      if (existing.reservationAt.getTime() > now.getTime()) return { outcome: 'not-due' };
+
+      if (existing.tableId) {
+        await tx.$queryRaw`SELECT id FROM restaurant_tables WHERE id = ${existing.tableId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
+      }
+      const activeOrder = await tx.order.findFirst({
+        where: { restaurantId, reservationId: id, status: { in: ['OPEN', 'SUBMITTED'] } },
+        select: { id: true },
+      });
+      if (activeOrder) return { outcome: 'active-order' };
+
+      await tx.reservation.update({
+        where: { id, restaurantId },
+        data: { status: ReservationStatus.NO_SHOW },
+        select: { id: true },
+      });
+      if (existing.tableId) await reconcileTableStatus(tx, restaurantId, existing.tableId);
+      const reservation = await tx.reservation.findFirstOrThrow({
+        where: { id, restaurantId },
+        select: reservationSelect,
+      });
+      return { outcome: 'marked', reservation };
     });
   }
 
@@ -235,23 +310,29 @@ export class ReservationsRepository {
     };
   }
 
-  private findOverlapIn(
+  private async findOverlapIn(
     tx: Prisma.TransactionClient,
     restaurantId: string,
     filters: ReservationOverlapFilters,
   ): Promise<{ id: string; reservationAt: Date } | null> {
+    const graceMinutes = await findReservationGraceMinutes(tx, restaurantId);
     return tx.reservation.findFirst({
       where: {
         restaurantId,
         // A booking holds its primary and every merged table (REST-117).
-        OR: [
-          { tableId: filters.tableId },
-          { secondaryTables: { some: { tableId: filters.tableId } } },
+        AND: [
+          {
+            OR: [
+              { tableId: filters.tableId },
+              { secondaryTables: { some: { tableId: filters.tableId } } },
+            ],
+          },
+          liveReservationWhere(new Date(), graceMinutes),
         ],
-        status: { in: filters.statuses },
         ...(filters.excludeId && { id: { not: filters.excludeId } }),
         reservationAt: { gt: filters.from, lt: filters.to },
       },
+      orderBy: [{ reservationAt: 'asc' }, { id: 'asc' }],
       select: { id: true, reservationAt: true },
     });
   }
@@ -319,8 +400,15 @@ export class ReservationsRepository {
     restaurantId: string,
     filters: ReservationPageFilters,
   ): Promise<{ items: ReservationRecord[]; total: number }> {
+    const live = filters.live
+      ? liveReservationWhere(
+          new Date(),
+          await findReservationGraceMinutes(this.prisma, restaurantId),
+        )
+      : undefined;
     const where: Prisma.ReservationWhereInput = {
       restaurantId,
+      ...(live && { AND: [live] }),
       ...(filters.status && { status: filters.status }),
       ...(filters.tableId && { tableId: filters.tableId }),
       ...((filters.from || filters.to) && {
@@ -418,7 +506,7 @@ export class ReservationsRepository {
         details.phoneNumber,
       );
 
-      return tx.reservation.create({
+      const reservation = await tx.reservation.create({
         data: {
           restaurantId,
           guestId: guest.id,
@@ -437,6 +525,16 @@ export class ReservationsRepository {
         },
         select: reservationSelect,
       });
+      // REST-143: a booking already inside its hold window shows Reserved now, not after the
+      // next sweep. Re-read so the response carries the table's updated status.
+      if (details.tableId) {
+        await reconcileTableStatus(tx, restaurantId, details.tableId);
+        return tx.reservation.findFirstOrThrow({
+          where: { id: reservation.id, restaurantId },
+          select: reservationSelect,
+        });
+      }
+      return reservation;
     });
   }
 }

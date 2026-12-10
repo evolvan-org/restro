@@ -6,15 +6,17 @@ import { Calendar, ChevronDown, Clock, Link2, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import { type ReactElement, useState } from 'react';
 
-import { formatElapsed } from '@/components/FloorTile';
+import { formatClockTime, formatElapsed } from '@/components/FloorTile';
 import {
   type AttentionLevel,
   elapsedMinutes,
+  minutesLate,
   minutesUntil,
 } from '@/components/FloorTile/attention';
 import { reservationTablesLabel } from '@/components/SidePanes/ReservationTableSidePane/mapper';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { useTransitionTableStatus } from '@/services/api/requests/tables';
+import { useShowReservationNoShowModal } from '@/store/hooks/modal';
 import { useShowSidePane } from '@/store/hooks/sidepane';
 import { SidePaneType } from '@/store/types/sidepane';
 
@@ -50,6 +52,10 @@ const LEVEL_STYLE: Record<AttentionLevel, { icon: typeof Clock; tile: string }> 
     icon: Sparkles,
     tile: 'bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-300',
   },
+  'arriving-late': {
+    icon: Clock,
+    tile: 'bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300',
+  },
   'arriving-soon': {
     icon: Calendar,
     tile: 'bg-blue-100 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300',
@@ -61,6 +67,7 @@ function AttentionCard({
   nowMs,
   canViewOrder,
   canTransitionStatus,
+  canMarkNoShow,
   highlighted,
   onLocate,
 }: {
@@ -68,11 +75,13 @@ function AttentionCard({
   nowMs: number;
   canViewOrder: boolean;
   canTransitionStatus: boolean;
+  canMarkNoShow: boolean;
   highlighted: boolean;
   onLocate: () => void;
 }): ReactElement {
   const { mutateAsync: transitionTableStatus, isPending: isTransitionPending } =
     useTransitionTableStatus();
+  const showNoShow = useShowReservationNoShowModal();
   const { table, level } = entry;
   const reservation = table.activeReservation;
   const style = LEVEL_STYLE[level];
@@ -86,8 +95,9 @@ function AttentionCard({
     }
   };
 
-  let title: string;
-  let reason: string;
+  // Defaults only for an inconsistent snapshot (an arriving level without its reservation).
+  let title = `Table ${table.tableNumber}`;
+  let reason = 'Needs attention';
   let action: ReactElement | null = null;
 
   if (level === 'cleaning-overdue') {
@@ -108,21 +118,50 @@ function AttentionCard({
   } else if (level === 'long-seated') {
     title = `${table.tableNumber} seated ${formatElapsed(elapsedMinutes(table.statusChangedAt, nowMs))}`;
     reason = 'Past the turn target';
-    if (reservation && canViewOrder) {
+    // A seated table may have an order without a reservation (e.g. a QR visit).
+    if ((table.openOrderId || reservation) && canViewOrder) {
       action = (
         <Link
-          href={`/orders/tables/${table.id}?reservationId=${reservation.id}`}
+          href={
+            table.openOrderId || !reservation
+              ? `/orders/tables/${table.id}`
+              : `/orders/tables/${table.id}?reservationId=${reservation.id}`
+          }
           className={buttonVariants({ variant: 'outline', size: 'sm' })}
         >
           View order
         </Link>
       );
     }
-  } else {
-    const mins = Math.max(0, Math.round(minutesUntil(reservation!.reservationAt, nowMs)));
-    title = `${reservation!.guest.guestName} ×${reservation!.partySize}`;
+  } else if (level === 'arriving-late' && reservation) {
+    title = `${reservation.guest.guestName} ×${reservation.partySize}`;
+    reason = `${table.tableNumber} · ${minutesLate(reservation.reservationAt, nowMs)} min late${
+      reservation.holdUntil ? ` · held until ${formatClockTime(reservation.holdUntil)}` : ''
+    }`;
+    if (canMarkNoShow) {
+      action = (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() =>
+            showNoShow({
+              id: reservation.id,
+              guestName: reservation.guest.guestName,
+              partySize: reservation.partySize,
+              reservationAt: reservation.reservationAt,
+              tableNumber: table.tableNumber,
+            })
+          }
+        >
+          No-show
+        </Button>
+      );
+    }
+  } else if (reservation) {
+    const mins = Math.max(0, Math.round(minutesUntil(reservation.reservationAt, nowMs)));
+    title = `${reservation.guest.guestName} ×${reservation.partySize}`;
     reason = `${table.tableNumber} · arriving in ${mins} min`;
-    if (reservation && canViewOrder) {
+    if (canViewOrder) {
       action = (
         <Link
           href={`/orders/tables/${table.id}?reservationId=${reservation.id}`}
@@ -239,6 +278,7 @@ export default function AttentionRail(props: AttentionRailProps): ReactElement {
                 nowMs={props.nowMs}
                 canViewOrder={props.canViewOrder}
                 canTransitionStatus={props.canTransitionStatus}
+                canMarkNoShow={props.canEditReservation}
                 highlighted={props.highlightedId === entry.table.id}
                 onLocate={() => props.onLocate(entry.table.id)}
               />

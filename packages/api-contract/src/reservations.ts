@@ -51,9 +51,11 @@ export const reservationStatusSchema = z.enum([
   'NO_SHOW',
 ]);
 
+/** Final states: a NO_SHOW (REST-143) can't be cancelled, edited or seated any more. */
 export const TERMINAL_RESERVATION_STATUSES: readonly ReservationStatus[] = [
   'CANCELLED',
   'COMPLETED',
+  'NO_SHOW',
 ];
 
 export const EDITABLE_RESERVATION_STATUSES: readonly ReservationStatus[] = ['BOOKED', 'SEATED'];
@@ -115,6 +117,13 @@ export const reservationListQuerySchema = paginationQuerySchema.extend({
   // An inverted window (from > to) is valid input and simply matches no reservations.
   from: z.string().datetime({ offset: true }).optional(),
   to: z.string().datetime({ offset: true }).optional(),
+  // REST-144: only reservations still in play: seated, or booked and not past the restaurant's
+  // late-arrival grace (an overdue booking is a no-show even before the sweep marks it).
+  live: z
+    .enum(['true', 'false'])
+    .transform((value) => value === 'true')
+    .optional()
+    .describe('`true` keeps only seated reservations and bookings not past their grace'),
 });
 
 export const reservationListResponseSchema = paginatedResponseSchema(reservationSchema);

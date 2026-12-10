@@ -31,7 +31,7 @@ import {
 } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 import { Permission } from '@rms/permissions';
-import { buildPageMeta } from '@rms/shared';
+import { buildPageMeta, isReservationOverdue } from '@rms/shared';
 
 import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
@@ -66,7 +66,15 @@ export class OrdersService {
       actor.restaurantId,
       input.tableId,
       input.reservationId,
-      async ({ table, secondaryTables, reservation, existingOrder, create, seatAndOccupy }) => {
+      async ({
+        table,
+        secondaryTables,
+        reservation,
+        reservationGraceMinutes,
+        existingOrder,
+        create,
+        seatAndOccupy,
+      }) => {
         if (!table) throw new NotFoundException('Table not found');
         if (!reservation) throw new NotFoundException('Reservation not found');
         if (!table.isActive) throw new BadRequestException('Table is inactive');
@@ -80,6 +88,16 @@ export class OrdersService {
           !ACTIVE_RESERVATION_STATUSES.some((status) => status === reservation.status)
         ) {
           throw new BadRequestException('Reservation must be active and assigned to this table');
+        }
+        // REST-144: past the late-arrival grace a booking is a no-show, even before the sweep
+        // has marked it; the guest is seated as a walk-in instead.
+        if (
+          reservation.status === 'BOOKED' &&
+          isReservationOverdue(reservation.reservationAt, new Date(), reservationGraceMinutes)
+        ) {
+          throw new ConflictException(
+            'This booking is past its late-arrival grace and is a no-show. Seat the guest as a walk-in.',
+          );
         }
         if (existingOrder) {
           throw new ConflictException({

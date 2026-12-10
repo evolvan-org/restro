@@ -223,52 +223,54 @@ enum PaymentStatus {
 // ----------------------------------------------------------------------------
 
 model Restaurant {
-  thermalPrinters        ThermalPrinter[]
-  thermalPrintConnector  ThermalPrintConnector?
-  logo                   RestaurantLogo?
-  foodIncidents          FoodIncident[]
-  foodIncidentBatches    FoodIncidentBatch[]
-  foodIncidentEntries    FoodIncidentEntry[]
-  id                     String                 @id @default(uuid()) @db.Uuid
-  name                   String                 @db.VarChar(255)
-  gstNumber              String?                @map("gst_number") @db.VarChar(50)
-  defaultGstRate         Decimal                @default(0) @map("default_gst_rate") @db.Decimal(5, 2)
-  maxDiscountPercent     Decimal                @default(20) @map("max_discount_percent") @db.Decimal(5, 2)
-  address                String?                @db.VarChar(500)
-  currency               String                 @default("INR") @db.VarChar(10)
-  timezone               String                 @default("Asia/Kolkata") @db.VarChar(100)
-  status                 RestaurantStatus       @default(ACTIVE)
+  thermalPrinters         ThermalPrinter[]
+  thermalPrintConnector   ThermalPrintConnector?
+  logo                    RestaurantLogo?
+  foodIncidents           FoodIncident[]
+  foodIncidentBatches     FoodIncidentBatch[]
+  foodIncidentEntries     FoodIncidentEntry[]
+  id                      String                 @id @default(uuid()) @db.Uuid
+  name                    String                 @db.VarChar(255)
+  gstNumber               String?                @map("gst_number") @db.VarChar(50)
+  defaultGstRate          Decimal                @default(0) @map("default_gst_rate") @db.Decimal(5, 2)
+  maxDiscountPercent      Decimal                @default(20) @map("max_discount_percent") @db.Decimal(5, 2)
+  address                 String?                @db.VarChar(500)
+  currency                String                 @default("INR") @db.VarChar(10)
+  timezone                String                 @default("Asia/Kolkata") @db.VarChar(100)
+  status                  RestaurantStatus       @default(ACTIVE)
   /// Null while the owner's guided setup is pending; set once by `POST /onboarding/complete`.
-  onboardingCompletedAt  DateTime?              @map("onboarding_completed_at") @db.Timestamptz(6)
+  onboardingCompletedAt   DateTime?              @map("onboarding_completed_at") @db.Timestamptz(6)
   /// Target food-cost band (percent of selling price); drives healthy / watch / poor margins.
-  targetFoodCostMin      Decimal                @default(30) @map("target_food_cost_min") @db.Decimal(5, 2)
-  targetFoodCostMax      Decimal                @default(35) @map("target_food_cost_max") @db.Decimal(5, 2)
+  targetFoodCostMin       Decimal                @default(30) @map("target_food_cost_min") @db.Decimal(5, 2)
+  targetFoodCostMax       Decimal                @default(35) @map("target_food_cost_max") @db.Decimal(5, 2)
   /// Master switch for guest QR ordering (REST-88). Off by default.
-  qrOrderingEnabled      Boolean                @default(false) @map("qr_ordering_enabled")
+  qrOrderingEnabled       Boolean                @default(false) @map("qr_ordering_enabled")
   /// Minutes a guest round may wait for its captain before managers are alerted (1–15).
-  qrEscalationMinutes    Int                    @default(3) @map("qr_escalation_minutes")
+  qrEscalationMinutes     Int                    @default(3) @map("qr_escalation_minutes")
+  /// Minutes a table stays Reserved after the booking time before the booking becomes a no-show (0–60).
+  reservationGraceMinutes Int                    @default(15) @map("reservation_grace_minutes")
   /// Phone number on the guest "Call restaurant" button.
-  guestPhone             String?                @map("guest_phone") @db.VarChar(30)
+  guestPhone              String?                @map("guest_phone") @db.VarChar(30)
   /// Guest app accent (#RRGGBB). Null uses the default; must give 4.5:1 with white text.
-  brandColor             String?                @map("brand_color") @db.VarChar(7)
+  brandColor              String?                @map("brand_color") @db.VarChar(7)
   /// Waste policy (REST-102): waste beyond the recipe buffer, as % of the day's food cost.
-  wasteDailyThresholdPct Decimal                @default(2) @map("waste_daily_threshold_pct") @db.Decimal(5, 2)
+  wasteDailyThresholdPct  Decimal                @default(2) @map("waste_daily_threshold_pct") @db.Decimal(5, 2)
   /// One waste entry costing more than this (beyond buffer) is escalated straight away.
-  wasteSingleEntryLimit  Decimal                @default(500) @map("waste_single_entry_limit") @db.Decimal(12, 2)
+  wasteSingleEntryLimit   Decimal                @default(500) @map("waste_single_entry_limit") @db.Decimal(12, 2)
   /// Loss Detective (REST-94): allowed variance per ingredient (percent), unless overridden.
-  lossTolerancePct       Decimal                @default(3) @map("loss_tolerance_pct") @db.Decimal(5, 2)
+  lossTolerancePct        Decimal                @default(3) @map("loss_tolerance_pct") @db.Decimal(5, 2)
   /// Critical (opens a case) at or above this variance percent …
-  lossCriticalPct        Decimal                @default(10) @map("loss_critical_pct") @db.Decimal(5, 2)
+  lossCriticalPct         Decimal                @default(10) @map("loss_critical_pct") @db.Decimal(5, 2)
   /// … and at or above this ₹ loss in the window.
-  lossCriticalMinAmount  Decimal                @default(500) @map("loss_critical_min_amount") @db.Decimal(12, 2)
+  lossCriticalMinAmount   Decimal                @default(500) @map("loss_critical_min_amount") @db.Decimal(12, 2)
   /// New stock counts hide the expected quantity until submitted.
-  stockCountBlindDefault Boolean                @default(true) @map("stock_count_blind_default")
+  stockCountBlindDefault  Boolean                @default(true) @map("stock_count_blind_default")
   /// Live flag: this many voids by one person in one service period.
-  flagRepeatedVoids      Int                    @default(3) @map("flag_repeated_voids")
+  flagRepeatedVoids       Int                    @default(3) @map("flag_repeated_voids")
   /// Live flag: a discount of at least this percent of the subtotal.
-  flagLargeDiscountPct   Decimal                @default(15) @map("flag_large_discount_pct") @db.Decimal(5, 2)
-  createdAt              DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt              DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  flagLargeDiscountPct    Decimal                @default(15) @map("flag_large_discount_pct") @db.Decimal(5, 2)
+  createdAt               DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   users                   User[]
   userTokens              UserToken[]
@@ -782,6 +784,7 @@ model Reservation {
   @@index([tableId])
   @@index([createdByUserId])
   @@index([captainUserId])
+  @@index([restaurantId, status, reservationAt])
   @@map("reservations")
 }
 

@@ -1,5 +1,4 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
-import { ACTIVE_RESERVATION_STATUSES } from '@rms/api-contract';
 import { getReservationOverlapWindow, hasOverlap, RESERVATION_DURATION_MINUTES } from '@rms/shared';
 
 import type { ReservationTableContext } from './reservations.repository';
@@ -87,7 +86,6 @@ export async function assertTablesAvailable(
   for (const table of tables) {
     const overlap = await context.findOverlap({
       tableId: table.id,
-      statuses: [...ACTIVE_RESERVATION_STATUSES],
       ...getReservationOverlapWindow(allocation.reservationAt),
       excludeId: allocation.excludeId,
     });

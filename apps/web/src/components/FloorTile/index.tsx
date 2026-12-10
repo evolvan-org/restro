@@ -3,7 +3,14 @@
 import { Popover } from '@base-ui/react/popover';
 import { Tooltip } from '@base-ui/react/tooltip';
 import type { DraggableSyntheticListeners } from '@dnd-kit/core';
-import { getTableStatusTransition, type RestaurantTable } from '@rms/api-contract';
+import {
+  EDITABLE_RESERVATION_STATUSES,
+  getTableStatusTransition,
+  requiresTableWithoutActiveService,
+  type RestaurantTable,
+  TABLE_STATUS_OPEN_ORDER,
+  TABLE_STATUS_SEATED_RESERVATION,
+} from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 import { cn } from 'cn';
 import {
@@ -31,11 +38,11 @@ import useMediaQuery from '@/hooks/useMediaQuery';
 import useTableStatusTransition from '@/hooks/useTableStatusTransition';
 import { firstNameOf, initialsOf } from '@/lib/qr';
 import { getReservation } from '@/services/api/requests/reservations';
-import { useShowChangeTableModal } from '@/store/hooks/modal';
+import { useShowChangeTableModal, useShowReservationNoShowModal } from '@/store/hooks/modal';
 import { useShowSidePane } from '@/store/hooks/sidepane';
 import { SidePaneType } from '@/store/types/sidepane';
 
-import { elapsedMinutes, getTableAttention, minutesUntil } from './attention';
+import { elapsedMinutes, getTableAttention, minutesLate, minutesUntil } from './attention';
 import {
   groupLabel,
   groupSeats,
@@ -195,14 +202,16 @@ type FloorTileProps = {
 
 export default function FloorTile(props: FloorTileProps): ReactElement {
   const { table, colorClasses, nowMs, statuses } = props;
+  // REST-144: the server only sends the seated party or the booking holding the table, so the
+  // tile renders it as-is instead of re-deriving the hold window here.
+  const reservation = table.activeReservation;
+  const statusCode = table.currentStatus.code;
   const [open, setOpen] = useState(false);
   const [voiding, setVoiding] = useState(false);
   const [statusChange, setStatusChange] = useState<StatusChange | null>(null);
   const statusTransition = useTableStatusTransition();
   const isPhone = useMediaQuery('(max-width: 767px)');
 
-  const statusCode = table.currentStatus.code;
-  const reservation = table.activeReservation;
   const attention = getTableAttention(table, nowMs);
   const hasReadyTickets = table.readyKotCount > 0;
   const elapsed = elapsedMinutes(table.statusChangedAt, nowMs);
@@ -232,11 +241,13 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
       ? `${table.readyKotCount} ready to serve`
       : statusCode === 'AVAILABLE'
         ? 'Free'
-        : table.captain
-          ? firstNameOf(table.captain.name)
-          : reservation
-            ? `${reservation.guest.guestName} ×${reservation.partySize}`
-            : '—';
+        : attention === 'arriving-late' && reservation
+          ? `Late · ${minutesLate(reservation.reservationAt, nowMs)} min`
+          : table.captain
+            ? firstNameOf(table.captain.name)
+            : reservation
+              ? `${reservation.guest.guestName} ×${reservation.partySize}`
+              : '—';
 
   const ariaLabel = `Table ${table.tableNumber}, ${table.capacity} seats, ${table.currentStatus.name}${
     attention ? ', needs attention' : ''
@@ -571,10 +582,16 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
   const group = table.mergeGroup;
   const canMerge = props.canTransitionStatus && table.canUpdateStatus && Boolean(props.merge);
   const showChangeTable = useShowChangeTableModal();
+  const showNoShow = useShowReservationNoShowModal();
   const { can } = usePermissions();
 
   const statusCode = table.currentStatus.code;
   const reservation = table.activeReservation;
+  const statusConflict = table.openOrderId
+    ? TABLE_STATUS_OPEN_ORDER
+    : reservation?.status === 'SEATED'
+      ? TABLE_STATUS_SEATED_RESERVATION
+      : null;
   // REST-118: a seated visit moves by table (it may have no reservation, e.g. QR-only); a held
   // booking moves by reservation.
   const moveSource =
@@ -591,8 +608,15 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
   async function editReservation(): Promise<void> {
     if (!reservation) return;
     try {
+      // The board may be a few seconds old: make sure the booking is still on this table and
+      // still editable. Whether it holds the table is the server's call (REST-144).
+      const current = await getReservation(reservation.id);
+      if (current.tableId !== table.id || !EDITABLE_RESERVATION_STATUSES.includes(current.status)) {
+        toast.error('This reservation is no longer active for this table.');
+        return;
+      }
       showSidePane(SidePaneType.ReservationEdit, {
-        reservation: await getReservation(reservation.id),
+        reservation: current,
       });
     } catch {
       toast.error('Unable to load the reservation.');
@@ -619,16 +643,26 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
   } else if (statusCode === 'RESERVED' && reservation) {
     const until = Math.round(minutesUntil(reservation.reservationAt, nowMs));
     timer = formatClockTime(reservation.reservationAt);
-    subtle = until >= 0 ? `in ${until} min` : `${Math.abs(until)} min ago`;
+    subtle =
+      until >= 0
+        ? `in ${until} min`
+        : reservation.holdUntil
+          ? `${Math.abs(until)} min late · held until ${formatClockTime(reservation.holdUntil)}`
+          : `${Math.abs(until)} min late`;
   } else {
     timer = formatElapsed(elapsed);
     subtle = `since ${since}`;
   }
 
+  const orderHref = `/orders/tables/${table.id}`;
   const orderAction =
-    reservation && props.canViewOrder && statusCode !== 'AVAILABLE' ? (
+    props.canViewOrder && statusCode !== 'AVAILABLE' && (table.openOrderId || reservation) ? (
       <Link
-        href={`/orders/tables/${table.id}?reservationId=${reservation.id}`}
+        href={
+          table.openOrderId || !reservation
+            ? orderHref
+            : `${orderHref}?reservationId=${reservation.id}`
+        }
         className={cn(buttonVariants({ size: 'default' }), 'h-11 w-full xl:h-9')}
       >
         {table.openOrderId ? 'View order' : props.canStartOrder ? 'Start order' : 'View order'}
@@ -640,7 +674,7 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
       <Button className="h-11 w-full xl:h-9" onClick={() => props.onWalkInClick(table)}>
         Create walk-in
       </Button>
-    ) : statusCode === 'NEEDS_CLEANING' && props.canChangeStatus ? (
+    ) : statusCode === 'NEEDS_CLEANING' && !statusConflict && props.canChangeStatus ? (
       <Button
         className="h-11 w-full xl:h-9"
         disabled={props.statusChangePending}
@@ -689,6 +723,28 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
       >
         <ArrowRightLeft className="size-4" aria-hidden />
         Change table
+      </Button>,
+    );
+  }
+  // REST-143: the booked guest is late and the table is still held for them.
+  if (attention === 'arriving-late' && reservation && props.canEditReservation) {
+    secondary.push(
+      <Button
+        key="no-show"
+        variant="outline"
+        className="h-11 w-full xl:h-9"
+        onClick={() => {
+          props.onClose();
+          showNoShow({
+            id: reservation.id,
+            guestName: reservation.guest.guestName,
+            partySize: reservation.partySize,
+            reservationAt: reservation.reservationAt,
+            tableNumber: table.tableNumber,
+          });
+        }}
+      >
+        Mark no-show
       </Button>,
     );
   }
@@ -800,7 +856,7 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
       <div className="py-1.5">
         <DetailRow label="Guest" value={guestValue(table)} />
         {statusCode !== 'AVAILABLE' && statusCode !== 'NEEDS_CLEANING' && (
-          <DetailRow label="Booking" value={bookingValue(table)} />
+          <DetailRow label="Booking" value={bookingValue(table, nowMs)} />
         )}
         {(statusCode === 'OCCUPIED' || statusCode === 'RESERVED') && (
           <DetailRow
@@ -883,6 +939,9 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
                   aria-checked={active}
                   disabled={
                     props.statusChangePending ||
+                    (!active &&
+                      Boolean(statusConflict) &&
+                      requiresTableWithoutActiveService(status.code)) ||
                     (!props.canReserve &&
                       ['RESERVATION', 'WALK_IN'].includes(
                         getTableStatusTransition(statusCode, status.code),
@@ -901,6 +960,7 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
               );
             })}
           </div>
+          {statusConflict && <p className="mt-2 text-xs text-muted-foreground">{statusConflict}</p>}
         </div>
       )}
 
@@ -929,11 +989,26 @@ function guestValue(table: RestaurantTable): ReactNode {
   return <span className="text-muted-foreground">—</span>;
 }
 
-function bookingValue(table: RestaurantTable): ReactNode {
+function bookingValue(table: RestaurantTable, nowMs: number): ReactNode {
   const reservation = table.activeReservation;
   if (!reservation) return <span className="text-muted-foreground">—</span>;
-  const prefix = reservation.status === 'SEATED' ? 'Walk-in · ' : 'Today, ';
-  return `${prefix}${formatClockTime(reservation.reservationAt)}`;
+  const time = formatClockTime(reservation.reservationAt);
+  // No walk-in flag on reservations: a seated party is "Seated", whichever way it arrived.
+  if (reservation.status === 'SEATED') return `Seated · ${time}`;
+  return `${formatRelativeDay(reservation.reservationAt, nowMs)}, ${time}`;
+}
+
+/** "Today" / "Tomorrow" / "Yesterday", else a short date: a hold can cross midnight. */
+function formatRelativeDay(iso: string, nowMs: number): string {
+  const day = (ms: number): number => {
+    const date = new Date(ms);
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  };
+  const diffDays = Math.round((day(new Date(iso).getTime()) - day(nowMs)) / 86_400_000);
+  if (diffDays === 0) return 'Today';
+  if (diffDays === 1) return 'Tomorrow';
+  if (diffDays === -1) return 'Yesterday';
+  return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 }
 
 function DetailRow({ label, value }: { label: string; value: ReactNode }): ReactElement {
@@ -960,6 +1035,12 @@ function AttentionCallout({
     message = `Seated past the 90 min turn target`;
   } else if (attention === 'cleaning-overdue') {
     message = `Cleaning overdue past the 10 min target`;
+  } else if (attention === 'arriving-late') {
+    const late = reservation ? minutesLate(reservation.reservationAt, nowMs) : 0;
+    const until = reservation?.holdUntil
+      ? ` until ${formatClockTime(reservation.holdUntil)}`
+      : ' until the late-arrival grace ends';
+    message = `Booked guest is ${late} min late. The table stays held${until}, then the booking becomes a no-show.`;
   } else {
     const until = reservation
       ? Math.max(0, Math.round(minutesUntil(reservation.reservationAt, nowMs)))
