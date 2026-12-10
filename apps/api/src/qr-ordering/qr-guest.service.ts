@@ -98,9 +98,10 @@ export class QrGuestService {
       return 'CLOSED';
     if (!table.isActive) return 'TABLE_INACTIVE';
     if (table.currentStatus.code === 'NEEDS_CLEANING') return 'TABLE_CLEANING';
-    // Same rule as the floor board — Reserved from RESERVATION_DURATION_MINUTES (90) before a
-    // booking unless someone is already eating there — but checked live, so there is no gap while
-    // the minute-by-minute status sweep catches up. It also outranks NO_CAPTAIN.
+    // Same rule as the floor board — Reserved from RESERVATION_HOLD_LEAD_MINUTES (90) before a
+    // booking until the late-arrival grace has passed, unless someone is already eating there —
+    // but checked live, so there is no gap while the minute-by-minute status sweep catches up.
+    // It also outranks NO_CAPTAIN.
     if (table.onHold) return 'TABLE_RESERVED';
     if (!table.captain || table.captain.status !== 'ACTIVE') return 'NO_CAPTAIN';
     return 'OPEN';

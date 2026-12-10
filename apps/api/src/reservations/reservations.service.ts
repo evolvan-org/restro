@@ -165,15 +165,33 @@ export class ReservationsService {
         'Complete or cancel the active order before cancelling this reservation',
       );
     }
-    throw new ConflictException('Cancelled or completed reservations cannot be cancelled');
+    throw new ConflictException('Cancelled, completed or no-show reservations cannot be cancelled');
+  }
+
+  /** REST-143: the guest of a BOOKED reservation didn't turn up; frees the table it held. */
+  async markNoShow(actor: Actor, id: string): Promise<Reservation> {
+    const result = await this.repository.markNoShow(actor.restaurantId, id, new Date());
+    switch (result.outcome) {
+      case 'marked':
+        return toReservation(result.reservation, actor);
+      case 'not-found':
+        throw new NotFoundException('Reservation not found');
+      case 'not-booked':
+        throw new ConflictException('Only booked reservations can be marked as a no-show');
+      case 'not-due':
+        throw new ConflictException('A future booking cannot be marked as a no-show');
+      case 'active-order':
+        throw new ConflictException('This reservation has an active order and is being served');
+    }
   }
 
   async list(actor: Actor, query: ReservationListQuery): Promise<ReservationListResponse> {
-    const { page, pageSize, status, tableId, from, to, sortDirection } = query;
+    const { page, pageSize, status, tableId, from, to, sortDirection, live } = query;
     const { items, total } = await this.repository.findPage(actor.restaurantId, {
       status,
       sortDirection,
       tableId,
+      live,
       from: from ? new Date(from) : undefined,
       to: to ? new Date(to) : undefined,
       skip: (page - 1) * pageSize,
@@ -240,7 +258,6 @@ export class ReservationsService {
 
     const overlap = await context.findOverlap({
       tableId: allocation.tableId,
-      statuses: [...ACTIVE_RESERVATION_STATUSES],
       ...getReservationOverlapWindow(allocation.reservationAt),
       excludeId: allocation.excludeId,
     });

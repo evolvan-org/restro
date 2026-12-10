@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@rms/db';
-import { RESERVATION_DURATION_MINUTES } from '@rms/shared';
 
 import { type MenuSetupRecord, menuSetupSelect } from '../common/database/menu-setup';
 import { PrismaService } from '../common/database/prisma.service';
+import { findHoldingReservation } from '../common/database/reservation-scope';
 
 const tableContextSelect = {
   id: true,
@@ -34,7 +34,8 @@ export type QrTableContext = Prisma.RestaurantTableGetPayload<{
 }> & {
   /**
    * Held for a booking right now, decided live (not from the minute-by-minute status sweep): a
-   * BOOKED reservation starts within RESERVATION_DURATION_MINUTES and nobody is eating there.
+   * BOOKED reservation is inside its hold window (from RESERVATION_HOLD_LEAD_MINUTES before the
+   * booking time until the restaurant's late-arrival grace has passed) and nobody is eating there.
    */
   onHold: boolean;
 };
@@ -209,20 +210,10 @@ export class QrGuestRepository {
     return { ...table, onHold: await this.isOnHold(table.restaurantId, table.id) };
   }
 
-  /** Same rule as the floor's table reconciliation, evaluated at scan time. */
+  /** Same rule as the floor's table reconciliation (findHoldingReservation), at scan time. */
   private async isOnHold(restaurantId: string, tableId: string): Promise<boolean> {
-    const now = new Date();
-    const windowEnd = new Date(now.getTime() + RESERVATION_DURATION_MINUTES * 60_000);
     const [booking, activeOrder, seated] = await Promise.all([
-      this.prisma.reservation.findFirst({
-        where: {
-          restaurantId,
-          tableId,
-          status: 'BOOKED',
-          reservationAt: { gte: now, lte: windowEnd },
-        },
-        select: { id: true },
-      }),
+      findHoldingReservation(this.prisma, restaurantId, tableId),
       this.prisma.order.findFirst({
         where: { restaurantId, tableId, status: { in: ['OPEN', 'SUBMITTED'] } },
         select: { id: true },

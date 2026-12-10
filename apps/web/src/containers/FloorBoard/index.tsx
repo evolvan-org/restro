@@ -152,23 +152,22 @@ export default function FloorBoard(): ReactElement | null {
     if (!tables.isFetching) setNowMs(Date.now());
   }, [tables.isFetching]);
 
-  // "Up next" window; bucket to the minute so the query key is stable between ticks.
+  // "Up next" window; bucket to the minute so the query key is stable between ticks. `live` keeps a
+  // guest who is late but inside the restaurant's grace listed until they are seated or marked a
+  // no-show (REST-143/144), without the client knowing the grace setting.
   const minuteBucket = Math.floor(nowMs / 60_000);
-  const upNextWindow = useMemo(() => {
-    const from = new Date(minuteBucket * 60_000);
-    return {
-      from: from.toISOString(),
-      to: new Date(from.getTime() + UP_NEXT_WINDOW_MS).toISOString(),
-    };
-  }, [minuteBucket]);
+  const upNextTo = useMemo(
+    () => new Date(minuteBucket * 60_000 + UP_NEXT_WINDOW_MS).toISOString(),
+    [minuteBucket],
+  );
   const upcoming = useReservations(
     {
       page: 1,
       pageSize: MAX_PAGE_SIZE,
       status: 'BOOKED',
       sortDirection: 'asc',
-      from: upNextWindow.from,
-      to: upNextWindow.to,
+      live: true,
+      to: upNextTo,
     },
     canRead && canReadReservations,
   );
@@ -196,10 +195,15 @@ export default function FloorBoard(): ReactElement | null {
   for (const status of statuses) {
     counts[status.code] = rows.filter((t) => t.currentStatus.code === status.code).length;
   }
+  // Count seated parties and occupied QR visits. A booking still on its way adds no covers.
   const occupiedCovers = rows
     .filter((t) => t.currentStatus.code === 'OCCUPIED')
     .reduce(
-      (sum, t) => sum + (t.activeReservation?.partySize ?? t.activeQrSession?.guestCount ?? 0),
+      (sum, t) =>
+        sum +
+        (t.activeReservation?.status === 'SEATED'
+          ? t.activeReservation.partySize
+          : (t.activeQrSession?.guestCount ?? 0)),
       0,
     );
   const totalCapacity = rows.reduce((sum, t) => sum + t.capacity, 0);

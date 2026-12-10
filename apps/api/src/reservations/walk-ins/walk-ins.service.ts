@@ -1,11 +1,6 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
-import {
-  ACTIVE_RESERVATION_STATUSES,
-  API_ERROR_CODES,
-  type CreateWalkInRequest,
-  type Reservation,
-} from '@rms/api-contract';
-import { getReservationOverlapWindow } from '@rms/shared';
+import { API_ERROR_CODES, type CreateWalkInRequest, type Reservation } from '@rms/api-contract';
+import { getReservationOverlapWindow, RESERVATION_DURATION_MINUTES } from '@rms/shared';
 
 import type { Actor } from '../../common/auth/authenticated-request';
 import { NotificationsService } from '../../notifications/notifications.service';
@@ -82,10 +77,13 @@ export class WalkInsService {
           const now = new Date();
           const overlap = await context.findOverlap({
             tableId: input.tableId,
-            statuses: [...ACTIVE_RESERVATION_STATUSES],
             ...getReservationOverlapWindow(now),
           });
-          if (overlap) throw new ConflictException('This table is reserved within 90 minutes');
+          if (overlap) {
+            throw new ConflictException(
+              `This table is reserved within ${RESERVATION_DURATION_MINUTES} minutes`,
+            );
+          }
           return { captainUserId: table.captainUserId, attach: null };
         },
       );

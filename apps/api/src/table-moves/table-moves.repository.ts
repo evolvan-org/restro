@@ -2,10 +2,17 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@rms/db';
 
 import { PrismaService } from '../common/database/prisma.service';
-import { reconcileTableStatus, setTableLifecycleStatus } from '../common/database/table-lifecycle';
+import {
+  findReservationGraceMinutes,
+  liveReservationWhere,
+} from '../common/database/reservation-scope';
+import {
+  reconcileTableStatus,
+  reconcileTableStatuses,
+  setTableLifecycleStatus,
+} from '../common/database/table-lifecycle';
 
 const ACTIVE_ORDER_STATUSES = ['OPEN', 'SUBMITTED'] as const;
-const ACTIVE_RESERVATION_STATUSES = ['BOOKED', 'SEATED'] as const;
 
 const tableSelect = {
   id: true,
@@ -129,18 +136,20 @@ export class TableMovesRepository {
     });
   }
 
-  /** Booked or seated reservations whose service window overlaps `[from, to]`, per table. */
+  /** Live booked or seated reservations whose service window overlaps `[from, to]`, per table. */
   async findClashes(
     restaurantId: string,
     window: { from: Date; to: Date },
     excludeReservationId: string | null,
     db: Prisma.TransactionClient = this.prisma,
   ): Promise<ClashRecord[]> {
+    // REST-144: only live reservations clash; an overdue booking awaiting the no-show sweep doesn't.
+    const graceMinutes = await findReservationGraceMinutes(db, restaurantId);
     const rows = await db.reservation.findMany({
       where: {
         restaurantId,
         tableId: { not: null },
-        status: { in: [...ACTIVE_RESERVATION_STATUSES] },
+        ...liveReservationWhere(new Date(), graceMinutes),
         reservationAt: { gt: window.from, lt: window.to },
         ...(excludeReservationId && { id: { not: excludeReservationId } }),
       },
@@ -391,8 +400,7 @@ export class TableMovesRepository {
         where: { id: reservationId, restaurantId },
         data: { tableId: write.toTableId, captainUserId: write.captainUserId },
       });
-      await reconcileTableStatus(tx, restaurantId, fromTableId);
-      await reconcileTableStatus(tx, restaurantId, write.toTableId);
+      await reconcileTableStatuses(tx, restaurantId, [fromTableId, write.toTableId]);
       await tx.tableMoveLog.create({
         data: {
           restaurantId,

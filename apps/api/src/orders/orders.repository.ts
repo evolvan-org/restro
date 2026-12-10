@@ -18,6 +18,7 @@ import {
 import { createKotTickets } from '../common/database/kot-tickets';
 import { menuSetupSelect } from '../common/database/menu-setup';
 import { PrismaService } from '../common/database/prisma.service';
+import { findReservationGraceMinutes } from '../common/database/reservation-scope';
 import { setTableLifecycleStatus } from '../common/database/table-lifecycle';
 
 const orderSelect = {
@@ -292,7 +293,15 @@ type NewOrder = {
 
 export type OrderOpeningContext = {
   table: { id: string; isActive: boolean; currentStatus: { code: string } } | null;
-  reservation: { id: string; tableId: string | null; status: string; partySize: number } | null;
+  reservation: {
+    id: string;
+    tableId: string | null;
+    status: string;
+    partySize: number;
+    reservationAt: Date;
+  } | null;
+  /** The restaurant's late-arrival grace, to tell a live booking from an overdue one (REST-144). */
+  reservationGraceMinutes: number;
   existingOrder: OrderRecord | null;
   /** True when this reservation is the only party SEATED at the table. */
   isOnlySeatedParty: boolean;
@@ -843,8 +852,9 @@ export class OrdersRepository {
       });
       const reservation = await tx.reservation.findFirst({
         where: { id: reservationId, restaurantId },
-        select: { id: true, tableId: true, status: true, partySize: true },
+        select: { id: true, tableId: true, status: true, partySize: true, reservationAt: true },
       });
+      const reservationGraceMinutes = await findReservationGraceMinutes(tx, restaurantId);
       const existingOrder = await tx.order.findFirst({
         where: {
           restaurantId,
@@ -863,6 +873,7 @@ export class OrdersRepository {
       return open({
         table,
         reservation,
+        reservationGraceMinutes,
         existingOrder,
         isOnlySeatedParty: seated.length === 1 && seated[0]?.id === reservationId,
         attachToExistingOrder: async () => {

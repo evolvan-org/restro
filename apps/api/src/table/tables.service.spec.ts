@@ -31,24 +31,161 @@ function setup() {
 }
 
 describe('TablesService.board', () => {
+  const asOf = new Date('2026-12-09T06:30:00.000Z');
+  const MINUTE = 60_000;
+
+  function reservation(id: string, offsetMs: number, status: 'BOOKED' | 'SEATED' = 'BOOKED') {
+    return {
+      id,
+      reservationAt: new Date(asOf.getTime() + offsetMs),
+      partySize: 3,
+      status,
+      guest: { id: `guest-${id}`, guestName: id, phoneNumber: '5550100' },
+      notes: null,
+    };
+  }
+
+  async function boardTable(
+    code: string,
+    reservations: ReturnType<typeof reservation>[],
+    graceMinutes = 15,
+  ) {
+    const findActiveBoard = jest.fn().mockResolvedValue([
+      {
+        id: 't7',
+        tableNumber: 'T7',
+        capacity: 4,
+        isActive: true,
+        currentStatus: { id: code, code, name: code },
+        orders: [],
+        restaurant: { reservationGraceMinutes: graceMinutes },
+        reservations,
+        statusChangedAt: asOf,
+        createdAt: asOf,
+        updatedAt: asOf,
+      },
+    ]);
+    const repository = {
+      reconcileStatuses: jest.fn().mockResolvedValue(asOf),
+      findActiveBoard,
+    } as unknown as TablesRepository;
+    const service = new TablesService(repository, {} as QrRealtimePublisher);
+    const board = await service.board(actor({}));
+    return { table: board.data[0], findActiveBoard };
+  }
+
+  const activeReservation = async (
+    code: string,
+    reservations: ReturnType<typeof reservation>[],
+    graceMinutes?: number,
+  ) => (await boardTable(code, reservations, graceMinutes)).table?.activeReservation;
+
+  // REST-144: an Available table must not show another guest's details.
+  it('shows no guest for a booking further ahead than the hold lead time', async () => {
+    await expect(
+      activeReservation('AVAILABLE', [reservation('QA Bob', 180 * MINUTE)]),
+    ).resolves.toBeNull();
+  });
+
+  it('shows no guest for a booking past the late-arrival grace (an unmarked no-show)', async () => {
+    await expect(
+      activeReservation('AVAILABLE', [reservation('Stale', -16 * MINUTE)]),
+    ).resolves.toBeNull();
+  });
+
+  it.each([
+    [0, 'At start'],
+    [90 * MINUTE, 'At lead edge'],
+    [-15 * MINUTE, 'At grace edge'],
+  ])('returns the holding booking at offset %i', async (offset, id) => {
+    await expect(
+      activeReservation('RESERVED', [reservation('Stale', -16 * MINUTE), reservation(id, offset)]),
+    ).resolves.toMatchObject({ id });
+  });
+
+  it('ignores bookings just outside the inclusive hold window', async () => {
+    await expect(
+      activeReservation('RESERVED', [
+        reservation('Stale', -15 * MINUTE - 1),
+        reservation('Later', 90 * MINUTE + 1),
+      ]),
+    ).resolves.toBeNull();
+  });
+
+  it('keeps a late guest on the table through the grace and says when the hold ends', async () => {
+    await expect(
+      activeReservation('RESERVED', [reservation('Late', -10 * MINUTE)]),
+    ).resolves.toMatchObject({
+      id: 'Late',
+      status: 'BOOKED',
+      holdUntil: new Date(asOf.getTime() + 5 * MINUTE).toISOString(),
+    });
+  });
+
+  it('follows the restaurant grace setting', async () => {
+    await expect(
+      activeReservation('RESERVED', [reservation('Late', -20 * MINUTE)], 30),
+    ).resolves.toMatchObject({ id: 'Late' });
+    await expect(
+      activeReservation('RESERVED', [reservation('Late', -20 * MINUTE)], 15),
+    ).resolves.toBeNull();
+  });
+
+  it('shows the guest expected next, not the earliest booking on the table', async () => {
+    await expect(
+      activeReservation('RESERVED', [
+        reservation('Stale', -45 * MINUTE),
+        reservation('Next', 30 * MINUTE),
+        reservation('Tonight', 300 * MINUTE),
+      ]),
+    ).resolves.toMatchObject({ id: 'Next' });
+  });
+
+  it('prefers the seated party over a booking holding the table', async () => {
+    await expect(
+      activeReservation('OCCUPIED', [
+        reservation('Next', 30 * MINUTE),
+        reservation('Seated', -60 * MINUTE, 'SEATED'),
+      ]),
+    ).resolves.toMatchObject({ id: 'Seated', status: 'SEATED', holdUntil: null });
+  });
+
+  it('never shows an upcoming booking as the guest at a table occupied by an order', async () => {
+    await expect(
+      activeReservation('OCCUPIED', [reservation('Next', 30 * MINUTE)]),
+    ).resolves.toBeNull();
+  });
+
+  it.each(['AVAILABLE', 'NEEDS_CLEANING', 'OUT_OF_SERVICE'])(
+    'shows no guest on a %s table, even with a booking in its hold window',
+    async (code) => {
+      await expect(activeReservation(code, [reservation('Next', 30 * MINUTE)])).resolves.toBeNull();
+    },
+  );
+
+  it('loads the board as of the sweep time', async () => {
+    const { findActiveBoard } = await boardTable('AVAILABLE', []);
+    expect(findActiveBoard).toHaveBeenCalledWith('r1', undefined, asOf);
+  });
+
   it('limits a captain-eligible caller to their assigned tables', async () => {
     const { service, findActiveBoard } = setup();
     await service.board(
       actor({ permissions: [Permission.FLOOR_READ, Permission.TABLE_BE_CAPTAIN] }),
     );
-    expect(findActiveBoard).toHaveBeenCalledWith('r1', 'u1');
+    expect(findActiveBoard).toHaveBeenCalledWith('r1', 'u1', undefined);
   });
 
   it('returns the whole floor to callers without the captain marker', async () => {
     const { service, findActiveBoard } = setup();
     await service.board(actor({}));
-    expect(findActiveBoard).toHaveBeenCalledWith('r1', undefined);
+    expect(findActiveBoard).toHaveBeenCalledWith('r1', undefined, undefined);
   });
 
   it('does not scope the Owner, whose bypass never grants eligibility markers', async () => {
     const { service, findActiveBoard } = setup();
     await service.board(actor({ isOwner: true, permissions: [] }));
-    expect(findActiveBoard).toHaveBeenCalledWith('r1', undefined);
+    expect(findActiveBoard).toHaveBeenCalledWith('r1', undefined, undefined);
   });
 });
 
@@ -61,6 +198,7 @@ describe('TablesService table number uniqueness per section', () => {
     isActive: true,
     captainUserId: null,
     captain: null,
+    restaurant: { reservationGraceMinutes: 15 },
     reservations: [],
     qrSessions: [],
     orders: [],
@@ -172,6 +310,7 @@ describe('TablesService.assignCaptains', () => {
       isActive: true,
       captainUserId,
       captain: captainUserId ? { id: captainUserId, name: 'Raj K', role: captainRole } : null,
+      restaurant: { reservationGraceMinutes: 15 },
       reservations: [],
       qrSessions: [],
       orders: [],
@@ -365,6 +504,7 @@ describe('TablesService.transitionStatus', () => {
     section: { id: 'indoor', name: 'Indoor' },
     captainUserId: null,
     captain: null,
+    restaurant: { reservationGraceMinutes: 15 },
     reservations: [],
     orders: [],
     statusChangedAt: new Date(),
@@ -476,6 +616,7 @@ describe('TablesService.transitionStatus', () => {
       expect(updateStatus).toHaveBeenCalledWith('r1', 't1', {
         fromStatusId: 'occupied',
         toStatusId: target.id,
+        toStatusCode: target.code,
         actorUserId: 'u1',
         reason: 'Guests changed plans',
       });
@@ -498,6 +639,7 @@ describe('TablesService.transitionStatus', () => {
     expect(updateStatus).toHaveBeenCalledWith('r1', 't1', {
       fromStatusId: 'cleaning',
       toStatusId: 'available',
+      toStatusCode: 'AVAILABLE',
       actorUserId: 'u1',
       reason: null,
     });

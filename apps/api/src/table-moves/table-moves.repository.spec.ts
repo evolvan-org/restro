@@ -5,6 +5,7 @@ import { MoveConflictError, type MoveWrite, TableMovesRepository } from './table
 jest.mock('../common/database/table-lifecycle', () => ({
   setTableLifecycleStatus: jest.fn().mockResolvedValue(undefined),
   reconcileTableStatus: jest.fn().mockResolvedValue(undefined),
+  reconcileTableStatuses: jest.fn().mockResolvedValue(undefined),
 }));
 
 const restaurantId = 'r1';
