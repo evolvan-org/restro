@@ -26,7 +26,7 @@ jobs:
     if: github.base_ref != 'main'
     runs-on: ubuntu-latest
     services:
-      # `prisma migrate diff --from-migrations` replays migrations into a shadow DB.
+      # The drift check and the reservation integration suite use separate databases.
       postgres:
         image: postgres:16-alpine
         env:
@@ -69,6 +69,16 @@ jobs:
             --to-schema-datamodel prisma/schema.prisma \
             --shadow-database-url postgresql://postgres:postgres@localhost:5432/shadow?schema=public \
             --exit-code
+
+      - name: Reservation lifecycle integration tests
+        if: ${{ !cancelled() }}
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/reservation_test?schema=public
+          RESERVATION_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/reservation_test?schema=public
+        run: |
+          docker exec "${{ job.services.postgres.id }}" createdb -U postgres reservation_test
+          yarn workspace @rms/db exec prisma migrate deploy
+          yarn workspace @rms/api test --runInBand --runTestsByPath src/reservations/reservation-lifecycle.integration.spec.ts src/table/tables.service.spec.ts
 
       - name: Secret scan (gitleaks)
         if: ${{ !cancelled() }}

@@ -1,3 +1,8 @@
+import {
+  DEFAULT_RESERVATION_GRACE_MINUTES,
+  MAX_RESERVATION_GRACE_MINUTES,
+  MIN_RESERVATION_GRACE_MINUTES,
+} from '@rms/shared';
 import { z } from 'zod';
 
 export const GST_NUMBER_MAX_LENGTH = 50;
@@ -78,9 +83,22 @@ export const restaurantSettingsSchema = z
   })
   .strict();
 
+const reservationGraceMessage = `Late arrival grace must be a whole number of minutes between ${MIN_RESERVATION_GRACE_MINUTES} and ${MAX_RESERVATION_GRACE_MINUTES}`;
+
+/** REST-143: how long a table stays Reserved after the booking time before it becomes a no-show. */
+export const reservationGraceMinutesSchema = z
+  .number({ invalid_type_error: reservationGraceMessage })
+  .int(reservationGraceMessage)
+  .min(MIN_RESERVATION_GRACE_MINUTES, reservationGraceMessage)
+  .max(MAX_RESERVATION_GRACE_MINUTES, reservationGraceMessage)
+  .describe(
+    `Minutes a table stays Reserved after the booking time before the booking is marked a no-show (default ${DEFAULT_RESERVATION_GRACE_MINUTES})`,
+  );
+
 export const updateRestaurantSettingsRequestSchema = restaurantSettingsSchema.extend({
   targetFoodCostMin: z.number().min(1).max(90).optional(),
   targetFoodCostMax: z.number().min(1).max(90).optional(),
+  reservationGraceMinutes: reservationGraceMinutesSchema.optional(),
 });
 
 export const restaurantSettingsResponseSchema = z
@@ -94,6 +112,7 @@ export const restaurantSettingsResponseSchema = z
     address: z.string().nullable(),
     targetFoodCostMin: z.number(),
     targetFoodCostMax: z.number(),
+    reservationGraceMinutes: z.number().int(),
   })
   .strict();
 

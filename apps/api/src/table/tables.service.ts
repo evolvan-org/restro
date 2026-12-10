@@ -17,8 +17,13 @@ import {
   type CreateTableRequest,
   type CreateTableResponse,
   getTableStatusTransition,
+  type MergeTablesRequest,
+  type MergeTablesResponse,
+  RESERVATION_DURATION_MINUTES,
   type RestaurantTable,
+  TABLE_STATUS_OPEN_ORDER,
   TABLE_STATUS_REASON_REQUIRED,
+  TABLE_STATUS_SEATED_RESERVATION,
   type TableBoardResponse,
   type TableLifecycleStatusListResponse,
   type TableListQuery,
@@ -27,19 +32,21 @@ import {
   tableStatusReasonSchema,
   type TransitionTableStatusRequest,
   type TransitionTableStatusResponse,
+  type UnmergeTablesResponse,
   type UpdateTableActiveRequest,
   type UpdateTableActiveResponse,
   type UpdateTableRequest,
   type UpdateTableResponse,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
-import { buildPageMeta } from '@rms/shared';
+import { buildPageMeta, getReservationHoldEnd, selectTableReservation } from '@rms/shared';
 
 import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
 import { roleCan } from '../common/auth/role-access';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import {
+  type MergeCandidate,
   type TableDetails,
   TableNumberConflictError,
   type TableRecord,
@@ -163,31 +170,39 @@ export class TablesService implements OnApplicationBootstrap, OnApplicationShutd
   }
 
   /**
-   * Captain-eligible callers (`table:be-captain`, resolved from real grants) only ever receive the
-   * tables they are assigned to, so the captain dashboard is scoped on the server. Everyone else
-   * gets the full floor.
+   * Captains can include unassigned members of their active merged groups on the Floor tab.
+   * Callers without the captain eligibility marker receive the full floor.
    */
-  async board(actor: Actor): Promise<TableBoardResponse> {
-    await this.tablesRepository.reconcileStatuses(actor.restaurantId);
+  async board(actor: Actor, includeUnassignedMergeMembers = false): Promise<TableBoardResponse> {
+    const asOf = await this.tablesRepository.reconcileStatuses(actor.restaurantId);
     const captainUserId = actorCan(actor, Permission.TABLE_BE_CAPTAIN) ? actor.userId : undefined;
-    const items = await this.tablesRepository.findActiveBoard(actor.restaurantId, captainUserId);
-    return { data: items.map((record) => toRestaurantTable(record, actor)) };
+    const items = await this.tablesRepository.findActiveBoard(
+      actor.restaurantId,
+      captainUserId,
+      includeUnassignedMergeMembers,
+      asOf,
+    );
+    return { data: items.map((record) => toRestaurantTable(record, actor, asOf)) };
   }
 
   async list(actor: Actor, query: TableListQuery): Promise<TableListResponse> {
-    await this.tablesRepository.reconcileStatuses(actor.restaurantId);
+    const asOf = await this.tablesRepository.reconcileStatuses(actor.restaurantId);
     const { page, pageSize, search, sectionId, statusId, isActive } = query;
-    const { items, total } = await this.tablesRepository.findPage(actor.restaurantId, {
-      search: search || undefined,
-      sectionId,
-      statusId,
-      isActive,
-      skip: (page - 1) * pageSize,
-      take: pageSize,
-    });
+    const { items, total } = await this.tablesRepository.findPage(
+      actor.restaurantId,
+      {
+        search: search || undefined,
+        sectionId,
+        statusId,
+        isActive,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      },
+      asOf,
+    );
 
     return {
-      data: items.map((record) => toRestaurantTable(record, actor)),
+      data: items.map((record) => toRestaurantTable(record, actor, asOf)),
       meta: buildPageMeta(page, pageSize, total),
     };
   }
@@ -334,6 +349,7 @@ export class TablesService implements OnApplicationBootstrap, OnApplicationShutd
     const outcome = await this.tablesRepository.updateStatus(actor.restaurantId, tableId, {
       fromStatusId: table.currentStatus.id,
       toStatusId: target.id,
+      toStatusCode: target.code,
       actorUserId: actor.userId,
       reason: transition === 'DIRECT' ? null : (reason.data ?? null),
       ...(captainUserId && { captainUserId }),
@@ -343,12 +359,88 @@ export class TablesService implements OnApplicationBootstrap, OnApplicationShutd
     if (outcome === 'stale') {
       throw new ConflictException('Table status changed; refresh and retry');
     }
+    if (outcome === 'open-order') throw new ConflictException(TABLE_STATUS_OPEN_ORDER);
+    if (outcome === 'seated-reservation') {
+      throw new ConflictException(TABLE_STATUS_SEATED_RESERVATION);
+    }
 
     // A cleaned table starts fresh: no QR visit may carry over to the next party.
     if (table.currentStatus.code === 'NEEDS_CLEANING' && input.statusCode === 'AVAILABLE') {
       await this.endQrVisits(actor.restaurantId, tableId);
     }
     return toRestaurantTable(await this.findInRestaurant(actor.restaurantId, tableId), actor);
+  }
+
+  /**
+   * "Merge only" (Available primary) or "Add table" (Occupied primary): links Available,
+   * same-section tables with no booking within the 90-minute hold (REST-117).
+   */
+  async merge(
+    actor: Actor,
+    primaryTableId: string,
+    input: MergeTablesRequest,
+  ): Promise<MergeTablesResponse> {
+    if (input.tableIds.includes(primaryTableId)) {
+      throw new BadRequestException({
+        message: ['tableIds: The primary table cannot be merged into itself'],
+      });
+    }
+    const groupIds = await this.tablesRepository.mergeTables(
+      actor.restaurantId,
+      primaryTableId,
+      input.tableIds,
+      actor.userId,
+      ({ primary, added }) => {
+        if (!primary) throw new NotFoundException('Table not found');
+        if (!primary.isActive) throw new BadRequestException('Table is inactive');
+        if (primary.mergedIntoTableId) {
+          throw new ConflictException(
+            `Table ${primary.tableNumber} is already linked to a merged group. Open the group and use Add table instead.`,
+          );
+        }
+        if (!['AVAILABLE', 'OCCUPIED'].includes(primary.statusCode)) {
+          throw new ConflictException(
+            `Table ${primary.tableNumber} must be Available or Occupied to merge tables`,
+          );
+        }
+        for (const table of added) assertMergeable(primary, table);
+      },
+    );
+    await this.announceTables(actor.restaurantId, groupIds);
+    return { data: await this.findGroup(actor, groupIds) };
+  }
+
+  /** Unmerge: the primary id dissolves the group; a linked id detaches that table only. */
+  async unmerge(actor: Actor, tableId: string): Promise<UnmergeTablesResponse> {
+    const groupIds = await this.tablesRepository.unmergeTables(
+      actor.restaurantId,
+      tableId,
+      ({ table, linkedCount, hasActiveOrder }) => {
+        if (!table) throw new NotFoundException('Table not found');
+        if (!table.mergedIntoTableId && linkedCount === 0) {
+          throw new ConflictException(`Table ${table.tableNumber} is not merged`);
+        }
+        if (hasActiveOrder) {
+          throw new ConflictException(
+            'Unmerge is locked while an order is open. Complete or settle the order first.',
+          );
+        }
+      },
+    );
+    await this.announceTables(actor.restaurantId, groupIds);
+    return { data: await this.findGroup(actor, groupIds) };
+  }
+
+  private async findGroup(actor: Actor, tableIds: string[]): Promise<RestaurantTable[]> {
+    const records = await this.tablesRepository.findByIds(actor.restaurantId, tableIds);
+    return tableIds
+      .map((id) => records.find((record) => record.id === id))
+      .filter((record): record is TableRecord => record !== undefined)
+      .map((record) => toRestaurantTable(record, actor));
+  }
+
+  private async announceTables(restaurantId: string, tableIds: string[]): Promise<void> {
+    for (const tableId of tableIds) await this.announceQrTableChange(restaurantId, tableId);
   }
 
   private async endQrVisits(restaurantId: string, tableId: string): Promise<void> {
@@ -488,15 +580,91 @@ export class TablesService implements OnApplicationBootstrap, OnApplicationShutd
   }
 }
 
+function assertMergeable(primary: MergeCandidate, table: MergeCandidate | null): void {
+  if (!table || !table.isActive) {
+    throw new BadRequestException({ message: ['tableIds: Table not found or inactive'] });
+  }
+  if (table.sectionId !== primary.sectionId) {
+    throw new BadRequestException({
+      message: [
+        `tableIds: Table ${table.tableNumber} is in another section. Tables can only be merged within one section.`,
+      ],
+    });
+  }
+  if (table.mergedIntoTableId || table.linkedCount > 0) {
+    throw new ConflictException(
+      `Table ${table.tableNumber} is already merged. Open its group and use Add table instead.`,
+    );
+  }
+  if (table.statusCode !== 'AVAILABLE') {
+    throw new ConflictException(
+      `Table ${table.tableNumber} is not Available. Merge needs every added table Available.`,
+    );
+  }
+  if (table.hasUpcomingBooking) {
+    throw new ConflictException(
+      `Table ${table.tableNumber} is reserved within ${RESERVATION_DURATION_MINUTES} minutes`,
+    );
+  }
+}
+
+/**
+ * ACTIVE when tables are linked now; RESERVED when this Reserved table's upcoming booking holds
+ * it together with others (REST-117). Primary first, then linked tables by number.
+ */
+function toMergeGroup(record: TableRecord): RestaurantTable['mergeGroup'] {
+  const self = { id: record.id, tableNumber: record.tableNumber, capacity: record.capacity };
+  if (record.mergedInto) {
+    const { mergedTables, ...primary } = record.mergedInto;
+    return { kind: 'ACTIVE', primaryTableId: primary.id, tables: [primary, ...mergedTables] };
+  }
+  if (record.mergedTables.length > 0) {
+    return { kind: 'ACTIVE', primaryTableId: record.id, tables: [self, ...record.mergedTables] };
+  }
+  if (record.currentStatus.code !== 'RESERVED') return null;
+  const booking = [
+    ...record.reservations
+      .filter((reservation) => reservation.status === 'BOOKED')
+      .map((reservation) => ({
+        reservationAt: reservation.reservationAt,
+        primary: self,
+        secondaryTables: reservation.secondaryTables,
+      })),
+    ...record.reservationTables.flatMap(({ reservation }) =>
+      reservation.table
+        ? [
+            {
+              reservationAt: reservation.reservationAt,
+              primary: reservation.table,
+              secondaryTables: reservation.secondaryTables,
+            },
+          ]
+        : [],
+    ),
+  ].sort((a, b) => a.reservationAt.getTime() - b.reservationAt.getTime())[0];
+  if (!booking || booking.secondaryTables.length === 0) return null;
+  return {
+    kind: 'RESERVED',
+    primaryTableId: booking.primary.id,
+    tables: [booking.primary, ...booking.secondaryTables.map((link) => link.table)],
+  };
+}
+
 function canAccessTableStatus(actor: Actor, table: TableRecord): boolean {
   return !actorCan(actor, Permission.TABLE_BE_CAPTAIN) || table.captainUserId === actor.userId;
 }
 
-function toRestaurantTable(record: TableRecord, actor: Actor): RestaurantTable {
-  const activeReservation =
-    record.reservations.find((reservation) => reservation.status === 'SEATED') ??
-    record.reservations[0] ??
-    null;
+/**
+ * REST-144: `activeReservation` is the seated party of an Occupied table or the booking holding a
+ * Reserved one (selectTableReservation, the same windows as the status sweep), never a far-future
+ * or overdue booking.
+ * `asOf` should be the sweep's timestamp when there is one, so status and guest agree.
+ */
+function toRestaurantTable(record: TableRecord, actor: Actor, asOf = new Date()): RestaurantTable {
+  const graceMinutes = record.restaurant.reservationGraceMinutes;
+  const activeReservation = record.isActive
+    ? selectTableReservation(record.reservations, record.currentStatus.code, asOf, graceMinutes)
+    : null;
   const activeOrders = record.orders.filter(
     (order) => order.status === 'OPEN' || order.status === 'SUBMITTED',
   );
@@ -530,14 +698,24 @@ function toRestaurantTable(record: TableRecord, actor: Actor): RestaurantTable {
       role: record.captain.role.name,
     },
     statusChangedAt: record.statusChangedAt.toISOString(),
-    activeReservation: activeReservation && {
-      ...activeReservation,
-      status: activeReservation.status as 'BOOKED' | 'SEATED',
-      reservationAt: activeReservation.reservationAt.toISOString(),
-    },
+    activeReservation: activeReservation
+      ? {
+          id: activeReservation.id,
+          partySize: activeReservation.partySize,
+          notes: activeReservation.notes,
+          guest: activeReservation.guest,
+          status: activeReservation.status as 'BOOKED' | 'SEATED',
+          reservationAt: activeReservation.reservationAt.toISOString(),
+          holdUntil:
+            activeReservation.status === 'BOOKED'
+              ? getReservationHoldEnd(activeReservation.reservationAt, graceMinutes).toISOString()
+              : null,
+        }
+      : null,
     openOrderId: currentOrder?.id ?? null,
     openOrderStarted: Boolean(currentOrder?.kots.length),
     readyKotCount: activeOrders.reduce((count, order) => count + order._count.kots, 0),
+    mergeGroup: toMergeGroup(record),
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
   };

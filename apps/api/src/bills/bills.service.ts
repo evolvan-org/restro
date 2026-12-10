@@ -437,10 +437,14 @@ export class BillsService {
     tableId: string,
   ): Promise<void> {
     const failure = await context.withTableStatusSavepoint(async () => {
-      const status = await context.getTableStatus();
-      if (status?.code !== 'OCCUPIED') return;
-      if (!(await context.updateTableStatus(status.id, 'NEEDS_CLEANING'))) {
-        throw new Error('Table status changed before cleaning could be scheduled');
+      // A merged group is cleaned together and unmerged, so each table is freed on its own.
+      const linkedTableIds = await context.releaseMergedTables();
+      for (const id of [tableId, ...linkedTableIds]) {
+        const status = await context.getTableStatus(id);
+        if (status?.code !== 'OCCUPIED') continue;
+        if (!(await context.updateTableStatus(status.id, 'NEEDS_CLEANING', id))) {
+          throw new Error('Table status changed before cleaning could be scheduled');
+        }
       }
     });
     if (failure) {

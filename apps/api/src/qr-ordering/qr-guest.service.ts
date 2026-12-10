@@ -10,6 +10,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import {
+  API_ERROR_CODES,
   QR_DEFAULT_BRAND_COLOR,
   QR_MAX_CART_LINES,
   QR_MAX_LINE_QUANTITY,
@@ -85,9 +86,10 @@ export class QrGuestService {
       return 'CLOSED';
     if (!table.isActive) return 'TABLE_INACTIVE';
     if (table.currentStatus.code === 'NEEDS_CLEANING') return 'TABLE_CLEANING';
-    // Same rule as the floor board — Reserved from RESERVATION_DURATION_MINUTES (90) before a
-    // booking unless someone is already eating there — but checked live, so there is no gap while
-    // the minute-by-minute status sweep catches up. It also outranks NO_CAPTAIN.
+    // Same rule as the floor board — Reserved from RESERVATION_HOLD_LEAD_MINUTES (90) before a
+    // booking until the late-arrival grace has passed, unless someone is already eating there —
+    // but checked live, so there is no gap while the minute-by-minute status sweep catches up.
+    // It also outranks NO_CAPTAIN.
     if (table.onHold) return 'TABLE_RESERVED';
     if (!table.captain || table.captain.status !== 'ACTIVE') return 'NO_CAPTAIN';
     return 'OPEN';
@@ -644,6 +646,21 @@ export class QrGuestService {
       this.findTable(token),
       this.repository.findGuestBySecret(hashGuestSecret(secret)),
     ]);
+    // Staff moved this phone's open session to another table (REST-118): send it there instead of
+    // logging the guest out. Only a phone holding the moved session's secret learns the new link.
+    if (
+      guest &&
+      guest.tableId !== table.id &&
+      guest.restaurantId === table.restaurantId &&
+      guest.sessionStatus === 'OPEN'
+    ) {
+      throw new ConflictException({
+        message: `Your group has moved to Table ${guest.table.tableNumber}`,
+        error: 'Conflict',
+        code: API_ERROR_CODES.QR_TABLE_MOVED,
+        movedTo: { token: guest.table.qrToken, tableNumber: guest.table.tableNumber },
+      });
+    }
     // The secret must belong to a phone at THIS table; a rotated token invalidates everything.
     if (!guest || guest.tableId !== table.id || guest.restaurantId !== table.restaurantId) {
       throw new UnauthorizedException('Enter your name and phone number to continue');

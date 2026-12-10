@@ -119,6 +119,37 @@ export function useShowReservationCancelModal(): (reservation: Reservation) => v
   };
 }
 
+/** The booking to mark as a no-show (REST-143): enough to name it in the confirmation. */
+export type ReservationNoShowTarget = {
+  id: string;
+  guestName: string;
+  partySize: number;
+  reservationAt: string;
+  tableNumber?: string | null;
+};
+
+/** Ask staff to confirm a no-show before the booking is closed and its table released. */
+export function useShowReservationNoShowModal(): (target: ReservationNoShowTarget) => void {
+  const showModal = useShowModal();
+  return (target) => {
+    showModal(ModalType.ReservationNoShow, { target });
+  };
+}
+
+/**
+ * Open the Change table picker (REST-118) for the party seated at a table or one reservation.
+ * `openOrderAfter` jumps to the new table's order once moved (used from the order screen).
+ */
+export function useShowChangeTableModal(): (
+  source: { fromTableId: string } | { reservationId: string },
+  options?: { openOrderAfter?: boolean },
+) => void {
+  const showModal = useShowModal();
+  return (source, options = {}) => {
+    showModal(ModalType.ChangeTable, { source, openOrderAfter: options.openOrderAfter ?? false });
+  };
+}
+
 /** Open the sample modal — the template for per-modal convenience hooks. */
 export function useShowSampleModal() {
   const showModal = useShowModal();

@@ -1,0 +1,71 @@
+import { Prisma } from '@rms/db';
+
+import type { Actor } from '../common/auth/authenticated-request';
+import type { RestaurantSettingsRepository } from './restaurant-settings.repository';
+import { RestaurantSettingsService } from './restaurant-settings.service';
+
+const actor = { restaurantId: 'r1', userId: 'u1' } as Actor;
+
+const record = {
+  name: 'Spice Route',
+  currency: 'INR',
+  timezone: 'Asia/Kolkata',
+  gstNumber: null,
+  defaultGstRate: new Prisma.Decimal(5),
+  maxDiscountPercent: new Prisma.Decimal(20),
+  address: null,
+  targetFoodCostMin: new Prisma.Decimal(30),
+  targetFoodCostMax: new Prisma.Decimal(35),
+  reservationGraceMinutes: 15,
+};
+
+function setup() {
+  const repository = {
+    findById: jest.fn().mockResolvedValue(record),
+    // Like the database: the stored row comes back, with the new grace when one was sent.
+    update: jest.fn((_id: string, details: { reservationGraceMinutes?: number }) =>
+      Promise.resolve({
+        ...record,
+        reservationGraceMinutes: details.reservationGraceMinutes ?? record.reservationGraceMinutes,
+      }),
+    ),
+  };
+  const service = new RestaurantSettingsService(
+    repository as unknown as RestaurantSettingsRepository,
+  );
+  return { service, repository };
+}
+
+const input = {
+  name: 'Spice Route',
+  currency: 'INR',
+  timezone: 'Asia/Kolkata',
+  gstNumber: null,
+  defaultGstRate: 5,
+  maxDiscountPercent: 20,
+  address: null,
+};
+
+describe('RestaurantSettingsService late-arrival grace (REST-143)', () => {
+  it('returns the grace with the settings', async () => {
+    const { service } = setup();
+    await expect(service.get(actor)).resolves.toMatchObject({ reservationGraceMinutes: 15 });
+  });
+
+  it('saves a new grace for the caller’s restaurant', async () => {
+    const { service, repository } = setup();
+    const result = await service.update(actor, { ...input, reservationGraceMinutes: 5 });
+    expect(repository.update).toHaveBeenCalledWith(
+      'r1',
+      expect.objectContaining({ reservationGraceMinutes: 5 }),
+    );
+    expect(result.reservationGraceMinutes).toBe(5);
+  });
+
+  it('keeps the stored grace when an update omits it', async () => {
+    const { service, repository } = setup();
+    const result = await service.update(actor, input);
+    expect(repository.update.mock.calls[0]?.[1]).not.toHaveProperty('reservationGraceMinutes');
+    expect(result.reservationGraceMinutes).toBe(15);
+  });
+});

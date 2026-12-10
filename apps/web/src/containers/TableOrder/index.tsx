@@ -4,7 +4,8 @@ import { Dialog as SheetPrimitive } from '@base-ui/react/dialog';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { currentOrderQuerySchema, type MenuItem } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
-import { ArrowLeft, ShoppingCart, Trash2, Utensils } from 'lucide-react';
+import { formatTableLabel } from '@rms/shared';
+import { ArrowLeft, ArrowRightLeft, ShoppingCart, Trash2, Utensils } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { type ReactElement, useCallback, useEffect, useRef, useState } from 'react';
@@ -26,6 +27,7 @@ import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useMobileLayout from '@/hooks/useMobileLayout';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { cn } from '@/lib/utils';
 import { activeUnits, kitchenChip, unstartedUnits } from '@/lib/voids';
 import { useGenerateBill, useOrderBill } from '@/services/api/requests/bills';
 import {
@@ -39,6 +41,7 @@ import {
   useUpdateOrderItemInstructions,
   useUpdateOrderItemQuantity,
 } from '@/services/api/requests/orders';
+import { useShowChangeTableModal } from '@/store/hooks/modal';
 
 import {
   getOpenOrderFormDefaults,
@@ -60,6 +63,7 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const isAllowed = usePermissionGuard([Permission.ORDER_READ]);
   const { can } = usePermissions();
+  const showChangeTable = useShowChangeTableModal();
   // Editor handles expose the existing RHF drafts; no duplicate form/error state.
   const itemEditors = useRef(new Map<string, OrderItemEditorsHandle>());
   const preparingSend = useRef<Promise<void> | null>(null);
@@ -186,13 +190,16 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
   const orderStarted = activeItems.some((item) =>
     (item.kitchen ?? []).some((stage) => stage.status !== 'PENDING'),
   );
+  const canChangeTable = can(Permission.RESERVATION_MOVE_TABLE);
   const canVoidOrder =
     can(Permission.ORDER_VOID) &&
     Boolean(order && ['OPEN', 'SUBMITTED'].includes(order.status)) &&
     !orderStarted;
   const voidingItem = activeItems.find((item) => item.id === voidingItemId) ?? null;
   const error = current.error ?? table.error;
-  const tableNumber = order?.table.tableNumber ?? table.data?.tableNumber;
+  const tableNumber = order
+    ? formatTableLabel(order.table.tableNumber, order.table.mergedTableNumbers)
+    : table.data?.tableNumber;
 
   return (
     <section className={styles.screen}>
@@ -220,12 +227,28 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
             </div>
           )}
         </div>
+        {canChangeTable && order && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="ml-auto"
+            disabled={isMutating}
+            onClick={() => showChangeTable({ fromTableId: tableId }, { openOrderAfter: true })}
+          >
+            <ArrowRightLeft className="size-4" aria-hidden />
+            Change table
+          </Button>
+        )}
         {canVoidOrder && order && (
           <Button
             type="button"
             variant="outline"
             size="sm"
-            className="ml-auto border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800 dark:border-red-900 dark:text-red-400"
+            className={cn(
+              !canChangeTable && 'ml-auto',
+              'border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800 dark:border-red-900 dark:text-red-400',
+            )}
             disabled={isMutating}
             onClick={() => setIsVoidOrderOpen(true)}
           >
