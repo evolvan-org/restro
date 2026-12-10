@@ -13,6 +13,7 @@ const restaurantSettingsSelect = {
   address: true,
   targetFoodCostMin: true,
   targetFoodCostMax: true,
+  reservationGraceMinutes: true,
 } satisfies Prisma.RestaurantSelect;
 
 export type RestaurantSettingsRecord = Prisma.RestaurantGetPayload<{
@@ -29,6 +30,7 @@ export type RestaurantSettingsDetails = {
   address: string | null;
   targetFoodCostMin?: number;
   targetFoodCostMax?: number;
+  reservationGraceMinutes?: number;
 };
 
 @Injectable()

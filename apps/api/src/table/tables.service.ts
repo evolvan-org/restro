@@ -18,7 +18,9 @@ import {
   type CreateTableResponse,
   getTableStatusTransition,
   type RestaurantTable,
+  TABLE_STATUS_OPEN_ORDER,
   TABLE_STATUS_REASON_REQUIRED,
+  TABLE_STATUS_SEATED_RESERVATION,
   type TableBoardResponse,
   type TableLifecycleStatusListResponse,
   type TableListQuery,
@@ -33,7 +35,7 @@ import {
   type UpdateTableResponse,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
-import { buildPageMeta } from '@rms/shared';
+import { buildPageMeta, getReservationHoldEnd, selectTableReservation } from '@rms/shared';
 
 import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
@@ -168,26 +170,34 @@ export class TablesService implements OnApplicationBootstrap, OnApplicationShutd
    * gets the full floor.
    */
   async board(actor: Actor): Promise<TableBoardResponse> {
-    await this.tablesRepository.reconcileStatuses(actor.restaurantId);
+    const asOf = await this.tablesRepository.reconcileStatuses(actor.restaurantId);
     const captainUserId = actorCan(actor, Permission.TABLE_BE_CAPTAIN) ? actor.userId : undefined;
-    const items = await this.tablesRepository.findActiveBoard(actor.restaurantId, captainUserId);
-    return { data: items.map((record) => toRestaurantTable(record, actor)) };
+    const items = await this.tablesRepository.findActiveBoard(
+      actor.restaurantId,
+      captainUserId,
+      asOf,
+    );
+    return { data: items.map((record) => toRestaurantTable(record, actor, asOf)) };
   }
 
   async list(actor: Actor, query: TableListQuery): Promise<TableListResponse> {
-    await this.tablesRepository.reconcileStatuses(actor.restaurantId);
+    const asOf = await this.tablesRepository.reconcileStatuses(actor.restaurantId);
     const { page, pageSize, search, sectionId, statusId, isActive } = query;
-    const { items, total } = await this.tablesRepository.findPage(actor.restaurantId, {
-      search: search || undefined,
-      sectionId,
-      statusId,
-      isActive,
-      skip: (page - 1) * pageSize,
-      take: pageSize,
-    });
+    const { items, total } = await this.tablesRepository.findPage(
+      actor.restaurantId,
+      {
+        search: search || undefined,
+        sectionId,
+        statusId,
+        isActive,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      },
+      asOf,
+    );
 
     return {
-      data: items.map((record) => toRestaurantTable(record, actor)),
+      data: items.map((record) => toRestaurantTable(record, actor, asOf)),
       meta: buildPageMeta(page, pageSize, total),
     };
   }
@@ -334,6 +344,7 @@ export class TablesService implements OnApplicationBootstrap, OnApplicationShutd
     const outcome = await this.tablesRepository.updateStatus(actor.restaurantId, tableId, {
       fromStatusId: table.currentStatus.id,
       toStatusId: target.id,
+      toStatusCode: target.code,
       actorUserId: actor.userId,
       reason: transition === 'DIRECT' ? null : (reason.data ?? null),
       ...(captainUserId && { captainUserId }),
@@ -342,6 +353,10 @@ export class TablesService implements OnApplicationBootstrap, OnApplicationShutd
     if (outcome === 'forbidden') throw new ForbiddenException(CAPTAIN_STATUS_FORBIDDEN);
     if (outcome === 'stale') {
       throw new ConflictException('Table status changed; refresh and retry');
+    }
+    if (outcome === 'open-order') throw new ConflictException(TABLE_STATUS_OPEN_ORDER);
+    if (outcome === 'seated-reservation') {
+      throw new ConflictException(TABLE_STATUS_SEATED_RESERVATION);
     }
 
     // A cleaned table starts fresh: no QR visit may carry over to the next party.
@@ -492,11 +507,17 @@ function canAccessTableStatus(actor: Actor, table: TableRecord): boolean {
   return !actorCan(actor, Permission.TABLE_BE_CAPTAIN) || table.captainUserId === actor.userId;
 }
 
-function toRestaurantTable(record: TableRecord, actor: Actor): RestaurantTable {
-  const activeReservation =
-    record.reservations.find((reservation) => reservation.status === 'SEATED') ??
-    record.reservations[0] ??
-    null;
+/**
+ * REST-144: `activeReservation` is the seated party of an Occupied table or the booking holding a
+ * Reserved one (selectTableReservation, the same windows as the status sweep), never a far-future
+ * or overdue booking.
+ * `asOf` should be the sweep's timestamp when there is one, so status and guest agree.
+ */
+function toRestaurantTable(record: TableRecord, actor: Actor, asOf = new Date()): RestaurantTable {
+  const graceMinutes = record.restaurant.reservationGraceMinutes;
+  const activeReservation = record.isActive
+    ? selectTableReservation(record.reservations, record.currentStatus.code, asOf, graceMinutes)
+    : null;
   const activeOrders = record.orders.filter(
     (order) => order.status === 'OPEN' || order.status === 'SUBMITTED',
   );
@@ -530,11 +551,20 @@ function toRestaurantTable(record: TableRecord, actor: Actor): RestaurantTable {
       role: record.captain.role.name,
     },
     statusChangedAt: record.statusChangedAt.toISOString(),
-    activeReservation: activeReservation && {
-      ...activeReservation,
-      status: activeReservation.status as 'BOOKED' | 'SEATED',
-      reservationAt: activeReservation.reservationAt.toISOString(),
-    },
+    activeReservation: activeReservation
+      ? {
+          id: activeReservation.id,
+          partySize: activeReservation.partySize,
+          notes: activeReservation.notes,
+          guest: activeReservation.guest,
+          status: activeReservation.status as 'BOOKED' | 'SEATED',
+          reservationAt: activeReservation.reservationAt.toISOString(),
+          holdUntil:
+            activeReservation.status === 'BOOKED'
+              ? getReservationHoldEnd(activeReservation.reservationAt, graceMinutes).toISOString()
+              : null,
+        }
+      : null,
     openOrderId: currentOrder?.id ?? null,
     openOrderStarted: Boolean(currentOrder?.kots.length),
     readyKotCount: activeOrders.reduce((count, order) => count + order._count.kots, 0),
