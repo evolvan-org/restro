@@ -33,7 +33,7 @@ import { type ReactElement, useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -148,7 +148,7 @@ export default function LossDetectiveOverview(): ReactElement | null {
               >
                 Window
               </label>
-              <NativeSelect
+              <TomSelect
                 id="loss-window-picker"
                 aria-label="Count window"
                 value={selectedId ?? ''}
@@ -156,12 +156,12 @@ export default function LossDetectiveOverview(): ReactElement | null {
                 className="h-9 min-w-48 text-sm"
               >
                 {analyses.map((a, index) => (
-                  <NativeSelectOption key={a.id} value={a.id}>
+                  <TomSelectOption key={a.id} value={a.id}>
                     {a.countLabel} · {shortDate(a.computedAt)}
                     {index === 0 ? ' (Latest)' : ''}
-                  </NativeSelectOption>
+                  </TomSelectOption>
                 ))}
-              </NativeSelect>
+              </TomSelect>
             </div>
           )}
           {can(Permission.STOCK_COUNT_WRITE) && (

@@ -23,7 +23,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { getApiErrorMessage } from '@/lib/api-error';
 import {
@@ -199,7 +199,7 @@ export default function RestaurantSettings({
 
                   <Field data-invalid={Boolean(errors.currency)}>
                     <FieldLabel htmlFor="restaurant-currency">Currency</FieldLabel>
-                    <NativeSelect
+                    <TomSelect
                       id="restaurant-currency"
                       className="w-full"
                       disabled={!canEdit}
@@ -207,17 +207,17 @@ export default function RestaurantSettings({
                       {...form.register('currency')}
                     >
                       {currencyOptions.map(({ code, label }) => (
-                        <NativeSelectOption key={code} value={code}>
+                        <TomSelectOption key={code} value={code}>
                           {label}
-                        </NativeSelectOption>
+                        </TomSelectOption>
                       ))}
-                    </NativeSelect>
+                    </TomSelect>
                     <FieldError>{errors.currency?.message}</FieldError>
                   </Field>
 
                   <Field data-invalid={Boolean(errors.timezone)}>
                     <FieldLabel htmlFor="restaurant-timezone">Timezone</FieldLabel>
-                    <NativeSelect
+                    <TomSelect
                       id="restaurant-timezone"
                       className="w-full"
                       disabled={!canEdit}
@@ -225,11 +225,11 @@ export default function RestaurantSettings({
                       {...form.register('timezone')}
                     >
                       {timezoneOptions.map((timezone) => (
-                        <NativeSelectOption key={timezone} value={timezone}>
+                        <TomSelectOption key={timezone} value={timezone}>
                           {timezone}
-                        </NativeSelectOption>
+                        </TomSelectOption>
                       ))}
-                    </NativeSelect>
+                    </TomSelect>
                     <FieldError>{errors.timezone?.message}</FieldError>
                   </Field>
 

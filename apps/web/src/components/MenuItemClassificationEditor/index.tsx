@@ -8,7 +8,7 @@ import { useForm } from 'react-hook-form';
 
 import { Button } from '@/components/ui/button';
 import { FieldError } from '@/components/ui/field';
-import { NativeSelect } from '@/components/ui/native-select';
+import { TomSelect } from '@/components/ui/tom-select';
 import { getServingTypeOptions } from '@/lib/serving-types';
 import { useUpdateMenuItemClassification } from '@/services/api/requests/menu-items';
 
@@ -52,7 +52,7 @@ export default function MenuItemClassificationEditor({
   return (
     <form onSubmit={onSubmit} noValidate className="min-w-48 space-y-1">
       <div className="flex items-center gap-1">
-        <NativeSelect
+        <TomSelect
           size="sm"
           aria-label={labels.select}
           aria-invalid={Boolean(errors.itemType)}
@@ -65,7 +65,7 @@ export default function MenuItemClassificationEditor({
               {label}
             </option>
           ))}
-        </NativeSelect>
+        </TomSelect>
         <Button
           type="submit"
           variant="ghost"
