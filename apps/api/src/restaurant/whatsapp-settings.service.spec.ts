@@ -19,7 +19,9 @@ function setup({ sendingAvailable = true } = {}) {
   };
   const whatsApp = {
     sendingAvailable,
-    sendTestMessage: jest.fn().mockResolvedValue('wamid.test'),
+    sendTestMessage: jest
+      .fn()
+      .mockResolvedValue({ metaMessageId: 'wamid.test', templateName: 'restro_bill_receipt' }),
   };
   const service = new WhatsAppSettingsService(
     repo as unknown as WhatsAppSettingsRepository,
@@ -49,12 +51,15 @@ describe('WhatsAppSettingsService', () => {
   it('sends a test receipt with the restaurant name', async () => {
     const ctx = setup();
     await expect(ctx.service.sendTestMessage(actor, { toPhone: '+919876543210' })).resolves.toEqual(
-      { messageId: 'wamid.test' },
+      { messageId: 'wamid.test', pdfAttached: true },
     );
     expect(ctx.whatsApp.sendTestMessage).toHaveBeenCalledWith({
       toPhone: '+919876543210',
       restaurantName: 'Spice Garden',
+      pdf: { bytes: expect.any(Buffer), filename: 'Receipt-INV-0000-000000.pdf' },
     });
+    const { pdf } = ctx.whatsApp.sendTestMessage.mock.calls[0][0];
+    expect(pdf.bytes.subarray(0, 5).toString()).toBe('%PDF-');
   });
 
   it('404s for an unknown restaurant', async () => {

@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.validation';
 import {
   type BillPaidVariables,
+  META_TEMPLATE_MISSING,
   type OnboardingWelcomeVariables,
   WA_TEMPLATE,
   WHATSAPP_ADAPTER,
@@ -17,7 +18,7 @@ import { deliverWhatsAppBestEffort } from './whatsapp-delivery';
  *   - sendBillPaidReceipt   – after a payment is recorded (best-effort)
  *   - sendOnboardingWelcome – after onboarding completes (best-effort)
  *   - sendVerificationCode  – one-time codes (throws on failure)
- *   - sendTestMessage       – a sample receipt from Settings (throws on failure)
+ *   - sendTestMessage       – a sample receipt (with a sample PDF) from Settings (throws on failure)
  *
  * Best-effort sends log a provider failure and never bubble it up to callers.
  */
@@ -52,8 +53,10 @@ export class WhatsAppService {
   }
 
   /**
-   * Sends a bill-paid WhatsApp receipt from Restro's number, on behalf of the restaurant.
-   * Returns the Meta message ID on success, null if delivery failed or was skipped.
+   * Sends a guest receipt from Restro's number, on behalf of the restaurant. With a PDF it goes
+   * as the `restro_bill_receipt` template with the itemized receipt attached; if that template
+   * isn't approved yet, or the upload fails, it falls back to the text-only receipt so the guest
+   * still hears about the payment. Best-effort: never throws on a delivery failure.
    */
   async sendBillPaidReceipt(params: {
     restaurantId: string;
@@ -65,17 +68,34 @@ export class WhatsAppService {
     paymentMethod: string;
     dateTime: string;
     guestReceiptsEnabled: boolean;
-  }): Promise<{ metaMessageId: string | null; senderReason: string | null }> {
+    pdf?: { bytes: Buffer; filename: string };
+    /** Distinguishes several receipts for one bill (QR guests who each paid a share). */
+    idempotencySuffix?: string;
+  }): Promise<{
+    metaMessageId: string | null;
+    senderReason: string | null;
+    templateName: string;
+  }> {
     const { restaurantId, guestPhone } = params;
+    const fallbackName = WA_TEMPLATE.BILL_PAID_FALLBACK;
 
     if (!params.guestReceiptsEnabled) {
-      return { metaMessageId: null, senderReason: 'Guest receipts disabled' };
+      return {
+        metaMessageId: null,
+        senderReason: 'Guest receipts disabled',
+        templateName: fallbackName,
+      };
     }
-    if (!this.platformPhoneNumberId || !this.platformAccessToken) {
+    const credentials = this.credentials();
+    if (!credentials) {
       this.logger.warn('WA platform credentials not configured; skipping guest receipt', {
         restaurantId,
       });
-      return { metaMessageId: null, senderReason: "Restro's WhatsApp number isn't set up" };
+      return {
+        metaMessageId: null,
+        senderReason: "Restro's WhatsApp number isn't set up",
+        templateName: fallbackName,
+      };
     }
 
     const variables: BillPaidVariables = {
@@ -86,23 +106,59 @@ export class WhatsAppService {
       paymentMethod: params.paymentMethod,
       dateTime: params.dateTime,
     };
-    const idempotencyKey = `bill_paid_fallback_${restaurantId}_${params.billNumber}`;
-    const metaMessageId = await deliverWhatsAppBestEffort(
-      this.logger,
-      { flow: 'bill-paid-receipt', restaurantId, toPhone: guestPhone },
-      async () => {
+    const suffix = params.idempotencySuffix ? `_${params.idempotencySuffix}` : '';
+    const context = { flow: 'bill-paid-receipt', restaurantId, toPhone: guestPhone };
+
+    if (params.pdf) {
+      try {
+        const { mediaId } = await this.adapter.uploadMedia({
+          ...credentials,
+          bytes: params.pdf.bytes,
+          filename: params.pdf.filename,
+          mimeType: 'application/pdf',
+        });
         const result = await this.adapter.send({
           toPhone: guestPhone,
-          template: WA_TEMPLATE.BILL_PAID_FALLBACK,
-          variables,
-          idempotencyKey,
-          phoneNumberId: this.platformPhoneNumberId!,
-          accessToken: this.platformAccessToken!,
+          template: WA_TEMPLATE.BILL_RECEIPT,
+          variables: { ...variables, document: { mediaId, filename: params.pdf.filename } },
+          idempotencyKey: `bill_receipt_${restaurantId}_${params.billNumber}${suffix}`,
+          ...credentials,
         });
-        return result.metaMessageId;
-      },
-    );
-    return { metaMessageId, senderReason: null };
+        return {
+          metaMessageId: result.metaMessageId,
+          senderReason: null,
+          templateName: WA_TEMPLATE.BILL_RECEIPT,
+        };
+      } catch (error) {
+        if (!(error instanceof WhatsAppDeliveryError)) throw error;
+        this.logger.warn('PDF receipt not sent; falling back to the text receipt', {
+          ...context,
+          waCode: error.code,
+          waError: error.metaError,
+          templateMissing: error.metaError === META_TEMPLATE_MISSING,
+        });
+      }
+    }
+
+    const metaMessageId = await deliverWhatsAppBestEffort(this.logger, context, async () => {
+      const result = await this.adapter.send({
+        toPhone: guestPhone,
+        template: fallbackName,
+        variables,
+        idempotencyKey: `bill_paid_fallback_${restaurantId}_${params.billNumber}${suffix}`,
+        ...credentials,
+      });
+      return result.metaMessageId;
+    });
+    return { metaMessageId, senderReason: null, templateName: fallbackName };
+  }
+
+  /** Restro's platform number and token; stand-ins in fake mode; null when not configured. */
+  private credentials(): { phoneNumberId: string; accessToken: string } | null {
+    const fake = this.config.get<string>('WA_PROVIDER') === 'fake';
+    const phoneNumberId = this.platformPhoneNumberId ?? (fake ? 'fake' : undefined);
+    const accessToken = this.platformAccessToken ?? (fake ? 'fake' : undefined);
+    return phoneNumberId && accessToken ? { phoneNumberId, accessToken } : null;
   }
 
   // ---------------------------------------------------------------------------
@@ -184,28 +240,55 @@ export class WhatsAppService {
   // ---------------------------------------------------------------------------
 
   /**
-   * Sends a sample receipt from Restro's number (not best-effort: the user wants to know if it
-   * fails).
+   * Sends a sample receipt from Restro's number, with a sample PDF when one is given (not
+   * best-effort: the user wants to know if it fails). Falls back to the text receipt only when
+   * the PDF template isn't approved yet. Returns the message ID and the template used.
    */
-  async sendTestMessage(params: { toPhone: string; restaurantName: string }): Promise<string> {
-    if (!this.platformPhoneNumberId || !this.platformAccessToken) {
-      throw new WhatsAppDeliveryError(undefined, 'NOT_CONFIGURED');
+  async sendTestMessage(params: {
+    toPhone: string;
+    restaurantName: string;
+    pdf?: { bytes: Buffer; filename: string };
+  }): Promise<{ metaMessageId: string; templateName: string }> {
+    const credentials = this.credentials();
+    if (!credentials) throw new WhatsAppDeliveryError(undefined, 'NOT_CONFIGURED');
+    const variables: BillPaidVariables = {
+      guestName: 'Guest',
+      restaurantName: params.restaurantName,
+      billNumber: 'INV-TEST',
+      amount: 'INR 500.00',
+      paymentMethod: 'UPI',
+      dateTime: new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
+    };
+    const idempotencyKey = `test_${params.toPhone}_${Date.now()}`;
+    if (params.pdf) {
+      try {
+        const { mediaId } = await this.adapter.uploadMedia({
+          ...credentials,
+          bytes: params.pdf.bytes,
+          filename: params.pdf.filename,
+          mimeType: 'application/pdf',
+        });
+        const result = await this.adapter.send({
+          toPhone: params.toPhone,
+          template: WA_TEMPLATE.BILL_RECEIPT,
+          variables: { ...variables, document: { mediaId, filename: params.pdf.filename } },
+          idempotencyKey,
+          ...credentials,
+        });
+        return { metaMessageId: result.metaMessageId, templateName: WA_TEMPLATE.BILL_RECEIPT };
+      } catch (error) {
+        if (!(error instanceof WhatsAppDeliveryError) || error.metaError !== META_TEMPLATE_MISSING)
+          throw error;
+        this.logger.warn('restro_bill_receipt is not approved yet; test uses the text receipt');
+      }
     }
     const result = await this.adapter.send({
       toPhone: params.toPhone,
       template: WA_TEMPLATE.BILL_PAID_FALLBACK,
-      variables: {
-        guestName: 'Guest',
-        restaurantName: params.restaurantName,
-        billNumber: 'B-TEST',
-        amount: '500.00',
-        paymentMethod: 'UPI',
-        dateTime: new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
-      },
-      idempotencyKey: `test_${params.toPhone}_${Date.now()}`,
-      phoneNumberId: this.platformPhoneNumberId,
-      accessToken: this.platformAccessToken,
+      variables,
+      idempotencyKey,
+      ...credentials,
     });
-    return result.metaMessageId;
+    return { metaMessageId: result.metaMessageId, templateName: WA_TEMPLATE.BILL_PAID_FALLBACK };
   }
 }

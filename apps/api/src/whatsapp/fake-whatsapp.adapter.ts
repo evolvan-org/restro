@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import {
   WA_TEMPLATE,
+  type WaMediaUpload,
   type WaRequest,
   type WaSendResult,
   type WhatsAppAdapter,
@@ -29,5 +30,13 @@ export class FakeWhatsAppAdapter implements WhatsAppAdapter {
       );
     }
     return { metaMessageId };
+  }
+
+  async uploadMedia(upload: WaMediaUpload): Promise<{ mediaId: string }> {
+    this.logger.debug('Fake WhatsApp media upload', {
+      filename: upload.filename,
+      bytes: upload.bytes.length,
+    });
+    return { mediaId: `fake_media_${upload.filename}` };
   }
 }

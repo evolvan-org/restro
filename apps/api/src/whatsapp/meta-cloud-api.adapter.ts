@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 
 import {
+  type WaMediaUpload,
   type WaRequest,
   type WaSendResult,
   type WhatsAppAdapter,
@@ -90,6 +91,39 @@ export class MetaCloudApiAdapter implements WhatsAppAdapter {
     return { metaMessageId };
   }
 
+  async uploadMedia(upload: WaMediaUpload): Promise<{ mediaId: string }> {
+    const url = `${this.baseUrl}/${this.apiVersion}/${upload.phoneNumberId}/media`;
+    const form = new FormData();
+    form.append('messaging_product', 'whatsapp');
+    form.append('type', upload.mimeType);
+    form.append(
+      'file',
+      new Blob([new Uint8Array(upload.bytes)], { type: upload.mimeType }),
+      upload.filename,
+    );
+
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${upload.accessToken}` },
+        body: form,
+      });
+    } catch {
+      this.logger.error('Meta media upload network error');
+      throw new WhatsAppDeliveryError(undefined, 'MEDIA_UPLOAD_FAILED');
+    }
+    const json = (await response.json().catch(() => null)) as { id?: string } | null;
+    if (!response.ok || !json?.id) {
+      this.logger.error('Meta media upload failed', { status: response.status, body: json });
+      throw new WhatsAppDeliveryError(
+        response.status,
+        this.extractMetaCode(json) ?? 'MEDIA_UPLOAD_FAILED',
+      );
+    }
+    return { mediaId: json.id };
+  }
+
   // ---------------------------------------------------------------------------
   // Template body builders
   // ---------------------------------------------------------------------------
@@ -124,6 +158,36 @@ export class MetaCloudApiAdapter implements WhatsAppAdapter {
             {
               type: 'header',
               parameters: [{ type: 'text', text: v.restaurantName }],
+            },
+            {
+              type: 'body',
+              parameters: [
+                { type: 'text', text: v.guestName },
+                { type: 'text', text: v.restaurantName },
+                { type: 'text', text: v.billNumber },
+                { type: 'text', text: v.amount },
+                { type: 'text', text: v.paymentMethod },
+                { type: 'text', text: v.dateTime },
+              ],
+            },
+          ],
+        };
+      }
+
+      case 'restro_bill_receipt': {
+        const v = request.variables;
+        return {
+          name: request.template,
+          language: { code: 'en' },
+          components: [
+            {
+              type: 'header',
+              parameters: [
+                {
+                  type: 'document',
+                  document: { id: v.document.mediaId, filename: v.document.filename },
+                },
+              ],
             },
             {
               type: 'body',

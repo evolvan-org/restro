@@ -29,10 +29,13 @@ export class WhatsAppSettingsRepository {
   }
 
   /** Find the restaurant name (for WhatsApp template variables). */
-  findRestaurantName(restaurantId: string): Promise<{ name: string } | null> {
+  /** Name, address and GSTIN: the receipt header. */
+  findRestaurantName(
+    restaurantId: string,
+  ): Promise<{ name: string; address: string | null; gstNumber: string | null } | null> {
     return this.prisma.restaurant.findUnique({
       where: { id: restaurantId },
-      select: { name: true },
+      select: { name: true, address: true, gstNumber: true },
     });
   }
 

@@ -16,6 +16,11 @@ export const WA_TEMPLATE = {
    * also send from their own number; it must match the template approved on Meta.
    */
   BILL_PAID_FALLBACK: 'restro_bill_paid_fallback',
+  /**
+   * Guest receipt with the itemized PDF attached as the document header. Used whenever it is
+   * approved on Restro's WABA; until then receipts fall back to BILL_PAID_FALLBACK (text only).
+   */
+  BILL_RECEIPT: 'restro_bill_receipt',
   /** Authentication template (copy-code button) that verifies an owner's WhatsApp number. */
   VERIFY_CODE: 'restro_verify_code',
 } as const;
@@ -42,6 +47,11 @@ export type BillPaidVariables = {
 };
 
 export type BillPaidFallbackVariables = BillPaidVariables;
+
+export type BillReceiptVariables = BillPaidVariables & {
+  /** The receipt PDF, already uploaded to Meta. */
+  document: { mediaId: string; filename: string };
+};
 
 export type VerifyCodeVariables = {
   code: string;
@@ -71,6 +81,14 @@ export type WaRequest =
     }
   | {
       toPhone: string;
+      template: typeof WA_TEMPLATE.BILL_RECEIPT;
+      variables: BillReceiptVariables;
+      idempotencyKey: string;
+      phoneNumberId: string;
+      accessToken: string;
+    }
+  | {
+      toPhone: string;
       template: typeof WA_TEMPLATE.VERIFY_CODE;
       variables: VerifyCodeVariables;
       idempotencyKey: string;
@@ -91,9 +109,22 @@ export type WaSendResult = {
 // Adapter interface
 // ---------------------------------------------------------------------------
 
+export type WaMediaUpload = {
+  phoneNumberId: string;
+  accessToken: string;
+  bytes: Buffer;
+  filename: string;
+  mimeType: 'application/pdf';
+};
+
 export interface WhatsAppAdapter {
   send(request: WaRequest): Promise<WaSendResult>;
+  /** Uploads a file privately to Meta (kept 30 days) and returns its media ID. */
+  uploadMedia(upload: WaMediaUpload): Promise<{ mediaId: string }>;
 }
+
+/** Meta error code for a template that doesn't exist (or isn't approved) in that language. */
+export const META_TEMPLATE_MISSING = '132001';
 
 export const WHATSAPP_ADAPTER = Symbol('WHATSAPP_ADAPTER');
 

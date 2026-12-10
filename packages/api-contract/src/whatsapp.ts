@@ -57,7 +57,13 @@ export const sendTestWhatsAppRequestSchema = z
 
 export type SendTestWhatsAppRequest = z.infer<typeof sendTestWhatsAppRequestSchema>;
 
-export const sendTestWhatsAppResponseSchema = z.object({ messageId: z.string() }).strict();
+export const sendTestWhatsAppResponseSchema = z
+  .object({
+    messageId: z.string(),
+    /** False when `restro_bill_receipt` isn't approved yet, so the text-only receipt went instead. */
+    pdfAttached: z.boolean(),
+  })
+  .strict();
 export type SendTestWhatsAppResponse = z.infer<typeof sendTestWhatsAppResponseSchema>;
 
 // ---------------------------------------------------------------------------
@@ -68,16 +74,42 @@ export type SendTestWhatsAppResponse = z.infer<typeof sendTestWhatsAppResponseSc
 
 export const waPaymentExtensionSchema = z
   .object({
-    /** If provided and waSendReceipt=true, send the bill-paid template to this number. */
+    /**
+     * Send the receipt to this number instead of the guest's known one (or because none is
+     * known). Without it the receipt goes to the guest's number on file, when there is one.
+     */
     waPhone: z
       .string()
       .regex(/^\+91[6-9]\d{9}$/, 'Enter a valid Indian mobile number (+91 followed by 10 digits)')
       .optional(),
+    /** false = don't send a receipt for this payment. Omitted or true = send automatically. */
     waSendReceipt: z.boolean().optional(),
   })
   .strict();
 
 export type WaPaymentExtension = z.infer<typeof waPaymentExtensionSchema>;
+
+// ---------------------------------------------------------------------------
+// Receipt recipient (who the receipt will go to when the bill is paid)
+// ---------------------------------------------------------------------------
+
+export const receiptRecipientSourceSchema = z.enum(['RESERVATION', 'QR_GUEST']);
+
+export const billReceiptRecipientSchema = z
+  .object({
+    /** The guest's number on file (E.164), or null when the cashier has to ask for one. */
+    phone: z.string().nullable(),
+    guestName: z.string().nullable(),
+    /** Where the number came from: the reservation/walk-in, or a guest who joined via QR. */
+    source: receiptRecipientSourceSchema.nullable(),
+    /** The restaurant sends WhatsApp receipts (Settings → WhatsApp). */
+    receiptsEnabled: z.boolean(),
+    /** Restro's WhatsApp number is set up on this server. */
+    sendingAvailable: z.boolean(),
+  })
+  .strict();
+
+export type BillReceiptRecipient = z.infer<typeof billReceiptRecipientSchema>;
 
 // ---------------------------------------------------------------------------
 // WhatsApp message (delivery status, returned on bill detail)
