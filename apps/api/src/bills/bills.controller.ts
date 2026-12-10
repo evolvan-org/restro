@@ -34,6 +34,8 @@ import {
   billListQuerySchema,
   type BillListResponse,
   billListResponseSchema,
+  type BillReceiptRecipient,
+  billReceiptRecipientSchema,
   billSchema,
   type BillTableTotalsResponse,
   billTableTotalsResponseSchema,
@@ -223,6 +225,18 @@ export class BillsController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<BillInvoice> {
     return this.bills.invoice(actor, id);
+  }
+
+  @Get('bills/:id/whatsapp-recipient')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.PAYMENT_READ)
+  @ApiOperation({ summary: 'Who the WhatsApp receipt goes to when this bill is paid' })
+  @ApiOkResponse({ schema: zodOpenApiSchema(billReceiptRecipientSchema) })
+  receiptRecipient(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<BillReceiptRecipient> {
+    return this.bills.receiptRecipient(actor, id);
   }
 
   @Get('bills/:id/whatsapp-messages')

@@ -49,13 +49,48 @@ WhatsAppMessage (DB)
 
 All templates live on Restro's WABA and must be approved in WhatsApp Manager:
 
-| Template                    | Trigger                    |
-| --------------------------- | -------------------------- |
-| `restro_onboarding_welcome` | Onboarding complete        |
-| `restro_bill_paid_fallback` | Payment recorded (receipt) |
-| `restro_verify_code`        | Phone verification code    |
+| Template                    | Trigger                                         |
+| --------------------------- | ----------------------------------------------- |
+| `restro_onboarding_welcome` | Onboarding complete                             |
+| `restro_bill_receipt`       | Payment recorded: receipt with the itemized PDF |
+| `restro_bill_paid_fallback` | Payment recorded: text-only receipt (fallback)  |
+| `restro_verify_code`        | Phone verification code                         |
+
+### `restro_bill_receipt` (submit this one in WhatsApp Manager)
+
+- **Category:** Utility. **Language:** English (`en`). **Name:** `restro_bill_receipt`
+- **Header:** Document (the receipt PDF is attached per message; upload any sample PDF for review)
+- **Body:**
+
+  ```
+  Hi {{1}}, thank you for dining at {{2}}.
+
+  Your receipt for bill {{3}} is attached.
+  Total: {{4}}, paid by {{5}} on {{6}}.
+  ```
+
+  Sample values: `Asha`, `Spice Garden`, `INV-2026-000142`, `INR 1,890.00`, `UPI`, `10 Dec 2026, 09:42 pm`
+
+- **Footer:** `Sent by Restro on behalf of the restaurant`
+
+The API renders the PDF (`apps/api/src/bills/receipt-pdf.ts`), uploads it privately to Meta
+(`POST /{phone-number-id}/media`, kept 30 days) and sends it as the header document, named
+`Receipt-<bill number>.pdf`. Until this template is approved (Meta error 132001), or if the upload
+fails, the guest gets `restro_bill_paid_fallback` instead, so nobody misses their receipt.
 
 `restro_bill_paid_fallback` takes the restaurant name as its header and six body variables: guest, restaurant, bill number, amount, payment method, date/time. Its footer says "Sent by Restro on behalf of [restaurant]". (The name keeps "fallback" from when restaurants could also send from their own number.)
+
+### Who gets the receipt
+
+Receipts go out automatically when a bill is paid, if the restaurant has them switched on:
+
+1. The number the cashier typed on the payment screen, if any.
+2. Otherwise the reservation or walk-in guest's phone.
+3. Otherwise, at a QR table, the guest who paid last, else the first guest who joined.
+
+When none is known, the payment screen asks for one; left blank, nothing is sent. "Don't send" skips
+it for that payment. When a QR table's shares settle the bill, each guest who paid a share gets the
+receipt at the number they verified when joining.
 
 While templates are in review, `WA_USE_SAMPLE_TEMPLATES=true` sends Meta's pre-approved samples instead.
 
