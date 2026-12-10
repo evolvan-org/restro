@@ -44,8 +44,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
+import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -230,7 +230,7 @@ export default function CaseFile({ caseId }: { caseId: string }): ReactElement |
               Assignee
             </label>
             {canManage ? (
-              <NativeSelect
+              <TomSelect
                 id="case-assignee"
                 value={c.assignee?.id ?? ''}
                 disabled={assignCase.isPending}
@@ -242,13 +242,13 @@ export default function CaseFile({ caseId }: { caseId: string }): ReactElement |
                 }
                 className="h-9 text-sm"
               >
-                <NativeSelectOption value="">Unassigned</NativeSelectOption>
+                <TomSelectOption value="">Unassigned</TomSelectOption>
                 {[...assigneeOptions.entries()].map(([id, name]) => (
-                  <NativeSelectOption key={id} value={id}>
+                  <TomSelectOption key={id} value={id}>
                     {name}
-                  </NativeSelectOption>
+                  </TomSelectOption>
                 ))}
-              </NativeSelect>
+              </TomSelect>
             ) : (
               <p className="text-sm font-medium">{c.assignee?.name ?? 'Unassigned'}</p>
             )}

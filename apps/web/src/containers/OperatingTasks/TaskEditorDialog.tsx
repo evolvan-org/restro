@@ -17,6 +17,7 @@ import {
 import { FieldError } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { TomSelect } from '@/components/ui/tom-select';
 import useShowApiError from '@/hooks/api/useShowApiError';
 import {
   useOperatingTaskAssignees,
@@ -95,13 +96,13 @@ export default function TaskEditorDialog({
             <FieldError>{errors.title?.message}</FieldError>
             <label className="block text-sm">
               Check type
-              <select className="w-full rounded border p-2" {...form.register('kind')}>
+              <TomSelect className="w-full" {...form.register('kind')}>
                 {Object.entries(TASK_KIND_LABELS).map(([value, label]) => (
                   <option key={value} value={value}>
                     {label}
                   </option>
                 ))}
-              </select>
+              </TomSelect>
             </label>
             <label className="block text-sm">
               Instructions
@@ -110,8 +111,8 @@ export default function TaskEditorDialog({
             <FieldError>{errors.instructions?.message}</FieldError>
             <label className="block text-sm">
               Assigned staff
-              <select
-                className="w-full rounded border p-2"
+              <TomSelect
+                className="w-full"
                 {...form.register('assignedToUserId')}
                 value={assignedTo}
               >
@@ -121,7 +122,7 @@ export default function TaskEditorDialog({
                     {person.name}
                   </option>
                 ))}
-              </select>
+              </TomSelect>
             </label>
             <FieldError>{errors.assignedToUserId?.message}</FieldError>
             {assignees.isSuccess && assignees.data.data.length === 0 && (

@@ -21,6 +21,7 @@ import {
 import { FieldError } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { TomSelect } from '@/components/ui/tom-select';
 import { useSaveOperatingTask } from '@/services/api/requests/operating-tasks';
 
 export default function TaskOutcomeDialog({
@@ -82,10 +83,10 @@ export default function TaskOutcomeDialog({
           <fieldset disabled={isPending} className="space-y-3">
             <label className="block text-sm">
               Outcome
-              <select className="w-full rounded border p-2" {...form.register('outcome')}>
+              <TomSelect className="w-full" {...form.register('outcome')}>
                 <option value="COMPLETED">Completed</option>
                 <option value="EXCEPTION">Exception needs attention</option>
-              </select>
+              </TomSelect>
             </label>
             {task.kind === 'TEMPERATURE' && (
               <label className="block text-sm">

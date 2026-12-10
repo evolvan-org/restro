@@ -18,7 +18,7 @@ import printStyles from '@/components/ThermalPrint/thermal.module.css';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import usePermissions from '@/hooks/auth/usePermissions';
 import {
   useCheckThermalConnection,
@@ -267,15 +267,11 @@ function PrinterProfile({
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block space-y-1 text-sm">
             <span className="block font-medium">Character set</span>
-            <NativeSelect
-              className="w-full"
-              disabled={!editable || pending}
-              {...register('codePage')}
-            >
-              <NativeSelectOption value="ASCII">ASCII</NativeSelectOption>
-              <NativeSelectOption value="CP437">CP437</NativeSelectOption>
-              <NativeSelectOption value="CP858">CP858 (Western European and €)</NativeSelectOption>
-            </NativeSelect>
+            <TomSelect className="w-full" disabled={!editable || pending} {...register('codePage')}>
+              <TomSelectOption value="ASCII">ASCII</TomSelectOption>
+              <TomSelectOption value="CP437">CP437</TomSelectOption>
+              <TomSelectOption value="CP858">CP858 (Western European and €)</TomSelectOption>
+            </TomSelect>
           </label>
           <label className="block space-y-1 text-sm">
             <span className="block font-medium">Characters per line</span>
@@ -297,15 +293,15 @@ function PrinterProfile({
               <span className="block font-medium">
                 {receipt ? 'Receipt layout' : 'Ticket layout'}
               </span>
-              <NativeSelect
+              <TomSelect
                 className="w-full"
                 disabled={!editable || pending}
                 {...register('ticketLayout')}
               >
-                <NativeSelectOption value="STANDARD">Standard</NativeSelectOption>
-                <NativeSelectOption value="COMPACT">Compact</NativeSelectOption>
-                <NativeSelectOption value="DETAILED">Detailed</NativeSelectOption>
-              </NativeSelect>
+                <TomSelectOption value="STANDARD">Standard</TomSelectOption>
+                <TomSelectOption value="COMPACT">Compact</TomSelectOption>
+                <TomSelectOption value="DETAILED">Detailed</TomSelectOption>
+              </TomSelect>
             </label>
             {!receipt && (
               <label className="flex items-start gap-2 text-sm">

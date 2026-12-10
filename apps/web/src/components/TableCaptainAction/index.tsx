@@ -75,7 +75,6 @@ export default function TableCaptainAction({ table }: { table: RestaurantTable }
         <div className="absolute inset-x-0 top-0 z-20 text-left">
           <SearchableSelect
             autoOpen
-            dropdownInBody
             value={table.captainUserId ?? ''}
             options={options}
             placeholder="Search captains..."

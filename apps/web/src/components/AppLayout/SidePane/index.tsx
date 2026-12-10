@@ -11,7 +11,6 @@ import ReservationTableSidePane from '@/components/SidePanes/ReservationTableSid
 import SampleSidePane from '@/components/SidePanes/SampleSidePane';
 import StaffFormSidePane from '@/components/SidePanes/StaffFormSidePane';
 import TableFormSidePane from '@/components/SidePanes/TableFormSidePane';
-import TableStatusFormSidePane from '@/components/SidePanes/TableStatusFormSidePane';
 import WalkInFormSidePane from '@/components/SidePanes/WalkInFormSidePane';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { useHideSidePane, useSidePanePayload, useSidePaneType } from '@/store/hooks/sidepane';
@@ -29,7 +28,6 @@ const SIDE_PANES: Partial<Record<SidePaneType, ComponentType<any>>> = {
   [SidePaneType.Sample]: SampleSidePane,
   [SidePaneType.StaffForm]: StaffFormSidePane,
   [SidePaneType.DiningSectionForm]: DiningSectionFormSidePane,
-  [SidePaneType.TableStatusForm]: TableStatusFormSidePane,
   [SidePaneType.WalkInForm]: WalkInFormSidePane,
   [SidePaneType.ReservationForm]: ReservationFormSidePane,
   [SidePaneType.TableForm]: TableFormSidePane,

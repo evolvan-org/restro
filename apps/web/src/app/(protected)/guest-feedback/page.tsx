@@ -7,7 +7,7 @@ import { RefreshCw, Star } from 'lucide-react';
 import { type ReactElement, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { NativeSelect } from '@/components/ui/native-select';
+import { TomSelect } from '@/components/ui/tom-select';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import { api } from '@/lib/api';
 
@@ -47,7 +47,7 @@ export default function GuestFeedbackPage(): ReactElement | null {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <NativeSelect
+          <TomSelect
             aria-label="Filter by rating"
             value={rating}
             onChange={(event) => {
@@ -61,7 +61,7 @@ export default function GuestFeedbackPage(): ReactElement | null {
                 {value} {value === 1 ? 'star' : 'stars'}
               </option>
             ))}
-          </NativeSelect>
+          </TomSelect>
           <Button
             type="button"
             variant="outline"

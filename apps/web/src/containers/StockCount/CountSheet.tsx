@@ -26,7 +26,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -359,7 +359,7 @@ function CountRow({ countId, item }: { countId: string; item: StockCountSheetIte
               }
             }}
           />
-          <NativeSelect
+          <TomSelect
             aria-label={`${item.name} unit`}
             className="h-12 w-24 text-base"
             value={unit}
@@ -370,11 +370,11 @@ function CountRow({ countId, item }: { countId: string; item: StockCountSheetIte
             }}
           >
             {units.map((option) => (
-              <NativeSelectOption key={option.value} value={option.value}>
+              <TomSelectOption key={option.value} value={option.value}>
                 {option.label}
-              </NativeSelectOption>
+              </TomSelectOption>
             ))}
-          </NativeSelect>
+          </TomSelect>
           {line && !pending && (
             <Button
               type="button"

@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { NativeSelect } from '@/components/ui/native-select';
+import { TomSelect } from '@/components/ui/tom-select';
 import { formatRoleLabel } from '@/lib/utils';
 import { isOnboardingEmailAvailable } from '@/services/api/requests/onboarding';
 
@@ -139,8 +139,8 @@ export default function TeamStep(): ReactElement {
                 </Field>
                 <Field data-invalid={Boolean(err('role'))}>
                   <FieldLabel htmlFor={`m-role-${member.key}`}>Role</FieldLabel>
-                  <NativeSelect
-                    className="w-full [&_select]:h-11"
+                  <TomSelect
+                    className="w-full [&_.ts-control]:min-h-11"
                     id={`m-role-${member.key}`}
                     value={member.role}
                     onChange={(e) => update(member.key, { role: e.target.value })}
@@ -150,7 +150,7 @@ export default function TeamStep(): ReactElement {
                         {formatRoleLabel(role)}
                       </option>
                     ))}
-                  </NativeSelect>
+                  </TomSelect>
                   <FieldError>{err('role')}</FieldError>
                 </Field>
                 <Button

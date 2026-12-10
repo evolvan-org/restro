@@ -27,7 +27,6 @@ import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import {
   Table,
@@ -37,6 +36,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import useShowApiError from '@/hooks/api/useShowApiError';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
@@ -215,7 +215,7 @@ export default function MenuItems(): ReactElement | null {
             ]}
           />
         </div>
-        <NativeSelect
+        <TomSelect
           aria-label="Filter by classification"
           {...filters.register('itemType', { onChange: resetPage })}
         >
@@ -225,24 +225,24 @@ export default function MenuItems(): ReactElement | null {
               {label}
             </option>
           ))}
-        </NativeSelect>
-        <NativeSelect
+        </TomSelect>
+        <TomSelect
           aria-label="Filter by availability"
           {...filters.register('isAvailable', { onChange: resetPage })}
         >
           {AVAILABILITY_FILTERS.map((filter) => (
-            <NativeSelectOption key={filter.value} value={filter.value}>
+            <TomSelectOption key={filter.value} value={filter.value}>
               {filter.label}
-            </NativeSelectOption>
+            </TomSelectOption>
           ))}
-        </NativeSelect>
-        <NativeSelect
+        </TomSelect>
+        <TomSelect
           aria-label="Filter by recipe"
           {...filters.register('recipeStatus', { onChange: resetPage })}
         >
-          <NativeSelectOption value="">All recipes</NativeSelectOption>
-          <NativeSelectOption value="ai-unreviewed">AI draft, not yet reviewed</NativeSelectOption>
-        </NativeSelect>
+          <TomSelectOption value="">All recipes</TomSelectOption>
+          <TomSelectOption value="ai-unreviewed">AI draft, not yet reviewed</TomSelectOption>
+        </TomSelect>
       </form>
 
       {items.isError ? (

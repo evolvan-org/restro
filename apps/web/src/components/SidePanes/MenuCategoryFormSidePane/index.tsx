@@ -13,8 +13,8 @@ import { useForm } from 'react-hook-form';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { NativeSelect } from '@/components/ui/native-select';
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { TomSelect } from '@/components/ui/tom-select';
 import {
   useCreateMenuCategory,
   useUpdateMenuCategory,
@@ -115,7 +115,7 @@ export default function MenuCategoryFormSidePane({
             >
               Type
             </FieldLabel>
-            <NativeSelect
+            <TomSelect
               id="category-type"
               aria-invalid={Boolean(errors.categoryType)}
               {...form.register('categoryType')}
@@ -125,7 +125,7 @@ export default function MenuCategoryFormSidePane({
                   {label}
                 </option>
               ))}
-            </NativeSelect>
+            </TomSelect>
             <FieldDescription>Food goes to the kitchen, bar items to the bar.</FieldDescription>
             <FieldError>{errors.categoryType?.message}</FieldError>
           </Field>

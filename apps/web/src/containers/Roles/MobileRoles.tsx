@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import { MATRIX_KEYS, PERMISSION_GROUPS } from '@/lib/permission-labels';
 import { formatRoleLabel } from '@/lib/utils';
 
@@ -138,7 +138,7 @@ export default function MobileRoles(props: Props): ReactElement {
         </ContextualHelp>
         <div className="grid grid-cols-2 gap-2">
           {[0, 1].map((slot) => (
-            <NativeSelect
+            <TomSelect
               key={slot}
               aria-label={`Role ${slot + 1}`}
               value={compareIds[slot]}
@@ -149,11 +149,11 @@ export default function MobileRoles(props: Props): ReactElement {
               }}
             >
               {editableRoles.map((r) => (
-                <NativeSelectOption key={r.id} value={r.id}>
+                <TomSelectOption key={r.id} value={r.id}>
                   {formatRoleLabel(r.name)}
-                </NativeSelectOption>
+                </TomSelectOption>
               ))}
-            </NativeSelect>
+            </TomSelect>
           ))}
         </div>
         <label className="flex items-center justify-between text-sm">
@@ -233,18 +233,18 @@ export default function MobileRoles(props: Props): ReactElement {
         >
           <ChevronLeft className="size-4" /> Roles
         </button>
-        <NativeSelect
+        <TomSelect
           aria-label="Role"
           className="flex-1"
           value={role.id}
           onChange={(e) => setView({ kind: 'editor', roleId: e.target.value })}
         >
           {editableRoles.map((r) => (
-            <NativeSelectOption key={r.id} value={r.id}>
+            <TomSelectOption key={r.id} value={r.id}>
               {formatRoleLabel(r.name)}
-            </NativeSelectOption>
+            </TomSelectOption>
           ))}
-        </NativeSelect>
+        </TomSelect>
       </div>
       <div className="flex items-center justify-between text-sm">
         <span className="flex items-center gap-2 text-muted-foreground">

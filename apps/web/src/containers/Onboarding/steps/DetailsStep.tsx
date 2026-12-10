@@ -12,8 +12,8 @@ import { Button } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
+import { TomSelect } from '@/components/ui/tom-select';
 
 import { checkGstin } from '../gst';
 import { useOnboarding } from '../OnboardingProvider';
@@ -258,8 +258,8 @@ export default function DetailsStep(): ReactElement {
             >
               Currency
             </FieldLabel>
-            <NativeSelect
-              className="w-full [&_select]:h-11"
+            <TomSelect
+              className="w-full [&_.ts-control]:min-h-11"
               id="r-cur"
               value={value.currency}
               aria-invalid={Boolean(errors.currency)}
@@ -274,7 +274,7 @@ export default function DetailsStep(): ReactElement {
                   {label}
                 </option>
               ))}
-            </NativeSelect>
+            </TomSelect>
             <FieldError>{errors.currency}</FieldError>
           </Field>
         </div>
@@ -292,8 +292,8 @@ export default function DetailsStep(): ReactElement {
               · used for reports and day close
             </span>
           </FieldLabel>
-          <NativeSelect
-            className="w-full [&_select]:h-11"
+          <TomSelect
+            className="w-full [&_.ts-control]:min-h-11"
             id="r-tz"
             value={value.timezone}
             aria-invalid={Boolean(errors.timezone)}
@@ -305,7 +305,7 @@ export default function DetailsStep(): ReactElement {
                 {timezoneLabel(zone)}
               </option>
             ))}
-          </NativeSelect>
+          </TomSelect>
           <FieldError>{errors.timezone}</FieldError>
         </Field>
       </Section>

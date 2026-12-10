@@ -19,10 +19,10 @@ import { Button } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { NativeSelect } from '@/components/ui/native-select';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
+import { TomSelect } from '@/components/ui/tom-select';
 import { useMenuCategories } from '@/services/api/requests/menu-categories';
 import {
   useCreateMenuItem,
@@ -237,7 +237,7 @@ export default function MenuItemFormSidePane({
 
             <Field data-invalid={Boolean(errors.itemType)}>
               <FieldLabel htmlFor="item-type">Type</FieldLabel>
-              <NativeSelect
+              <TomSelect
                 id="item-type"
                 aria-invalid={Boolean(errors.itemType)}
                 {...form.register('itemType')}
@@ -247,7 +247,7 @@ export default function MenuItemFormSidePane({
                     {label}
                   </option>
                 ))}
-              </NativeSelect>
+              </TomSelect>
               <FieldError>{errors.itemType?.message}</FieldError>
             </Field>
           </div>
@@ -258,7 +258,7 @@ export default function MenuItemFormSidePane({
               control={form.control}
               name="dietType"
               render={({ field }) => (
-                <NativeSelect
+                <TomSelect
                   id="item-diet"
                   value={field.value ?? ''}
                   onChange={(event) => {
@@ -276,7 +276,7 @@ export default function MenuItemFormSidePane({
                       {DIET_TYPE_LABELS[diet]}
                     </option>
                   ))}
-                </NativeSelect>
+                </TomSelect>
               )}
             />
             <span className="text-xs text-muted-foreground">
@@ -445,7 +445,7 @@ export default function MenuItemFormSidePane({
                       aria-invalid={Boolean(rowErrors?.quantity)}
                       {...form.register(`recipe.${index}.quantity`)}
                     />
-                    <NativeSelect
+                    <TomSelect
                       aria-label={`Unit ${index + 1}`}
                       {...form.register(`recipe.${index}.unit`)}
                     >
@@ -454,7 +454,7 @@ export default function MenuItemFormSidePane({
                           {label}
                         </option>
                       ))}
-                    </NativeSelect>
+                    </TomSelect>
                     <label className="relative block">
                       <span className="sr-only">Buffer percent {index + 1}</span>
                       <Input

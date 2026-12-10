@@ -9,7 +9,7 @@ import {
   type OnboardingSectionDraft,
   type OnboardingTableDraft,
 } from '@rms/api-contract';
-import { Lock, Minus, Plus, Trash2, X } from 'lucide-react';
+import { Minus, Plus, Trash2, X } from 'lucide-react';
 import { type ReactElement, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -39,13 +39,6 @@ const QUICK_SECTIONS = [
 ];
 const DEFAULT_TABLES = 4;
 const DEFAULT_SEATS = 4;
-
-const SYSTEM_STATUSES = [
-  { name: 'Available', color: 'bg-emerald-600' },
-  { name: 'Reserved', color: 'bg-blue-600' },
-  { name: 'Occupied', color: 'bg-amber-600' },
-  { name: 'Needs cleaning', color: 'bg-muted/400' },
-];
 
 function makeTables(
   prefix: string,
@@ -107,7 +100,7 @@ export default function FloorStep(): ReactElement {
     draft.data.floor?.cancellationReasons !== undefined,
   );
 
-  const floor: OnboardingFloorDraft = draft.data.floor ?? { sections: [], customStatuses: [] };
+  const floor: OnboardingFloorDraft = draft.data.floor ?? { sections: [] };
   const save = (patch: Partial<OnboardingFloorDraft>): void => {
     setEdited(true);
     setStepData('floor', { ...floor, ...patch });
@@ -461,75 +454,6 @@ export default function FloorStep(): ReactElement {
           </span>
         </p>
       )}
-
-      <Section
-        title="Table statuses"
-        helpText="These statuses communicate each table’s current state on the floor board."
-        description="These four run the floor board, orders and billing, so they're always added. You can rename them later."
-        action={
-          <Button
-            variant="outline"
-            className="h-11"
-            onClick={() =>
-              save({ customStatuses: [...floor.customStatuses, { key: newKey(), name: '' }] })
-            }
-          >
-            <Plus aria-hidden />
-            Custom status
-          </Button>
-        }
-      >
-        <ul className="flex flex-wrap gap-2">
-          {SYSTEM_STATUSES.map((status) => (
-            <li
-              key={status.name}
-              className="inline-flex h-9 items-center gap-2 rounded-lg border border-border bg-muted px-3 text-[13px] font-medium"
-            >
-              <span className={`size-2 rounded-full ${status.color}`} aria-hidden />
-              {status.name}
-              <Lock className="size-3 text-muted-foreground" aria-label="System status" />
-            </li>
-          ))}
-        </ul>
-        {floor.customStatuses.map((status, index) => {
-          const error = errors[`customStatuses.${index}.name`];
-          return (
-            <Field key={status.key} data-invalid={Boolean(error)}>
-              <div className="flex items-center gap-2">
-                <Input
-                  className="h-11"
-                  aria-label={`Custom status ${index + 1}`}
-                  placeholder="e.g. Deep clean"
-                  value={status.name}
-                  aria-invalid={Boolean(error)}
-                  onChange={(event) =>
-                    save({
-                      customStatuses: floor.customStatuses.map((item) =>
-                        item.key === status.key ? { ...item, name: event.target.value } : item,
-                      ),
-                    })
-                  }
-                />
-                <Button
-                  variant="ghost"
-                  className="size-11"
-                  aria-label={`Remove custom status ${status.name || index + 1}`}
-                  onClick={() =>
-                    save({
-                      customStatuses: floor.customStatuses.filter(
-                        (item) => item.key !== status.key,
-                      ),
-                    })
-                  }
-                >
-                  <X aria-hidden />
-                </Button>
-              </div>
-              <FieldError>{error}</FieldError>
-            </Field>
-          );
-        })}
-      </Section>
 
       <Section
         title="Bill cancellation reasons"

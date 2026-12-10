@@ -14,7 +14,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import {
   useDirectThermalPrint,
   useThermalDocument,
@@ -119,10 +119,10 @@ export default function ThermalPrint({
             <div className="flex flex-wrap items-end gap-3">
               <label className="space-y-1 text-sm">
                 <span className="block">Paper width</span>
-                <NativeSelect {...register('paper')}>
-                  <NativeSelectOption value="58">58 mm</NativeSelectOption>
-                  <NativeSelectOption value="80">80 mm</NativeSelectOption>
-                </NativeSelect>
+                <TomSelect {...register('paper')}>
+                  <TomSelectOption value="58">58 mm</TomSelectOption>
+                  <TomSelectOption value="80">80 mm</TomSelectOption>
+                </TomSelect>
               </label>
               <label className="flex items-center gap-2 py-2 text-sm">
                 <input type="checkbox" {...register('copy')} />
