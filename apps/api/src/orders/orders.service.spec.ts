@@ -20,7 +20,7 @@ function record(overrides: Partial<CaptainOrderRecord> = {}): CaptainOrderRecord
     status: 'SUBMITTED',
     openedAt: new Date('2026-11-24T10:00:00Z'),
     completedAt: null,
-    table: { id: '22222222-2222-4222-8222-222222222222', tableNumber: 'T2' },
+    table: { id: '22222222-2222-4222-8222-222222222222', tableNumber: 'T2', mergedTables: [] },
     bill: null,
     kots: [{ status: 'READY' }, { status: 'PREPARING' }, { status: 'READY' }],
     items: [
@@ -173,6 +173,7 @@ describe('OrdersService.list', () => {
       table: {
         id: '22222222-2222-4222-8222-222222222222',
         tableNumber: 'T2',
+        mergedTables: [],
         captain: { id: OTHER_CAPTAIN, name: 'Isha Rao' },
       },
     } as OrderListRecord;
@@ -192,7 +193,11 @@ describe('OrdersService.list', () => {
       timezone: 'Asia/Kolkata',
     });
     expect(response.data[0]).toMatchObject({
-      table: { id: '22222222-2222-4222-8222-222222222222', tableNumber: 'T2' },
+      table: {
+        id: '22222222-2222-4222-8222-222222222222',
+        tableNumber: 'T2',
+        mergedTableNumbers: [],
+      },
       captain: { id: OTHER_CAPTAIN, name: 'Isha Rao' },
       total: '350.00',
     });
@@ -218,7 +223,9 @@ describe('OrdersService.updateKotStatus · QR tickets (REST-88)', () => {
       status: 'PREPARING',
       createdAt: new Date(),
       items: [],
-      order: { table: { id: 't7', tableNumber: '7', section: { id: 's', name: 'Main' } } },
+      order: {
+        table: { id: 't7', tableNumber: '7', mergedTables: [], section: { id: 's', name: 'Main' } },
+      },
       source: 'QR',
       guestNotifiedAt: null,
       approvedByUser: { name: 'Arjun Mehta' },
@@ -290,7 +297,9 @@ describe('OrdersService.updateKotStatus · sales deduction (REST-102)', () => {
       targetSeconds: null,
       createdAt: new Date(),
       items: [],
-      order: { table: { id: 't1', tableNumber: '1', section: { id: 's', name: 'Main' } } },
+      order: {
+        table: { id: 't1', tableNumber: '1', mergedTables: [], section: { id: 's', name: 'Main' } },
+      },
       source: 'STAFF',
       guestNotifiedAt: null,
       approvedByUser: null,

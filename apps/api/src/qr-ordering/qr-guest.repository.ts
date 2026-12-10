@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@rms/db';
+import { formatTableLabel } from '@rms/shared';
 
 import { type MenuSetupRecord, menuSetupSelect } from '../common/database/menu-setup';
 import { PrismaService } from '../common/database/prisma.service';
@@ -11,6 +12,8 @@ const tableContextSelect = {
   tableNumber: true,
   isActive: true,
   captainUserId: true,
+  mergedIntoTableId: true,
+  mergedTables: { select: { tableNumber: true }, orderBy: { tableNumber: 'asc' as const } },
   currentStatus: { select: { code: true } },
   captain: { select: { id: true, name: true, status: true, lastSeenAt: true } },
   restaurant: {
@@ -189,13 +192,30 @@ type Tx = Prisma.TransactionClient;
 export class QrGuestRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  /**
+   * A linked table of a merged group (REST-117) resolves to its primary, so guests at any of the
+   * tables share the primary's QR session, order and bill; `tableNumber` becomes "T4 + T5".
+   */
   async findTableByToken(token: string): Promise<QrTableContext | null> {
-    const table = await this.prisma.restaurantTable.findUnique({
+    const scanned = await this.prisma.restaurantTable.findUnique({
       where: { qrToken: token },
       select: tableContextSelect,
     });
+    const table = scanned?.mergedIntoTableId
+      ? await this.prisma.restaurantTable.findFirst({
+          where: { id: scanned.mergedIntoTableId, restaurantId: scanned.restaurantId },
+          select: tableContextSelect,
+        })
+      : scanned;
     if (!table) return null;
-    return { ...table, onHold: await this.isOnHold(table.restaurantId, table.id) };
+    return {
+      ...table,
+      tableNumber: formatTableLabel(
+        table.tableNumber,
+        table.mergedTables.map((merged) => merged.tableNumber),
+      ),
+      onHold: await this.isOnHold(table.restaurantId, table.id),
+    };
   }
 
   /** Same rule as the floor's table reconciliation (findHoldingReservation), at scan time. */

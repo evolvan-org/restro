@@ -1,5 +1,9 @@
 import type { PrismaService } from '../common/database/prisma.service';
-import { reconcileTableStatus, reconcileTableStatuses } from '../common/database/table-lifecycle';
+import {
+  lockTables,
+  reconcileTableStatus,
+  reconcileTableStatuses,
+} from '../common/database/table-lifecycle';
 import type { GuestsRepository } from './guests/guests.repository';
 import { ReservationsRepository } from './reservations.repository';
 
@@ -7,6 +11,9 @@ jest.mock('../common/database/table-lifecycle', () => ({
   setTableLifecycleStatus: jest.fn().mockResolvedValue(undefined),
   reconcileTableStatus: jest.fn().mockResolvedValue(undefined),
   reconcileTableStatuses: jest.fn().mockResolvedValue(undefined),
+  lockTables: jest.fn().mockResolvedValue(undefined),
+  linkMergedTables: jest.fn().mockResolvedValue(undefined),
+  releaseMergedTables: jest.fn().mockResolvedValue([]),
 }));
 
 const RESTAURANT = 'r1';
@@ -19,6 +26,7 @@ type Row = {
   status: string;
   reservationAt: Date;
   guestId: string;
+  secondaryTables?: { table: { id: string } }[];
 };
 
 function setup(row: Row | null, options: { activeOrder?: boolean } = {}) {
@@ -62,6 +70,7 @@ const booked = (overrides: Partial<Row> = {}): Row => ({
   status: 'BOOKED',
   reservationAt: minutes(-5),
   guestId: 'g1',
+  secondaryTables: [],
   ...overrides,
 });
 
@@ -149,6 +158,7 @@ describe('ReservationsRepository booking writes reconcile the table immediately 
     partySize: 2,
     notes: null,
     reservationAt: minutes(2),
+    secondaryTableIds: [],
   };
 
   it('reconciles the booked table in the same transaction and returns the fresh row', async () => {
@@ -177,7 +187,7 @@ describe('ReservationsRepository booking writes reconcile the table immediately 
       RESTAURANT,
       'res1',
       (context) => context.update({ tableId: 't9', captainUserId: null }),
-      't9',
+      ['t9'],
     );
     // REST-142 + REST-143 combined: a single reconcile pass, never one per PR.
     expect(reconciledBatches()).toEqual([[tx, RESTAURANT, ['t3', 't9']]]);
@@ -189,8 +199,7 @@ describe('ReservationsRepository booking writes reconcile the table immediately 
     await repository.withLockedReservation(RESTAURANT, 'res1', (context) =>
       context.update({ tableId: 't9', captainUserId: null }),
     );
-    const locked = tx.$queryRaw.mock.calls.map((call) => (call as unknown[]).slice(1));
-    expect(locked).toContainEqual(['t9', RESTAURANT]);
+    expect(lockTables).toHaveBeenCalledWith(tx, RESTAURANT, expect.arrayContaining(['t9']));
     expect(reconciledBatches()).toEqual([[tx, RESTAURANT, ['t3', 't9']]]);
   });
 
@@ -200,7 +209,7 @@ describe('ReservationsRepository booking writes reconcile the table immediately 
       RESTAURANT,
       'res1',
       (context) => context.update({ tableId: null, captainUserId: null }),
-      null,
+      [],
     );
     expect(reconciledBatches()).toEqual([[tx, RESTAURANT, ['t3']]]);
   });

@@ -22,6 +22,7 @@ const record = {
   tableId: 't3',
   captainUserId: null,
   table: null,
+  secondaryTables: [],
   createdByUserId: 'u1',
   reservationAt: new Date('2026-12-09T08:58:00.000Z'),
   partySize: 2,

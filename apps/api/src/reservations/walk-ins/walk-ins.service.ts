@@ -1,16 +1,17 @@
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { type CreateWalkInRequest, type Reservation } from '@rms/api-contract';
-import { getReservationOverlapWindow, RESERVATION_DURATION_MINUTES } from '@rms/shared';
 
 import type { Actor } from '../../common/auth/authenticated-request';
 import { toReservation } from '../reservations.mapper';
 import { ReservationsRepository } from '../reservations.repository';
+import { assertTablesAvailable } from '../table-allocation';
 
 @Injectable()
 export class WalkInsService {
   constructor(private readonly reservations: ReservationsRepository) {}
 
   async create(actor: Actor, input: CreateWalkInRequest): Promise<Reservation> {
+    const reservationAt = new Date();
     const created = await this.reservations.createWalkIn(
       actor.restaurantId,
       actor.userId,
@@ -19,34 +20,18 @@ export class WalkInsService {
         phoneNumber: input.phoneNumber,
         partySize: input.partySize,
         notes: input.notes || null,
-        reservationAt: new Date(),
+        reservationAt,
         tableId: input.tableId,
+        secondaryTableIds: input.secondaryTableIds,
       },
-      async (context) => {
-        const table = await context.findTable(input.tableId);
-        if (!table || !table.isActive) {
-          throw new BadRequestException({ message: ['tableId: Table not found or inactive'] });
-        }
-        if (input.partySize > table.capacity) {
-          throw new BadRequestException({
-            message: ['partySize: Party size exceeds the capacity of the selected table'],
-          });
-        }
-        if (table.currentStatus.code !== 'AVAILABLE') {
-          throw new ConflictException('This table is not available for a walk-in');
-        }
-        const now = new Date();
-        const overlap = await context.findOverlap({
+      (context) =>
+        assertTablesAvailable(context, {
           tableId: input.tableId,
-          ...getReservationOverlapWindow(now),
-        });
-        if (overlap) {
-          throw new ConflictException(
-            `This table is reserved within ${RESERVATION_DURATION_MINUTES} minutes`,
-          );
-        }
-        return { captainUserId: table.captainUserId };
-      },
+          secondaryTableIds: input.secondaryTableIds,
+          partySize: input.partySize,
+          reservationAt,
+          immediate: true,
+        }),
     );
     return toReservation(created, actor);
   }

@@ -13,6 +13,7 @@ import Link from 'next/link';
 import type { ReactElement } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 
+import { reservationTablesLabel } from '@/components/SidePanes/ReservationTableSidePane/mapper';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
@@ -189,7 +190,9 @@ export default function Reservations(): ReactElement | null {
                   </TableCell>
                   <TableCell>{dateFormatter.format(new Date(reservation.reservationAt))}</TableCell>
                   <TableCell>
-                    {reservation.table ? `Table ${reservation.table.tableNumber}` : 'Unassigned'}
+                    {reservationTablesLabel(reservation)
+                      ? `Table ${reservationTablesLabel(reservation)}`
+                      : 'Unassigned'}
                   </TableCell>
                   <TableCell className="max-w-60 truncate">{reservation.notes ?? '-'}</TableCell>
                   <TableCell className="max-w-60 whitespace-normal break-words">

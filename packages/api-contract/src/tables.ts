@@ -128,6 +128,27 @@ export const transitionTableStatusRequestSchema = z
   })
   .strict();
 
+export const tableMergeMemberSchema = z
+  .object({
+    id: z.string().uuid(),
+    tableNumber: z.string(),
+    capacity: z.number().int(),
+  })
+  .strict();
+
+/**
+ * Tables shown as one merged group (REST-117). ACTIVE: physically linked now (the primary owns the
+ * order, bill and QR session). RESERVED: an upcoming booking holds these tables together.
+ */
+export const tableMergeGroupSchema = z
+  .object({
+    kind: z.enum(['ACTIVE', 'RESERVED']),
+    primaryTableId: z.string().uuid(),
+    /** Primary first, then linked tables by table number. */
+    tables: z.array(tableMergeMemberSchema).min(2),
+  })
+  .strict();
+
 export const restaurantTableSchema = z
   .object({
     id: z.string().uuid(),
@@ -151,6 +172,7 @@ export const restaurantTableSchema = z
       .int()
       .nonnegative()
       .describe('READY tickets across current active orders'),
+    mergeGroup: tableMergeGroupSchema.nullable(),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
   })
@@ -280,9 +302,28 @@ export const assignTablesCaptainResponseSchema = z
   })
   .strict();
 
+/** Upper bound on tables merged into one group. */
+export const MAX_MERGED_TABLES = 20;
+
+export const mergeTablesRequestSchema = z
+  .object({
+    tableIds: z
+      .array(z.string().uuid('Table id must be a valid UUID'))
+      .min(1, 'Select at least one table to merge')
+      .max(MAX_MERGED_TABLES - 1, `Merge at most ${MAX_MERGED_TABLES} tables`)
+      .refine((ids) => new Set(ids).size === ids.length, { message: 'Tables must not repeat' }),
+  })
+  .strict()
+  .describe(
+    'Link Available, same-section tables to the primary table in the path. The primary keeps the ' +
+      'order, bill and QR session; linked tables follow its status.',
+  );
+
 export const tableListResponseSchema = paginatedResponseSchema(restaurantTableSchema);
 /** The floor board needs every active table for local filters and complete counts. */
-export const tableBoardQuerySchema = z.object({}).strict();
+export const tableBoardQuerySchema = z
+  .object({ includeUnassignedMergeMembers: z.literal('true').optional() })
+  .strict();
 export const tableBoardResponseSchema = z.object({ data: z.array(restaurantTableSchema) }).strict();
 export const tableOptionsResponseSchema = z
   .object({
@@ -294,11 +335,21 @@ export const createTableResponseSchema = restaurantTableSchema;
 export const updateTableResponseSchema = restaurantTableSchema;
 export const updateTableActiveResponseSchema = restaurantTableSchema;
 export const transitionTableStatusResponseSchema = restaurantTableSchema;
+/** Every table of the affected group, as it is now. */
+export const mergeTablesResponseSchema = z
+  .object({ data: z.array(restaurantTableSchema) })
+  .strict();
+export const unmergeTablesResponseSchema = mergeTablesResponseSchema;
 
 export type TableSection = z.infer<typeof tableSectionSchema>;
 export type TableStatusSummary = z.infer<typeof tableStatusSummarySchema>;
 export type TableCaptain = z.infer<typeof tableCaptainSchema>;
 export type TableActiveReservation = z.infer<typeof tableActiveReservationSchema>;
+export type TableMergeMember = z.infer<typeof tableMergeMemberSchema>;
+export type TableMergeGroup = z.infer<typeof tableMergeGroupSchema>;
+export type MergeTablesRequest = z.infer<typeof mergeTablesRequestSchema>;
+export type MergeTablesResponse = z.infer<typeof mergeTablesResponseSchema>;
+export type UnmergeTablesResponse = z.infer<typeof unmergeTablesResponseSchema>;
 export type AssignTableCaptainRequest = z.infer<typeof assignTableCaptainRequestSchema>;
 export type AssignTableCaptainResponse = z.infer<typeof assignTableCaptainResponseSchema>;
 export type CaptainOptionsResponse = z.infer<typeof captainOptionsResponseSchema>;

@@ -49,6 +49,7 @@ describeWithPostgres('Reservation lifecycle in PostgreSQL', () => {
     partySize: 3,
     reservationAt: at(minutes).toISOString(),
     tableId,
+    secondaryTableIds: [],
   });
 
   const readTable = (id: string) =>
@@ -181,20 +182,24 @@ describeWithPostgres('Reservation lifecycle in PostgreSQL', () => {
     expect(booking.table).toBeNull();
 
     expect(
-      (await reservations.assignTable(actor, booking.id, { tableId: tableB })).table?.currentStatus
-        .code,
+      (
+        await reservations.assignTable(actor, booking.id, {
+          tableId: tableB,
+          secondaryTableIds: [],
+        })
+      ).table?.currentStatus.code,
     ).toBe('RESERVED');
     const firstHold = (await readTable(tableB)).statusChangedAt;
-    await reservations.assignTable(actor, booking.id, { tableId: tableB });
+    await reservations.assignTable(actor, booking.id, { tableId: tableB, secondaryTableIds: [] });
     expect((await readTable(tableB)).statusChangedAt).toEqual(firstHold);
 
-    await reservations.assignTable(actor, booking.id, { tableId: tableA });
+    await reservations.assignTable(actor, booking.id, { tableId: tableA, secondaryTableIds: [] });
     expect((await readTable(tableB)).currentStatus.code).toBe('AVAILABLE');
     expect((await readTable(tableA)).currentStatus.code).toBe('RESERVED');
-    await reservations.assignTable(actor, booking.id, { tableId: null });
+    await reservations.assignTable(actor, booking.id, { tableId: null, secondaryTableIds: [] });
     expect((await readTable(tableA)).currentStatus.code).toBe('AVAILABLE');
 
-    await reservations.assignTable(actor, booking.id, { tableId: tableA });
+    await reservations.assignTable(actor, booking.id, { tableId: tableA, secondaryTableIds: [] });
     const rescheduled = await reservations.update(actor, booking.id, {
       reservationAt: at(120).toISOString(),
     });
@@ -335,10 +340,10 @@ describeWithPostgres('Reservation lifecycle in PostgreSQL', () => {
     const booking = await reservations.create(actor, newBooking(30, tableA));
     const walkIns = new WalkInsService(repository);
     const { guestName, phoneNumber, partySize } = newBooking(0, tableA, 'Walk-in guest');
-    const intake = { tableId: tableA, guestName, phoneNumber, partySize };
+    const intake = { tableId: tableA, secondaryTableIds: [], guestName, phoneNumber, partySize };
 
     await expect(walkIns.create(actor, intake)).rejects.toBeInstanceOf(ConflictException);
-    await reservations.assignTable(actor, booking.id, { tableId: tableB });
+    await reservations.assignTable(actor, booking.id, { tableId: tableB, secondaryTableIds: [] });
 
     const seated = await walkIns.create(actor, intake);
     expect(seated.table?.currentStatus.code).toBe('OCCUPIED');
@@ -430,8 +435,11 @@ describeWithPostgres('Reservation lifecycle in PostgreSQL', () => {
 
     const second = await reservations.create(actor, newBooking(150, tableB));
     await Promise.all([
-      reservations.assignTable(actor, fulfilled.value.id, { tableId: tableB }),
-      reservations.assignTable(actor, second.id, { tableId: tableA }),
+      reservations.assignTable(actor, fulfilled.value.id, {
+        tableId: tableB,
+        secondaryTableIds: [],
+      }),
+      reservations.assignTable(actor, second.id, { tableId: tableA, secondaryTableIds: [] }),
     ]);
     expect((await readTable(tableA)).currentStatus.code).toBe('AVAILABLE');
     expect((await readTable(tableB)).currentStatus.code).toBe('RESERVED');

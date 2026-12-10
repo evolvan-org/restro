@@ -41,6 +41,7 @@ describe('TablesService.board', () => {
       status,
       guest: { id: `guest-${id}`, guestName: id, phoneNumber: '5550100' },
       notes: null,
+      secondaryTables: [],
     };
   }
 
@@ -58,6 +59,10 @@ describe('TablesService.board', () => {
         currentStatus: { id: code, code, name: code },
         orders: [],
         restaurant: { reservationGraceMinutes: graceMinutes },
+        mergedIntoTableId: null,
+        mergedTables: [],
+        mergedInto: null,
+        reservationTables: [],
         reservations,
         statusChangedAt: asOf,
         createdAt: asOf,
@@ -164,7 +169,7 @@ describe('TablesService.board', () => {
 
   it('loads the board as of the sweep time', async () => {
     const { findActiveBoard } = await boardTable('AVAILABLE', []);
-    expect(findActiveBoard).toHaveBeenCalledWith('r1', undefined, asOf);
+    expect(findActiveBoard).toHaveBeenCalledWith('r1', undefined, false, asOf);
   });
 
   it('limits a captain-eligible caller to their assigned tables', async () => {
@@ -172,19 +177,28 @@ describe('TablesService.board', () => {
     await service.board(
       actor({ permissions: [Permission.FLOOR_READ, Permission.TABLE_BE_CAPTAIN] }),
     );
-    expect(findActiveBoard).toHaveBeenCalledWith('r1', 'u1', undefined);
+    expect(findActiveBoard).toHaveBeenCalledWith('r1', 'u1', false, undefined);
+  });
+
+  it('opts into unassigned merge members for the captain Floor tab', async () => {
+    const { service, findActiveBoard } = setup();
+    await service.board(
+      actor({ permissions: [Permission.FLOOR_READ, Permission.TABLE_BE_CAPTAIN] }),
+      true,
+    );
+    expect(findActiveBoard).toHaveBeenCalledWith('r1', 'u1', true, undefined);
   });
 
   it('returns the whole floor to callers without the captain marker', async () => {
     const { service, findActiveBoard } = setup();
     await service.board(actor({}));
-    expect(findActiveBoard).toHaveBeenCalledWith('r1', undefined, undefined);
+    expect(findActiveBoard).toHaveBeenCalledWith('r1', undefined, false, undefined);
   });
 
   it('does not scope the Owner, whose bypass never grants eligibility markers', async () => {
     const { service, findActiveBoard } = setup();
     await service.board(actor({ isOwner: true, permissions: [] }));
-    expect(findActiveBoard).toHaveBeenCalledWith('r1', undefined, undefined);
+    expect(findActiveBoard).toHaveBeenCalledWith('r1', undefined, false, undefined);
   });
 });
 
@@ -200,6 +214,10 @@ describe('TablesService table number uniqueness per section', () => {
     restaurant: { reservationGraceMinutes: 15 },
     reservations: [],
     orders: [],
+    mergedIntoTableId: null,
+    mergedTables: [],
+    mergedInto: null,
+    reservationTables: [],
     currentStatus: { id: 's1', code: 'AVAILABLE', name: 'Available' },
     statusChangedAt: new Date(),
     createdAt: new Date(),
@@ -311,6 +329,10 @@ describe('TablesService.assignCaptains', () => {
       restaurant: { reservationGraceMinutes: 15 },
       reservations: [],
       orders: [],
+      mergedIntoTableId: null,
+      mergedTables: [],
+      mergedInto: null,
+      reservationTables: [],
       currentStatus: { id: 's1', code: 'AVAILABLE', name: 'Available' },
       statusChangedAt: new Date(),
       createdAt: new Date(),
@@ -426,6 +448,10 @@ describe('TablesService.transitionStatus', () => {
     restaurant: { reservationGraceMinutes: 15 },
     reservations: [],
     orders: [],
+    mergedIntoTableId: null,
+    mergedTables: [],
+    mergedInto: null,
+    reservationTables: [],
     statusChangedAt: new Date(),
     createdAt: new Date(),
     updatedAt: new Date(),

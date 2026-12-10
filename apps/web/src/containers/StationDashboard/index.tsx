@@ -1,5 +1,6 @@
 'use client';
 
+import { formatTableLabel } from '@rms/shared';
 import { cn } from 'cn';
 import { ExternalLink } from 'lucide-react';
 import type { ReactElement } from 'react';
@@ -123,7 +124,7 @@ function StationSummary({ station, href }: { station: StationConfig; href: strin
                 className="flex flex-wrap items-center gap-3 border-b px-3.5 py-2.5 text-sm last:border-b-0"
               >
                 <span className="w-24 font-semibold">{ticket.kotNumber}</span>
-                <b>{ticket.table.tableNumber}</b>
+                <b>{formatTableLabel(ticket.table.tableNumber, ticket.table.mergedTableNumbers)}</b>
                 <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground">
                   {ticket.table.section.name}
                 </span>
