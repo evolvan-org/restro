@@ -79,6 +79,11 @@ export const envSchema = z.object({
   // ----- WhatsApp (REST-119) -----
   /** `fake` logs sends without HTTP calls; `meta` uses Meta Cloud API. */
   WA_PROVIDER: z.enum(['meta', 'fake']).default('fake'),
+  /**
+   * Local/staging only: `true` skips every phone verification code (sign-up, guests, QR settings,
+   * owner WhatsApp number). Phones are accepted as verified without a code. Never in production.
+   */
+  PHONE_VERIFICATION_DISABLED: z.enum(['true', 'false']).default('false'),
   WA_API_VERSION: z.string().min(1).default('v21.0'),
   /** Restro platform WABA phone-number ID – sends every WhatsApp message (system and guest). */
   WA_PLATFORM_PHONE_NUMBER_ID: z.preprocess(emptyToUndefined, z.string().min(1).optional()),

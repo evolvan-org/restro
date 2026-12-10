@@ -16,7 +16,7 @@ const user = {
   waOptIn: false,
 };
 
-function setup(pending: PhoneVerificationRecord | null = null) {
+function setup(pending: PhoneVerificationRecord | null = null, env: Record<string, string> = {}) {
   const repository = {
     findUser: jest.fn().mockResolvedValue(user),
     latestPending: jest.fn().mockResolvedValue(pending),
@@ -27,11 +27,12 @@ function setup(pending: PhoneVerificationRecord | null = null) {
     claimAttempt: jest.fn().mockResolvedValue(true),
     markVerified: jest.fn(),
     setOptIn: jest.fn(),
+    setVerifiedNumber: jest.fn(),
     removeNumber: jest.fn(),
   };
   const whatsApp = { sendVerificationCode: jest.fn().mockResolvedValue('wamid.1') };
   const rateLimit = { consume: jest.fn() };
-  const config = { get: jest.fn().mockReturnValue('test-secret') };
+  const config = { get: jest.fn((key: string) => env[key] ?? 'test-secret') };
   const service = new OwnerWhatsAppService(
     repository as unknown as OwnerWhatsAppRepository,
     whatsApp as unknown as WhatsAppService,
@@ -105,6 +106,16 @@ describe('OwnerWhatsAppService.sendCode', () => {
     expect((error as HttpException).message).toMatch(/allowed list/);
     expect(ctx.repository.deleteVerification).toHaveBeenCalled();
     expect(ctx.repository.recordSent).not.toHaveBeenCalled();
+  });
+});
+
+describe('OwnerWhatsAppService with PHONE_VERIFICATION_DISABLED', () => {
+  it('saves the number as verified without sending a code', async () => {
+    const ctx = setup(null, { PHONE_VERIFICATION_DISABLED: 'true' });
+    await ctx.service.sendCode('u1', { phone: '+917589008005', optIn: true });
+    expect(ctx.repository.setVerifiedNumber).toHaveBeenCalledWith('u1', '+917589008005');
+    expect(ctx.whatsApp.sendVerificationCode).not.toHaveBeenCalled();
+    expect(ctx.repository.createVerification).not.toHaveBeenCalled();
   });
 });
 

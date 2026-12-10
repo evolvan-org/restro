@@ -24,6 +24,7 @@ import {
   OTP_RESEND_COOLDOWN_SECONDS,
   OTP_TTL_MINUTES,
   PHONE_VERIFICATION_TTL_MINUTES,
+  type PhoneVerificationConfig,
   type SendPhoneOtpResponse,
   type VerifyPhoneOtpRequest,
   type VerifyPhoneOtpResponse,
@@ -78,13 +79,28 @@ function invalidCode(message: string): BadRequestException {
 export class PhoneVerificationService {
   private readonly logger = new Logger(PhoneVerificationService.name);
   private sendCounter = 0;
+  /** PHONE_VERIFICATION_DISABLED=true: every phone counts as verified without a code. */
+  readonly disabled: boolean;
 
   constructor(
     private readonly repository: PhoneVerificationRepository,
     private readonly rateLimit: RateLimitService,
     private readonly config: ConfigService,
     @Inject(OTP_SENDER) private readonly sender: OtpSender,
-  ) {}
+  ) {
+    this.disabled = isPhoneVerificationDisabled(config);
+    if (this.disabled) {
+      this.logger.warn(
+        'PHONE_VERIFICATION_DISABLED=true: phone numbers are accepted without a WhatsApp code. ' +
+          'Use this only on local or staging servers.',
+      );
+    }
+  }
+
+  /** What the web needs to know before showing a code step. */
+  publicConfig(): PhoneVerificationConfig {
+    return { required: !this.disabled };
+  }
 
   async send(
     scope: OtpScope,
@@ -218,6 +234,8 @@ export class PhoneVerificationService {
     token: string | undefined,
     field = 'phoneVerificationToken',
   ): Promise<Date> {
+    // Switched off (local/staging): no proof needed, the phone counts as verified now.
+    if (this.disabled) return new Date();
     const verifiedAt = token
       ? await this.repository.consumeIn(tx, {
           scope,
@@ -252,6 +270,11 @@ export class PhoneVerificationService {
         this.logger.warn('Phone OTP cleanup failed', errorDiagnostics(error));
       });
   }
+}
+
+/** True when PHONE_VERIFICATION_DISABLED=true. Shared with the owner WhatsApp number check. */
+export function isPhoneVerificationDisabled(config: Pick<ConfigService, 'get'>): boolean {
+  return config.get<string>('PHONE_VERIFICATION_DISABLED') === 'true';
 }
 
 export function verificationRequired(field: string): BadRequestException {

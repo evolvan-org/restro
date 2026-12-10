@@ -25,6 +25,7 @@ import {
 
 import { RateLimitService } from '../../common/rate-limit/rate-limit.service';
 import type { Env } from '../../config/env.validation';
+import { isPhoneVerificationDisabled } from '../../phone-verification/phone-verification.service';
 import { WhatsAppService } from '../../whatsapp/whatsapp.service';
 import { WA_TEMPLATE, WhatsAppDeliveryError } from '../../whatsapp/whatsapp.types';
 import { OwnerWhatsAppRepository, type OwnerWhatsAppUser } from './owner-whatsapp.repository';
@@ -49,6 +50,11 @@ export class OwnerWhatsAppService {
 
   async sendCode(userId: string, input: SendOwnerWhatsAppCodeRequest): Promise<OwnerWhatsApp> {
     const user = await this.requireUser(userId);
+    // Switched off (local/staging): save the number as verified without sending a code.
+    if (isPhoneVerificationDisabled(this.config)) {
+      await this.repository.setVerifiedNumber(userId, input.phone);
+      return this.get(userId);
+    }
     const now = new Date();
 
     const pending = await this.repository.latestPending(userId);

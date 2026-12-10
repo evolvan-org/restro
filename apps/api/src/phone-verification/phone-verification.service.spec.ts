@@ -150,10 +150,10 @@ const PHONE = '+919876543210';
 const GUEST: OtpScope = { purpose: 'GUEST_INTAKE', restaurantId: 'r1' };
 const TX = {} as Prisma.TransactionClient;
 
-function setup(sms: OtpSender = new FakeSender('123456')) {
+function setup(sms: OtpSender = new FakeSender('123456'), env: Record<string, string> = {}) {
   const config = {
     getOrThrow: () => 'test-secret-at-least-16',
-    get: () => undefined,
+    get: (key: string) => env[key],
   } as unknown as ConfigService;
   const challenges = new MemoryChallenges();
   const rateLimit = new RateLimitService(
@@ -180,6 +180,27 @@ function age(challenges: MemoryChallenges): void {
     row.createdAt = new Date(Date.now() - (OTP_RESEND_COOLDOWN_SECONDS + 1) * 1000);
   }
 }
+
+describe('PhoneVerificationService with PHONE_VERIFICATION_DISABLED', () => {
+  it('tells the web whether a code is required', () => {
+    expect(setup().service.publicConfig()).toEqual({ required: true });
+    expect(
+      setup(undefined, { PHONE_VERIFICATION_DISABLED: 'true' }).service.publicConfig(),
+    ).toEqual({ required: false });
+  });
+
+  it('accepts a phone with no proof when switched off', async () => {
+    const { service } = setup(undefined, { PHONE_VERIFICATION_DISABLED: 'true' });
+    await expect(service.consumeIn(TX, GUEST, PHONE, undefined)).resolves.toBeInstanceOf(Date);
+  });
+
+  it('still demands a proof when the flag is anything but "true"', async () => {
+    const { service } = setup(undefined, { PHONE_VERIFICATION_DISABLED: 'false' });
+    await expect(service.consumeIn(TX, GUEST, PHONE, undefined)).rejects.toMatchObject({
+      response: { code: 'PHONE_VERIFICATION_REQUIRED' },
+    });
+  });
+});
 
 describe('PhoneVerificationService (REST-116)', () => {
   it('sends a code and swaps the right code for a single-use proof', async () => {

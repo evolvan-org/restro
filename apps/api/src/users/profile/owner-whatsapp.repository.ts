@@ -130,6 +130,14 @@ export class OwnerWhatsAppRepository {
     ]);
   }
 
+  /** Saves a number as verified without a code (PHONE_VERIFICATION_DISABLED only). */
+  async setVerifiedNumber(userId: string, phone: string): Promise<void> {
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { waPhone: phone, waPhoneVerifiedAt: new Date(), waOptIn: true },
+    });
+  }
+
   async setOptIn(userId: string, optIn: boolean): Promise<void> {
     await this.prisma.user.update({ where: { id: userId }, data: { waOptIn: optIn } });
   }

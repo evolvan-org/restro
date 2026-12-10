@@ -55,7 +55,7 @@ export default function PhoneOtpVerification({
         role="status"
       >
         <CheckCircle2Icon className="size-4" aria-hidden="true" />
-        Phone verified
+        {otp.bypassed ? 'Phone verification is off on this server' : 'Phone verified'}
       </p>
     );
   }

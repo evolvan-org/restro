@@ -1,8 +1,10 @@
 import {
+  phoneVerificationConfigSchema,
   sendPhoneOtpResponseSchema,
   type VerifyPhoneOtpRequest,
   verifyPhoneOtpResponseSchema,
 } from '@rms/api-contract';
+import { useQuery } from '@tanstack/react-query';
 import type { AxiosInstance, AxiosRequestConfig } from 'axios';
 
 import type { PhoneOtpApi } from '@/hooks/usePhoneOtp';
@@ -41,3 +43,21 @@ export function phoneOtpApi(
 export const SIGNUP_PHONE_OTP_PATH = '/auth/phone-otp';
 export const GUEST_PHONE_OTP_PATH = '/reservations/guests/phone-otp';
 export const RESTAURANT_PHONE_OTP_PATH = '/qr-orders/settings/phone-otp';
+
+/**
+ * Whether this server wants phone numbers verified with a WhatsApp code. False on local or staging
+ * servers running with PHONE_VERIFICATION_DISABLED=true. `undefined` while loading or if the call
+ * failed: callers treat that as "required", so a broken request never skips verification.
+ */
+export function usePhoneVerificationRequired(): boolean | undefined {
+  const query = useQuery({
+    queryKey: ['phone-verification-config'],
+    queryFn: async () =>
+      phoneVerificationConfigSchema.parse(
+        (await api.get('/phone-verification/config', { errorDisplay: 'inline' })).data,
+      ),
+    staleTime: Infinity,
+    retry: 1,
+  });
+  return query.data?.required;
+}

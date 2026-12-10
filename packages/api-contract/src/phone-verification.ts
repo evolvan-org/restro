@@ -103,6 +103,19 @@ export const phoneVerificationTokenSchema = z
   .min(32, 'Verify the phone number')
   .max(128, 'Verify the phone number');
 
+/**
+ * GET /phone-verification/config (public). `required` is false when the server runs with
+ * PHONE_VERIFICATION_DISABLED=true (local, staging): forms skip the WhatsApp code step.
+ */
+export const phoneVerificationConfigSchema = z.object({ required: z.boolean() }).strict();
+export type PhoneVerificationConfig = z.infer<typeof phoneVerificationConfigSchema>;
+
+/**
+ * What forms send as the phone proof while verification is switched off. The server ignores the
+ * proof entirely in that mode; this only satisfies the request schemas.
+ */
+export const PHONE_VERIFICATION_BYPASS_TOKEN = 'phone-verification-disabled-on-this-server';
+
 export type SendPhoneOtpRequest = z.infer<typeof sendPhoneOtpRequestSchema>;
 export type SendPhoneOtpResponse = z.infer<typeof sendPhoneOtpResponseSchema>;
 export type VerifyPhoneOtpRequest = z.infer<typeof verifyPhoneOtpRequestSchema>;
