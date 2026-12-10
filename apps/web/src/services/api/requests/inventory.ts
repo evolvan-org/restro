@@ -186,13 +186,13 @@ export function useImportInventoryCsv() {
       return inventoryCsvImportResultSchema.parse(response.data);
     },
     onError: showApiError,
-    onSuccess: async ({ created, updated, opened }) => {
+    onSuccess: async ({ created, updated, opened, adjusted }) => {
       await Promise.all([
         client.invalidateQueries({ queryKey: inventoryKey }),
         client.invalidateQueries({ queryKey: [MenuItemQueryKey.StockItems] }),
       ]);
       toast.success('Inventory imported', {
-        description: `${created} added · ${updated} updated · ${opened} opening counts recorded`,
+        description: `${created} added · ${updated} updated · ${opened} opening counts recorded · ${adjusted} stock adjustments`,
       });
     },
   });
