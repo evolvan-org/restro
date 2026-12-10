@@ -8,11 +8,12 @@ import {
   ExternalLink,
   GlassWater,
   LifeBuoy,
+  LogOut,
   PanelLeft,
   Settings,
 } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { type ReactElement, useEffect, useState } from 'react';
 
 import RestaurantLogo from '@/components/RestaurantLogo';
@@ -25,6 +26,7 @@ import { useSetupChecklist } from '@/services/api/requests/onboarding';
 import { useQrSummary } from '@/services/api/requests/qr-orders';
 import { useRestaurantLogo } from '@/services/api/requests/restaurant-settings';
 import { useWasteReviewCount } from '@/services/api/requests/waste';
+import { useLogout } from '@/store/hooks/auth';
 
 import { NAV_GROUPS, type NavItem } from './navigation';
 
@@ -297,7 +299,7 @@ function StationDisplayLinks({ collapsed }: { collapsed?: boolean }): ReactEleme
 }
 
 /**
- * Sidebar footer with station displays and Settings.
+ * Sidebar footer with station displays, Settings, and logout.
  */
 function SidebarFooter({
   collapsed,
@@ -307,8 +309,11 @@ function SidebarFooter({
   onNavigate?: () => void;
 }): ReactElement {
   const pathname = usePathname();
+  const router = useRouter();
+  const logout = useLogout();
   const active = isActiveRoute(pathname, '/restaurant/settings');
   const t = useStaffLanguage();
+  const logoutLabel = t('Log out');
   const support = process.env.NEXT_PUBLIC_SUPPORT_URL?.trim();
   const supportHref = support && /^(https:\/\/|mailto:)/i.test(support) ? support : undefined;
 
@@ -329,30 +334,47 @@ function SidebarFooter({
         <LifeBuoy className="size-5 shrink-0" aria-hidden />
         <span className={cn('truncate', collapsed && 'sr-only')}>{t('Contact support')}</span>
       </a>
-      <Link
-        href="/restaurant/settings"
-        onClick={onNavigate}
-        aria-current={active ? 'page' : undefined}
-        title={collapsed ? 'Settings' : undefined}
-        className={cn(
-          'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-sidebar-ring/50',
-          collapsed && 'justify-center px-0',
-          active
-            ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
-            : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-        )}
-      >
-        <Settings className="size-5 shrink-0" aria-hidden />
-        <span className={cn('truncate', collapsed && 'sr-only')}>Settings</span>
-      </Link>
+      <div className={cn('flex gap-1.5', collapsed ? 'flex-col' : 'items-center')}>
+        <Link
+          href="/restaurant/settings"
+          onClick={onNavigate}
+          aria-current={active ? 'page' : undefined}
+          title={collapsed ? 'Settings' : undefined}
+          className={cn(
+            'flex min-w-0 flex-1 items-center gap-3 rounded-md px-3 py-2 text-sm font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-sidebar-ring/50',
+            collapsed && 'justify-center px-0',
+            active
+              ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
+              : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+          )}
+        >
+          <Settings className="size-5 shrink-0" aria-hidden />
+          <span className={cn('truncate', collapsed && 'sr-only')}>Settings</span>
+        </Link>
+        <Button
+          type="button"
+          variant="destructive-ghost"
+          size={collapsed ? 'icon' : 'icon-lg'}
+          className="self-center"
+          aria-label={logoutLabel}
+          title={logoutLabel}
+          onClick={() => {
+            onNavigate?.();
+            logout();
+            router.replace('/auth/login');
+          }}
+        >
+          <LogOut className="size-5" aria-hidden />
+        </Button>
+      </div>
     </div>
   );
 }
 
 /**
  * Persistent left navigation for the app shell. A collapsible icon rail from tablet up (collapsed by
- * default below `xl`; the desktop choice is remembered), and a slide-in drawer on phones driven by
- * the header's menu button.
+ * default below `xl`; the desktop choice is remembered), and a drawer opened from the header
+ * on phones and tablets.
  */
 export default function AppSidebar({
   mobileOpen,
