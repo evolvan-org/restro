@@ -21,6 +21,10 @@ export class RazorpayHttpGateway implements RazorpayGateway {
     readonly webhookSecret: string,
   ) {}
 
+  async checkCredentials(): Promise<void> {
+    await this.request('GET', '/orders?count=1');
+  }
+
   async createOrder(input: {
     amountPaise: number;
     currency: string;
@@ -110,6 +114,7 @@ export class RazorpayHttpGateway implements RazorpayGateway {
           ...(body !== undefined && { 'Content-Type': 'application/json' }),
         },
         body: body === undefined ? undefined : JSON.stringify(body),
+        redirect: 'error',
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (error) {

@@ -22,20 +22,21 @@ describe('validateEnv (Razorpay)', () => {
     expect(validateEnv(base).RAZORPAY_PROVIDER).toBe('fake');
   });
 
-  it('requires every Razorpay secret when the real provider is selected', () => {
-    expect(() =>
-      validateEnv({ ...base, RAZORPAY_PROVIDER: 'razorpay', RAZORPAY_KEY_ID: 'rzp_test_x' }),
-    ).toThrow(/RAZORPAY_KEY_SECRET.*\n.*RAZORPAY_WEBHOOK_SECRET/);
+  it('allows configured restaurants without platform Razorpay credentials', () => {
+    expect(validateEnv({ ...base, RAZORPAY_PROVIDER: 'razorpay' }).RAZORPAY_PROVIDER).toBe(
+      'razorpay',
+    );
   });
 
-  it('accepts the real provider with its secrets', () => {
-    const env = validateEnv({
-      ...base,
-      RAZORPAY_PROVIDER: 'razorpay',
-      RAZORPAY_KEY_ID: 'rzp_test_x',
-      RAZORPAY_KEY_SECRET: 'secret',
-      RAZORPAY_WEBHOOK_SECRET: 'whsec',
-    });
-    expect(env.RAZORPAY_PROVIDER).toBe('razorpay');
+  it('validates the optional credential encryption key', () => {
+    expect(() => validateEnv({ ...base, RAZORPAY_ENCRYPTION_KEY: 'invalid' })).toThrow(
+      /RAZORPAY_ENCRYPTION_KEY/,
+    );
+    expect(
+      validateEnv({ ...base, RAZORPAY_ENCRYPTION_KEY: '' }).RAZORPAY_ENCRYPTION_KEY,
+    ).toBeUndefined();
+    expect(
+      validateEnv({ ...base, RAZORPAY_ENCRYPTION_KEY: 'ab'.repeat(32) }).RAZORPAY_ENCRYPTION_KEY,
+    ).toBe('ab'.repeat(32));
   });
 });

@@ -3,12 +3,44 @@ import { z } from 'zod';
 import { billMoneySchema } from './bills';
 
 /**
- * REST-121: Razorpay online payments. One platform Razorpay account; `fake` mode stands in for it
- * in local dev, CI and tests. Amounts on the wire are decimal rupee strings except `amountPaise`,
+ * REST-121: Razorpay online payments using each restaurant’s merchant account. Fake mode is
+ * for development and automated tests. Amounts on the wire are decimal rupee strings except `amountPaise`,
  * which is exactly what Razorpay Checkout expects.
  */
 export const razorpayProviderSchema = z.enum(['razorpay', 'fake']);
 export type RazorpayProvider = z.infer<typeof razorpayProviderSchema>;
+
+export const restaurantRazorpaySettingsSchema = z
+  .object({
+    enabled: z.boolean(),
+    keyId: z.string().nullable(),
+    canEdit: z.boolean(),
+    storageAvailable: z.boolean(),
+    webhookPath: z.string(),
+  })
+  .strict();
+export type RestaurantRazorpaySettings = z.infer<typeof restaurantRazorpaySettingsSchema>;
+
+export const updateRestaurantRazorpaySettingsSchema = z
+  .object({
+    enabled: z.boolean(),
+    credentials: z
+      .object({
+        keyId: z
+          .string()
+          .trim()
+          .max(100)
+          .regex(/^rzp_(test|live)_[A-Za-z0-9]+$/, 'Enter a Razorpay Key ID'),
+        keySecret: z.string().trim().min(1, 'Enter the Razorpay Key Secret').max(255),
+        webhookSecret: z.string().trim().min(1, 'Enter a webhook secret').max(255),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+export type UpdateRestaurantRazorpaySettings = z.infer<
+  typeof updateRestaurantRazorpaySettingsSchema
+>;
 
 /** Guests can tip at most this much in one payment (rupees). */
 export const RAZORPAY_MAX_TIP = 5000;
@@ -37,7 +69,7 @@ export type TipRecipientOption = z.infer<typeof tipRecipientOptionSchema>;
 
 export const qrPaymentOptionsResponseSchema = z
   .object({
-    /** False when online payment is not set up (fake mode in production). */
+    /** False when the restaurant cannot start new online payments. */
     enabled: z.boolean(),
     provider: razorpayProviderSchema,
     tipPresets: z.array(z.number().int().positive()),
@@ -155,7 +187,7 @@ export type RazorpayLink = z.infer<typeof razorpayLinkSchema>;
 
 export const billRazorpayStateSchema = z
   .object({
-    /** False when online payment is not set up (fake mode in production). */
+    /** False when the restaurant cannot start new online payments. */
     enabled: z.boolean(),
     provider: razorpayProviderSchema,
     waiters: z.array(tipRecipientOptionSchema),

@@ -4,13 +4,11 @@ import {
   ForbiddenException,
   GoneException,
   HttpException,
-  Inject,
   Injectable,
   Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import {
   type BillRazorpayState,
   type CreateRazorpayLinkRequest,
@@ -40,8 +38,13 @@ import { firstName } from '../qr-ordering/qr-status';
 import { computeSessionBill } from '../qr-ordering/qr-views';
 import { FakeRazorpayGateway } from './fake-razorpay.gateway';
 import { type GatewayTransaction, PaymentGatewayRepository } from './payment-gateway.repository';
-import { RAZORPAY_GATEWAY, type RazorpayGateway, RazorpayGatewayError } from './razorpay.gateway';
-import { checkoutSignature, verifyCheckoutSignature } from './razorpay-signature';
+import { type RazorpayGateway, RazorpayGatewayError } from './razorpay.gateway';
+import { RazorpaySettingsService,type RestaurantGateway } from './razorpay-settings.service';
+import {
+  checkoutSignature,
+  verifyCheckoutSignature,
+  verifyWebhookSignature,
+} from './razorpay-signature';
 
 const ZERO = new Prisma.Decimal(0);
 /** A retried "Pay" within this window reuses the same Razorpay order. */
@@ -88,35 +91,32 @@ export class RazorpayPaymentsService {
   private readonly logger = new Logger(RazorpayPaymentsService.name);
 
   constructor(
-    @Inject(RAZORPAY_GATEWAY) private readonly gateway: RazorpayGateway,
+    private readonly settings: RazorpaySettingsService,
     private readonly repository: PaymentGatewayRepository,
     private readonly qrGuests: QrGuestRepository,
     private readonly bills: BillsService,
     private readonly realtime: QrRealtimePublisher,
-    private readonly config: ConfigService,
   ) {}
 
-  /** The fake gateway never runs in production: there, online payment stays off until configured. */
-  get enabled(): boolean {
-    return (
-      this.gateway.provider === 'razorpay' || this.config.get<string>('NODE_ENV') !== 'production'
-    );
-  }
-
-  private requireEnabled(): void {
-    if (!this.enabled) {
+  private async requireGateway(restaurantId: string): Promise<RestaurantGateway> {
+    const active = await this.settings.active(restaurantId);
+    if (!active) {
       throw new ServiceUnavailableException('Online payment isn’t set up for this restaurant');
     }
+    return active;
   }
 
   // ---------------------------------------------------------------------------
   // Guest (QR) checkout
 
   async guestOptions(context: GuestPaymentContext): Promise<QrPaymentOptionsResponse> {
-    const waiters = await this.tipRecipients(context.restaurantId, context.captainUserId);
+    const [active, waiters] = await Promise.all([
+      this.settings.active(context.restaurantId),
+      this.tipRecipients(context.restaurantId, context.captainUserId),
+    ]);
     return {
-      enabled: this.enabled,
-      provider: this.gateway.provider,
+      enabled: active !== null,
+      provider: active?.gateway.provider ?? 'razorpay',
       tipPresets: [...RAZORPAY_TIP_PRESETS],
       maxTip: RAZORPAY_MAX_TIP,
       waiters: waiters.map((waiter) => ({ ...waiter, name: firstName(waiter.name) })),
@@ -128,7 +128,7 @@ export class RazorpayPaymentsService {
     context: GuestPaymentContext,
     rawInput: QrRazorpayOrderRequest,
   ): Promise<QrRazorpayOrderResponse> {
-    this.requireEnabled();
+    const active = await this.requireGateway(context.restaurantId);
     const input = qrRazorpayOrderRequestSchema.parse(rawInput);
     const tipAmount = new Prisma.Decimal(input.tipAmount);
     const recipient = await this.resolveTipRecipient(
@@ -188,14 +188,17 @@ export class RazorpayPaymentsService {
     const reusable = await this.repository.findReusableGuestOrder({
       restaurantId: context.restaurantId,
       qrShareId: share.id,
+      provider: active.gateway.provider,
+      razorpayCredentialId: active.credentialId,
       tipAmount,
       tipRecipientUserId: recipient?.id ?? null,
       totalAmount,
       since: new Date(Date.now() - ORDER_REUSE_MS),
     });
     const transaction =
-      reusable ?? (await this.newGuestOrder(context, share, tipAmount, totalAmount, recipient));
-    return this.orderResponse(context, transaction);
+      reusable ??
+      (await this.newGuestOrder(active, context, share, tipAmount, totalAmount, recipient));
+    return this.orderResponse(active.gateway, context, transaction);
   }
 
   /** Client-side success: verify Checkout's signature, then capture and settle. */
@@ -203,30 +206,26 @@ export class RazorpayPaymentsService {
     context: GuestPaymentContext,
     input: QrRazorpayVerifyRequest,
   ): Promise<void> {
-    // The fake gateway's key secret is public, so its signatures prove nothing once payment is off.
-    this.requireEnabled();
-    const transaction = await this.repository.findByOrderId(input.razorpayOrderId);
-    if (
-      !transaction ||
-      transaction.restaurantId !== context.restaurantId ||
-      transaction.qrSessionId !== context.sessionId ||
-      transaction.provider !== this.gateway.provider
-    ) {
+    const transaction = await this.repository.findByOrderId(
+      context.restaurantId,
+      input.razorpayOrderId,
+    );
+    if (!transaction || transaction.qrSessionId !== context.sessionId) {
       throw new NotFoundException('Payment not found');
     }
+    const gateway = await this.settings.forTransaction(transaction);
+    if (!gateway) throw new NotFoundException('Payment credentials not available');
     const valid = verifyCheckoutSignature(
       {
         orderId: input.razorpayOrderId,
         paymentId: input.razorpayPaymentId,
         signature: input.razorpaySignature,
       },
-      this.gateway.keySecret,
+      gateway.keySecret,
     );
     if (!valid) throw new BadRequestException('Payment signature is invalid');
     if (transaction.provider === 'razorpay' && transaction.status !== 'CAPTURED') {
-      const state = await this.callGateway(() =>
-        this.gateway.fetchOrderPayment(input.razorpayOrderId),
-      );
+      const state = await this.callGateway(() => gateway.fetchOrderPayment(input.razorpayOrderId));
       if (state.status !== 'paid' || state.paymentId !== input.razorpayPaymentId) {
         throw new ConflictException('Razorpay has not confirmed this payment yet');
       }
@@ -250,7 +249,7 @@ export class RazorpayPaymentsService {
    * settles once every share is.
    */
   async createGuestShareLink(context: GuestPaymentContext, shareId: string): Promise<RazorpayLink> {
-    this.requireEnabled();
+    const { gateway, credentialId } = await this.requireGateway(context.restaurantId);
     const share = await this.lockPayableShare(context, shareId);
 
     const current = await this.repository.findOpenShareLink(context.restaurantId, share.id);
@@ -259,6 +258,8 @@ export class RazorpayPaymentsService {
       if (latest.status === 'CAPTURED') return toLink(latest);
       const reusable =
         latest.status === 'CREATED' &&
+        latest.provider === gateway.provider &&
+        latest.razorpayCredentialId === credentialId &&
         latest.totalAmount.equals(share.amount) &&
         (!latest.expiresAt || latest.expiresAt.getTime() > Date.now() + 60_000);
       if (reusable) return toLink(latest);
@@ -274,7 +275,7 @@ export class RazorpayPaymentsService {
     if (bill.status !== 'OPEN') throw new ConflictException('This bill is already paid');
     const expiresAt = new Date(Date.now() + LINK_TTL_MS);
     const link = await this.callGateway(() =>
-      this.gateway.createPaymentLink({
+      gateway.createPaymentLink({
         amountPaise: toPaise(share.amount),
         currency: context.currency,
         description: `${context.restaurantName} · Table ${context.tableNumber} · ${share.label}`,
@@ -302,7 +303,8 @@ export class RazorpayPaymentsService {
       totalAmount: share.amount,
       currency: context.currency,
       source: 'QR_GUEST',
-      provider: this.gateway.provider,
+      provider: gateway.provider,
+      razorpayCredentialId: credentialId,
       expiresAt,
     });
     return toLink(created);
@@ -313,14 +315,15 @@ export class RazorpayPaymentsService {
     context: GuestPaymentContext,
     shareId: string,
   ): Promise<RazorpayLink> {
-    if (!(this.gateway instanceof FakeRazorpayGateway) || !this.enabled) {
+    const active = await this.settings.active(context.restaurantId);
+    if (!(active?.gateway instanceof FakeRazorpayGateway)) {
       throw new NotFoundException('Not available');
     }
     const link = await this.repository.findOpenShareLink(context.restaurantId, shareId);
-    if (!link || link.qrSessionId !== context.sessionId) {
+    if (!link || link.provider !== 'fake' || link.qrSessionId !== context.sessionId) {
       throw new ConflictException('No open payment link');
     }
-    await this.capture(link, { razorpayPaymentId: this.gateway.newPaymentId(), method: 'upi' });
+    await this.capture(link, { razorpayPaymentId: active.gateway.newPaymentId(), method: 'upi' });
     return toLink((await this.repository.findById(context.restaurantId, link.id))!);
   }
 
@@ -371,13 +374,14 @@ export class RazorpayPaymentsService {
     const defaultCaptain = bill.order.table.captainUserId ?? bill.order.reservation?.captainUserId;
     let link = await this.repository.findLatestStaffLink(actor.restaurantId, billId);
     if (refresh && link?.status === 'CREATED') link = await this.reconcileLink(link);
-    const [waiters, captured] = await Promise.all([
+    const [active, waiters, captured] = await Promise.all([
+      this.settings.active(actor.restaurantId),
       this.tipRecipients(actor.restaurantId, defaultCaptain ?? null),
       this.repository.findCapturedForBill(actor.restaurantId, billId),
     ]);
     return {
-      enabled: this.enabled,
-      provider: this.gateway.provider,
+      enabled: active !== null,
+      provider: active?.gateway.provider ?? 'razorpay',
       waiters,
       defaultTipRecipientId: waiters.find((waiter) => waiter.isTableCaptain)?.id ?? null,
       link: link ? toLink(link) : null,
@@ -390,7 +394,7 @@ export class RazorpayPaymentsService {
     billId: string,
     rawInput: CreateRazorpayLinkRequest,
   ): Promise<RazorpayLink> {
-    this.requireEnabled();
+    const { gateway, credentialId } = await this.requireGateway(actor.restaurantId);
     const input = createRazorpayLinkRequestSchema.parse(rawInput);
     const bill = await this.requireBill(actor.restaurantId, billId);
     if (bill.status !== 'OPEN') throw new ConflictException('Only open bills can be collected');
@@ -418,6 +422,8 @@ export class RazorpayPaymentsService {
     const current = await this.repository.findLatestStaffLink(actor.restaurantId, billId);
     if (current?.status === 'CREATED') {
       const same =
+        current.provider === gateway.provider &&
+        current.razorpayCredentialId === credentialId &&
         current.totalAmount.equals(totalAmount) &&
         current.tipAmount.equals(tipAmount) &&
         current.tipRecipientUserId === (recipient?.id ?? null) &&
@@ -428,7 +434,7 @@ export class RazorpayPaymentsService {
 
     const expiresAt = new Date(Date.now() + LINK_TTL_MS);
     const link = await this.callGateway(() =>
-      this.gateway.createPaymentLink({
+      gateway.createPaymentLink({
         amountPaise: toPaise(totalAmount),
         currency: bill.restaurant.currency,
         description: `${bill.restaurant.name} · Table ${bill.order.table.tableNumber} · ${bill.billNumber}`,
@@ -449,7 +455,8 @@ export class RazorpayPaymentsService {
       totalAmount,
       currency: bill.restaurant.currency,
       source: 'STAFF_POS',
-      provider: this.gateway.provider,
+      provider: gateway.provider,
+      razorpayCredentialId: credentialId,
       expiresAt,
     });
     return toLink(created);
@@ -457,37 +464,55 @@ export class RazorpayPaymentsService {
 
   /** Fake mode only: stands in for the guest paying the link (and Razorpay's webhook). */
   async simulateStaffLinkPaid(actor: Actor, billId: string): Promise<RazorpayLink> {
-    if (!(this.gateway instanceof FakeRazorpayGateway) || !this.enabled) {
+    const active = await this.settings.active(actor.restaurantId);
+    if (!(active?.gateway instanceof FakeRazorpayGateway)) {
       throw new NotFoundException('Not available');
     }
     const link = await this.repository.findLatestStaffLink(actor.restaurantId, billId);
-    if (!link || link.status !== 'CREATED') throw new ConflictException('No open payment link');
-    await this.capture(link, { razorpayPaymentId: this.gateway.newPaymentId(), method: 'upi' });
+    if (!link || link.provider !== 'fake' || link.status !== 'CREATED') {
+      throw new ConflictException('No open payment link');
+    }
+    await this.capture(link, { razorpayPaymentId: active.gateway.newPaymentId(), method: 'upi' });
     return toLink((await this.repository.findById(actor.restaurantId, link.id))!);
   }
 
   // ---------------------------------------------------------------------------
-  // Webhook (signature already verified by the controller)
+  // Webhook
 
-  async handleWebhookEvent(eventId: string | undefined, body: unknown): Promise<void> {
+  async handleWebhookEvent(
+    restaurantId: string,
+    raw: Buffer,
+    signature: string,
+    eventId?: string,
+  ): Promise<void> {
+    let body: unknown;
+    try {
+      body = JSON.parse(raw.toString('utf8'));
+    } catch {
+      throw new BadRequestException('Invalid webhook body');
+    }
     const envelope = razorpayWebhookEnvelopeSchema.safeParse(body);
     if (!envelope.success) throw new BadRequestException('Invalid webhook body');
-    if (!WEBHOOK_EVENTS.has(envelope.data.event)) return;
-    const parsed = razorpayWebhookEventSchema.safeParse(body);
-    if (!parsed.success) throw new BadRequestException('Invalid Razorpay event payload');
-    const event = parsed.data;
-    const payment = event.payload.payment.entity;
+    const supported = WEBHOOK_EVENTS.has(envelope.data.event);
+    const event = supported ? razorpayWebhookEventSchema.safeParse(body).data : undefined;
+    if (supported && !event) throw new BadRequestException('Invalid Razorpay event payload');
+    const payment = event?.payload.payment.entity;
+
+    // An unverified payload can select a transaction only inside this restaurant.
     const transaction =
-      event.event === 'payment_link.paid'
-        ? await this.repository.findByLinkId(event.payload.payment_link.entity.id)
-        : payment.order_id
-          ? await this.repository.findByOrderId(payment.order_id)
+      event?.event === 'payment_link.paid'
+        ? await this.repository.findByLinkId(restaurantId, event.payload.payment_link.entity.id)
+        : payment?.order_id
+          ? await this.repository.findByOrderId(restaurantId, payment.order_id)
           : null;
-    if (!transaction) {
-      // Not ours (another integration on the account) or a link payment's own order: ignore.
-      this.logger.log(`Ignoring Razorpay ${event.event} with no matching transaction`);
-      return;
+    const secret = transaction
+      ? (await this.settings.forTransaction(transaction))?.webhookSecret
+      : await this.settings.currentWebhookSecret(restaurantId);
+    if (!secret || !verifyWebhookSignature(raw, signature, secret)) {
+      throw new BadRequestException('Invalid webhook signature');
     }
+    if (!transaction || !event || !payment) return;
+
     switch (event.event) {
       case 'payment.captured':
       case 'payment_link.paid':
@@ -703,6 +728,7 @@ export class RazorpayPaymentsService {
   // ---------------------------------------------------------------------------
 
   private async newGuestOrder(
+    { gateway, credentialId }: RestaurantGateway,
     context: GuestPaymentContext,
     share: { id: string; amount: Prisma.Decimal; orderId: string },
     tipAmount: Prisma.Decimal,
@@ -717,7 +743,7 @@ export class RazorpayPaymentsService {
     const bill = await this.bills.ensureOpenBill(context.restaurantId, share.orderId, generator);
     if (bill.status !== 'OPEN') throw new ConflictException('This bill is already paid');
     const order = await this.callGateway(() =>
-      this.gateway.createOrder({
+      gateway.createOrder({
         amountPaise: toPaise(totalAmount),
         currency: context.currency,
         receipt: `${bill.billNumber}-${share.id.slice(0, 8)}`,
@@ -742,28 +768,30 @@ export class RazorpayPaymentsService {
       totalAmount,
       currency: context.currency,
       source: 'QR_GUEST',
-      provider: this.gateway.provider,
+      provider: gateway.provider,
+      razorpayCredentialId: credentialId,
       expiresAt: null,
     });
   }
 
   private async orderResponse(
+    gateway: RazorpayGateway,
     context: GuestPaymentContext,
     transaction: GatewayTransaction,
   ): Promise<QrRazorpayOrderResponse> {
     const orderId = transaction.razorpayOrderId!;
     let fake: QrRazorpayOrderResponse['fake'];
-    if (this.gateway instanceof FakeRazorpayGateway) {
-      const paymentId = this.gateway.newPaymentId();
+    if (gateway instanceof FakeRazorpayGateway) {
+      const paymentId = gateway.newPaymentId();
       fake = {
         razorpayPaymentId: paymentId,
-        razorpaySignature: checkoutSignature(orderId, paymentId, this.gateway.keySecret),
+        razorpaySignature: checkoutSignature(orderId, paymentId, gateway.keySecret),
       };
     }
     return {
       transactionId: transaction.id,
-      provider: this.gateway.provider,
-      keyId: this.gateway.keyId,
+      provider: gateway.provider,
+      keyId: gateway.keyId,
       razorpayOrderId: orderId,
       amountPaise: toPaise(transaction.totalAmount),
       currency: transaction.currency,
@@ -817,7 +845,9 @@ export class RazorpayPaymentsService {
 
   private async reconcileLink(link: GatewayTransaction): Promise<GatewayTransaction> {
     try {
-      const state = await this.gateway.fetchPaymentLink(link.razorpayPaymentLinkId!);
+      const gateway = await this.settings.forTransaction(link);
+      if (!gateway) return link;
+      const state = await gateway.fetchPaymentLink(link.razorpayPaymentLinkId!);
       if (state.status === 'paid') {
         await this.capture(link, { razorpayPaymentId: state.paymentId, method: state.method });
       } else if (state.status === 'cancelled' || state.status === 'expired') {
@@ -834,7 +864,12 @@ export class RazorpayPaymentsService {
       throw new ConflictException('There is no payment link to cancel');
     }
     try {
-      await this.gateway.cancelPaymentLink(link.razorpayPaymentLinkId);
+      const gateway = await this.settings.forTransaction(link);
+      if (gateway) {
+        await gateway.cancelPaymentLink(link.razorpayPaymentLinkId);
+      } else if (link.provider !== 'fake') {
+        throw new ServiceUnavailableException('Previous payment credentials unavailable');
+      }
     } catch (error) {
       // Already paid/expired links refuse to cancel; the status check below sorts it out.
       this.logger.warn('Razorpay link could not be cancelled', errorDiagnostics(error));

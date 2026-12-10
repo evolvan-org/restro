@@ -63,6 +63,7 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
   {
     label: 'Billing',
     items: [
+      { label: 'Payments', segment: 'payments', permission: Permission.SETTINGS_READ },
       { label: 'Tax & discounts', segment: 'tax-discounts', permission: Permission.SETTINGS_READ },
       {
         label: 'Thermal printing',

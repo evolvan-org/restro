@@ -4,7 +4,6 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import type { ConfigService } from '@nestjs/config';
 import { Prisma } from '@rms/db';
 
 import type { BillsService } from '../bills/bills.service';
@@ -19,7 +18,8 @@ import {
   RazorpayPaymentsService,
   toPaise,
 } from './razorpay-payments.service';
-import { checkoutSignature } from './razorpay-signature';
+import type { RazorpaySettingsService } from './razorpay-settings.service';
+import { checkoutSignature, hmacSha256Hex } from './razorpay-signature';
 
 const D = (value: string): Prisma.Decimal => new Prisma.Decimal(value);
 const SHARE_ID = '11111111-1111-4111-8111-111111111111';
@@ -58,6 +58,7 @@ function transaction(over: Partial<GatewayTransaction> = {}): GatewayTransaction
     status: 'CREATED',
     source: 'QR_GUEST',
     provider: 'fake',
+    razorpayCredentialId: null,
     method: null,
     failureReason: null,
     expiresAt: null,
@@ -111,7 +112,9 @@ function setup(
     findRestaurant: jest.fn().mockResolvedValue({ defaultGstRate: D('0.00') }),
     findGuestPhone: jest.fn().mockResolvedValue('9876543210'),
     findReusableGuestOrder: jest.fn().mockResolvedValue(null),
-    findByOrderId: jest.fn(async (id: string) => (id === stored.razorpayOrderId ? stored : null)),
+    findByOrderId: jest.fn(async (restaurantId: string, id: string) =>
+      restaurantId === stored.restaurantId && id === stored.razorpayOrderId ? stored : null,
+    ),
     findByLinkId: jest.fn().mockResolvedValue(null),
     findOpenShareLink: jest.fn().mockResolvedValue(null),
     findById: jest.fn(async () => stored),
@@ -156,15 +159,52 @@ function setup(
     recordPayment: jest.fn().mockResolvedValue({}),
   };
   const realtime = { publish: jest.fn() };
+  const allowed = gateway.provider === 'razorpay' || nodeEnv !== 'production';
+  const settings = {
+    active: jest
+      .fn()
+      .mockResolvedValue(
+        allowed
+          ? { gateway, credentialId: gateway.provider === 'razorpay' ? 'credential-1' : null }
+          : null,
+      ),
+    forTransaction: jest.fn(async (row: GatewayTransaction) =>
+      allowed && gateway.provider === row.provider ? gateway : null,
+    ),
+    currentWebhookSecret: jest.fn().mockResolvedValue(allowed ? gateway.webhookSecret : null),
+  };
   const service = new RazorpayPaymentsService(
-    gateway,
+    settings as unknown as RazorpaySettingsService,
     repository as unknown as PaymentGatewayRepository,
     qrGuests as unknown as QrGuestRepository,
     bills as unknown as BillsService,
     realtime as unknown as QrRealtimePublisher,
-    { get: () => nodeEnv } as unknown as ConfigService,
   );
-  return { service, gateway, repository, qrGuests, bills, realtime, shares, current: () => stored };
+  function deliver(
+    eventId: string | undefined,
+    body: unknown,
+    restaurantId = context.restaurantId,
+  ) {
+    const raw = Buffer.from(JSON.stringify(body));
+    return service.handleWebhookEvent(
+      restaurantId,
+      raw,
+      hmacSha256Hex(raw, gateway.webhookSecret),
+      eventId,
+    );
+  }
+  return {
+    service,
+    settings,
+    deliver,
+    gateway,
+    repository,
+    qrGuests,
+    bills,
+    realtime,
+    shares,
+    current: () => stored,
+  };
 }
 
 describe('RazorpayPaymentsService', () => {
@@ -223,6 +263,43 @@ describe('RazorpayPaymentsService', () => {
       expect(order.fake?.razorpaySignature).toBe(
         checkoutSignature(order.razorpayOrderId, order.fake!.razorpayPaymentId, 'fake_key_secret'),
       );
+    });
+
+    it('uses the current merchant for guest checkout and pins the credential version', async () => {
+      const { service, settings, repository, qrGuests } = setup();
+      const gatewayA = new RazorpayHttpGateway('key-a', 'secret-a', 'webhook-a');
+      const gatewayB = new RazorpayHttpGateway('key-b', 'secret-b', 'webhook-b');
+      const orderA = jest.spyOn(gatewayA, 'createOrder').mockResolvedValue({ id: 'order_a' });
+      const orderB = jest.spyOn(gatewayB, 'createOrder').mockResolvedValue({ id: 'order_b' });
+      settings.active.mockImplementation(async (restaurantId: string) =>
+        restaurantId === 'r1'
+          ? { gateway: gatewayA, credentialId: 'a' }
+          : { gateway: gatewayB, credentialId: 'b' },
+      );
+      qrGuests.findSessionView.mockResolvedValue(sessionView([]));
+      const first = await service.createGuestOrder(context, { shareId: SHARE_ID });
+      expect(first.keyId).toBe('key-a');
+      expect(repository.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          restaurantId: 'r1',
+          razorpayCredentialId: 'a',
+          razorpayOrderId: 'order_a',
+        }),
+      );
+      const second = await service.createGuestOrder(
+        { ...context, restaurantId: 'r2' },
+        { shareId: SHARE_ID },
+      );
+      expect(second.keyId).toBe('key-b');
+      expect(repository.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          restaurantId: 'r2',
+          razorpayCredentialId: 'b',
+          razorpayOrderId: 'order_b',
+        }),
+      );
+      expect(orderA).toHaveBeenCalledTimes(1);
+      expect(orderB).toHaveBeenCalledTimes(1);
     });
 
     it('rejects a tip for someone who is not active staff of this restaurant', async () => {
@@ -406,7 +483,7 @@ describe('RazorpayPaymentsService', () => {
     it('refuses fake-signed payments while online payment is off (production)', async () => {
       const { service, repository } = setup({ nodeEnv: 'production' });
       await expect(service.verifyGuestPayment(context, signed)).rejects.toBeInstanceOf(
-        ServiceUnavailableException,
+        NotFoundException,
       );
       expect(repository.markCaptured).not.toHaveBeenCalled();
     });
@@ -507,15 +584,15 @@ describe('RazorpayPaymentsService', () => {
 
   describe('capture idempotency (verify + webhook, duplicate deliveries)', () => {
     it('applies the payment once however often it is reported', async () => {
-      const { service, repository, bills, qrGuests, shares, current } = setup();
+      const { service, deliver, repository, bills, qrGuests, shares, current } = setup();
       qrGuests.findSessionView.mockResolvedValueOnce(sessionView(shares.slice(0, 3)));
       qrGuests.findSessionView.mockResolvedValue(sessionView(shares));
       const body = {
         event: 'payment.captured',
         payload: { payment: { entity: { id: 'pay_1', order_id: 'order_1', method: 'upi' } } },
       };
-      await service.handleWebhookEvent('evt_1', body);
-      await service.handleWebhookEvent('evt_1', body); // Razorpay retry
+      await deliver('evt_1', body);
+      await deliver('evt_1', body); // Razorpay retry
       await service.verifyGuestPayment(context, {
         razorpayOrderId: 'order_1',
         razorpayPaymentId: 'pay_1',
@@ -530,10 +607,10 @@ describe('RazorpayPaymentsService', () => {
     });
 
     it('never applies a second, different payment for the same order', async () => {
-      const { service, repository } = setup({
+      const { deliver, repository } = setup({
         stored: transaction({ status: 'CAPTURED', razorpayPaymentId: 'pay_1' }),
       });
-      await service.handleWebhookEvent('evt_2', {
+      await deliver('evt_2', {
         event: 'payment.captured',
         payload: { payment: { entity: { id: 'pay_2', order_id: 'order_1' } } },
       });
@@ -542,11 +619,11 @@ describe('RazorpayPaymentsService', () => {
     });
 
     it('records a refund note instead of a share when the visit already closed', async () => {
-      const { service, repository } = setup();
+      const { deliver, repository } = setup();
       repository.withLockedTransaction.mockImplementation(async (_payment, run) =>
         run({}, transaction(), false),
       );
-      await service.handleWebhookEvent(undefined, {
+      await deliver(undefined, {
         event: 'payment.captured',
         payload: { payment: { entity: { id: 'pay_1', order_id: 'order_1' } } },
       });
@@ -559,8 +636,8 @@ describe('RazorpayPaymentsService', () => {
     });
 
     it('marks a failed attempt but lets a later capture win', async () => {
-      const { service, repository } = setup();
-      await service.handleWebhookEvent('evt_f', {
+      const { deliver, repository } = setup();
+      await deliver('evt_f', {
         event: 'payment.failed',
         payload: {
           payment: { entity: { id: 'pay_x', order_id: 'order_1', error_description: 'Declined' } },
@@ -569,9 +646,43 @@ describe('RazorpayPaymentsService', () => {
       expect(repository.markFailed).toHaveBeenCalledWith('tx1', 'Declined');
     });
 
+    it('cannot settle another restaurant’s order via a tenant webhook', async () => {
+      const { deliver, repository } = setup();
+      await deliver(
+        'evt_tenant',
+        {
+          event: 'payment.captured',
+          payload: { payment: { entity: { id: 'pay_1', order_id: 'order_1' } } },
+        },
+        'r2',
+      );
+      expect(repository.findByOrderId).toHaveBeenCalledWith('r2', 'order_1');
+      expect(repository.withLockedTransaction).not.toHaveBeenCalled();
+    });
+
+    it('uses the original credential version to verify an in-flight payment', async () => {
+      const row = transaction({ provider: 'razorpay', razorpayCredentialId: 'credential-1' });
+      const original = new RazorpayHttpGateway('old-key', 'old-secret', 'old-webhook');
+      const { service, settings, repository } = setup({ stored: row, gateway: original });
+      settings.currentWebhookSecret.mockResolvedValue('new-webhook');
+      const raw = Buffer.from(
+        JSON.stringify({
+          event: 'payment.captured',
+          payload: { payment: { entity: { id: 'pay_1', order_id: 'order_1' } } },
+        }),
+      );
+      await expect(
+        service.handleWebhookEvent('r1', raw, hmacSha256Hex(raw, 'new-webhook')),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(repository.withLockedTransaction).not.toHaveBeenCalled();
+      await service.handleWebhookEvent('r1', raw, hmacSha256Hex(raw, 'old-webhook'));
+      expect(settings.forTransaction).toHaveBeenCalledWith(row);
+      expect(repository.markCaptured).toHaveBeenCalledTimes(1);
+    });
+
     it('ignores events for orders it does not know', async () => {
-      const { service, repository } = setup();
-      await service.handleWebhookEvent('evt', {
+      const { deliver, repository } = setup();
+      await deliver('evt', {
         event: 'payment.captured',
         payload: { payment: { entity: { id: 'pay_1', order_id: 'order_unknown' } } },
       });
@@ -586,10 +697,8 @@ describe('RazorpayPaymentsService', () => {
       },
       { event: 'payment_link.paid', payload: { payment: { entity: { id: 'pay_1' } } } },
     ])('rejects a malformed webhook before looking up any payment (%j)', async (body) => {
-      const { service, repository } = setup();
-      await expect(service.handleWebhookEvent('evt', body)).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
+      const { deliver, repository } = setup();
+      await expect(deliver('evt', body)).rejects.toBeInstanceOf(BadRequestException);
       expect(repository.findByOrderId).not.toHaveBeenCalled();
       expect(repository.findByLinkId).not.toHaveBeenCalled();
     });
@@ -622,7 +731,7 @@ describe('RazorpayPaymentsService', () => {
         tipAmount: D('100.00'),
         totalAmount: D('2659.90'),
       });
-      const { service, repository, bills } = setup({ stored: link });
+      const { deliver, repository, bills } = setup({ stored: link });
       repository.findByLinkId.mockResolvedValue(link);
       Object.assign(repository, {
         findBill: jest.fn().mockResolvedValue({
@@ -631,7 +740,7 @@ describe('RazorpayPaymentsService', () => {
           order: { table: { id: 't1' } },
         }),
       });
-      await service.handleWebhookEvent('evt_l', {
+      await deliver('evt_l', {
         event: 'payment_link.paid',
         payload: {
           payment_link: { entity: { id: 'plink_1' } },

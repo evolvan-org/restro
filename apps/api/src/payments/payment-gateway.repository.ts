@@ -28,6 +28,7 @@ const transactionSelect = {
   status: true,
   source: true,
   provider: true,
+  razorpayCredentialId: true,
   method: true,
   failureReason: true,
   expiresAt: true,
@@ -56,6 +57,7 @@ export type NewGatewayTransaction = Pick<
   | 'currency'
   | 'source'
   | 'provider'
+  | 'razorpayCredentialId'
   | 'expiresAt'
 >;
 
@@ -183,16 +185,19 @@ export class PaymentGatewayRepository {
     });
   }
 
-  findByOrderId(razorpayOrderId: string): Promise<GatewayTransaction | null> {
-    return this.prisma.paymentGatewayTransaction.findUnique({
-      where: { razorpayOrderId },
+  findByOrderId(restaurantId: string, razorpayOrderId: string): Promise<GatewayTransaction | null> {
+    return this.prisma.paymentGatewayTransaction.findFirst({
+      where: { restaurantId, razorpayOrderId },
       select: transactionSelect,
     });
   }
 
-  findByLinkId(razorpayPaymentLinkId: string): Promise<GatewayTransaction | null> {
-    return this.prisma.paymentGatewayTransaction.findUnique({
-      where: { razorpayPaymentLinkId },
+  findByLinkId(
+    restaurantId: string,
+    razorpayPaymentLinkId: string,
+  ): Promise<GatewayTransaction | null> {
+    return this.prisma.paymentGatewayTransaction.findFirst({
+      where: { restaurantId, razorpayPaymentLinkId },
       select: transactionSelect,
     });
   }
@@ -232,6 +237,8 @@ export class PaymentGatewayRepository {
   findReusableGuestOrder(input: {
     restaurantId: string;
     qrShareId: string;
+    provider: string;
+    razorpayCredentialId: string | null;
     tipAmount: Prisma.Decimal;
     tipRecipientUserId: string | null;
     totalAmount: Prisma.Decimal;
@@ -241,6 +248,8 @@ export class PaymentGatewayRepository {
       where: {
         restaurantId: input.restaurantId,
         qrShareId: input.qrShareId,
+        provider: input.provider,
+        razorpayCredentialId: input.razorpayCredentialId,
         source: 'QR_GUEST',
         razorpayOrderId: { not: null },
         status: { in: ['CREATED', 'FAILED'] },

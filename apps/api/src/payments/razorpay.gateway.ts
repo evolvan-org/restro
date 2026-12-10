@@ -33,8 +33,6 @@ export type GatewayPaymentState =
   | { status: 'failed'; reason: string | null }
   | { status: 'cancelled' | 'expired' | 'pending' };
 
-export const RAZORPAY_GATEWAY = Symbol('RAZORPAY_GATEWAY');
-
 export class RazorpayGatewayError extends Error {
   constructor(
     message: string,

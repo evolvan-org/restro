@@ -224,6 +224,7 @@ enum PaymentStatus {
 // ----------------------------------------------------------------------------
 
 model Restaurant {
+  razorpayCredentials     RestaurantRazorpayCredential[]
   thermalPrinters         ThermalPrinter[]
   thermalPrintConnector   ThermalPrintConnector?
   logo                    RestaurantLogo?
@@ -1496,6 +1497,22 @@ enum PaymentGatewaySource {
   STAFF_POS
 }
 
+/// Orders and links retain the credential version used when they were created.
+model RestaurantRazorpayCredential {
+  id               String  @id @default(uuid()) @db.Uuid
+  restaurantId     String  @map("restaurant_id") @db.Uuid
+  keyId            String  @map("key_id") @db.VarChar(100)
+  encryptedSecrets String  @map("encrypted_secrets")
+  isCurrent        Boolean @default(true) @map("is_current")
+  enabled          Boolean @default(false)
+
+  restaurant   Restaurant                  @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  transactions PaymentGatewayTransaction[]
+
+  @@unique([restaurantId, id])
+  @@map("restaurant_razorpay_credentials")
+}
+
 /// One Razorpay order (guest checkout) or payment link (staff POS) for a bill or a QR share.
 model PaymentGatewayTransaction {
   id                    String               @id @default(uuid()) @db.Uuid
@@ -1518,6 +1535,7 @@ model PaymentGatewayTransaction {
   source                PaymentGatewaySource
   /// `razorpay` or `fake` (local dev, CI and tests).
   provider              String               @db.VarChar(10)
+  razorpayCredentialId  String?              @map("razorpay_credential_id") @db.Uuid
   /// Razorpay's payment method once known (upi, card, netbanking, wallet…).
   method                String?              @db.VarChar(30)
   failureReason         String?              @map("failure_reason") @db.VarChar(500)
@@ -1532,9 +1550,11 @@ model PaymentGatewayTransaction {
   qrShare       QrBillShare?                 @relation(fields: [qrShareId], references: [id], onDelete: SetNull)
   qrSession     QrSession?                   @relation(fields: [qrSessionId], references: [id], onDelete: SetNull)
   tipRecipient  User?                        @relation("GatewayTipRecipient", fields: [tipRecipientUserId], references: [id], onDelete: SetNull)
+  razorpayCredential RestaurantRazorpayCredential? @relation(fields: [restaurantId, razorpayCredentialId], references: [restaurantId, id], onDelete: Restrict)
   webhookEvents PaymentGatewayWebhookEvent[]
 
   @@index([restaurantId, billId, status])
+  @@index([restaurantId, razorpayCredentialId])
   @@index([qrShareId, status])
   @@index([qrSessionId])
   @@index([tipRecipientUserId])
@@ -1543,13 +1563,13 @@ model PaymentGatewayTransaction {
 
 /// Razorpay webhook deliveries already applied (`X-Razorpay-Event-Id`), for idempotency.
 model PaymentGatewayWebhookEvent {
-  id            String   @id @db.VarChar(255)
+  id            String   @db.VarChar(255)
   transactionId String   @map("transaction_id") @db.Uuid
   processedAt   DateTime @default(now()) @map("processed_at") @db.Timestamptz(6)
 
   transaction PaymentGatewayTransaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
 
-  @@index([transactionId])
+  @@id([transactionId, id])
   @@map("payment_gateway_webhook_events")
 }
 
