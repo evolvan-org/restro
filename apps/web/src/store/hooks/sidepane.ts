@@ -64,13 +64,19 @@ export function useShowMenuItemFormSidePane(): (item?: MenuItem) => void {
   };
 }
 
-/** Open the walk-in intake form, optionally locking it to a floor-board table. */
-export function useShowWalkInFormSidePane(): (
-  table?: Pick<RestaurantTable, 'id' | 'tableNumber' | 'capacity'>,
-) => void {
+type IntakeTable = Pick<RestaurantTable, 'id' | 'tableNumber' | 'capacity'>;
+
+/**
+ * Open the walk-in intake form, optionally preselecting a floor-board table, or a merged group
+ * (primary first) from the floor board's "Merge & seat".
+ */
+export function useShowWalkInFormSidePane(): (table?: IntakeTable | IntakeTable[]) => void {
   const showSidePane = useShowSidePane();
   return (table) => {
-    showSidePane(SidePaneType.WalkInForm, table ? { table } : {});
+    showSidePane(
+      SidePaneType.WalkInForm,
+      Array.isArray(table) ? { tables: table } : table ? { table } : {},
+    );
   };
 }
 

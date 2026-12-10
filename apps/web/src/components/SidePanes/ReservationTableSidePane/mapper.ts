@@ -2,12 +2,13 @@ import {
   type AssignReservationTableRequest,
   assignReservationTableRequestSchema,
   type Reservation,
-  type RestaurantTable,
 } from '@rms/api-contract';
+import { formatTableLabel, RESERVATION_DURATION_MINUTES } from '@rms/shared';
 import { z } from 'zod';
 
-const reservationTableFormSchema = assignReservationTableRequestSchema.extend({
+const reservationTableFormSchema = z.object({
   tableId: z.union([assignReservationTableRequestSchema.shape.tableId.unwrap(), z.literal('')]),
+  secondaryTableIds: z.array(z.string().uuid()),
 });
 
 export type ReservationTableFormValues = z.infer<typeof reservationTableFormSchema>;
@@ -19,30 +20,51 @@ export function getReservationTableFormSchema(): typeof reservationTableFormSche
 export function toReservationTableFormDefaults(
   reservation: Reservation,
 ): ReservationTableFormValues {
-  return { tableId: reservation.tableId ?? '' };
+  return {
+    tableId: reservation.tableId ?? '',
+    secondaryTableIds: reservation.secondaryTables.map((table) => table.id),
+  };
 }
 
 export function toReservationTableRequest(
   values: ReservationTableFormValues,
 ): AssignReservationTableRequest {
-  return assignReservationTableRequestSchema.parse({ tableId: values.tableId || null });
+  return assignReservationTableRequestSchema.parse({
+    tableId: values.tableId || null,
+    secondaryTableIds: values.tableId ? values.secondaryTableIds : [],
+  });
+}
+
+/** "T1 + T3" for a reservation's primary and merged tables, or null when unassigned. */
+export function reservationTablesLabel(
+  reservation: Pick<Reservation, 'table' | 'secondaryTables'>,
+): string | null {
+  return reservation.table
+    ? formatTableLabel(
+        reservation.table.tableNumber,
+        reservation.secondaryTables.map((table) => table.tableNumber),
+      )
+    : null;
+}
+
+function formatTime(date: Date): string {
+  return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
 export function getReservationTableFormSettings(reservation: Reservation): {
   title: string;
   description: string;
-  submit: string;
-  hint: string;
+  when: string;
 } {
+  const at = new Date(reservation.reservationAt);
+  const until = new Date(at.getTime() + RESERVATION_DURATION_MINUTES * 60_000);
+  const isToday = at.toDateString() === new Date().toDateString();
+  const day = isToday
+    ? 'Today'
+    : at.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
   return {
-    title: reservation.tableId ? 'Change table' : 'Assign table',
-    description: `Choose a table for ${reservation.guest.guestName}, party of ${reservation.partySize}.`,
-    submit: 'Save assignment',
-    hint: 'Capacity and overlapping reservations are checked when you save. Table status is shown for reference.',
+    title: reservation.tableId ? 'Change tables' : 'Assign tables',
+    description: `${reservation.guest.guestName} · party of ${reservation.partySize}. Choose one table, or combine tables in one section.`,
+    when: `${day} ${formatTime(at)} · holds tables until ${formatTime(until)} (${RESERVATION_DURATION_MINUTES} min)`,
   };
-}
-
-export function getAssignmentTableLabel(table: RestaurantTable, partySize: number): string {
-  const capacityHint = table.capacity < partySize ? ' - Too small for this party' : '';
-  return `Table ${table.tableNumber} - ${table.capacity} seats - ${table.currentStatus.name}${capacityHint}`;
 }

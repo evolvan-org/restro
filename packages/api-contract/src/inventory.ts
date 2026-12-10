@@ -120,6 +120,7 @@ export const inventoryCsvImportResultSchema = z.object({
   created: z.number().int().nonnegative(),
   updated: z.number().int().nonnegative(),
   opened: z.number().int().nonnegative(),
+  adjusted: z.number().int().nonnegative(),
 });
 
 export const openingStockSchema = z

@@ -31,7 +31,7 @@ import {
 } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 import { Permission } from '@rms/permissions';
-import { buildPageMeta } from '@rms/shared';
+import { buildPageMeta, isReservationOverdue } from '@rms/shared';
 
 import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
@@ -66,15 +66,38 @@ export class OrdersService {
       actor.restaurantId,
       input.tableId,
       input.reservationId,
-      async ({ table, reservation, existingOrder, create, seatAndOccupy }) => {
+      async ({
+        table,
+        secondaryTables,
+        reservation,
+        reservationGraceMinutes,
+        existingOrder,
+        create,
+        seatAndOccupy,
+      }) => {
         if (!table) throw new NotFoundException('Table not found');
         if (!reservation) throw new NotFoundException('Reservation not found');
         if (!table.isActive) throw new BadRequestException('Table is inactive');
+        if (table.mergedIntoTableId) {
+          throw new ConflictException(
+            'This table is linked to a merged group. Open the order on its primary table.',
+          );
+        }
         if (
           reservation.tableId !== table.id ||
           !ACTIVE_RESERVATION_STATUSES.some((status) => status === reservation.status)
         ) {
           throw new BadRequestException('Reservation must be active and assigned to this table');
+        }
+        // REST-144: past the late-arrival grace a booking is a no-show, even before the sweep
+        // has marked it; the guest is seated as a walk-in instead.
+        if (
+          reservation.status === 'BOOKED' &&
+          isReservationOverdue(reservation.reservationAt, new Date(), reservationGraceMinutes)
+        ) {
+          throw new ConflictException(
+            'This booking is past its late-arrival grace and is a no-show. Seat the guest as a walk-in.',
+          );
         }
         if (existingOrder) {
           throw new ConflictException({
@@ -85,6 +108,19 @@ export class OrdersService {
         }
         if (table.currentStatus.code === 'NEEDS_CLEANING') {
           throw new ConflictException('Mark the table available before starting an order');
+        }
+        // Seating a booked merged party takes every table it holds; none may be in use elsewhere.
+        if (reservation.status === 'BOOKED') {
+          const blocked = secondaryTables.find(
+            (secondary) =>
+              (secondary.mergedIntoTableId && secondary.mergedIntoTableId !== table.id) ||
+              !['AVAILABLE', 'RESERVED'].includes(secondary.currentStatus.code),
+          );
+          if (blocked) {
+            throw new ConflictException(
+              `Table ${blocked.tableNumber} is not available. Free it or change the reservation's tables first.`,
+            );
+          }
         }
         const created = await create({
           createdByUserId: actor.userId,

@@ -30,6 +30,27 @@ export const userPasswordSchema = z
   )
   .describe(`${PASSWORD_MIN_LENGTH}+ characters, at most ${PASSWORD_MAX_BYTES} UTF-8 bytes`);
 
+const INDIAN_COUNTRY_CODE_PREFIX = /^\+\s*91/;
+const INDIAN_MOBILE_DIGITS = 10;
+
+/**
+ * Returns the error message for a phone number's digit count, or null when it is acceptable.
+ * A leading `+91` is the country code, so only the 10 national digits after it count.
+ */
+export function phoneDigitsError(value: string): string | null {
+  if (value.length === 0) return null;
+
+  const digits = value.replace(/\D/g, '');
+  if (INDIAN_COUNTRY_CODE_PREFIX.test(value)) {
+    const nationalDigits = digits.length - 2; // strip the "91" country code
+    return nationalDigits === INDIAN_MOBILE_DIGITS
+      ? null
+      : 'Enter a 10-digit mobile number, with or without +91';
+  }
+
+  return digits.length >= 10 ? null : 'Phone number must contain at least 10 digits';
+}
+
 /** Phone format shared by every phone field; an empty string passes, so callers decide if required. */
 export const phoneNumberSchema = z
   .string()
@@ -39,11 +60,13 @@ export const phoneNumberSchema = z
     /^\+?[0-9().\-\s]*$/,
     'Phone number may only contain digits, spaces, +, -, parentheses, and periods',
   )
-  .refine(
-    (value) => value.length === 0 || value.replace(/\D/g, '').length >= 10,
-    'Phone number must contain at least 10 digits',
-  );
+  .superRefine((value, ctx) => {
+    const error = phoneDigitsError(value);
+    if (error) ctx.addIssue({ code: 'custom', message: error });
+  });
 
 export const userPhoneSchema = phoneNumberSchema
   .nullable()
-  .describe('Optional; when non-empty, must contain at least 10 digits');
+  .describe(
+    'Optional; when non-empty, must be a 10-digit national number (with or without +91) or at least 10 digits',
+  );

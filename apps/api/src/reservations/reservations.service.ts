@@ -19,24 +19,13 @@ import {
   type UpdateReservationRequest,
 } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
-import {
-  buildPageMeta,
-  getReservationOverlapWindow,
-  hasOverlap,
-  RESERVATION_DURATION_MINUTES,
-} from '@rms/shared';
+import { buildPageMeta } from '@rms/shared';
 
 import type { Actor } from '../common/auth/authenticated-request';
 import { NotificationsService } from '../notifications/notifications.service';
 import { toReservation } from './reservations.mapper';
-import { ReservationsRepository, type ReservationTableContext } from './reservations.repository';
-
-type TableAllocation = {
-  tableId: string;
-  partySize: number;
-  reservationAt: Date;
-  excludeId?: string;
-};
+import { ReservationsRepository } from './reservations.repository';
+import { assertTablesAvailable } from './table-allocation';
 
 @Injectable()
 export class ReservationsService {
@@ -59,7 +48,16 @@ export class ReservationsService {
           throw new ConflictException('Only booked or seated reservations can change tables');
         }
 
-        if (input.tableId !== reservation.tableId && (await context.findActiveOrder())) {
+        if (input.tableId === null && input.secondaryTableIds.length > 0) {
+          throw new BadRequestException({
+            message: ['secondaryTableIds: Choose a primary table before merging tables'],
+          });
+        }
+        const currentSecondaryIds = reservation.secondaryTables.map((link) => link.table.id);
+        const tablesChanged =
+          input.tableId !== reservation.tableId ||
+          !sameIds(input.secondaryTableIds, currentSecondaryIds);
+        if (tablesChanged && (await context.findActiveOrder())) {
           throw new ConflictException(
             'Complete the active order before changing or clearing its reservation table',
           );
@@ -67,20 +65,25 @@ export class ReservationsService {
 
         let captainUserId = reservation.captainUserId;
         if (input.tableId !== null) {
-          const table = await context.findTable(input.tableId);
-          if (!table) throw new NotFoundException('Table not found');
-          captainUserId = table.captainUserId;
-          await this.assertTableAvailable(context, table, {
+          if (!(await context.findTable(input.tableId))) {
+            throw new NotFoundException('Table not found');
+          }
+          ({ captainUserId } = await assertTablesAvailable(context, {
             tableId: input.tableId,
+            secondaryTableIds: input.secondaryTableIds,
             partySize: reservation.partySize,
             reservationAt: reservation.reservationAt,
             excludeId: reservation.id,
-          });
+          }));
         }
 
-        return context.update({ tableId: input.tableId, captainUserId });
+        return context.update({
+          tableId: input.tableId,
+          captainUserId,
+          ...(tablesChanged && { secondaryTableIds: input.secondaryTableIds }),
+        });
       },
-      input.tableId,
+      [...(input.tableId ? [input.tableId] : []), ...input.secondaryTableIds],
     );
     if (!updated) throw new NotFoundException('Reservation not found');
     return toReservation(updated, actor);
@@ -114,12 +117,9 @@ export class ReservationsService {
           const changesSchedule =
             input.reservationAt !== undefined || input.partySize !== undefined;
           if (changesSchedule && reservation.tableId) {
-            const table = await context.findTable(reservation.tableId);
-            if (!table) {
-              throw new BadRequestException({ message: ['tableId: Table not found or inactive'] });
-            }
-            await this.assertTableAvailable(context, table, {
+            await assertTablesAvailable(context, {
               tableId: reservation.tableId,
+              secondaryTableIds: reservation.secondaryTables.map((link) => link.table.id),
               partySize,
               reservationAt,
               excludeId: reservation.id,
@@ -165,15 +165,33 @@ export class ReservationsService {
         'Complete or cancel the active order before cancelling this reservation',
       );
     }
-    throw new ConflictException('Cancelled or completed reservations cannot be cancelled');
+    throw new ConflictException('Cancelled, completed or no-show reservations cannot be cancelled');
+  }
+
+  /** REST-143: the guest of a BOOKED reservation didn't turn up; frees the table it held. */
+  async markNoShow(actor: Actor, id: string): Promise<Reservation> {
+    const result = await this.repository.markNoShow(actor.restaurantId, id, new Date());
+    switch (result.outcome) {
+      case 'marked':
+        return toReservation(result.reservation, actor);
+      case 'not-found':
+        throw new NotFoundException('Reservation not found');
+      case 'not-booked':
+        throw new ConflictException('Only booked reservations can be marked as a no-show');
+      case 'not-due':
+        throw new ConflictException('A future booking cannot be marked as a no-show');
+      case 'active-order':
+        throw new ConflictException('This reservation has an active order and is being served');
+    }
   }
 
   async list(actor: Actor, query: ReservationListQuery): Promise<ReservationListResponse> {
-    const { page, pageSize, status, tableId, from, to, sortDirection } = query;
+    const { page, pageSize, status, tableId, from, to, sortDirection, live } = query;
     const { items, total } = await this.repository.findPage(actor.restaurantId, {
       status,
       sortDirection,
       tableId,
+      live,
       from: from ? new Date(from) : undefined,
       to: to ? new Date(to) : undefined,
       skip: (page - 1) * pageSize,
@@ -203,19 +221,23 @@ export class ReservationsService {
         notes: input.notes || null,
         reservationAt: new Date(input.reservationAt),
         tableId: input.tableId ?? null,
+        secondaryTableIds: input.secondaryTableIds,
       },
       async (context) => {
-        if (!input.tableId) return { captainUserId: null };
-        const table = await context.findTable(input.tableId);
-        if (!table) {
-          throw new BadRequestException({ message: ['tableId: Table not found or inactive'] });
+        if (!input.tableId) {
+          if (input.secondaryTableIds.length > 0) {
+            throw new BadRequestException({
+              message: ['secondaryTableIds: Choose a primary table before merging tables'],
+            });
+          }
+          return { captainUserId: null };
         }
-        await this.assertTableAvailable(context, table, {
+        return assertTablesAvailable(context, {
           tableId: input.tableId,
+          secondaryTableIds: input.secondaryTableIds,
           partySize: input.partySize,
           reservationAt: new Date(input.reservationAt),
         });
-        return { captainUserId: table.captainUserId };
       },
     );
 
@@ -223,31 +245,8 @@ export class ReservationsService {
     await this.notifications.reservationCreated(actor.restaurantId, result);
     return result;
   }
+}
 
-  private async assertTableAvailable(
-    context: ReservationTableContext,
-    table: { capacity: number; isActive: boolean },
-    allocation: TableAllocation,
-  ): Promise<void> {
-    if (!table.isActive) {
-      throw new BadRequestException({ message: ['tableId: Table not found or inactive'] });
-    }
-    if (allocation.partySize > table.capacity) {
-      throw new BadRequestException({
-        message: ['partySize: Party size exceeds the capacity of the selected table'],
-      });
-    }
-
-    const overlap = await context.findOverlap({
-      tableId: allocation.tableId,
-      statuses: [...ACTIVE_RESERVATION_STATUSES],
-      ...getReservationOverlapWindow(allocation.reservationAt),
-      excludeId: allocation.excludeId,
-    });
-    if (overlap && hasOverlap(allocation.reservationAt, overlap.reservationAt)) {
-      throw new ConflictException(
-        `This table is already reserved within ${RESERVATION_DURATION_MINUTES} minutes of the requested time`,
-      );
-    }
-  }
+function sameIds(first: string[], second: string[]): boolean {
+  return first.length === second.length && first.every((id) => second.includes(id));
 }

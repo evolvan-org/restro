@@ -1,14 +1,14 @@
 import type { Bill, Payment } from '@rms/api-contract';
 import { paymentTendersSchema } from '@rms/api-contract';
 
-import { activeQuantity, lineName } from '../orders/orders.mapper';
+import { activeQuantity, lineName, toTableRef } from '../orders/orders.mapper';
 import type { BillRecord, PaymentRecord } from './bills.repository';
 
 export function toBill(record: BillRecord): Bill {
   return {
     id: record.id,
     orderId: record.orderId,
-    table: record.order.table,
+    table: toTableRef(record.order.table),
     billNumber: record.billNumber,
     generatedByUserId: record.generatedByUserId,
     generatedAt: record.generatedAt.toISOString(),

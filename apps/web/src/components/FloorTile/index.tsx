@@ -3,7 +3,14 @@
 import { Popover } from '@base-ui/react/popover';
 import { Tooltip } from '@base-ui/react/tooltip';
 import type { DraggableSyntheticListeners } from '@dnd-kit/core';
-import { getTableStatusTransition, type RestaurantTable } from '@rms/api-contract';
+import {
+  EDITABLE_RESERVATION_STATUSES,
+  getTableStatusTransition,
+  requiresTableWithoutActiveService,
+  type RestaurantTable,
+  TABLE_STATUS_OPEN_ORDER,
+  TABLE_STATUS_SEATED_RESERVATION,
+} from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 import { cn } from 'cn';
 import {
@@ -11,6 +18,7 @@ import {
   Calendar,
   Check,
   Clock,
+  Link2,
   Trash2,
   TriangleAlert,
   Users,
@@ -30,11 +38,20 @@ import useMediaQuery from '@/hooks/useMediaQuery';
 import useTableStatusTransition from '@/hooks/useTableStatusTransition';
 import { firstNameOf, initialsOf } from '@/lib/qr';
 import { getReservation } from '@/services/api/requests/reservations';
-import { useShowChangeTableModal } from '@/store/hooks/modal';
+import { useShowChangeTableModal, useShowReservationNoShowModal } from '@/store/hooks/modal';
 import { useShowSidePane } from '@/store/hooks/sidepane';
 import { SidePaneType } from '@/store/types/sidepane';
 
-import { elapsedMinutes, getTableAttention, minutesUntil } from './attention';
+import { elapsedMinutes, getTableAttention, minutesLate, minutesUntil } from './attention';
+import {
+  groupLabel,
+  groupSeats,
+  MergedTablesList,
+  MergeGroupActions,
+  MergeInlinePicker,
+  MergeMarker,
+  type TileMerge,
+} from './merge';
 import { qrAriaSuffix, QrTileLine, type QrTileMarker, qrTileStyle } from './qr';
 import styles from './ready.module.css';
 
@@ -179,18 +196,22 @@ type FloorTileProps = {
    * Base UI flips them below the tile instead of drawing them over those bars.
    */
   popupTopInset?: number;
+  /** Merged groups (REST-117): the group's primary row and the section's tables. */
+  merge?: TileMerge;
 };
 
 export default function FloorTile(props: FloorTileProps): ReactElement {
   const { table, colorClasses, nowMs, statuses } = props;
+  // REST-144: the server only sends the seated party or the booking holding the table, so the
+  // tile renders it as-is instead of re-deriving the hold window here.
+  const reservation = table.activeReservation;
+  const statusCode = table.currentStatus.code;
   const [open, setOpen] = useState(false);
   const [voiding, setVoiding] = useState(false);
   const [statusChange, setStatusChange] = useState<StatusChange | null>(null);
   const statusTransition = useTableStatusTransition();
   const isPhone = useMediaQuery('(max-width: 767px)');
 
-  const statusCode = table.currentStatus.code;
-  const reservation = table.activeReservation;
   const attention = getTableAttention(table, nowMs);
   const hasReadyTickets = table.readyKotCount > 0;
   const elapsed = elapsedMinutes(table.statusChangedAt, nowMs);
@@ -202,25 +223,37 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
     left: 12,
   };
 
+  const group = table.mergeGroup;
+  const isPrimary = group?.primaryTableId === table.id;
+  // A linked table defers to its primary: no timer of its own, just where it belongs.
+  const linkedTo = group && !isPrimary ? (group.tables[0]?.tableNumber ?? '') : null;
   const showsTimer = statusCode === 'OCCUPIED' || statusCode === 'NEEDS_CLEANING';
-  const tileTime = showsTimer
-    ? formatElapsed(elapsed)
-    : statusCode === 'RESERVED' && reservation
-      ? formatClockTime(reservation.reservationAt)
-      : null;
-  const subLine = hasReadyTickets
-    ? `${table.readyKotCount} ready to serve`
-    : statusCode === 'AVAILABLE'
-      ? 'Free'
-      : table.captain
-        ? firstNameOf(table.captain.name)
-        : reservation
-          ? `${reservation.guest.guestName} ×${reservation.partySize}`
-          : '—';
+  const tileTime = linkedTo
+    ? null
+    : showsTimer
+      ? formatElapsed(elapsed)
+      : statusCode === 'RESERVED' && reservation
+        ? formatClockTime(reservation.reservationAt)
+        : null;
+  const subLine = linkedTo
+    ? `↳ Linked · ${linkedTo}`
+    : hasReadyTickets
+      ? `${table.readyKotCount} ready to serve`
+      : statusCode === 'AVAILABLE'
+        ? 'Free'
+        : attention === 'arriving-late' && reservation
+          ? `Late · ${minutesLate(reservation.reservationAt, nowMs)} min`
+          : table.captain
+            ? firstNameOf(table.captain.name)
+            : reservation
+              ? `${reservation.guest.guestName} ×${reservation.partySize}`
+              : '—';
 
   const ariaLabel = `Table ${table.tableNumber}, ${table.capacity} seats, ${table.currentStatus.name}${
     attention ? ', needs attention' : ''
-  }${hasReadyTickets ? `, ${table.readyKotCount} tickets ready to serve` : ''}${qrAriaSuffix(props.qr)}. Open actions`;
+  }${hasReadyTickets ? `, ${table.readyKotCount} tickets ready to serve` : ''}${
+    group ? `, merged group ${groupLabel(group)}${isPrimary ? ', primary table' : ''}` : ''
+  }${qrAriaSuffix(props.qr)}. Open actions`;
   const qrLine =
     props.qr && (props.qr.waitingSince || props.qr.noCaptain || props.qr.billRequested);
 
@@ -273,8 +306,11 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
         )
       )}
       <div className="flex w-full items-start justify-between">
-        <span className="max-w-[70%] truncate text-base font-bold leading-none xl:text-lg">
-          {table.tableNumber}
+        <span className="flex min-w-0 max-w-[70%] items-center gap-1">
+          <span className="truncate text-base font-bold leading-none xl:text-lg">
+            {table.tableNumber}
+          </span>
+          {group && <MergeMarker primary={isPrimary} />}
         </span>
         <span className="flex items-center gap-0.5 text-xs text-muted-foreground">
           <Users className="size-3" aria-hidden />
@@ -361,37 +397,49 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
     );
   }
 
+  // A linked tile opens the whole group's popover, driven by the primary's row.
+  const popoverTable = linkedTo && props.merge?.primary ? props.merge.primary : table;
+  // An unassigned linked tile can change status through an assigned primary.
+  const statusTable = table.canUpdateStatus ? table : popoverTable;
   const popoverBody = (
     <TablePopoverBody
       {...props}
-      attention={attention}
-      elapsed={elapsed}
+      table={popoverTable}
+      attention={popoverTable === table ? attention : getTableAttention(popoverTable, nowMs)}
+      elapsed={
+        popoverTable === table ? elapsed : elapsedMinutes(popoverTable.statusChangedAt, nowMs)
+      }
       onClose={() => setOpen(false)}
       onVoidOrder={() => {
         setOpen(false);
         setVoiding(true);
       }}
+      canChangeStatus={props.canTransitionStatus && statusTable.canUpdateStatus}
       statusChangePending={statusTransition.isPending}
       onRequestStatusChange={(change) => {
         if (statusTransition.isPending) return;
         setOpen(false);
-        void statusTransition.request(table, change, setStatusChange).catch(() => {
+        void statusTransition.request(statusTable, change, setStatusChange).catch(() => {
           // The mutation hook reports API failures.
         });
       }}
     />
   );
   const voidDialog =
-    voiding && table.openOrderId ? (
+    voiding && popoverTable.openOrderId ? (
       <VoidOrderDialog
-        orderId={table.openOrderId}
-        tableNumber={table.tableNumber}
+        orderId={popoverTable.openOrderId}
+        tableNumber={popoverTable.tableNumber}
         onClose={() => setVoiding(false)}
       />
     ) : null;
 
   const statusDialog = statusChange && (
-    <TableStatusDialog table={table} change={statusChange} onClose={() => setStatusChange(null)} />
+    <TableStatusDialog
+      table={statusTable}
+      change={statusChange}
+      onClose={() => setStatusChange(null)}
+    />
   );
 
   // Phone: the actions render in a bottom Sheet instead of an anchored popover.
@@ -410,7 +458,7 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
           <SheetContent
             side="bottom"
             showCloseButton={false}
-            className="max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-t-2xl p-4"
+            className="max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-t-2xl p-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             {popoverBody}
           </SheetContent>
@@ -464,7 +512,7 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
                   <path d="M0 7 L7 0 L14 7" className="stroke-border" strokeWidth="1" />
                 </svg>
               </Popover.Arrow>
-              <div className="max-h-[var(--available-height)] overflow-y-auto rounded-[inherit] p-4">
+              <div className="max-h-[var(--available-height)] overflow-y-auto rounded-[inherit] p-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {popoverBody}
               </div>
             </Popover.Popup>
@@ -523,17 +571,27 @@ type TablePopoverBodyProps = FloorTileProps & {
   onClose: () => void;
   onVoidOrder: () => void;
   onRequestStatusChange: (change: StatusChange) => void;
+  canChangeStatus: boolean;
   statusChangePending: boolean;
 };
 
 function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
   const { table, colorClasses, nowMs, attention, elapsed, statuses } = props;
   const showSidePane = useShowSidePane();
+  const [mergingAnother, setMergingAnother] = useState(false);
+  const group = table.mergeGroup;
+  const canMerge = props.canTransitionStatus && table.canUpdateStatus && Boolean(props.merge);
   const showChangeTable = useShowChangeTableModal();
+  const showNoShow = useShowReservationNoShowModal();
   const { can } = usePermissions();
 
   const statusCode = table.currentStatus.code;
   const reservation = table.activeReservation;
+  const statusConflict = table.openOrderId
+    ? TABLE_STATUS_OPEN_ORDER
+    : reservation?.status === 'SEATED'
+      ? TABLE_STATUS_SEATED_RESERVATION
+      : null;
   // REST-118: a seated visit moves by table (it may have no reservation, e.g. QR-only); a held
   // booking moves by reservation.
   const moveSource =
@@ -550,8 +608,15 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
   async function editReservation(): Promise<void> {
     if (!reservation) return;
     try {
+      // The board may be a few seconds old: make sure the booking is still on this table and
+      // still editable. Whether it holds the table is the server's call (REST-144).
+      const current = await getReservation(reservation.id);
+      if (current.tableId !== table.id || !EDITABLE_RESERVATION_STATUSES.includes(current.status)) {
+        toast.error('This reservation is no longer active for this table.');
+        return;
+      }
       showSidePane(SidePaneType.ReservationEdit, {
-        reservation: await getReservation(reservation.id),
+        reservation: current,
       });
     } catch {
       toast.error('Unable to load the reservation.');
@@ -578,16 +643,26 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
   } else if (statusCode === 'RESERVED' && reservation) {
     const until = Math.round(minutesUntil(reservation.reservationAt, nowMs));
     timer = formatClockTime(reservation.reservationAt);
-    subtle = until >= 0 ? `in ${until} min` : `${Math.abs(until)} min ago`;
+    subtle =
+      until >= 0
+        ? `in ${until} min`
+        : reservation.holdUntil
+          ? `${Math.abs(until)} min late · held until ${formatClockTime(reservation.holdUntil)}`
+          : `${Math.abs(until)} min late`;
   } else {
     timer = formatElapsed(elapsed);
     subtle = `since ${since}`;
   }
 
+  const orderHref = `/orders/tables/${table.id}`;
   const orderAction =
-    reservation && props.canViewOrder && statusCode !== 'AVAILABLE' ? (
+    props.canViewOrder && statusCode !== 'AVAILABLE' && (table.openOrderId || reservation) ? (
       <Link
-        href={`/orders/tables/${table.id}?reservationId=${reservation.id}`}
+        href={
+          table.openOrderId || !reservation
+            ? orderHref
+            : `${orderHref}?reservationId=${reservation.id}`
+        }
         className={cn(buttonVariants({ size: 'default' }), 'h-11 w-full xl:h-9')}
       >
         {table.openOrderId ? 'View order' : props.canStartOrder ? 'Start order' : 'View order'}
@@ -599,7 +674,7 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
       <Button className="h-11 w-full xl:h-9" onClick={() => props.onWalkInClick(table)}>
         Create walk-in
       </Button>
-    ) : statusCode === 'NEEDS_CLEANING' && props.canTransitionStatus && table.canUpdateStatus ? (
+    ) : statusCode === 'NEEDS_CLEANING' && !statusConflict && props.canChangeStatus ? (
       <Button
         className="h-11 w-full xl:h-9"
         disabled={props.statusChangePending}
@@ -651,6 +726,28 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
       </Button>,
     );
   }
+  // REST-143: the booked guest is late and the table is still held for them.
+  if (attention === 'arriving-late' && reservation && props.canEditReservation) {
+    secondary.push(
+      <Button
+        key="no-show"
+        variant="outline"
+        className="h-11 w-full xl:h-9"
+        onClick={() => {
+          props.onClose();
+          showNoShow({
+            id: reservation.id,
+            guestName: reservation.guest.guestName,
+            partySize: reservation.partySize,
+            reservationAt: reservation.reservationAt,
+            tableNumber: table.tableNumber,
+          });
+        }}
+      >
+        Mark no-show
+      </Button>,
+    );
+  }
   if (canEditReservation) {
     secondary.push(
       <Button
@@ -663,17 +760,58 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
       </Button>,
     );
   }
+  // REST-117: grow a seated single table with an Available one from its section.
+  if (canMerge && !group && statusCode === 'OCCUPIED') {
+    secondary.push(
+      <Button
+        key="merge"
+        variant={mergingAnother ? 'secondary' : 'outline'}
+        className="h-auto min-h-11 w-full gap-1.5 whitespace-normal xl:min-h-9"
+        aria-expanded={mergingAnother}
+        onClick={() => setMergingAnother((open) => !open)}
+      >
+        <Link2 className="size-4 shrink-0" aria-hidden />
+        Merge another table
+      </Button>,
+    );
+  }
 
   return (
     <div className="divide-y divide-border">
       {/* Header */}
       <div className="flex items-center gap-3 pb-3">
-        <span className="text-[22px] font-bold leading-none">{table.tableNumber}</span>
-        <span className="text-sm text-muted-foreground">{table.section.name}</span>
-        <span className="flex items-center gap-1 text-sm text-muted-foreground">
-          <Users className="size-4" aria-hidden />
-          {table.capacity} seats
-        </span>
+        {group ? (
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[22px] font-bold leading-none">{groupLabel(group)}</span>
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium',
+                  group.kind === 'RESERVED'
+                    ? 'bg-blue-100 text-blue-700 dark:bg-blue-400/20 dark:text-blue-300'
+                    : 'bg-muted text-foreground',
+                )}
+              >
+                <Link2 className="size-3" aria-hidden />
+                {group.kind === 'RESERVED' ? 'Booked together' : 'Merged group'}
+              </span>
+            </div>
+            <span className="mt-1 flex items-center gap-1 text-sm text-muted-foreground">
+              {table.section.name} ·
+              <Users className="size-3.5" aria-hidden />
+              {groupSeats(group)} seats
+            </span>
+          </div>
+        ) : (
+          <>
+            <span className="text-[22px] font-bold leading-none">{table.tableNumber}</span>
+            <span className="text-sm text-muted-foreground">{table.section.name}</span>
+            <span className="flex items-center gap-1 text-sm text-muted-foreground">
+              <Users className="size-4" aria-hidden />
+              {table.capacity} seats
+            </span>
+          </>
+        )}
         <Button
           variant="ghost"
           size="icon"
@@ -705,6 +843,8 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
         <span className="ml-auto text-xs text-muted-foreground">{subtle}</span>
       </div>
 
+      {group && <MergedTablesList group={group} />}
+
       {/* Attention callout */}
       {attention && (
         <div className="py-3">
@@ -716,7 +856,7 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
       <div className="py-1.5">
         <DetailRow label="Guest" value={guestValue(table)} />
         {statusCode !== 'AVAILABLE' && statusCode !== 'NEEDS_CLEANING' && (
-          <DetailRow label="Booking" value={bookingValue(table)} />
+          <DetailRow label="Booking" value={bookingValue(table, nowMs)} />
         )}
         {(statusCode === 'OCCUPIED' || statusCode === 'RESERVED') && (
           <DetailRow
@@ -739,8 +879,31 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
       {(primary || secondary.length > 0) && (
         <div className="space-y-2 py-3">
           {primary}
-          {secondary.length > 0 && <div className="grid grid-cols-2 gap-2">{secondary}</div>}
+          {secondary.length > 0 && (
+            <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">{secondary}</div>
+          )}
         </div>
+      )}
+
+      {/* REST-117: inline picker for "Merge another table" on a single seated table. */}
+      {mergingAnother && props.merge && (
+        <div className="py-3">
+          <MergeInlinePicker
+            primary={table}
+            sectionTables={props.merge.sectionTables}
+            onMerged={props.onClose}
+          />
+        </div>
+      )}
+
+      {/* REST-117: Add table / Unmerge for a live merged group. */}
+      {canMerge && group?.kind === 'ACTIVE' && props.merge && (
+        <MergeGroupActions
+          primary={table}
+          group={group}
+          sectionTables={props.merge.sectionTables}
+          onDone={props.onClose}
+        />
       )}
 
       {/* REST-115: only while no line of the open order is being prepared. */}
@@ -758,7 +921,7 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
       )}
 
       {/* Status radiogroup */}
-      {props.canTransitionStatus && table.canUpdateStatus && statuses.length > 0 && (
+      {props.canChangeStatus && statuses.length > 0 && (
         <div className="py-3">
           <p className="mb-1.5 text-[13px] text-muted-foreground">Status</p>
           <div
@@ -776,6 +939,9 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
                   aria-checked={active}
                   disabled={
                     props.statusChangePending ||
+                    (!active &&
+                      Boolean(statusConflict) &&
+                      requiresTableWithoutActiveService(status.code)) ||
                     (!props.canReserve &&
                       ['RESERVATION', 'WALK_IN'].includes(
                         getTableStatusTransition(statusCode, status.code),
@@ -794,6 +960,7 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
               );
             })}
           </div>
+          {statusConflict && <p className="mt-2 text-xs text-muted-foreground">{statusConflict}</p>}
         </div>
       )}
 
@@ -822,11 +989,26 @@ function guestValue(table: RestaurantTable): ReactNode {
   return <span className="text-muted-foreground">—</span>;
 }
 
-function bookingValue(table: RestaurantTable): ReactNode {
+function bookingValue(table: RestaurantTable, nowMs: number): ReactNode {
   const reservation = table.activeReservation;
   if (!reservation) return <span className="text-muted-foreground">—</span>;
-  const prefix = reservation.status === 'SEATED' ? 'Walk-in · ' : 'Today, ';
-  return `${prefix}${formatClockTime(reservation.reservationAt)}`;
+  const time = formatClockTime(reservation.reservationAt);
+  // No walk-in flag on reservations: a seated party is "Seated", whichever way it arrived.
+  if (reservation.status === 'SEATED') return `Seated · ${time}`;
+  return `${formatRelativeDay(reservation.reservationAt, nowMs)}, ${time}`;
+}
+
+/** "Today" / "Tomorrow" / "Yesterday", else a short date: a hold can cross midnight. */
+function formatRelativeDay(iso: string, nowMs: number): string {
+  const day = (ms: number): number => {
+    const date = new Date(ms);
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  };
+  const diffDays = Math.round((day(new Date(iso).getTime()) - day(nowMs)) / 86_400_000);
+  if (diffDays === 0) return 'Today';
+  if (diffDays === 1) return 'Tomorrow';
+  if (diffDays === -1) return 'Yesterday';
+  return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 }
 
 function DetailRow({ label, value }: { label: string; value: ReactNode }): ReactElement {
@@ -853,6 +1035,12 @@ function AttentionCallout({
     message = `Seated past the 90 min turn target`;
   } else if (attention === 'cleaning-overdue') {
     message = `Cleaning overdue past the 10 min target`;
+  } else if (attention === 'arriving-late') {
+    const late = reservation ? minutesLate(reservation.reservationAt, nowMs) : 0;
+    const until = reservation?.holdUntil
+      ? ` until ${formatClockTime(reservation.holdUntil)}`
+      : ' until the late-arrival grace ends';
+    message = `Booked guest is ${late} min late. The table stays held${until}, then the booking becomes a no-show.`;
   } else {
     const until = reservation
       ? Math.max(0, Math.round(minutesUntil(reservation.reservationAt, nowMs)))

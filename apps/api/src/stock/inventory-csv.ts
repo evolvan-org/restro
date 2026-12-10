@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import {
   INVENTORY_CSV_MAX_ROWS,
   type InventoryCsvItem,
@@ -8,6 +8,7 @@ import {
   type OpeningInventoryStock,
   openingStockSchema,
 } from '@rms/api-contract';
+import { Prisma } from '@rms/db';
 
 type CsvRecord = { line: number; values: string[] };
 
@@ -119,7 +120,15 @@ export function readInventoryCsv(
   return records;
 }
 
-type IngredientRow = { line: number; item: InventoryCsvItem; opening?: OpeningInventoryStock };
+/** The stock cells of one row, as typed. `exportedOnHand` is the balance the export was made at. */
+export type CsvStockCells = { onHand: string; exportedOnHand: string; reason: string };
+
+type IngredientRow = {
+  line: number;
+  item: InventoryCsvItem;
+  stock: CsvStockCells;
+  opening?: OpeningInventoryStock;
+};
 
 const openingColumns: Record<keyof OpeningInventoryStock, string> = {
   quantity: 'opening_quantity',
@@ -137,6 +146,8 @@ const headers = [
   'average_unit_cost',
   'status',
   ...Object.values(openingColumns),
+  'adjust_reason',
+  'exported_on_hand',
 ] as const;
 const requiredHeaders = ['name', 'base_unit', 'reorder_level'];
 const allowedHeaders = new Set<string>(headers);
@@ -161,8 +172,49 @@ export function inventoryCsvString(items: readonly InventoryItem[]): string {
       item.averageUnitCost ?? '',
       item.isActive ? 'ACTIVE' : 'ARCHIVED',
       ...Object.values(openingColumns).map(() => ''),
+      '',
+      item.openedAt ? item.currentStock : '',
     ]),
   ]);
+}
+
+const DEFAULT_ADJUST_REASON = 'CSV import';
+
+function csvQuantity(value: string): Prisma.Decimal | null {
+  return /^-?\d{1,9}(?:\.\d{1,3})?$/.test(value) ? new Prisma.Decimal(value) : null;
+}
+
+/**
+ * The adjustment an edited `on_hand` asks for, or null when the row leaves stock alone. An edit is
+ * applied only if the balance has not moved since the export, so an old file can never undo sales
+ * or receipts recorded after it was downloaded.
+ */
+export function inventoryCsvStockChange(
+  { openedAt, currentStock }: { openedAt: Date | null; currentStock: Prisma.Decimal },
+  { onHand, exportedOnHand, reason }: CsvStockCells,
+): { quantity: Prisma.Decimal; reason: string } | null {
+  if (!onHand) {
+    if (!exportedOnHand) return null;
+    throw new BadRequestException('on_hand was cleared; enter 0 to remove all stock');
+  }
+  const target = csvQuantity(onHand);
+  if (!target) throw new BadRequestException('on_hand: Enter up to 3 decimal places');
+  if (!openedAt) {
+    throw new BadRequestException(
+      'on_hand cannot be set before the first count; clear it and fill opening_quantity, opening_unit_cost, and opening_reason',
+    );
+  }
+  const exported = csvQuantity(exportedOnHand);
+  if (target.eq(currentStock) || exported?.eq(target)) return null;
+  if (!exported?.eq(currentStock)) {
+    throw new ConflictException(
+      `Stock is now ${currentStock.toFixed()}, which is not what this file was exported with. Export again and redo the on_hand edit`,
+    );
+  }
+  if (target.isNegative()) throw new BadRequestException('on_hand cannot be negative');
+  if (reason.length > 500)
+    throw new BadRequestException('adjust_reason: Use at most 500 characters');
+  return { quantity: target.minus(currentStock), reason: reason || DEFAULT_ADJUST_REASON };
 }
 
 /** Reads the file and checks its header; problems with the file as a whole are thrown. */
@@ -231,12 +283,17 @@ export function inventoryCsvItems(file: Buffer): IngredientRow[] {
     if (id && foundIds.has(id))
       throw new BadRequestException(`CSV line ${line}: Ingredient ID appears more than once`);
     if (id) foundIds.add(id);
+    const stock = {
+      onHand: get('on_hand')?.trim() ?? '',
+      exportedOnHand: get('exported_on_hand')?.trim() ?? '',
+      reason: get('adjust_reason')?.trim() ?? '',
+    };
     const opening = {
       quantity: get(openingColumns.quantity)?.trim() ?? '',
       unitCost: get(openingColumns.unitCost)?.trim() ?? '',
       reason: get(openingColumns.reason)?.trim() ?? '',
     };
-    if (!Object.values(opening).some(Boolean)) return { line, item: parsed.data };
+    if (!Object.values(opening).some(Boolean)) return { line, item: parsed.data, stock };
 
     const parsedOpening = openingStockSchema.safeParse(opening);
     if (!parsedOpening.success) {
@@ -246,6 +303,6 @@ export function inventoryCsvItems(file: Buffer): IngredientRow[] {
       );
       throw new BadRequestException(`CSV line ${line}: ${details.join('; ')}`);
     }
-    return { line, item: parsed.data, opening: parsedOpening.data };
+    return { line, item: parsed.data, stock, opening: parsedOpening.data };
   });
 }
