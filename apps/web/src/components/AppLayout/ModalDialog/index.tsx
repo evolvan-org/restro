@@ -11,7 +11,6 @@ import SampleModal from '@/components/Modals/SampleModal';
 import StaffEmailActionModal from '@/components/Modals/StaffEmailActionModal';
 import StaffStatusModal from '@/components/Modals/StaffStatusModal';
 import TableActiveModal from '@/components/Modals/TableActiveModal';
-import TableStatusActionModal from '@/components/Modals/TableStatusActionModal';
 import { useModalPayload, useModalType } from '@/store/hooks/modal';
 import { ModalType } from '@/store/types/modal';
 
@@ -28,7 +27,6 @@ const MODALS: Partial<Record<ModalType, ComponentType<any>>> = {
   [ModalType.StaffStatus]: StaffStatusModal,
   [ModalType.StaffEmailAction]: StaffEmailActionModal,
   [ModalType.DiningSectionAction]: DiningSectionActionModal,
-  [ModalType.TableStatusAction]: TableStatusActionModal,
   [ModalType.TableActive]: TableActiveModal,
   [ModalType.MenuCategoryStatus]: MenuCategoryStatusModal,
   [ModalType.MenuItemStatus]: MenuItemStatusModal,

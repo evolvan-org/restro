@@ -15,7 +15,6 @@ const SETTINGS_TAB_LABELS: Record<string, string> = {
   team: 'Team',
   'dining-sections': 'Dining sections',
   tables: 'Tables',
-  'table-statuses': 'Table statuses',
   'menu-categories': 'Menu categories',
   'tax-discounts': 'Tax & discounts',
   'cancellation-reasons': 'Cancellation reasons',

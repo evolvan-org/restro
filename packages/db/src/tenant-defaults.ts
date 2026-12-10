@@ -3,7 +3,7 @@
  * seeds all read these, so a tenant is never missing what the floor and billing code depends on.
  */
 
-/** Lifecycle statuses the table/bill code addresses by code. Renamable, never removable. */
+/** Lifecycle statuses the table/bill code addresses by code. Fixed for all restaurants. */
 export const SYSTEM_TABLE_STATUSES = [
   { code: 'AVAILABLE', name: 'Available' },
   { code: 'RESERVED', name: 'Reserved' },

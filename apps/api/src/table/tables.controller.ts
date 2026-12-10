@@ -158,10 +158,10 @@ export class TablesController {
   @ApiOperation({
     summary: 'List selectable table statuses',
     description:
-      "Lists all active default and custom statuses for the caller's restaurant in display order. Requires `floor:read`.",
+      "Lists the four built-in statuses for the caller's restaurant in display order. Requires `floor:read`.",
   })
   @ApiOkResponse({
-    description: 'Active default and custom table statuses',
+    description: 'Built-in table statuses',
     schema: zodOpenApiSchema(tableLifecycleStatusListResponseSchema),
   })
   listLifecycleStatuses(@CurrentActor() actor: Actor): Promise<TableLifecycleStatusListResponse> {
@@ -319,7 +319,7 @@ export class TablesController {
   @ApiOperation({
     summary: 'Change a table status',
     description:
-      'Assigns any active default or custom status in the restaurant and audits the transition. Cleaning to available needs no reason. Use guest intake to reserve or occupy an available table. Requires `table:update-status`. Captains can only change assigned tables.',
+      'Assigns a built-in status in the restaurant and audits the transition. Cleaning to available needs no reason. Use guest intake to reserve or occupy an available table. Requires `table:update-status`. Captains can only change assigned tables.',
   })
   @ApiBody({ schema: zodOpenApiSchema(transitionTableStatusRequestSchema) })
   @ApiOkResponse({

@@ -15,7 +15,6 @@ export enum ModalType {
   StaffStatus,
   DiningSectionAction,
   StaffEmailAction,
-  TableStatusAction,
   TableActive,
   MenuCategoryStatus,
   MenuItemStatus,

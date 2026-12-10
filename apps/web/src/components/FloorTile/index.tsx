@@ -764,7 +764,7 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
           <div
             role="radiogroup"
             aria-label="Change table status"
-            className="flex gap-1 rounded-[9px] bg-muted p-1"
+            className="grid grid-cols-2 gap-1 rounded-[9px] bg-muted p-1 min-[380px]:grid-cols-4"
           >
             {statuses.map((status) => {
               const active = status.code === statusCode;
@@ -783,7 +783,7 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
                   }
                   onClick={() => changeStatus(status.code)}
                   className={cn(
-                    'flex-1 rounded-md px-2 py-1.5 text-xs transition-colors disabled:opacity-50',
+                    'min-w-0 rounded-md px-1 py-1.5 text-xs transition-colors disabled:opacity-50',
                     active
                       ? 'bg-card font-semibold text-foreground shadow-sm'
                       : 'text-muted-foreground hover:text-foreground',

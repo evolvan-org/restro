@@ -251,9 +251,7 @@ export default function TableFormSidePane({
               ))}
             </NativeSelect>
             {isEdit && canChangeStatus && (
-              <FieldDescription>
-                Choose any active default or custom status for your restaurant.
-              </FieldDescription>
+              <FieldDescription>Choose a built-in status for your restaurant.</FieldDescription>
             )}
             <FieldError>{errors.currentStatusId?.message}</FieldError>
           </Field>
