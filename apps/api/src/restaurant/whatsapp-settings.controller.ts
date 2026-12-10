@@ -1,14 +1,4 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  HttpStatus,
-  Patch,
-  Post,
-  UseGuards,
-} from '@nestjs/common';
+import { Body, Controller, Get, Patch, Post, UseGuards } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -20,16 +10,6 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import {
-  type ChooseWhatsAppNumberRequest,
-  chooseWhatsAppNumberRequestSchema,
-  type ConnectWhatsAppRequest,
-  connectWhatsAppRequestSchema,
-  type ConnectWhatsAppResponse,
-  connectWhatsAppResponseSchema,
-  type DisconnectWhatsAppResponse,
-  disconnectWhatsAppResponseSchema,
-  type ResubmitTemplateResponse,
-  resubmitTemplateResponseSchema,
   type SendTestWhatsAppRequest,
   sendTestWhatsAppRequestSchema,
   type SendTestWhatsAppResponse,
@@ -71,7 +51,7 @@ export class WhatsAppSettingsController {
   // PATCH /restaurant/whatsapp
   @Patch()
   @RequirePermissions(Permission.RESTAURANT_WRITE)
-  @ApiOperation({ summary: 'Update WhatsApp master toggle and sender preference' })
+  @ApiOperation({ summary: 'Turn guest WhatsApp receipts on or off' })
   @ApiBody({ schema: zodOpenApiSchema(updateWhatsAppSettingsSchema) })
   @ApiOkResponse({ schema: zodOpenApiSchema(whatsAppSettingsSchema) })
   @ApiBadRequestResponse(apiError('Validation error'))
@@ -80,46 +60,6 @@ export class WhatsAppSettingsController {
     @Body(new ZodValidationPipe(updateWhatsAppSettingsSchema)) input: UpdateWhatsAppSettingsRequest,
   ): Promise<WhatsAppSettings> {
     return this.service.updateSettings(actor, input);
-  }
-
-  // POST /restaurant/whatsapp/connect
-  @Post('connect')
-  @RequirePermissions(Permission.RESTAURANT_WRITE)
-  @ApiOperation({ summary: 'Complete Meta Embedded Signup and register WABA' })
-  @ApiBody({ schema: zodOpenApiSchema(connectWhatsAppRequestSchema) })
-  @ApiOkResponse({ schema: zodOpenApiSchema(connectWhatsAppResponseSchema) })
-  @ApiBadRequestResponse(apiError('Meta auth failed or no WABA found'))
-  connect(
-    @CurrentActor() actor: Actor,
-    @Body(new ZodValidationPipe(connectWhatsAppRequestSchema)) input: ConnectWhatsAppRequest,
-  ): Promise<ConnectWhatsAppResponse> {
-    return this.service.connect(actor, input);
-  }
-
-  // POST /restaurant/whatsapp/connect/number
-  @Post('connect/number')
-  @RequirePermissions(Permission.RESTAURANT_WRITE)
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Finish Embedded Signup with the number the owner picked' })
-  @ApiBody({ schema: zodOpenApiSchema(chooseWhatsAppNumberRequestSchema) })
-  @ApiOkResponse({ schema: zodOpenApiSchema(whatsAppSettingsSchema) })
-  @ApiBadRequestResponse(apiError('Sign-in expired or the number was not shared'))
-  chooseNumber(
-    @CurrentActor() actor: Actor,
-    @Body(new ZodValidationPipe(chooseWhatsAppNumberRequestSchema))
-    input: ChooseWhatsAppNumberRequest,
-  ): Promise<WhatsAppSettings> {
-    return this.service.chooseNumber(actor, input);
-  }
-
-  // DELETE /restaurant/whatsapp/connect
-  @Delete('connect')
-  @RequirePermissions(Permission.RESTAURANT_WRITE)
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Disconnect the restaurant WhatsApp number' })
-  @ApiOkResponse({ schema: zodOpenApiSchema(disconnectWhatsAppResponseSchema) })
-  disconnect(@CurrentActor() actor: Actor): Promise<DisconnectWhatsAppResponse> {
-    return this.service.disconnect(actor);
   }
 
   // POST /restaurant/whatsapp/test
@@ -134,14 +74,5 @@ export class WhatsAppSettingsController {
     @Body(new ZodValidationPipe(sendTestWhatsAppRequestSchema)) input: SendTestWhatsAppRequest,
   ): Promise<SendTestWhatsAppResponse> {
     return this.service.sendTestMessage(actor, input);
-  }
-
-  // POST /restaurant/whatsapp/template/resubmit
-  @Post('template/resubmit')
-  @RequirePermissions(Permission.RESTAURANT_WRITE)
-  @ApiOperation({ summary: 'Resubmit a rejected WhatsApp template' })
-  @ApiOkResponse({ schema: zodOpenApiSchema(resubmitTemplateResponseSchema) })
-  resubmitTemplate(@CurrentActor() actor: Actor): Promise<ResubmitTemplateResponse> {
-    return this.service.resubmitTemplate(actor);
   }
 }

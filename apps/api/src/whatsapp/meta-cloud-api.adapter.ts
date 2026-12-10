@@ -17,8 +17,7 @@ const SAMPLE_TEMPLATE = {
  * Meta WhatsApp Cloud API adapter.
  *
  * Sends template messages via POST https://graph.facebook.com/v21.0/{phone_number_id}/messages
- * Each request uses the per-restaurant access token (from Embedded Signup) or the platform
- * system-user token for Restro's own messages.
+ * Every request uses Restro's platform system-user token and phone number.
  *
  * Template parameters are positional ({{1}}, {{2}}, …) in the order the approved template
  * defines them.  The mapping for each template is documented in docs/whatsapp-rnd.md.
@@ -112,27 +111,6 @@ export class MetaCloudApiAdapter implements WhatsAppAdapter {
             },
             // The approved template's "Open dashboard" button has a static URL, so it takes
             // no parameters (sending one fails with Meta error 132018).
-          ],
-        };
-      }
-
-      case 'restro_bill_paid': {
-        const v = request.variables;
-        return {
-          name: request.template,
-          language: { code: 'en' },
-          components: [
-            {
-              type: 'body',
-              parameters: [
-                { type: 'text', text: v.guestName },
-                { type: 'text', text: v.restaurantName },
-                { type: 'text', text: v.billNumber },
-                { type: 'text', text: v.amount },
-                { type: 'text', text: v.paymentMethod },
-                { type: 'text', text: v.dateTime },
-              ],
-            },
           ],
         };
       }

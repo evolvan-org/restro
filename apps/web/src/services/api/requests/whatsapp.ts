@@ -1,16 +1,6 @@
 import {
-  type ChooseWhatsAppNumberRequest,
-  chooseWhatsAppNumberRequestSchema,
-  type ConnectWhatsAppRequest,
-  connectWhatsAppRequestSchema,
-  type ConnectWhatsAppResponse,
-  connectWhatsAppResponseSchema,
-  type DisconnectWhatsAppResponse,
-  disconnectWhatsAppResponseSchema,
   type OwnerWhatsApp,
   ownerWhatsAppSchema,
-  type ResubmitTemplateResponse,
-  resubmitTemplateResponseSchema,
   type SendOwnerWhatsAppCodeRequest,
   sendOwnerWhatsAppCodeRequestSchema,
   type SendTestWhatsAppRequest,
@@ -102,69 +92,6 @@ export function useUpdateWhatsAppSettings(): UseMutationResult<
     },
     onSuccess: (data) => {
       qc.setQueryData([WA_SETTINGS_QUERY_KEY], data);
-    },
-    onError: showError,
-  });
-}
-
-export function useConnectWhatsApp(): UseMutationResult<
-  ConnectWhatsAppResponse,
-  unknown,
-  ConnectWhatsAppRequest
-> {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (input: ConnectWhatsAppRequest) => {
-      // The setup dialog shows the error next to the Connect button.
-      const { data } = await api.post(
-        '/restaurant/whatsapp/connect',
-        connectWhatsAppRequestSchema.parse(input),
-        { errorDisplay: 'inline' },
-      );
-      return connectWhatsAppResponseSchema.parse(data);
-    },
-    onSuccess: (data) => {
-      if (data.status === 'connected') qc.setQueryData([WA_SETTINGS_QUERY_KEY], data.settings);
-    },
-  });
-}
-
-/** Finishes a connect that asked the owner to pick one of several shared numbers. */
-export function useChooseWhatsAppNumber(): UseMutationResult<
-  WhatsAppSettings,
-  unknown,
-  ChooseWhatsAppNumberRequest
-> {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (input: ChooseWhatsAppNumberRequest) => {
-      const { data } = await api.post(
-        '/restaurant/whatsapp/connect/number',
-        chooseWhatsAppNumberRequestSchema.parse(input),
-        { errorDisplay: 'inline' },
-      );
-      return whatsAppSettingsSchema.parse(data);
-    },
-    onSuccess: (data) => {
-      qc.setQueryData([WA_SETTINGS_QUERY_KEY], data);
-    },
-  });
-}
-
-export function useDisconnectWhatsApp(): UseMutationResult<
-  DisconnectWhatsAppResponse,
-  unknown,
-  void
-> {
-  const qc = useQueryClient();
-  const showError = useShowApiError();
-  return useMutation({
-    mutationFn: async () => {
-      const { data } = await api.delete('/restaurant/whatsapp/connect');
-      return disconnectWhatsAppResponseSchema.parse(data);
-    },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: [WA_SETTINGS_QUERY_KEY] });
     },
     onError: showError,
   });
@@ -272,20 +199,5 @@ export function useRemoveOwnerWhatsApp(): UseMutationResult<OwnerWhatsApp, unkno
   return useOwnerWhatsAppMutation(async () => {
     const { data } = await api.delete('/users/profile/whatsapp', { errorDisplay: 'inline' });
     return data;
-  });
-}
-
-export function useResubmitTemplate(): UseMutationResult<ResubmitTemplateResponse, unknown, void> {
-  const qc = useQueryClient();
-  const showError = useShowApiError();
-  return useMutation({
-    mutationFn: async () => {
-      const { data } = await api.post('/restaurant/whatsapp/template/resubmit');
-      return resubmitTemplateResponseSchema.parse(data);
-    },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: [WA_SETTINGS_QUERY_KEY] });
-    },
-    onError: showError,
   });
 }

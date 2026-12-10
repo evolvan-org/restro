@@ -36,6 +36,7 @@ import { LossFlagService } from '../loss/loss-flag.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import { WhatsAppSettingsRepository } from '../restaurant/whatsapp-settings.repository';
 import { WhatsAppService } from '../whatsapp/whatsapp.service';
+import { WA_TEMPLATE } from '../whatsapp/whatsapp.types';
 import {
   billingSubtotal,
   calculateBill,
@@ -315,25 +316,18 @@ export class BillsService {
       amount: payment.amount,
       paymentMethod: payment.paymentMethod,
       dateTime,
-      restaurant: {
-        waGuestReceiptsEnabled: waSettings.waGuestReceiptsEnabled,
-        waSenderType: waSettings.waSenderType,
-        wabaPhoneNumberId: waSettings.wabaPhoneNumberId,
-        wabaAccessToken: waSettings.wabaAccessToken,
-        waBillTemplateStatus: waSettings.waBillTemplateStatus,
-        wabaDisplayNameStatus: waSettings.wabaDisplayNameStatus,
-      },
+      guestReceiptsEnabled: waSettings.waGuestReceiptsEnabled,
     });
 
     // Persist the message log entry.
     await this.waRepo.createMessage({
       restaurant: { connect: { id: actor.restaurantId } },
       bill: { connect: { id: bill.id } },
-      sender: result.sender,
+      sender: 'RESTRO',
       senderReason: result.senderReason,
       toPhone: guestPhone,
       metaMessageId: result.metaMessageId ?? undefined,
-      templateName: result.sender === 'OWN' ? 'restro_bill_paid' : 'restro_bill_paid_fallback',
+      templateName: WA_TEMPLATE.BILL_PAID_FALLBACK,
       status: result.metaMessageId ? 'QUEUED' : 'FAILED',
       failReason: result.metaMessageId ? undefined : 'Provider did not return a message ID',
     });

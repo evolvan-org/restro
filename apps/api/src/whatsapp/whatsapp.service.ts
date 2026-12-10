@@ -2,7 +2,6 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import type { Env } from '../config/env.validation';
-import { WaTokenCipher } from './wa-token-cipher';
 import {
   type BillPaidVariables,
   type OnboardingWelcomeVariables,
@@ -14,19 +13,19 @@ import {
 import { deliverWhatsAppBestEffort } from './whatsapp-delivery';
 
 /**
- * High-level WhatsApp service.  Callers use the two public helpers:
- *   - sendBillPaidReceipt   – after a payment is recorded
- *   - sendOnboardingWelcome – after onboarding completes (system message, best-effort)
+ * High-level WhatsApp service. Every message goes from Restro's own platform number:
+ *   - sendBillPaidReceipt   – after a payment is recorded (best-effort)
+ *   - sendOnboardingWelcome – after onboarding completes (best-effort)
+ *   - sendVerificationCode  – one-time codes (throws on failure)
+ *   - sendTestMessage       – a sample receipt from Settings (throws on failure)
  *
- * Both are non-blocking best-effort: a provider failure is logged but never
- * bubbles up to callers.  The service picks the right template and sender
- * (restaurant's own WABA or Restro fallback) automatically.
+ * Best-effort sends log a provider failure and never bubble it up to callers.
  */
 @Injectable()
 export class WhatsAppService {
   private readonly logger = new Logger(WhatsAppService.name);
 
-  /** Restro platform phone-number ID (used for system messages and fallback guest messages). */
+  /** Restro platform phone-number ID (sends every message). */
   private readonly platformPhoneNumberId: string | undefined;
   /** Restro platform system-user access token. */
   private readonly platformAccessToken: string | undefined;
@@ -34,7 +33,6 @@ export class WhatsAppService {
   constructor(
     @Inject(WHATSAPP_ADAPTER) private readonly adapter: WhatsAppAdapter,
     private readonly config: ConfigService<Env, false>,
-    private readonly tokens: WaTokenCipher,
   ) {
     this.platformPhoneNumberId =
       this.config.get<string>('WA_PLATFORM_PHONE_NUMBER_ID') ?? undefined;
@@ -45,13 +43,17 @@ export class WhatsAppService {
   // Bill-paid receipt
   // ---------------------------------------------------------------------------
 
+  /** True when Restro's platform number is configured, so messages can actually be sent. */
+  get sendingAvailable(): boolean {
+    return (
+      this.config.get<string>('WA_PROVIDER') === 'fake' ||
+      (!!this.platformPhoneNumberId && !!this.platformAccessToken)
+    );
+  }
+
   /**
-   * Sends a bill-paid WhatsApp receipt.
+   * Sends a bill-paid WhatsApp receipt from Restro's number, on behalf of the restaurant.
    * Returns the Meta message ID on success, null if delivery failed or was skipped.
-   *
-   * Fallback logic:
-   *   1. If the restaurant has a healthy own WABA, use that.
-   *   2. Otherwise fall back to Restro's platform WABA (or skip if that's not configured).
    */
   async sendBillPaidReceipt(params: {
     restaurantId: string;
@@ -62,32 +64,19 @@ export class WhatsAppService {
     amount: string;
     paymentMethod: string;
     dateTime: string;
-    restaurant: {
-      waGuestReceiptsEnabled: boolean;
-      waSenderType: string;
-      wabaPhoneNumberId: string | null;
-      wabaAccessToken: string | null;
-      waBillTemplateStatus: string;
-      wabaDisplayNameStatus: string | null;
-    };
-  }): Promise<{
-    metaMessageId: string | null;
-    sender: 'OWN' | 'RESTRO';
-    senderReason: string | null;
-  }> {
-    const { restaurant, restaurantId, guestPhone } = params;
+    guestReceiptsEnabled: boolean;
+  }): Promise<{ metaMessageId: string | null; senderReason: string | null }> {
+    const { restaurantId, guestPhone } = params;
 
-    if (!restaurant.waGuestReceiptsEnabled) {
-      return { metaMessageId: null, sender: 'RESTRO', senderReason: 'Guest receipts disabled' };
+    if (!params.guestReceiptsEnabled) {
+      return { metaMessageId: null, senderReason: 'Guest receipts disabled' };
     }
-
-    // Determine sender
-    const ownIsHealthy =
-      restaurant.waSenderType === 'OWN' &&
-      !!restaurant.wabaPhoneNumberId &&
-      !!restaurant.wabaAccessToken &&
-      restaurant.waBillTemplateStatus === 'APPROVED' &&
-      restaurant.wabaDisplayNameStatus === 'APPROVED';
+    if (!this.platformPhoneNumberId || !this.platformAccessToken) {
+      this.logger.warn('WA platform credentials not configured; skipping guest receipt', {
+        restaurantId,
+      });
+      return { metaMessageId: null, senderReason: "Restro's WhatsApp number isn't set up" };
+    }
 
     const variables: BillPaidVariables = {
       guestName: params.guestName,
@@ -97,40 +86,10 @@ export class WhatsAppService {
       paymentMethod: params.paymentMethod,
       dateTime: params.dateTime,
     };
-
-    if (ownIsHealthy) {
-      const idempotencyKey = `bill_paid_${restaurantId}_${params.billNumber}`;
-      const metaMessageId = await deliverWhatsAppBestEffort(
-        this.logger,
-        { flow: 'bill-paid-receipt-own', restaurantId, toPhone: guestPhone },
-        async () => {
-          const result = await this.adapter.send({
-            toPhone: guestPhone,
-            template: WA_TEMPLATE.BILL_PAID,
-            variables,
-            idempotencyKey,
-            phoneNumberId: restaurant.wabaPhoneNumberId!,
-            accessToken: this.tokens.decrypt(restaurant.wabaAccessToken!),
-          });
-          return result.metaMessageId;
-        },
-      );
-      return { metaMessageId, sender: 'OWN', senderReason: null };
-    }
-
-    // Fallback: Restro platform WABA
-    const reason = this.fallbackReason(restaurant);
-    if (!this.platformPhoneNumberId || !this.platformAccessToken) {
-      this.logger.warn('WA platform credentials not configured; skipping fallback receipt', {
-        restaurantId,
-      });
-      return { metaMessageId: null, sender: 'RESTRO', senderReason: reason };
-    }
-
     const idempotencyKey = `bill_paid_fallback_${restaurantId}_${params.billNumber}`;
     const metaMessageId = await deliverWhatsAppBestEffort(
       this.logger,
-      { flow: 'bill-paid-receipt-fallback', restaurantId, toPhone: guestPhone },
+      { flow: 'bill-paid-receipt', restaurantId, toPhone: guestPhone },
       async () => {
         const result = await this.adapter.send({
           toPhone: guestPhone,
@@ -143,7 +102,7 @@ export class WhatsAppService {
         return result.metaMessageId;
       },
     );
-    return { metaMessageId, sender: 'RESTRO', senderReason: reason };
+    return { metaMessageId, senderReason: null };
   }
 
   // ---------------------------------------------------------------------------
@@ -225,68 +184,28 @@ export class WhatsAppService {
   // ---------------------------------------------------------------------------
 
   /**
-   * Sends a test bill-paid message directly (not best-effort — the user wants to know if it fails).
+   * Sends a sample receipt from Restro's number (not best-effort: the user wants to know if it
+   * fails).
    */
-  async sendTestMessage(params: {
-    toPhone: string;
-    restaurant: {
-      name: string;
-      wabaPhoneNumberId: string | null;
-      wabaAccessToken: string | null;
-      waBillTemplateStatus: string;
-      wabaDisplayNameStatus: string | null;
-    };
-  }): Promise<string> {
-    const { restaurant } = params;
-
-    const ownReady =
-      !!restaurant.wabaPhoneNumberId &&
-      !!restaurant.wabaAccessToken &&
-      restaurant.waBillTemplateStatus === 'APPROVED';
-
-    const phoneNumberId = ownReady ? restaurant.wabaPhoneNumberId! : this.platformPhoneNumberId;
-    const accessToken = ownReady
-      ? this.tokens.decrypt(restaurant.wabaAccessToken!)
-      : this.platformAccessToken;
-
-    if (!phoneNumberId || !accessToken) {
-      throw new WhatsAppDeliveryError(undefined, 'No WhatsApp credentials available');
+  async sendTestMessage(params: { toPhone: string; restaurantName: string }): Promise<string> {
+    if (!this.platformPhoneNumberId || !this.platformAccessToken) {
+      throw new WhatsAppDeliveryError(undefined, 'NOT_CONFIGURED');
     }
-
     const result = await this.adapter.send({
       toPhone: params.toPhone,
-      template: ownReady ? WA_TEMPLATE.BILL_PAID : WA_TEMPLATE.BILL_PAID_FALLBACK,
+      template: WA_TEMPLATE.BILL_PAID_FALLBACK,
       variables: {
         guestName: 'Guest',
-        restaurantName: restaurant.name,
+        restaurantName: params.restaurantName,
         billNumber: 'B-TEST',
         amount: '500.00',
         paymentMethod: 'UPI',
         dateTime: new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
       },
       idempotencyKey: `test_${params.toPhone}_${Date.now()}`,
-      phoneNumberId,
-      accessToken,
+      phoneNumberId: this.platformPhoneNumberId,
+      accessToken: this.platformAccessToken,
     });
-
     return result.metaMessageId;
-  }
-
-  // ---------------------------------------------------------------------------
-  // Helpers
-  // ---------------------------------------------------------------------------
-
-  private fallbackReason(restaurant: {
-    waSenderType: string;
-    wabaPhoneNumberId: string | null;
-    wabaAccessToken: string | null;
-    waBillTemplateStatus: string;
-    wabaDisplayNameStatus: string | null;
-  }): string {
-    if (restaurant.waSenderType !== 'OWN') return 'Sender set to Restro';
-    if (!restaurant.wabaPhoneNumberId) return 'Own number not connected';
-    if (restaurant.wabaDisplayNameStatus !== 'APPROVED') return 'Display name pending Meta review';
-    if (restaurant.waBillTemplateStatus !== 'APPROVED') return 'Template not approved';
-    return 'Own number not healthy';
   }
 }

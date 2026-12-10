@@ -5,18 +5,15 @@ import type { ConfigService } from '@nestjs/config';
 import type { Request } from 'express';
 
 import type { WhatsAppSettingsRepository } from './whatsapp-settings.repository';
-import type { WhatsAppSettingsService } from './whatsapp-settings.service';
 import { WhatsAppWebhookController } from './whatsapp-webhook.controller';
 
 function setup(env: Record<string, string | undefined> = { WA_APP_SECRET: 'app-secret' }) {
   const repo = { updateMessageStatus: jest.fn() };
-  const settings = { applyTemplateStatus: jest.fn(), refreshPhoneNumbers: jest.fn() };
   const controller = new WhatsAppWebhookController(
     repo as unknown as WhatsAppSettingsRepository,
-    settings as unknown as WhatsAppSettingsService,
     { get: (k: string) => env[k] } as unknown as ConfigService,
   );
-  return { controller, repo, settings };
+  return { controller, repo };
 }
 
 function post(ctx: ReturnType<typeof setup>, body: unknown, signature?: string) {
@@ -64,25 +61,16 @@ describe('WhatsAppWebhookController', () => {
     );
   });
 
-  it('routes template reviews and phone-number changes by WABA', async () => {
+  it('ignores fields other than message statuses', async () => {
     const ctx = setup();
     await post(
       ctx,
       envelope('message_template_status_update', {
         event: 'APPROVED',
-        message_template_name: 'restro_bill_paid',
-        message_template_language: 'en',
-        reason: 'NONE',
+        message_template_name: 'restro_bill_paid_fallback',
       }),
     );
-    expect(ctx.settings.applyTemplateStatus).toHaveBeenCalledWith('111', {
-      name: 'restro_bill_paid',
-      language: 'en',
-      event: 'APPROVED',
-      reason: 'NONE',
-    });
-
     await post(ctx, envelope('phone_number_quality_update', { event: 'FLAGGED' }));
-    expect(ctx.settings.refreshPhoneNumbers).toHaveBeenCalledWith('111');
+    expect(ctx.repo.updateMessageStatus).not.toHaveBeenCalled();
   });
 });

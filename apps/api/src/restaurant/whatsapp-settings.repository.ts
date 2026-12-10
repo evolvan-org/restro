@@ -5,21 +5,6 @@ import { PrismaService } from '../common/database/prisma.service';
 
 export const waSettingsSelect = {
   waGuestReceiptsEnabled: true,
-  waSenderType: true,
-  wabaId: true,
-  wabaPhoneNumberId: true,
-  wabaAccessToken: true,
-  wabaDisplayName: true,
-  wabaPhoneNumber: true,
-  wabaNumberType: true,
-  wabaQuality: true,
-  wabaDailyLimit: true,
-  wabaDisplayNameStatus: true,
-  wabaDisplayNameRejection: true,
-  waBillTemplateStatus: true,
-  waBillTemplateRejection: true,
-  waConnectedByUserId: true,
-  waConnectedAt: true,
 } satisfies Prisma.RestaurantSelect;
 
 export type WaSettingsRecord = Prisma.RestaurantGetPayload<{ select: typeof waSettingsSelect }>;
@@ -41,30 +26,6 @@ export class WhatsAppSettingsRepository {
       data,
       select: waSettingsSelect,
     });
-  }
-
-  /** Another restaurant already using this phone number, if any. */
-  findOtherByPhoneNumberId(
-    phoneNumberId: string,
-    restaurantId: string,
-  ): Promise<{ id: string } | null> {
-    return this.prisma.restaurant.findFirst({
-      where: { wabaPhoneNumberId: phoneNumberId, id: { not: restaurantId } },
-      select: { id: true },
-    });
-  }
-
-  /** Restaurants connected to a WABA (webhook events are keyed by WABA ID). */
-  findByWabaId(wabaId: string): Promise<Array<{ id: string } & WaSettingsRecord>> {
-    return this.prisma.restaurant.findMany({
-      where: { wabaId },
-      select: { id: true, ...waSettingsSelect },
-    });
-  }
-
-  /** Find the user name for display in settings (connected-by). */
-  findUserName(userId: string): Promise<{ name: string } | null> {
-    return this.prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
   }
 
   /** Find the restaurant name (for WhatsApp template variables). */

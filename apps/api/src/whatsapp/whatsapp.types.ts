@@ -10,9 +10,11 @@
 export const WA_TEMPLATE = {
   /** Sent from Restro's platform WABA to restaurant owners after onboarding. */
   ONBOARDING_WELCOME: 'restro_onboarding_welcome',
-  /** Sent from the restaurant's own WABA (or Restro fallback) after a payment. */
-  BILL_PAID: 'restro_bill_paid',
-  /** Fallback variant of BILL_PAID sent from Restro's WABA on behalf of a restaurant. */
+  /**
+   * Guest receipt after a payment, sent from Restro's WABA on behalf of the restaurant (the
+   * restaurant's name is the header). The name keeps "fallback" from when restaurants could
+   * also send from their own number; it must match the template approved on Meta.
+   */
   BILL_PAID_FALLBACK: 'restro_bill_paid_fallback',
   /** Authentication template (copy-code button) that verifies an owner's WhatsApp number. */
   VERIFY_CODE: 'restro_verify_code',
@@ -56,14 +58,6 @@ export type WaRequest =
       variables: OnboardingWelcomeVariables;
       idempotencyKey: string;
       /** Restro's platform phone-number ID (always used for system messages). */
-      phoneNumberId: string;
-      accessToken: string;
-    }
-  | {
-      toPhone: string;
-      template: typeof WA_TEMPLATE.BILL_PAID;
-      variables: BillPaidVariables;
-      idempotencyKey: string;
       phoneNumberId: string;
       accessToken: string;
     }

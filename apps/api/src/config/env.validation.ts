@@ -80,29 +80,14 @@ export const envSchema = z.object({
   /** `fake` logs sends without HTTP calls; `meta` uses Meta Cloud API. */
   WA_PROVIDER: z.enum(['meta', 'fake']).default('fake'),
   WA_API_VERSION: z.string().min(1).default('v21.0'),
-  /** Restro platform WABA phone-number ID – for system messages and fallback guest receipts. */
+  /** Restro platform WABA phone-number ID – sends every WhatsApp message (system and guest). */
   WA_PLATFORM_PHONE_NUMBER_ID: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   /** Long-lived system-user token for Restro's own WABA. */
   WA_PLATFORM_ACCESS_TOKEN: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   /** Shared secret to verify Meta webhook GET challenges. */
   WA_WEBHOOK_VERIFY_TOKEN: z.preprocess(emptyToUndefined, z.string().min(16).optional()),
-  /** Meta App ID (used in Embedded Signup flow). */
-  WA_APP_ID: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
-  /** Meta App Secret (used to exchange short-lived token from Embedded Signup). */
+  /** Meta App Secret: verifies the signature on Meta's webhook POSTs. */
   WA_APP_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
-  /** Facebook Login for Business configuration ID for WhatsApp Embedded Signup. */
-  WA_ES_CONFIG_ID: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
-  /**
-   * 32-byte key (64 hex chars) that encrypts restaurants' WhatsApp access tokens at rest.
-   * Generate with `openssl rand -hex 32`. Changing it makes stored tokens unreadable.
-   */
-  WA_TOKEN_ENCRYPTION_KEY: z.preprocess(
-    emptyToUndefined,
-    z
-      .string()
-      .regex(/^[0-9a-fA-F]{64}$/, 'WA_TOKEN_ENCRYPTION_KEY must be 64 hex characters')
-      .optional(),
-  ),
   /**
    * Testing only: send Meta's pre-approved sample templates (`hello_world`,
    * `jaspers_market_order_confirmation_v1`) instead of Restro's own, while those are in review.

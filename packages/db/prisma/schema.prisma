@@ -235,32 +235,10 @@ enum PaymentStatus {
 // WhatsApp (REST-119)
 // ----------------------------------------------------------------------------
 
-/// Whether the restaurant has enabled guest WhatsApp receipts.
+/// Which number sent a WhatsApp message. Only RESTRO is used today.
 enum WhatsAppSender {
-  RESTRO /// Restro's own platform WABA (default / fallback)
-  OWN /// The restaurant's own WABA
-}
-
-/// Quality rating reported by Meta for the restaurant's WABA phone number.
-enum WabaQuality {
-  GREEN
-  YELLOW
-  RED
-}
-
-/// Approval state of the display name on Meta's side.
-enum WabaDisplayNameStatus {
-  APPROVED
-  PENDING
-  REJECTED
-}
-
-/// Template lifecycle on Meta (applies to both "bill_paid" and system templates).
-enum WabaTemplateStatus {
-  NONE /// Not yet submitted
-  PENDING /// Awaiting Meta review
-  APPROVED
-  REJECTED
+  RESTRO /// Restro's own platform WABA
+  OWN /// The restaurant's own WABA (Embedded Signup, set aside until Meta app review)
 }
 
 /// Delivery status of one outbound WhatsApp message.
@@ -327,33 +305,9 @@ model Restaurant {
   flagLargeDiscountPct    Decimal                @default(15) @map("flag_large_discount_pct") @db.Decimal(5, 2)
 
   // ----- WhatsApp (REST-119) -----
-  /// Master switch: when false, no guest WhatsApp receipts are sent at all.
-  waGuestReceiptsEnabled   Boolean                @default(false) @map("wa_guest_receipts_enabled")
-  /// Which WABA sends guest messages (Restro platform or the restaurant's own). Null = Restro.
-  waSenderType             WhatsAppSender         @default(RESTRO) @map("wa_sender_type")
-  /// Meta WABA ID for this restaurant's own WABA. Null = not connected.
-  wabaId                   String?                @map("waba_id") @db.VarChar(100)
-  /// Meta phone-number object ID (used in Cloud API calls for this restaurant).
-  wabaPhoneNumberId        String?                @map("waba_phone_number_id") @db.VarChar(100)
-  /// Long-lived system-user token granted via Embedded Signup. Treat as a secret.
-  wabaAccessToken          String?                @map("waba_access_token") @db.Text
-  /// WhatsApp display name approved (or pending approval) on Meta.
-  wabaDisplayName          String?                @map("waba_display_name") @db.VarChar(255)
-  /// E.164 phone number, e.g. +919876543210.
-  wabaPhoneNumber          String?                @map("waba_phone_number") @db.VarChar(30)
-  /// "Shared with WhatsApp Business app" (coexistence) or "API-only".
-  wabaNumberType           String?                @map("waba_number_type") @db.VarChar(30)
-  /// Meta quality rating for this phone number.
-  wabaQuality              WabaQuality?           @map("waba_quality")
-  /// Meta daily messaging limit for this phone number.
-  wabaDailyLimit           Int?                   @map("waba_daily_limit")
-  wabaDisplayNameStatus    WabaDisplayNameStatus? @map("waba_display_name_status")
-  wabaDisplayNameRejection String?                @map("waba_display_name_rejection") @db.VarChar(500)
-  waBillTemplateStatus     WabaTemplateStatus     @default(NONE) @map("wa_bill_template_status")
-  waBillTemplateRejection  String?                @map("wa_bill_template_rejection") @db.VarChar(500)
-  /// User who connected the restaurant's WABA.
-  waConnectedByUserId      String?                @map("wa_connected_by_user_id") @db.Uuid
-  waConnectedAt            DateTime?              @map("wa_connected_at") @db.Timestamptz(6)
+  /// Master switch: when false, no guest WhatsApp receipts are sent. Receipts always go from
+  /// Restro's own WhatsApp number, with the restaurant's name in the message.
+  waGuestReceiptsEnabled Boolean @default(false) @map("wa_guest_receipts_enabled")
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)

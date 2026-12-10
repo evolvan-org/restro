@@ -4,10 +4,8 @@ import { z } from 'zod';
 // Shared value types
 // ---------------------------------------------------------------------------
 
+/** Which number sent a message. Guest receipts always come from Restro's number today. */
 export const whatsAppSenderSchema = z.enum(['RESTRO', 'OWN']);
-export const wabaQualitySchema = z.enum(['GREEN', 'YELLOW', 'RED']);
-export const wabaDisplayNameStatusSchema = z.enum(['APPROVED', 'PENDING', 'REJECTED']);
-export const wabaTemplateStatusSchema = z.enum(['NONE', 'PENDING', 'APPROVED', 'REJECTED']);
 export const whatsAppMsgStatusSchema = z.enum([
   'QUEUED',
   'SENT',
@@ -19,45 +17,15 @@ export const whatsAppMsgStatusSchema = z.enum([
 
 // ---------------------------------------------------------------------------
 // Settings – GET /restaurant/whatsapp
+// Guest receipts are sent from Restro's own WhatsApp number, with the restaurant's name in
+// the message. (Connecting a restaurant's own number needs Meta app review and is set aside.)
 // ---------------------------------------------------------------------------
 
 export const whatsAppSettingsSchema = z
   .object({
     guestReceiptsEnabled: z.boolean(),
-    senderType: whatsAppSenderSchema,
-    connection: z
-      .object({
-        wabaId: z.string(),
-        phoneNumberId: z.string(),
-        displayName: z.string(),
-        phoneNumber: z.string(),
-        numberType: z.enum(['APP_COEXISTENCE', 'API_ONLY']),
-        quality: wabaQualitySchema,
-        dailyLimit: z.number().int(),
-        displayNameStatus: wabaDisplayNameStatusSchema,
-        displayNameRejection: z.string().nullable(),
-        billTemplateStatus: wabaTemplateStatusSchema,
-        billTemplateRejection: z.string().nullable(),
-        connectedByUserId: z.string().uuid(),
-        connectedByName: z.string(),
-        connectedAt: z.string().datetime(),
-        /** True when the number is connected but something blocks sending (quality, template). */
-        isHealthy: z.boolean(),
-        /** Human-readable reason Restro fallback is in use, if relevant. */
-        fallbackReason: z.string().nullable(),
-      })
-      .nullable(),
-    /**
-     * What the web needs to open Meta's Embedded Signup popup. Null when the server isn't set
-     * up for it (no Meta app, config ID or token encryption key).
-     */
-    signup: z
-      .object({
-        appId: z.string(),
-        configId: z.string(),
-        apiVersion: z.string(),
-      })
-      .nullable(),
+    /** False when this server has no Restro WhatsApp number configured, so nothing can be sent. */
+    sendingAvailable: z.boolean(),
   })
   .strict();
 
@@ -69,91 +37,11 @@ export type WhatsAppSettings = z.infer<typeof whatsAppSettingsSchema>;
 
 export const updateWhatsAppSettingsSchema = z
   .object({
-    guestReceiptsEnabled: z.boolean().optional(),
-    senderType: whatsAppSenderSchema.optional(),
+    guestReceiptsEnabled: z.boolean(),
   })
   .strict();
 
 export type UpdateWhatsAppSettingsRequest = z.infer<typeof updateWhatsAppSettingsSchema>;
-
-// ---------------------------------------------------------------------------
-// Connect – POST /restaurant/whatsapp/connect
-// Called by the web after Meta's Embedded Signup popup finishes. The popup gives us a
-// short-lived code (valid ~30 seconds) plus the WABA and phone-number IDs the owner picked.
-// The server exchanges the code, subscribes Restro to the WABA, registers a new number and
-// submits the bill-paid template.
-// ---------------------------------------------------------------------------
-
-const metaIdSchema = z.string().regex(/^\d{1,30}$/, 'Invalid Meta ID');
-
-export const connectWhatsAppRequestSchema = z
-  .object({
-    /** Code from FB.login's authResponse (response_type: 'code'). */
-    code: z.string().min(1).max(2000),
-    /**
-     * From the WA_EMBEDDED_SIGNUP FINISH message, when Meta sends one. Coexistence onboarding
-     * reports only the WABA, and sometimes no message arrives at all; the server then finds
-     * the WABA and number the owner shared from the access token.
-     */
-    wabaId: metaIdSchema.optional(),
-    phoneNumberId: metaIdSchema.optional(),
-    /** APP_COEXISTENCE keeps the WhatsApp Business app; API_ONLY is a number not on WhatsApp. */
-    numberType: z.enum(['APP_COEXISTENCE', 'API_ONLY']),
-  })
-  .strict();
-
-export type ConnectWhatsAppRequest = z.infer<typeof connectWhatsAppRequestSchema>;
-
-/** A number the owner shared with Restro during Embedded Signup. */
-export const sharedWhatsAppNumberSchema = z
-  .object({
-    wabaId: z.string(),
-    phoneNumberId: z.string(),
-    displayPhoneNumber: z.string(),
-    verifiedName: z.string(),
-  })
-  .strict();
-
-export type SharedWhatsAppNumber = z.infer<typeof sharedWhatsAppNumberSchema>;
-
-/**
- * Either the restaurant is connected, or the owner shared several numbers and must pick one.
- * `pendingToken` is an opaque, encrypted, short-lived handle the web sends back with the choice.
- */
-export const connectWhatsAppResponseSchema = z.discriminatedUnion('status', [
-  z.object({ status: z.literal('connected'), settings: whatsAppSettingsSchema }).strict(),
-  z
-    .object({
-      status: z.literal('choose_number'),
-      pendingToken: z.string().min(1),
-      numbers: z.array(sharedWhatsAppNumberSchema).min(2),
-    })
-    .strict(),
-]);
-
-export type ConnectWhatsAppResponse = z.infer<typeof connectWhatsAppResponseSchema>;
-
-// ---------------------------------------------------------------------------
-// Choose number – POST /restaurant/whatsapp/connect/number
-// Finishes a connect that returned `choose_number`.
-// ---------------------------------------------------------------------------
-
-export const chooseWhatsAppNumberRequestSchema = z
-  .object({
-    pendingToken: z.string().min(1).max(4000),
-    wabaId: metaIdSchema,
-    phoneNumberId: metaIdSchema,
-  })
-  .strict();
-
-export type ChooseWhatsAppNumberRequest = z.infer<typeof chooseWhatsAppNumberRequestSchema>;
-
-// ---------------------------------------------------------------------------
-// Disconnect – DELETE /restaurant/whatsapp/connect
-// ---------------------------------------------------------------------------
-
-export const disconnectWhatsAppResponseSchema = z.object({ ok: z.literal(true) }).strict();
-export type DisconnectWhatsAppResponse = z.infer<typeof disconnectWhatsAppResponseSchema>;
 
 // ---------------------------------------------------------------------------
 // Test message – POST /restaurant/whatsapp/test
@@ -171,15 +59,6 @@ export type SendTestWhatsAppRequest = z.infer<typeof sendTestWhatsAppRequestSche
 
 export const sendTestWhatsAppResponseSchema = z.object({ messageId: z.string() }).strict();
 export type SendTestWhatsAppResponse = z.infer<typeof sendTestWhatsAppResponseSchema>;
-
-// ---------------------------------------------------------------------------
-// Resubmit template – POST /restaurant/whatsapp/template/resubmit
-// ---------------------------------------------------------------------------
-
-export const resubmitTemplateResponseSchema = z
-  .object({ status: wabaTemplateStatusSchema })
-  .strict();
-export type ResubmitTemplateResponse = z.infer<typeof resubmitTemplateResponseSchema>;
 
 // ---------------------------------------------------------------------------
 // Record-payment extension (REST-119)
@@ -238,8 +117,8 @@ export type BillWhatsAppChip = z.infer<typeof billWhatsAppChipSchema>;
 
 // ---------------------------------------------------------------------------
 // Meta webhook payload
-// The envelope is parsed loosely: Meta sends many fields, and only some of them matter.
-// Each change's `value` is then parsed with the schema for its `field`.
+// The envelope is parsed loosely: Meta sends many fields, and only message delivery statuses
+// matter. Each change's `value` is parsed with the schema for its `field`.
 // ---------------------------------------------------------------------------
 
 export const metaWebhookPayloadSchema = z.object({
@@ -265,14 +144,6 @@ export const metaMessagesValueSchema = z.object({
       }),
     )
     .optional(),
-});
-
-/** field = "message_template_status_update". */
-export const metaTemplateStatusValueSchema = z.object({
-  event: z.string(),
-  message_template_name: z.string(),
-  message_template_language: z.string().optional(),
-  reason: z.string().nullish(),
 });
 
 export type MetaWebhookPayload = z.infer<typeof metaWebhookPayloadSchema>;

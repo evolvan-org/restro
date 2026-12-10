@@ -11,9 +11,7 @@ import { type BillsRepository, PaymentConflictError } from './bills.repository';
 import { BillsService } from './bills.service';
 
 const stubWa = {
-  sendBillPaidReceipt: jest
-    .fn()
-    .mockResolvedValue({ metaMessageId: null, sender: 'RESTRO', senderReason: null }),
+  sendBillPaidReceipt: jest.fn().mockResolvedValue({ metaMessageId: null, senderReason: null }),
 } as unknown as WhatsAppService;
 
 const stubWaRepo = {

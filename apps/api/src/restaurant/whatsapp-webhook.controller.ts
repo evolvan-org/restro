@@ -16,27 +16,15 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiExcludeController } from '@nestjs/swagger';
-import {
-  metaMessagesValueSchema,
-  metaTemplateStatusValueSchema,
-  metaWebhookPayloadSchema,
-} from '@rms/api-contract';
+import { metaMessagesValueSchema, metaWebhookPayloadSchema } from '@rms/api-contract';
 import type { Request } from 'express';
 
 import type { Env } from '../config/env.validation';
 import { WhatsAppSettingsRepository } from './whatsapp-settings.repository';
-import { WhatsAppSettingsService } from './whatsapp-settings.service';
-
-/** Webhook fields that mean the phone number's quality, limit or display name changed. */
-const PHONE_FIELDS = new Set([
-  'phone_number_quality_update',
-  'phone_number_name_update',
-  'account_update',
-]);
 
 /**
- * Receives Meta WhatsApp webhooks for Restro's own WABA and every restaurant WABA Restro is
- * subscribed to: delivery statuses, template review results and phone-number changes.
+ * Receives Meta WhatsApp webhooks for Restro's own WABA: delivery statuses of the messages
+ * Restro sends. Other fields are ignored.
  * No auth guard: each POST is checked against Meta's X-Hub-Signature-256 instead.
  */
 @ApiExcludeController()
@@ -46,7 +34,6 @@ export class WhatsAppWebhookController {
 
   constructor(
     private readonly repo: WhatsAppSettingsRepository,
-    private readonly settings: WhatsAppSettingsService,
     private readonly config: ConfigService<Env, false>,
   ) {}
 
@@ -80,7 +67,7 @@ export class WhatsAppWebhookController {
 
     for (const entry of parsed.data.entry) {
       for (const change of entry.changes) {
-        await this.processChange(entry.id, change.field, change.value).catch((err: unknown) => {
+        await this.processChange(change.field, change.value).catch((err: unknown) => {
           this.logger.error('Failed to process WhatsApp webhook change', {
             wabaId: entry.id,
             field: change.field,
@@ -115,27 +102,11 @@ export class WhatsAppWebhookController {
     }
   }
 
-  private async processChange(wabaId: string, field: string, value: unknown): Promise<void> {
-    if (field === 'messages') {
-      const parsed = metaMessagesValueSchema.safeParse(value);
-      for (const status of parsed.success ? (parsed.data.statuses ?? []) : []) {
-        await this.processStatus(status);
-      }
-      return;
-    }
-    if (field === 'message_template_status_update') {
-      const parsed = metaTemplateStatusValueSchema.safeParse(value);
-      if (!parsed.success) return;
-      await this.settings.applyTemplateStatus(wabaId, {
-        name: parsed.data.message_template_name,
-        language: parsed.data.message_template_language,
-        event: parsed.data.event,
-        reason: parsed.data.reason,
-      });
-      return;
-    }
-    if (PHONE_FIELDS.has(field)) {
-      await this.settings.refreshPhoneNumbers(wabaId);
+  private async processChange(field: string, value: unknown): Promise<void> {
+    if (field !== 'messages') return;
+    const parsed = metaMessagesValueSchema.safeParse(value);
+    for (const status of parsed.success ? (parsed.data.statuses ?? []) : []) {
+      await this.processStatus(status);
     }
   }
 
