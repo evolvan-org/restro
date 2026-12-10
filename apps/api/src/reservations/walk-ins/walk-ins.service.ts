@@ -1,15 +1,11 @@
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
-import {
-  ACTIVE_RESERVATION_STATUSES,
-  type CreateWalkInRequest,
-  type Reservation,
-} from '@rms/api-contract';
-import { getReservationOverlapWindow } from '@rms/shared';
+import { Injectable } from '@nestjs/common';
+import { type CreateWalkInRequest, type Reservation } from '@rms/api-contract';
 
 import type { Actor } from '../../common/auth/authenticated-request';
 import { toReservation } from '../reservations.mapper';
 import { ReservationsRepository } from '../reservations.repository';
 import { ReservationsService } from '../reservations.service';
+import { assertTablesAvailable } from '../table-allocation';
 
 @Injectable()
 export class WalkInsService {
@@ -19,6 +15,7 @@ export class WalkInsService {
   ) {}
 
   async create(actor: Actor, input: CreateWalkInRequest): Promise<Reservation> {
+    const reservationAt = new Date();
     const created = await this.reservations.createWalkIn(
       actor.restaurantId,
       actor.userId,
@@ -27,36 +24,25 @@ export class WalkInsService {
         phoneNumber: input.phoneNumber,
         partySize: input.partySize,
         notes: input.notes || null,
-        reservationAt: new Date(),
+        reservationAt,
         tableId: input.tableId,
+        secondaryTableIds: input.secondaryTableIds,
       },
       async (context) => {
-        const table = await context.findTable(input.tableId);
-        if (!table || !table.isActive) {
-          throw new BadRequestException({ message: ['tableId: Table not found or inactive'] });
-        }
-        if (input.partySize > table.capacity) {
-          throw new BadRequestException({
-            message: ['partySize: Party size exceeds the capacity of the selected table'],
-          });
-        }
-        if (table.currentStatus.code !== 'AVAILABLE') {
-          throw new ConflictException('This table is not available for a walk-in');
-        }
-        const now = new Date();
-        const overlap = await context.findOverlap({
+        const { captainUserId } = await assertTablesAvailable(context, {
           tableId: input.tableId,
-          statuses: [...ACTIVE_RESERVATION_STATUSES],
-          ...getReservationOverlapWindow(now),
+          secondaryTableIds: input.secondaryTableIds,
+          partySize: input.partySize,
+          reservationAt,
+          immediate: true,
         });
-        if (overlap) throw new ConflictException('This table is reserved within 90 minutes');
         const phoneVerifiedAt = await this.bookings.guestPhoneProof(
           context,
           actor.restaurantId,
           input.phoneNumber,
           input.phoneVerificationToken,
         );
-        return { captainUserId: table.captainUserId, phoneVerifiedAt };
+        return { captainUserId, phoneVerifiedAt };
       },
     );
     return toReservation(created, actor);

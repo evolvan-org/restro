@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Header,
   Param,
@@ -38,6 +39,10 @@ import {
   createTableRequestSchema,
   type CreateTableResponse,
   createTableResponseSchema,
+  type MergeTablesRequest,
+  mergeTablesRequestSchema,
+  type MergeTablesResponse,
+  mergeTablesResponseSchema,
   type RestaurantTable,
   restaurantTableSchema,
   type TableBoardQuery,
@@ -56,6 +61,8 @@ import {
   transitionTableStatusRequestSchema,
   type TransitionTableStatusResponse,
   transitionTableStatusResponseSchema,
+  type UnmergeTablesResponse,
+  unmergeTablesResponseSchema,
   type UpdateTableActiveRequest,
   updateTableActiveRequestSchema,
   type UpdateTableActiveResponse,
@@ -91,16 +98,16 @@ export class TablesController {
   @ApiOperation({
     summary: "Get every active table on the caller's floor board",
     description:
-      'Callers holding the `table:be-captain` eligibility marker receive only the tables they are the assigned captain of.',
+      'Captains receive their assigned tables and may opt in to unassigned members of their active merged groups.',
   })
   @ApiZodQuery(tableBoardQuerySchema)
   @ApiOkResponse({ schema: zodOpenApiSchema(tableBoardResponseSchema) })
-  @ApiBadRequestResponse(apiError('The board does not accept filters or pagination'))
+  @ApiBadRequestResponse(apiError('Invalid board query'))
   board(
     @CurrentActor() actor: Actor,
-    @Query(new ZodValidationPipe(tableBoardQuerySchema)) _query: TableBoardQuery,
+    @Query(new ZodValidationPipe(tableBoardQuerySchema)) query: TableBoardQuery,
   ): Promise<TableBoardResponse> {
-    return this.tablesService.board(actor);
+    return this.tablesService.board(actor, query.includeUnassignedMergeMembers === 'true');
   }
 
   @Get('tables')
@@ -339,5 +346,51 @@ export class TablesController {
     input: TransitionTableStatusRequest,
   ): Promise<TransitionTableStatusResponse> {
     return this.tablesService.transitionStatus(actor, id, input);
+  }
+
+  @Post('tables/:id/merge')
+  @RequirePermissions(Permission.TABLE_UPDATE_STATUS)
+  @ApiOperation({
+    summary: 'Merge tables into a group',
+    description:
+      'Links Available tables from the same section to the primary table in the path, with no booking within 90 minutes. An Available primary keeps the group Available ("Merge only"); an Occupied primary shares its order and bill with the added tables, which become Occupied ("Add table"). Requires `table:update-status`.',
+  })
+  @ApiBody({ schema: zodOpenApiSchema(mergeTablesRequestSchema) })
+  @ApiCreatedResponse({
+    description: 'Every table of the merged group, primary first',
+    schema: zodOpenApiSchema(mergeTablesResponseSchema),
+  })
+  @ApiBadRequestResponse(apiError('Invalid ids, inactive tables or tables in another section'))
+  @ApiNotFoundResponse(apiError('The primary table does not exist'))
+  @ApiConflictResponse(
+    apiError('A table is not Available, already merged, or reserved within 90 minutes'),
+  )
+  merge(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(mergeTablesRequestSchema))
+    input: MergeTablesRequest,
+  ): Promise<MergeTablesResponse> {
+    return this.tablesService.merge(actor, id, input);
+  }
+
+  @Delete('tables/:id/merge')
+  @RequirePermissions(Permission.TABLE_UPDATE_STATUS)
+  @ApiOperation({
+    summary: 'Unmerge tables',
+    description:
+      'With the primary table id, dissolves the whole group; with a linked table id, detaches only that table. The party stays on the primary. Refused while the group has an open order. Requires `table:update-status`.',
+  })
+  @ApiOkResponse({
+    description: 'Every table that was in the group, as it is now',
+    schema: zodOpenApiSchema(unmergeTablesResponseSchema),
+  })
+  @ApiNotFoundResponse(apiError('The table does not exist'))
+  @ApiConflictResponse(apiError('The table is not merged, or an order is open on the group'))
+  unmerge(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<UnmergeTablesResponse> {
+    return this.tablesService.unmerge(actor, id);
   }
 }

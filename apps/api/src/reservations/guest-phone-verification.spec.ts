@@ -111,6 +111,7 @@ const booking = {
   partySize: 2,
   reservationAt: new Date(Date.now() + 86_400_000).toISOString(),
   phoneVerificationToken: TOKEN,
+  secondaryTableIds: [],
 };
 
 describe('guest phone verification for reservations and walk-ins (REST-116)', () => {
@@ -134,6 +135,7 @@ describe('guest phone verification for reservations and walk-ins (REST-116)', ()
         phoneNumber: PHONE,
         partySize: 2,
         tableId: '7c9e6679-7425-40de-944b-e07fc1f90ae9',
+        secondaryTableIds: [],
       }),
     ).rejects.toThrow('stop-after-validate');
     expect(phoneVerification.consumeIn).toHaveBeenCalledWith(
@@ -152,6 +154,7 @@ describe('guest phone verification for reservations and walk-ins (REST-116)', ()
         phoneNumber: PHONE,
         partySize: 2,
         tableId: '7c9e6679-7425-40de-944b-e07fc1f90ae9',
+        secondaryTableIds: [],
       }),
     ).rejects.toThrow('stop-after-validate');
     expect(phoneVerification.consumeIn).not.toHaveBeenCalled();

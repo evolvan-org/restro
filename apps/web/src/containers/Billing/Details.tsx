@@ -3,6 +3,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { type Bill } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
+import { formatTableLabel } from '@rms/shared';
 import {
   ArrowLeft,
   Banknote,
@@ -161,7 +162,9 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
     <>
       <header className={`${styles.toolbar} mt-3`}>
         <div className="min-w-0">
-          <p className="mb-2 text-sm text-muted-foreground">Table {bill.table.tableNumber}</p>
+          <p className="mb-2 text-sm text-muted-foreground">
+            Table {formatTableLabel(bill.table.tableNumber, bill.table.mergedTableNumbers)}
+          </p>
           <h1 className={styles.title}>{bill.billNumber}</h1>
           <p className={styles.subtitle}>
             <time dateTime={bill.generatedAt}>

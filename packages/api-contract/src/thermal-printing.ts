@@ -1,3 +1,4 @@
+import { formatTableLabel } from '@rms/shared';
 import { z } from 'zod';
 
 import type { BillInvoice } from './bills';
@@ -91,7 +92,7 @@ export type ThermalTicketLayout = z.infer<typeof thermalTicketLayoutSchema>;
 type StationTicket = {
   destination: 'KITCHEN' | 'BAR';
   kotNumber: string;
-  table: { tableNumber: string; section: { name: string } };
+  table: { tableNumber: string; mergedTableNumbers?: string[]; section: { name: string } };
   createdAt: string;
   items: readonly {
     quantity: number;
@@ -105,7 +106,8 @@ export function formatThermalTicket(
   ticket: StationTicket,
   layout: ThermalTicketLayout,
 ): Pick<ThermalDocument, 'title' | 'lines'> {
-  const table = 'Table ' + ticket.table.tableNumber;
+  const table =
+    'Table ' + formatTableLabel(ticket.table.tableNumber, ticket.table.mergedTableNumbers);
   const header = ticket.kotNumber + ' / ' + table;
   const items = ticket.items.flatMap(({ quantity, name, specialInstructions }) => [
     quantity + ' x ' + name,
@@ -166,7 +168,7 @@ type ReceiptInvoice = Pick<BillInvoice, 'restaurant' | 'cgst' | 'sgst' | 'paymen
     | 'currency'
     | 'totalAmount'
   > & {
-    table: Pick<BillInvoice['bill']['table'], 'tableNumber'>;
+    table: Pick<BillInvoice['bill']['table'], 'tableNumber'> & { mergedTableNumbers?: string[] };
     lines: readonly Pick<
       BillInvoice['bill']['lines'][number],
       'name' | 'quantity' | 'unitPrice' | 'amount'
@@ -187,7 +189,9 @@ export function formatThermalReceipt(
     lines: [
       ...(restaurant.address ? [restaurant.address] : []),
       ...(restaurant.gstNumber ? ['GSTIN ' + restaurant.gstNumber] : []),
-      bill.billNumber + ' / Table ' + bill.table.tableNumber,
+      bill.billNumber +
+        ' / Table ' +
+        formatTableLabel(bill.table.tableNumber, bill.table.mergedTableNumbers),
       bill.status === 'PAID' ? 'PAID' : 'PROFORMA / UNPAID',
       localDateTime(bill.generatedAt),
       ...gap,

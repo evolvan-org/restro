@@ -55,7 +55,14 @@ export const orderSchema = z
   .object({
     id: z.string().uuid(),
     tableId: z.string().uuid(),
-    table: z.object({ id: z.string().uuid(), tableNumber: z.string() }).strict(),
+    table: z
+      .object({
+        id: z.string().uuid(),
+        tableNumber: z.string(),
+        /** Tables merged into this one while the group is live (REST-117). */
+        mergedTableNumbers: z.array(z.string()).default([]),
+      })
+      .strict(),
     reservationId: z.string().uuid().nullable(),
     createdByUserId: z.string().uuid(),
     guestCount: z.number().int().positive().nullable().default(null),
@@ -210,6 +217,7 @@ export const kotQueueItemSchema = kotSchema.extend({
     .object({
       id: z.string().uuid(),
       tableNumber: z.string(),
+      mergedTableNumbers: z.array(z.string()).default([]),
       section: z.object({ id: z.string().uuid(), name: z.string() }).strict(),
     })
     .strict(),
@@ -288,7 +296,14 @@ export const captainOrderListQuerySchema = z
 export const captainOrderSummarySchema = z
   .object({
     id: z.string().uuid(),
-    table: z.object({ id: z.string().uuid(), tableNumber: z.string() }).strict(),
+    table: z
+      .object({
+        id: z.string().uuid(),
+        tableNumber: z.string(),
+        /** Tables merged into this one while the group is live (REST-117). */
+        mergedTableNumbers: z.array(z.string()).default([]),
+      })
+      .strict(),
     status: orderStatusSchema,
     bill: z
       .object({

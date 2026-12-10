@@ -113,6 +113,8 @@ export const qrChangedEventSchema = z
       'session.closed',
       'alert.changed',
       'call-server',
+      /** The session moved to another table (REST-118); `tableId` is the new table. */
+      'table.moved',
     ]),
     tableId: z.string().uuid().optional(),
     roundId: z.string().uuid().optional(),
@@ -344,6 +346,9 @@ export const qrSessionResponseSchema = z
       .strict(),
     rounds: z.array(qrGuestRoundSchema),
     billRequestedAt: z.string().datetime().nullable(),
+    allServed: z
+      .boolean()
+      .describe('True once items were sent and every KOT on the order is served; gates the bill'),
     bill: qrGuestBillSchema.nullable(),
     realtimeChannel: z.string(),
     serverTime: z.string().datetime(),

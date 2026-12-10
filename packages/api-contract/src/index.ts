@@ -46,6 +46,7 @@ export * from './stock-counts';
 export * from './whatsapp';
 export * from './qr-feedback';
 export * from './demo-request';
+export * from './table-moves';
 
 export * from './preparation';
 

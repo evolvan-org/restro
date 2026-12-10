@@ -14,6 +14,7 @@ export function toReservation(record: ReservationRecord, actor: Actor): Reservat
     tableId: record.tableId,
     captainUserId: record.captainUserId,
     table: record.table,
+    secondaryTables: record.secondaryTables.map((link) => link.table),
     createdByUserId: record.createdByUserId,
     reservationAt: record.reservationAt.toISOString(),
     partySize: record.partySize,

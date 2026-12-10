@@ -60,7 +60,7 @@ import QrFloorBanner, {
 } from './QrFloorBanner';
 import { searchTables } from './search';
 import SectionTabs from './SectionTabs';
-import SelectionBar, { DragPill } from './SelectionBar';
+import SelectionBar, { DragPill, MergeDockStrip } from './SelectionBar';
 import StatusFilterChips from './StatusFilterChips';
 import TakeoverDialog from './TakeoverDialog';
 import useCaptainAssignment from './useCaptainAssignment';
@@ -110,6 +110,8 @@ export default function FloorBoard(): ReactElement | null {
   // Captain-eligible callers get a board scoped to their own tables, so bulk assignment (and its
   // per-captain counts) is offered only to staff who see the whole floor.
   const canAssignCaptains = permissions.canAssignCaptain && !can(Permission.TABLE_BE_CAPTAIN);
+  // Select mode (REST-117): merging needs status rights; assigning captains keeps its own gate.
+  const canSelectTables = canAssignCaptains || permissions.canTransitionStatus;
 
   const { control, register, setValue, reset } = useForm<FloorBoardFilters>({
     defaultValues: getFloorBoardFilterDefaults(),
@@ -142,7 +144,7 @@ export default function FloorBoard(): ReactElement | null {
   const qr = useQrTileMarkers(canRead);
   const rows = tables.data?.data ?? NO_TABLES;
   const assignment = useCaptainAssignment(rows);
-  const captains = useCaptainOptions(assignment.active);
+  const captains = useCaptainOptions(assignment.active && canAssignCaptains);
   const sensors = useSensors(
     useSensor(MouseSensor, MOUSE_ACTIVATION),
     useSensor(TouchSensor, TOUCH_ACTIVATION),
@@ -152,23 +154,22 @@ export default function FloorBoard(): ReactElement | null {
     if (!tables.isFetching) setNowMs(Date.now());
   }, [tables.isFetching]);
 
-  // "Up next" window; bucket to the minute so the query key is stable between ticks.
+  // "Up next" window; bucket to the minute so the query key is stable between ticks. `live` keeps a
+  // guest who is late but inside the restaurant's grace listed until they are seated or marked a
+  // no-show (REST-143/144), without the client knowing the grace setting.
   const minuteBucket = Math.floor(nowMs / 60_000);
-  const upNextWindow = useMemo(() => {
-    const from = new Date(minuteBucket * 60_000);
-    return {
-      from: from.toISOString(),
-      to: new Date(from.getTime() + UP_NEXT_WINDOW_MS).toISOString(),
-    };
-  }, [minuteBucket]);
+  const upNextTo = useMemo(
+    () => new Date(minuteBucket * 60_000 + UP_NEXT_WINDOW_MS).toISOString(),
+    [minuteBucket],
+  );
   const upcoming = useReservations(
     {
       page: 1,
       pageSize: MAX_PAGE_SIZE,
       status: 'BOOKED',
       sortDirection: 'asc',
-      from: upNextWindow.from,
-      to: upNextWindow.to,
+      live: true,
+      to: upNextTo,
     },
     canRead && canReadReservations,
   );
@@ -196,8 +197,9 @@ export default function FloorBoard(): ReactElement | null {
   for (const status of statuses) {
     counts[status.code] = rows.filter((t) => t.currentStatus.code === status.code).length;
   }
+  // Only seated parties count as covers, never a booking that is still on its way.
   const occupiedCovers = rows
-    .filter((t) => t.currentStatus.code === 'OCCUPIED')
+    .filter((t) => t.currentStatus.code === 'OCCUPIED' && t.activeReservation?.status === 'SEATED')
     .reduce((sum, t) => sum + (t.activeReservation?.partySize ?? 0), 0);
   const totalCapacity = rows.reduce((sum, t) => sum + t.capacity, 0);
 
@@ -254,6 +256,29 @@ export default function FloorBoard(): ReactElement | null {
     showWalkInForm();
   };
 
+  /** Seat a party on one table, or on a whole merged group (primary first). */
+  const seatOn = (table: RestaurantTable): void => {
+    const group = table.mergeGroup;
+    if (group?.kind === 'ACTIVE') {
+      showWalkInForm(group.tables);
+      return;
+    }
+    showWalkInForm({ id: table.id, tableNumber: table.tableNumber, capacity: table.capacity });
+  };
+
+  /** "Merge & seat": guest intake with the selection preselected, then leave select mode. */
+  const mergeAndSeat = (selected: RestaurantTable[]): void => {
+    showWalkInForm(
+      selected.map((table) => ({
+        id: table.id,
+        tableNumber: table.tableNumber,
+        capacity: table.capacity,
+      })),
+    );
+    assignment.exit();
+    setValue('noCaptain', false);
+  };
+
   const clearFilters = (): void => {
     reset(getFloorBoardFilterDefaults());
   };
@@ -300,7 +325,8 @@ export default function FloorBoard(): ReactElement | null {
     />
   );
 
-  const captainCards = assignMode ? buildCaptainCards(rows, captains.data ?? []) : [];
+  const captainCards =
+    assignMode && canAssignCaptains ? buildCaptainCards(rows, captains.data ?? []) : [];
   const focusCaptainName =
     captainCards.find((card) => card.target && card.target.id === assignment.focusCaptainId)?.target
       ?.name ?? null;
@@ -376,6 +402,7 @@ export default function FloorBoard(): ReactElement | null {
             key={s.id}
             name={s.name}
             tables={afterCaptain.filter((t) => t.section.id === s.id)}
+            sectionTables={rows.filter((t) => t.section.id === s.id)}
             statusFilterCode={statusCode}
             statusFilterName={statusName}
             colorMap={colorMap}
@@ -396,13 +423,7 @@ export default function FloorBoard(): ReactElement | null {
                   }
                 : undefined
             }
-            onWalkInClick={(table) =>
-              showWalkInForm({
-                id: table.id,
-                tableNumber: table.tableNumber,
-                capacity: table.capacity,
-              })
-            }
+            onWalkInClick={seatOn}
           />
         ))}
         <p className="hidden text-sm text-muted-foreground xl:block">
@@ -451,7 +472,7 @@ export default function FloorBoard(): ReactElement | null {
               canReserve={permissions.canReserve}
               attentionCount={attention.length}
               onOpenAttention={() => setRailOpen(true)}
-              canAssignCaptains={canAssignCaptains}
+              canSelectTables={canSelectTables}
               assignMode={assignMode}
               onToggleAssignMode={toggleAssignMode}
               highlightAssign={qrTablesWithoutCaptain.length > 0}
@@ -495,7 +516,7 @@ export default function FloorBoard(): ReactElement | null {
             )}
           </div>
           <div className="flex-1 px-4 pt-3.5 pb-[18px] sm:px-6 xl:px-8">
-            {assignMode && rows.length > 0 && (
+            {assignMode && canAssignCaptains && rows.length > 0 && (
               <AssignInfoBar
                 assignment={assignment}
                 focusCaptainName={focusCaptainName}
@@ -519,14 +540,29 @@ export default function FloorBoard(): ReactElement | null {
               />
             )}
             {renderBody()}
-            {assignMode && <SelectionBar cards={captainCards} assignment={assignment} />}
+            {assignMode && (
+              <SelectionBar
+                cards={captainCards}
+                assignment={assignment}
+                canAssignCaptains={canAssignCaptains}
+                canMerge={permissions.canTransitionStatus && permissions.canReserve}
+                onMergeAndSeat={mergeAndSeat}
+                hasDock={canAssignCaptains}
+              />
+            )}
           </div>
-          {assignMode && (
+          {assignMode && canAssignCaptains && (
             <CaptainDock
               cards={captainCards}
               totalSeats={totalCapacity}
               assignment={assignment}
               raised={isDragging}
+              extra={
+                permissions.canTransitionStatus &&
+                permissions.canReserve && (
+                  <MergeDockStrip assignment={assignment} onMergeAndSeat={mergeAndSeat} />
+                )
+              }
             />
           )}
         </div>
@@ -540,7 +576,7 @@ export default function FloorBoard(): ReactElement | null {
             isDragging && 'z-50 dark:bg-primary',
           )}
         >
-          {assignMode ? (
+          {assignMode && canAssignCaptains ? (
             <CaptainRail
               cards={captainCards}
               totalSeats={totalCapacity}

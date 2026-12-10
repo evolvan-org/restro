@@ -1,7 +1,7 @@
 'use client';
 
 import type { Order, OrderItem } from '@rms/api-contract';
-import { formatRupees } from '@rms/shared';
+import { formatRupees, formatTableLabel } from '@rms/shared';
 import { cn } from 'cn';
 import { Minus, Plus } from 'lucide-react';
 import { type ReactElement, type ReactNode, useState } from 'react';
@@ -58,7 +58,7 @@ export default function VoidItemDialog({ order, item, canVoidSent, onClose }: Pr
 
   return (
     <VoidSurface
-      title={`Void Item · Table ${order.table.tableNumber}`}
+      title={`Void Item · Table ${formatTableLabel(order.table.tableNumber, order.table.mergedTableNumbers)}`}
       busy={voidItem.isPending}
       onClose={onClose}
       footer={

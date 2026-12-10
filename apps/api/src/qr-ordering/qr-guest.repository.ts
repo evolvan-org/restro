@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@rms/db';
-import { RESERVATION_DURATION_MINUTES } from '@rms/shared';
+import { formatTableLabel } from '@rms/shared';
 
 import { type MenuSetupRecord, menuSetupSelect } from '../common/database/menu-setup';
 import { PrismaService } from '../common/database/prisma.service';
+import { findHoldingReservation } from '../common/database/reservation-scope';
 
 const tableContextSelect = {
   id: true,
@@ -11,6 +12,8 @@ const tableContextSelect = {
   tableNumber: true,
   isActive: true,
   captainUserId: true,
+  mergedIntoTableId: true,
+  mergedTables: { select: { tableNumber: true }, orderBy: { tableNumber: 'asc' as const } },
   currentStatus: { select: { code: true } },
   captain: { select: { id: true, name: true, status: true, lastSeenAt: true } },
   restaurant: {
@@ -33,7 +36,8 @@ export type QrTableContext = Prisma.RestaurantTableGetPayload<{
 }> & {
   /**
    * Held for a booking right now, decided live (not from the minute-by-minute status sweep): a
-   * BOOKED reservation starts within RESERVATION_DURATION_MINUTES and nobody is eating there.
+   * BOOKED reservation is inside its hold window (from RESERVATION_HOLD_LEAD_MINUTES before the
+   * booking time until the restaurant's late-arrival grace has passed) and nobody is eating there.
    */
   onHold: boolean;
 };
@@ -136,6 +140,7 @@ const sessionViewSelect = {
         },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       },
+      kots: { where: { voidedAt: null }, select: { status: true } },
       bill: {
         select: {
           id: true,
@@ -174,6 +179,8 @@ export type GuestIdentity = {
   sessionId: string;
   restaurantId: string;
   tableId: string;
+  /** The session's current table (it changes when staff move the party, REST-118). */
+  table: { qrToken: string; tableNumber: string };
   displayName: string;
   sessionStatus: 'OPEN' | 'CLOSED';
   closedAt: Date | null;
@@ -185,29 +192,36 @@ type Tx = Prisma.TransactionClient;
 export class QrGuestRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  /**
+   * A linked table of a merged group (REST-117) resolves to its primary, so guests at any of the
+   * tables share the primary's QR session, order and bill; `tableNumber` becomes "T4 + T5".
+   */
   async findTableByToken(token: string): Promise<QrTableContext | null> {
-    const table = await this.prisma.restaurantTable.findUnique({
+    const scanned = await this.prisma.restaurantTable.findUnique({
       where: { qrToken: token },
       select: tableContextSelect,
     });
+    const table = scanned?.mergedIntoTableId
+      ? await this.prisma.restaurantTable.findFirst({
+          where: { id: scanned.mergedIntoTableId, restaurantId: scanned.restaurantId },
+          select: tableContextSelect,
+        })
+      : scanned;
     if (!table) return null;
-    return { ...table, onHold: await this.isOnHold(table.restaurantId, table.id) };
+    return {
+      ...table,
+      tableNumber: formatTableLabel(
+        table.tableNumber,
+        table.mergedTables.map((merged) => merged.tableNumber),
+      ),
+      onHold: await this.isOnHold(table.restaurantId, table.id),
+    };
   }
 
-  /** Same rule as the floor's table reconciliation, evaluated at scan time. */
+  /** Same rule as the floor's table reconciliation (findHoldingReservation), at scan time. */
   private async isOnHold(restaurantId: string, tableId: string): Promise<boolean> {
-    const now = new Date();
-    const windowEnd = new Date(now.getTime() + RESERVATION_DURATION_MINUTES * 60_000);
     const [booking, activeOrder, seated] = await Promise.all([
-      this.prisma.reservation.findFirst({
-        where: {
-          restaurantId,
-          tableId,
-          status: 'BOOKED',
-          reservationAt: { gte: now, lte: windowEnd },
-        },
-        select: { id: true },
-      }),
+      findHoldingReservation(this.prisma, restaurantId, tableId),
       this.prisma.order.findFirst({
         where: { restaurantId, tableId, status: { in: ['OPEN', 'SUBMITTED'] } },
         select: { id: true },
@@ -291,7 +305,15 @@ export class QrGuestRepository {
         id: true,
         displayName: true,
         restaurantId: true,
-        session: { select: { id: true, tableId: true, status: true, closedAt: true } },
+        session: {
+          select: {
+            id: true,
+            tableId: true,
+            status: true,
+            closedAt: true,
+            table: { select: { qrToken: true, tableNumber: true } },
+          },
+        },
       },
     });
     if (!guest) return null;
@@ -300,6 +322,7 @@ export class QrGuestRepository {
       sessionId: guest.session.id,
       restaurantId: guest.restaurantId,
       tableId: guest.session.tableId,
+      table: guest.session.table,
       displayName: guest.displayName,
       sessionStatus: guest.session.status,
       closedAt: guest.session.closedAt,

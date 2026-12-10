@@ -1,6 +1,7 @@
 'use client';
 
 import type { BillListQuery } from '@rms/api-contract';
+import { formatTableLabel } from '@rms/shared';
 import { ArrowLeft, ArrowRight, ArrowUpRight, Clock, Receipt } from 'lucide-react';
 import Link from 'next/link';
 import { type ReactElement, useState } from 'react';
@@ -77,7 +78,7 @@ export default function BillList({
                   className={styles.billCard}
                   data-status={bill.status}
                   href={withBillingReturnTo(`/billing/${bill.id}`, billingHref)}
-                  aria-label={`View bill ${bill.billNumber}, table ${bill.table.tableNumber}`}
+                  aria-label={`View bill ${bill.billNumber}, table ${formatTableLabel(bill.table.tableNumber, bill.table.mergedTableNumbers)}`}
                 >
                   <div>
                     <div className={styles.cardTop}>

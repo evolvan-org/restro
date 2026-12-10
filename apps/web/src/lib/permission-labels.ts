@@ -44,6 +44,7 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
       { permission: Permission.RESERVATION_READ, label: 'View reservations' },
       { permission: Permission.RESERVATION_WRITE, label: 'Create and edit reservations' },
       { permission: Permission.RESERVATION_ASSIGN_TABLE, label: 'Seat guests at a table' },
+      { permission: Permission.RESERVATION_MOVE_TABLE, label: "Change guest's table" },
     ],
   },
   {

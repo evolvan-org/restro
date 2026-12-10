@@ -200,7 +200,14 @@ export const billSchema = z
   .object({
     id: z.string().uuid(),
     orderId: z.string().uuid(),
-    table: z.object({ id: z.string().uuid(), tableNumber: z.string() }).strict(),
+    table: z
+      .object({
+        id: z.string().uuid(),
+        tableNumber: z.string(),
+        /** Tables merged into this one while the group is live (REST-117). */
+        mergedTableNumbers: z.array(z.string()).default([]),
+      })
+      .strict(),
     billNumber: z.string().regex(/^INV-\d{4}-\d{6,}$/),
     generatedByUserId: z.string().uuid(),
     generatedAt: z.string().datetime(),

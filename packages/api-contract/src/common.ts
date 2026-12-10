@@ -32,6 +32,8 @@ export const API_ERROR_CODES = {
   PHONE_OTP_INVALID: 'PHONE_OTP_INVALID',
   /** WhatsApp is not configured, its template isn't approved, or Meta is down (503). */
   OTP_DELIVERY_UNAVAILABLE: 'OTP_DELIVERY_UNAVAILABLE',
+  /** A guest phone opened the old table after its session moved; `movedTo` is attached (409). */
+  QR_TABLE_MOVED: 'QR_TABLE_MOVED',
 } as const;
 
 export const apiErrorCodeSchema = z.nativeEnum(API_ERROR_CODES);

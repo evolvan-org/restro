@@ -13,6 +13,7 @@ import Link from 'next/link';
 import type { ReactElement } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 
+import { reservationTablesLabel } from '@/components/SidePanes/ReservationTableSidePane/mapper';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
@@ -26,8 +27,13 @@ import {
 } from '@/components/ui/table';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
+import useNow from '@/hooks/useNow';
 import { useReservations } from '@/services/api/requests/reservations';
-import { useShowReservationCancelModal } from '@/store/hooks/modal';
+import {
+  useShowChangeTableModal,
+  useShowReservationCancelModal,
+  useShowReservationNoShowModal,
+} from '@/store/hooks/modal';
 import {
   useShowReservationFormSidePane,
   useShowSidePane,
@@ -71,8 +77,9 @@ export default function Reservations(): ReactElement | null {
   const canRead = can(Permission.RESERVATION_READ);
   const canWrite = can(Permission.RESERVATION_WRITE);
   const canAssign = can(Permission.RESERVATION_ASSIGN_TABLE);
+  const canMove = can(Permission.RESERVATION_MOVE_TABLE);
   const canReadBill = can(Permission.BILL_READ);
-  const canAct = canWrite || canAssign || canReadBill;
+  const canAct = canWrite || canAssign || canMove || canReadBill;
   const filters = useForm<ReservationFilters>({ defaultValues: { status: '', page: 1 } });
   const status = useWatch({ control: filters.control, name: 'status' });
   const page = useWatch({ control: filters.control, name: 'page' });
@@ -84,6 +91,10 @@ export default function Reservations(): ReactElement | null {
   const showReservationForm = useShowReservationFormSidePane();
   const showCancellationForm = useShowReservationCancelModal();
   const showSidePane = useShowSidePane();
+  const showChangeTable = useShowChangeTableModal();
+  const showNoShow = useShowReservationNoShowModal();
+  // Re-render every 30 s so "No-show" appears once a booking's time has passed.
+  const nowMs = useNow(30_000);
 
   if (!isAllowed) return null;
 
@@ -168,10 +179,20 @@ export default function Reservations(): ReactElement | null {
                     <Badge className={statusClassName(reservation.status)}>
                       {reservation.status.replace('_', ' ')}
                     </Badge>
+                    {/* REST-144: past its time but not yet a no-show (the server marks that once
+                        the late-arrival grace ends), so the table is still held for the guest. */}
+                    {reservation.status === 'BOOKED' &&
+                      new Date(reservation.reservationAt).getTime() < nowMs && (
+                        <Badge className="ml-1.5 bg-amber-100 text-amber-800 hover:bg-amber-100 dark:bg-amber-400/20 dark:text-amber-300 dark:hover:bg-amber-400/20">
+                          Late
+                        </Badge>
+                      )}
                   </TableCell>
                   <TableCell>{dateFormatter.format(new Date(reservation.reservationAt))}</TableCell>
                   <TableCell>
-                    {reservation.table ? `Table ${reservation.table.tableNumber}` : 'Unassigned'}
+                    {reservationTablesLabel(reservation)
+                      ? `Table ${reservationTablesLabel(reservation)}`
+                      : 'Unassigned'}
                   </TableCell>
                   <TableCell className="max-w-60 truncate">{reservation.notes ?? '-'}</TableCell>
                   <TableCell className="max-w-60 whitespace-normal break-words">
@@ -197,19 +218,36 @@ export default function Reservations(): ReactElement | null {
                           )}
                         </div>
                       )}
-                      {canAssign && ACTIVE_RESERVATION_STATUSES.includes(reservation.status) && (
+                      {canMove &&
+                      reservation.tableId &&
+                      ACTIVE_RESERVATION_STATUSES.includes(reservation.status) ? (
+                        // REST-118: moves the party with its order and QR session.
                         <Button
                           type="button"
                           variant="outline"
                           size="sm"
                           className="mr-2"
-                          aria-label={`Assign table for ${reservation.guest.guestName}`}
-                          onClick={() =>
-                            showSidePane(SidePaneType.ReservationTable, { reservation })
-                          }
+                          aria-label={`Change table for ${reservation.guest.guestName}`}
+                          onClick={() => showChangeTable({ reservationId: reservation.id })}
                         >
-                          {reservation.tableId ? 'Change table' : 'Assign table'}
+                          Change table
                         </Button>
+                      ) : (
+                        canAssign &&
+                        ACTIVE_RESERVATION_STATUSES.includes(reservation.status) && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="mr-2"
+                            aria-label={`Assign table for ${reservation.guest.guestName}`}
+                            onClick={() =>
+                              showSidePane(SidePaneType.ReservationTable, { reservation })
+                            }
+                          >
+                            {reservation.tableId ? 'Change table' : 'Assign table'}
+                          </Button>
+                        )
                       )}
                       {canWrite && EDITABLE_RESERVATION_STATUSES.includes(reservation.status) && (
                         <Button
@@ -225,6 +263,30 @@ export default function Reservations(): ReactElement | null {
                           Edit
                         </Button>
                       )}
+                      {canWrite &&
+                        reservation.status === 'BOOKED' &&
+                        new Date(reservation.reservationAt).getTime() <= nowMs && (
+                          // REST-143: the guest didn't turn up; the server also does this
+                          // automatically once the late-arrival grace has passed.
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="mr-2"
+                            aria-label={`Mark ${reservation.guest.guestName} as a no-show`}
+                            onClick={() =>
+                              showNoShow({
+                                id: reservation.id,
+                                guestName: reservation.guest.guestName,
+                                partySize: reservation.partySize,
+                                reservationAt: reservation.reservationAt,
+                                tableNumber: reservation.table?.tableNumber ?? null,
+                              })
+                            }
+                          >
+                            No-show
+                          </Button>
+                        )}
                       {canWrite && !TERMINAL_RESERVATION_STATUSES.includes(reservation.status) && (
                         <Button
                           type="button"

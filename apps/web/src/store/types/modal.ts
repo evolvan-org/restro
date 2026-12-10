@@ -20,6 +20,8 @@ export enum ModalType {
   MenuCategoryStatus,
   MenuItemStatus,
   ReservationCancel,
+  ChangeTable,
+  ReservationNoShow,
 }
 
 /**
