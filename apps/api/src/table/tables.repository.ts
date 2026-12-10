@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { requiresTableWithoutActiveService } from '@rms/api-contract';
 import { Prisma, UserStatus } from '@rms/db';
 
 import { roleAccessSelect } from '../common/auth/role-access';
@@ -21,7 +20,7 @@ const restaurantTableSelect = (restaurantId: string, completedOrderIds: string[]
     captainUserId: true,
     captain: { select: { id: true, name: true, role: { select: roleAccessSelect } } },
     reservations: {
-      where: { restaurantId, status: { in: ['BOOKED', 'SEATED'] } },
+      where: { status: { in: ['BOOKED', 'SEATED'] } },
       select: {
         id: true,
         reservationAt: true,
@@ -150,8 +149,10 @@ function isUniqueViolation(error: unknown): boolean {
 export class TablesRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  reconcileStatuses(restaurantId: string): Promise<Date> {
-    return this.prisma.$transaction((tx) => reconcileRestaurantTableStatuses(tx, restaurantId));
+  reconcileStatuses(restaurantId: string): Promise<void> {
+    return this.prisma.$transaction(async (tx) => {
+      await reconcileRestaurantTableStatuses(tx, restaurantId);
+    });
   }
 
   async reconcileAllStatuses(): Promise<void> {
@@ -509,12 +510,11 @@ export class TablesRepository {
     input: {
       fromStatusId: string;
       toStatusId: string;
-      toStatusCode: string;
       actorUserId: string;
       reason: string | null;
       captainUserId?: string;
     },
-  ): Promise<'updated' | 'missing' | 'stale' | 'forbidden' | 'open-order' | 'seated-reservation'> {
+  ): Promise<'updated' | 'missing' | 'stale' | 'forbidden'> {
     return this.prisma.$transaction(async (tx) => {
       // Read the current assignment under the same lock used for the status write.
       const [current] = await tx.$queryRaw<
@@ -528,19 +528,6 @@ export class TablesRepository {
       if (!current) return 'missing';
       if (input.captainUserId && current.captainUserId !== input.captainUserId) return 'forbidden';
       if (current.currentStatusId !== input.fromStatusId) return 'stale';
-
-      if (requiresTableWithoutActiveService(input.toStatusCode)) {
-        const order = await tx.order.findFirst({
-          where: { restaurantId, tableId, status: { in: ['OPEN', 'SUBMITTED'] } },
-          select: { id: true },
-        });
-        if (order) return 'open-order';
-        const seated = await tx.reservation.findFirst({
-          where: { restaurantId, tableId, status: 'SEATED' },
-          select: { id: true },
-        });
-        if (seated) return 'seated-reservation';
-      }
 
       const changedAt = new Date();
       const updated = await updateTableStatusIfCurrent(

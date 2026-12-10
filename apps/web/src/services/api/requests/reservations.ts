@@ -29,7 +29,7 @@ import useShowApiError from '@/hooks/api/useShowApiError';
 import { api } from '@/lib/api';
 
 import { ReservationQueryKey } from '../types/ReservationQueryKey';
-import { refreshTableStatusQueries } from './dashboard';
+import { TableQueryKey } from '../types/TableQueryKey';
 
 type CancelReservationVariables = { id: string; input: CancelReservationRequest };
 type UpdateReservationVariables = { id: string; input: UpdateReservationRequest };
@@ -64,7 +64,7 @@ export function useAssignReservationTable(): UseMutationResult<
       );
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: [ReservationQueryKey.Reservations] }),
-        refreshTableStatusQueries(queryClient),
+        queryClient.invalidateQueries({ queryKey: [TableQueryKey.Tables] }),
       ]);
     },
     onError: showApiError,
@@ -101,7 +101,7 @@ export function useUpdateReservation(): UseMutationResult<
           queryKey: [ReservationQueryKey.GuestLookup],
           refetchType: 'all',
         }),
-        refreshTableStatusQueries(queryClient),
+        queryClient.invalidateQueries({ queryKey: [TableQueryKey.Tables] }),
       ]);
     },
     onError: showApiError,
@@ -131,7 +131,7 @@ export function useCancelReservation(): UseMutationResult<
           queryKey: [ReservationQueryKey.Reservations],
           refetchType: 'all',
         }),
-        refreshTableStatusQueries(queryClient),
+        queryClient.invalidateQueries({ queryKey: [TableQueryKey.Tables] }),
       ]);
     },
     onError: showApiError,
@@ -170,7 +170,7 @@ export function useCreateReservation(): UseMutationResult<
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: [ReservationQueryKey.Reservations] }),
-        refreshTableStatusQueries(queryClient),
+        queryClient.invalidateQueries({ queryKey: [TableQueryKey.Tables] }),
       ]),
     onError: showApiError,
   });
@@ -187,7 +187,7 @@ export function useCreateWalkIn(): UseMutationResult<Reservation, Error, CreateW
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: [ReservationQueryKey.Reservations] }),
-        refreshTableStatusQueries(queryClient),
+        queryClient.invalidateQueries({ queryKey: [TableQueryKey.Tables] }),
       ]),
     onError: showApiError,
   });
