@@ -198,7 +198,15 @@ export default function RestaurantSettings({
                   </Field>
 
                   <Field data-invalid={Boolean(errors.currency)}>
-                    <FieldLabel htmlFor="restaurant-currency">Currency</FieldLabel>
+                    <FieldLabel
+                      htmlFor="restaurant-currency"
+                      help={{
+                        topic: 'Currency',
+                        text: 'Sets the currency used for restaurant billing.',
+                      }}
+                    >
+                      Currency
+                    </FieldLabel>
                     <NativeSelect
                       id="restaurant-currency"
                       className="w-full"
@@ -216,7 +224,15 @@ export default function RestaurantSettings({
                   </Field>
 
                   <Field data-invalid={Boolean(errors.timezone)}>
-                    <FieldLabel htmlFor="restaurant-timezone">Timezone</FieldLabel>
+                    <FieldLabel
+                      htmlFor="restaurant-timezone"
+                      help={{
+                        topic: 'Timezone',
+                        text: 'Sets the restaurant\u2019s local time zone for service times and date-based views.',
+                      }}
+                    >
+                      Timezone
+                    </FieldLabel>
                     <NativeSelect
                       id="restaurant-timezone"
                       className="w-full"
@@ -248,7 +264,13 @@ export default function RestaurantSettings({
                   </Field>
 
                   <Field data-invalid={Boolean(errors.reservationGraceMinutes)}>
-                    <FieldLabel htmlFor="restaurant-reservation-grace">
+                    <FieldLabel
+                      htmlFor="restaurant-reservation-grace"
+                      help={{
+                        topic: 'Reservation grace period',
+                        text: 'How long after the booked time a reservation remains within its grace window.',
+                      }}
+                    >
                       Late arrival grace (minutes)
                     </FieldLabel>
                     <Input
@@ -290,7 +312,15 @@ export default function RestaurantSettings({
                   </Field>
 
                   <Field data-invalid={Boolean(errors.defaultGstRate)}>
-                    <FieldLabel htmlFor="restaurant-gst-rate">Default GST rate (%)</FieldLabel>
+                    <FieldLabel
+                      htmlFor="restaurant-gst-rate"
+                      help={{
+                        topic: 'Default GST rate',
+                        text: 'This rate applies by default when you generate a bill.',
+                      }}
+                    >
+                      Default GST rate (%)
+                    </FieldLabel>
                     <Input
                       id="restaurant-gst-rate"
                       type="number"
@@ -303,14 +333,19 @@ export default function RestaurantSettings({
                       {...form.register('defaultGstRate', { valueAsNumber: true })}
                     />
                     <FieldDescription>
-                      Applied to bills by default. Between {GST_RATE_MIN} and {GST_RATE_MAX}, up to
-                      2 decimal places.
+                      Enter {GST_RATE_MIN}–{GST_RATE_MAX}, up to 2 decimal places.
                     </FieldDescription>
                     <FieldError>{errors.defaultGstRate?.message}</FieldError>
                   </Field>
 
                   <Field data-invalid={Boolean(errors.maxDiscountPercent)}>
-                    <FieldLabel htmlFor="restaurant-discount-cap">
+                    <FieldLabel
+                      htmlFor="restaurant-discount-cap"
+                      help={{
+                        topic: 'Maximum bill discount',
+                        text: 'This cap applies to fixed-amount and percentage discounts. It is calculated from the bill subtotal before GST.',
+                      }}
+                    >
                       Maximum bill discount (%)
                     </FieldLabel>
                     <Input
@@ -324,17 +359,22 @@ export default function RestaurantSettings({
                       aria-invalid={Boolean(errors.maxDiscountPercent)}
                       {...form.register('maxDiscountPercent', { valueAsNumber: true })}
                     />
-                    <FieldDescription>
-                      Maximum discount as a percentage of subtotal. Applies to amount and percentage
-                      discounts.
-                    </FieldDescription>
+                    <FieldDescription>Enter 0–100, up to 2 decimal places.</FieldDescription>
                     <FieldError>{errors.maxDiscountPercent?.message}</FieldError>
                   </Field>
 
                   <Field
                     data-invalid={Boolean(errors.targetFoodCostMin || errors.targetFoodCostMax)}
                   >
-                    <FieldLabel htmlFor="restaurant-food-cost-min">Target food cost (%)</FieldLabel>
+                    <FieldLabel
+                      htmlFor="restaurant-food-cost-min"
+                      help={{
+                        topic: 'Target food cost',
+                        text: 'The percentage range used as a benchmark for food cost relative to selling price.',
+                      }}
+                    >
+                      Target food cost (%)
+                    </FieldLabel>
                     <div className="flex items-center gap-2">
                       <Input
                         id="restaurant-food-cost-min"

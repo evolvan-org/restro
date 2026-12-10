@@ -106,7 +106,15 @@ export default function MenuCategoryFormSidePane({
           </Field>
 
           <Field data-invalid={Boolean(errors.categoryType)}>
-            <FieldLabel htmlFor="category-type">Type</FieldLabel>
+            <FieldLabel
+              htmlFor="category-type"
+              help={{
+                topic: 'Category type',
+                text: 'Classifies the category by serving type so staff can distinguish it on the menu.',
+              }}
+            >
+              Type
+            </FieldLabel>
             <NativeSelect
               id="category-type"
               aria-invalid={Boolean(errors.categoryType)}
@@ -123,7 +131,15 @@ export default function MenuCategoryFormSidePane({
           </Field>
 
           <Field data-invalid={Boolean(errors.sortOrder)}>
-            <FieldLabel htmlFor="category-sort-order">Display order</FieldLabel>
+            <FieldLabel
+              htmlFor="category-sort-order"
+              help={{
+                topic: 'Display order',
+                text: 'Lower numbers appear earlier when categories are listed.',
+              }}
+            >
+              Display order
+            </FieldLabel>
             <Input
               id="category-sort-order"
               type="text"

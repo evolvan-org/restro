@@ -17,6 +17,7 @@ import OrderItemEditors, { type OrderItemEditorsHandle } from '@/components/Orde
 import SendOrderDialog from '@/components/SendOrderDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Sheet, SheetClose, SheetPortal, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
@@ -289,9 +290,14 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
               <p className="text-sm text-muted-foreground">Start an order for this table.</p>
               <div className="space-y-2">
-                <label htmlFor="order-reservation" className="text-sm font-medium">
-                  Reservation
-                </label>
+                <div className="flex items-center gap-1">
+                  <label htmlFor="order-reservation" className="text-sm font-medium">
+                    Reservation
+                  </label>
+                  <ContextualHelp topic="Order reservation">
+                    Select an active reservation to associate this order with the booked visit.
+                  </ContextualHelp>
+                </div>
                 <NativeSelect
                   id="order-reservation"
                   disabled={isOpening || reservations.isPending || reservations.isError}

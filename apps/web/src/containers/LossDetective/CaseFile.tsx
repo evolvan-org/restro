@@ -34,6 +34,7 @@ import { toast } from 'sonner';
 
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import {
   Dialog,
   DialogContent,
@@ -448,6 +449,11 @@ function EvidenceChainSection({
     <section aria-label="Evidence chain" className="space-y-3 rounded-xl border bg-card p-4 sm:p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-sm font-semibold">Evidence chain (12 checks)</h2>
+        <ContextualHelp topic="Evidence checks">
+          {
+            'Use these checks to see which explanations the case investigated and what still needs review.'
+          }
+        </ContextualHelp>
         <span className="text-xs text-muted-foreground">
           Click any record chip to inspect its full lifecycle
         </span>

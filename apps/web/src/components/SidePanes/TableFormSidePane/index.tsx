@@ -197,7 +197,15 @@ export default function TableFormSidePane({
           </Field>
 
           <Field data-invalid={Boolean(errors.capacity)}>
-            <FieldLabel htmlFor="table-capacity">Capacity</FieldLabel>
+            <FieldLabel
+              htmlFor="table-capacity"
+              help={{
+                topic: 'Capacity',
+                text: 'The number of guests the table is configured to seat.',
+              }}
+            >
+              Capacity
+            </FieldLabel>
             <Input
               id="table-capacity"
               readOnly={!canConfigure}
@@ -233,7 +241,15 @@ export default function TableFormSidePane({
           </Field>
 
           <Field data-invalid={Boolean(errors.currentStatusId)}>
-            <FieldLabel htmlFor="table-status">Status</FieldLabel>
+            <FieldLabel
+              htmlFor="table-status"
+              help={{
+                topic: 'Table status',
+                text: 'Sets the state displayed for this table on the floor board.',
+              }}
+            >
+              Status
+            </FieldLabel>
             <NativeSelect
               id="table-status"
               className="w-full"

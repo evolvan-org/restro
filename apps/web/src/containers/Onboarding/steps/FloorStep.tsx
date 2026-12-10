@@ -464,6 +464,7 @@ export default function FloorStep(): ReactElement {
 
       <Section
         title="Table statuses"
+        helpText="These statuses communicate each table’s current state on the floor board."
         description="These four run the floor board, orders and billing, so they're always added. You can rename them later."
         action={
           <Button
@@ -532,6 +533,7 @@ export default function FloorStep(): ReactElement {
 
       <Section
         title="Bill cancellation reasons"
+        helpText="Cashiers choose from these reasons when cancelling a bill."
         description={
           editingReasons
             ? 'Cashiers pick one of these when they cancel a bill.'

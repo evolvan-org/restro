@@ -16,6 +16,7 @@ import { type ReactElement, useEffect } from 'react';
 import { Controller, useFieldArray, useForm } from 'react-hook-form';
 
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -284,7 +285,14 @@ export default function MenuItemFormSidePane({
           </Field>
 
           <fieldset className="space-y-2">
-            <legend className="text-sm font-medium">Portions (optional)</legend>
+            <legend className="text-sm font-medium">
+              Portions (optional){' '}
+              <ContextualHelp topic="Portion recipe factor" besideLabel>
+                {
+                  'The factor scales recipe ingredient quantities for the selected portion. A factor of 0.5 uses half the recipe quantity.'
+                }
+              </ContextualHelp>
+            </legend>
             <p className="text-xs text-muted-foreground">
               Half / Full prices. Captains pick a portion when ordering; the recipe is scaled by the
               factor (Half = 0.5).

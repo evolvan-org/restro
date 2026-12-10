@@ -16,6 +16,7 @@ import {
 } from 'react-hook-form';
 
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import {
   Dialog,
   DialogContent,
@@ -175,7 +176,14 @@ export default function MenuCustomizationsDialog({ item, onClose }: Props): Reac
         </DialogHeader>
         <form onSubmit={submit} noValidate className="space-y-6">
           <fieldset className="space-y-3" disabled={isPending}>
-            <legend className="font-semibold">Extras and substitutions</legend>
+            <legend className="font-semibold">
+              Extras and substitutions{' '}
+              <ContextualHelp topic="Extras and substitutions" besideLabel>
+                {
+                  'Use the selection limits to control how many options can be chosen in this group.'
+                }
+              </ContextualHelp>
+            </legend>
             {groups.fields.map((field, index) => (
               <div key={field.id} className="space-y-3 rounded border p-3">
                 <ModifierGroupFields

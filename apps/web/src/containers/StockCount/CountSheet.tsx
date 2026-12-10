@@ -16,6 +16,7 @@ import { type KeyboardEvent, type ReactElement, type ReactNode, useState } from 
 
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import {
   Dialog,
   DialogContent,
@@ -250,6 +251,11 @@ function FillExpected({ count }: { count: StockCountSheet }): ReactElement | nul
       <Button variant="outline" size="lg" onClick={() => setConfirming(true)}>
         Fill {fillable} with expected
       </Button>
+      <ContextualHelp topic="Fill with expected">
+        {
+          'Uses system quantities as assumed counts for eligible first-count items. Items flagged for a recount still need a manual count.'
+        }
+      </ContextualHelp>
       {confirming && (
         <Confirm
           title="Fill with expected quantities?"
@@ -560,13 +566,21 @@ function ActionBar({ count }: { count: StockCountSheet }): ReactElement | null {
         <Button size="lg" disabled={count.countedItems === 0} onClick={() => setConfirm('submit')}>
           Submit count
         </Button>
+        <ContextualHelp topic="Submit count">
+          {'Records the completed count for review. Applying the count updates inventory.'}
+        </ContextualHelp>
       </>
     );
   } else if (count.status === 'SUBMITTED' && !count.appliedAt) {
     actions = (
-      <Button size="lg" onClick={() => setConfirm('apply')}>
-        Apply counts to stock
-      </Button>
+      <>
+        <Button size="lg" onClick={() => setConfirm('apply')}>
+          Apply counts to stock
+        </Button>
+        <ContextualHelp topic="Apply counts to stock">
+          Posts the difference between the counted and expected quantities as a stock adjustment.
+        </ContextualHelp>
+      </>
     );
   }
   if (!actions) return null;

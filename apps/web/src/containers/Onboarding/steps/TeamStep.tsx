@@ -11,6 +11,7 @@ import { Plus, X } from 'lucide-react';
 import { type ReactElement, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -93,6 +94,9 @@ export default function TeamStep(): ReactElement {
       </div>
 
       <Section title="People">
+        <ContextualHelp topic="Staff roles">
+          {'The role determines which screens and actions a staff member can access.'}
+        </ContextualHelp>
         <div className="flex flex-col gap-4">
           {members.map((member, index) => {
             const err = (field: string): string | undefined => errors[`${member.key}.${field}`];

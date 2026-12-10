@@ -109,7 +109,15 @@ export default function TableStatusFormSidePane({
       <form id={FORM_ID} onSubmit={onSubmit} noValidate className="flex-1 overflow-y-auto px-4">
         <FieldGroup>
           <Field data-invalid={Boolean(errors.code)}>
-            <FieldLabel htmlFor="table-status-code">Code</FieldLabel>
+            <FieldLabel
+              htmlFor="table-status-code"
+              help={{
+                topic: 'Status code',
+                text: 'The code identifies the status. The name is the label staff see.',
+              }}
+            >
+              Code
+            </FieldLabel>
             <Input
               id="table-status-code"
               autoComplete="off"

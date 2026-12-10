@@ -6,6 +6,7 @@ import { type ReactElement, useEffect } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import {
   Dialog,
   DialogContent,
@@ -80,6 +81,13 @@ export default function TaskEditorDialog({
         </DialogHeader>
         <form onSubmit={submit} noValidate className="space-y-3">
           <fieldset disabled={isPending} className="space-y-3">
+            <legend className="text-sm font-medium">
+              Check details
+              <ContextualHelp topic="Check assignment" besideLabel>
+                Staff need permission to read and complete checks before they can be assigned. Enter
+                the due time in your local time.
+              </ContextualHelp>
+            </legend>
             <label className="block text-sm">
               Check title
               <Input {...form.register('title')} />
