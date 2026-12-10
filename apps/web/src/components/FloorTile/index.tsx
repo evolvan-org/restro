@@ -3,15 +3,8 @@
 import { Popover } from '@base-ui/react/popover';
 import { Tooltip } from '@base-ui/react/tooltip';
 import type { DraggableSyntheticListeners } from '@dnd-kit/core';
-import {
-  getTableStatusTransition,
-  requiresTableWithoutActiveService,
-  type RestaurantTable,
-  TABLE_STATUS_OPEN_ORDER,
-  TABLE_STATUS_SEATED_RESERVATION,
-} from '@rms/api-contract';
+import { getTableStatusTransition, type RestaurantTable } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
-import { RESERVATION_DURATION_MINUTES } from '@rms/shared';
 import { cn } from 'cn';
 import {
   ArrowRightLeft,
@@ -189,20 +182,15 @@ type FloorTileProps = {
 };
 
 export default function FloorTile(props: FloorTileProps): ReactElement {
-  const { table: snapshot, colorClasses, nowMs, statuses } = props;
-  const reservation = snapshot.activeReservation;
-  const statusCode = snapshot.currentStatus.code;
-  const canShowReservation =
-    (statusCode === 'RESERVED' && reservation?.status === 'BOOKED') ||
-    (statusCode === 'OCCUPIED' && reservation?.status === 'SEATED');
-  const table =
-    reservation && !canShowReservation ? { ...snapshot, activeReservation: null } : snapshot;
+  const { table, colorClasses, nowMs, statuses } = props;
   const [open, setOpen] = useState(false);
   const [voiding, setVoiding] = useState(false);
   const [statusChange, setStatusChange] = useState<StatusChange | null>(null);
   const statusTransition = useTableStatusTransition();
   const isPhone = useMediaQuery('(max-width: 767px)');
 
+  const statusCode = table.currentStatus.code;
+  const reservation = table.activeReservation;
   const attention = getTableAttention(table, nowMs);
   const hasReadyTickets = table.readyKotCount > 0;
   const elapsed = elapsedMinutes(table.statusChangedAt, nowMs);
@@ -217,8 +205,8 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
   const showsTimer = statusCode === 'OCCUPIED' || statusCode === 'NEEDS_CLEANING';
   const tileTime = showsTimer
     ? formatElapsed(elapsed)
-    : statusCode === 'RESERVED' && table.activeReservation
-      ? formatClockTime(table.activeReservation.reservationAt)
+    : statusCode === 'RESERVED' && reservation
+      ? formatClockTime(reservation.reservationAt)
       : null;
   const subLine = hasReadyTickets
     ? `${table.readyKotCount} ready to serve`
@@ -376,7 +364,6 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
   const popoverBody = (
     <TablePopoverBody
       {...props}
-      table={table}
       attention={attention}
       elapsed={elapsed}
       onClose={() => setOpen(false)}
@@ -547,11 +534,6 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
 
   const statusCode = table.currentStatus.code;
   const reservation = table.activeReservation;
-  const statusConflict = table.openOrderId
-    ? TABLE_STATUS_OPEN_ORDER
-    : reservation?.status === 'SEATED'
-      ? TABLE_STATUS_SEATED_RESERVATION
-      : null;
   // REST-118: a seated visit moves by table (it may have no reservation, e.g. QR-only); a held
   // booking moves by reservation.
   const moveSource =
@@ -568,21 +550,8 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
   async function editReservation(): Promise<void> {
     if (!reservation) return;
     try {
-      const current = await getReservation(reservation.id);
-      const currentStatus = current.table?.currentStatus.code;
-      const until = minutesUntil(current.reservationAt, Date.now());
-      const holdsTable =
-        current.status === 'BOOKED' &&
-        currentStatus === 'RESERVED' &&
-        until >= 0 &&
-        until <= RESERVATION_DURATION_MINUTES;
-      const isSeated = current.status === 'SEATED' && currentStatus === 'OCCUPIED';
-      if (current.tableId !== table.id || (!holdsTable && !isSeated)) {
-        toast.error('This reservation is no longer active for this table.');
-        return;
-      }
       showSidePane(SidePaneType.ReservationEdit, {
-        reservation: current,
+        reservation: await getReservation(reservation.id),
       });
     } catch {
       toast.error('Unable to load the reservation.');
@@ -615,15 +584,10 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
     subtle = `since ${since}`;
   }
 
-  const orderHref = `/orders/tables/${table.id}`;
   const orderAction =
-    props.canViewOrder && statusCode !== 'AVAILABLE' && (table.openOrderId || reservation) ? (
+    reservation && props.canViewOrder && statusCode !== 'AVAILABLE' ? (
       <Link
-        href={
-          table.openOrderId || !reservation
-            ? orderHref
-            : `${orderHref}?reservationId=${reservation.id}`
-        }
+        href={`/orders/tables/${table.id}?reservationId=${reservation.id}`}
         className={cn(buttonVariants({ size: 'default' }), 'h-11 w-full xl:h-9')}
       >
         {table.openOrderId ? 'View order' : props.canStartOrder ? 'Start order' : 'View order'}
@@ -635,10 +599,7 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
       <Button className="h-11 w-full xl:h-9" onClick={() => props.onWalkInClick(table)}>
         Create walk-in
       </Button>
-    ) : statusCode === 'NEEDS_CLEANING' &&
-      !statusConflict &&
-      props.canTransitionStatus &&
-      table.canUpdateStatus ? (
+    ) : statusCode === 'NEEDS_CLEANING' && props.canTransitionStatus && table.canUpdateStatus ? (
       <Button
         className="h-11 w-full xl:h-9"
         disabled={props.statusChangePending}
@@ -815,9 +776,6 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
                   aria-checked={active}
                   disabled={
                     props.statusChangePending ||
-                    (!active &&
-                      Boolean(statusConflict) &&
-                      requiresTableWithoutActiveService(status.code)) ||
                     (!props.canReserve &&
                       ['RESERVATION', 'WALK_IN'].includes(
                         getTableStatusTransition(statusCode, status.code),
@@ -836,7 +794,6 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
               );
             })}
           </div>
-          {statusConflict && <p className="mt-2 text-xs text-muted-foreground">{statusConflict}</p>}
         </div>
       )}
 

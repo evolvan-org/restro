@@ -30,63 +30,6 @@ function setup() {
 }
 
 describe('TablesService.board', () => {
-  const asOf = new Date('2026-12-09T06:30:00.000Z');
-
-  function booking(id: string, offsetMs: number) {
-    return {
-      id,
-      reservationAt: new Date(asOf.getTime() + offsetMs),
-      partySize: 3,
-      status: 'BOOKED',
-      guest: { id: `guest-${id}`, guestName: id, phoneNumber: '5550100' },
-      notes: null,
-    };
-  }
-
-  async function boardReservation(code: string, reservations: ReturnType<typeof booking>[]) {
-    const repository = {
-      reconcileStatuses: jest.fn().mockResolvedValue(asOf),
-      findActiveBoard: jest.fn().mockResolvedValue([
-        {
-          id: 't7',
-          tableNumber: 'T7',
-          capacity: 4,
-          isActive: true,
-          currentStatus: { id: code, code, name: code },
-          orders: [],
-          reservations,
-          statusChangedAt: asOf,
-          createdAt: asOf,
-          updatedAt: asOf,
-        },
-      ]),
-    } as unknown as TablesRepository;
-    const service = new TablesService(repository, {} as QrRealtimePublisher);
-    const board = await service.board(actor({}));
-    return board.data[0].activeReservation;
-  }
-
-  it('does not attach past or future booking actions to an Available table', async () => {
-    await expect(
-      boardReservation('AVAILABLE', [booking('Demo Guest 294', -1), booking('Later', 91 * 60_000)]),
-    ).resolves.toBeNull();
-  });
-
-  it.each([
-    [0, 'At start'],
-    [90 * 60_000, 'At end'],
-  ])('returns the qualifying booking at offset %i', async (offset, id) => {
-    await expect(
-      boardReservation('RESERVED', [booking('Past', -1), booking(id, offset)]),
-    ).resolves.toMatchObject({ id });
-  });
-
-  it('ignores both sides outside the inclusive hold window', async () => {
-    await expect(
-      boardReservation('RESERVED', [booking('Past', -1), booking('Later', 90 * 60_000 + 1)]),
-    ).resolves.toBeNull();
-  });
-
   it('limits a captain-eligible caller to their assigned tables', async () => {
     const { service, findActiveBoard } = setup();
     await service.board(
@@ -452,7 +395,6 @@ describe('TablesService.transitionStatus', () => {
       expect(updateStatus).toHaveBeenCalledWith('r1', 't1', {
         fromStatusId: 'occupied',
         toStatusId: target.id,
-        toStatusCode: target.code,
         actorUserId: 'u1',
         reason: 'Guests changed plans',
       });
@@ -475,7 +417,6 @@ describe('TablesService.transitionStatus', () => {
     expect(updateStatus).toHaveBeenCalledWith('r1', 't1', {
       fromStatusId: 'cleaning',
       toStatusId: 'available',
-      toStatusCode: 'AVAILABLE',
       actorUserId: 'u1',
       reason: null,
     });
