@@ -298,9 +298,9 @@ export class PaymentGatewayRepository {
             WHERE id = ${payment.qrSessionId}::uuid AND restaurant_id = ${payment.restaurantId}::uuid
             FOR UPDATE
           `;
-          sessionOpen = rows[0]?.status === 'OPEN';
-        }
-        await tx.$queryRaw`
+            sessionOpen = rows[0]?.status === 'OPEN';
+          }
+          await tx.$queryRaw`
           SELECT id FROM payment_gateway_transactions
           WHERE id = ${payment.id}::uuid AND restaurant_id = ${payment.restaurantId}::uuid
           FOR UPDATE

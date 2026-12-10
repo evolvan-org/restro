@@ -57,12 +57,7 @@ import {
 import { QrEscalationService } from './qr-escalation.service';
 import { type GuestIdentity, QrGuestRepository, type QrTableContext } from './qr-guest.repository';
 import { QrNotifier } from './qr-notifier.service';
-import {
-  escalationDeadline,
-  firstName,
-  initials,
-  isCaptainAvailable,
-} from './qr-status';
+import { escalationDeadline, firstName, initials, isCaptainAvailable } from './qr-status';
 import {
   allGuestRoundsServed,
   cartLines,
