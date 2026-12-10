@@ -40,7 +40,6 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { path: '/staff', permissions: [Permission.USER_READ] },
   { path: '/tables', permissions: [Permission.SETTINGS_READ] },
   { path: '/dining-sections', permissions: [Permission.SETTINGS_READ] },
-  { path: '/table-statuses', permissions: [Permission.SETTINGS_READ] },
   {
     path: '/restaurant/settings',
     permissions: [
@@ -56,7 +55,6 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { path: '/restaurant/settings/roles', permissions: [Permission.ROLE_READ] },
   { path: '/restaurant/settings/dining-sections', permissions: [Permission.SETTINGS_READ] },
   { path: '/restaurant/settings/tables', permissions: [Permission.SETTINGS_READ] },
-  { path: '/restaurant/settings/table-statuses', permissions: [Permission.SETTINGS_READ] },
   { path: '/restaurant/settings/menu-categories', permissions: [Permission.MENU_READ] },
   { path: '/restaurant/settings/printing', permissions: [Permission.SETTINGS_READ] },
   { path: '/restaurant/settings/tax-discounts', permissions: [Permission.SETTINGS_READ] },

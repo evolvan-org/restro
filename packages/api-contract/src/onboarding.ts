@@ -95,7 +95,6 @@ export const ONBOARDING_RECIPE_MAX_LINES = 50;
 export const ONBOARDING_MAX_SECTIONS = 50;
 export const ONBOARDING_MAX_TABLES_PER_SECTION = 200;
 export const ONBOARDING_MAX_TABLE_CAPACITY = 50;
-export const ONBOARDING_MAX_CUSTOM_STATUSES = 20;
 export const ONBOARDING_MAX_CANCELLATION_REASONS = 30;
 export const ONBOARDING_MENU_MAX_ROWS = 500;
 export const ONBOARDING_MENU_CSV_MAX_BYTES = 512 * 1024;
@@ -128,14 +127,6 @@ export const onboardingTeamRoleSchema = z.enum(ONBOARDING_TEAM_ROLES, {
   errorMap: () => ({ message: 'Choose a role' }),
 });
 
-/** Table status codes the floor and billing code depend on; custom statuses cannot reuse them. */
-export const SYSTEM_TABLE_STATUS_CODES = [
-  'AVAILABLE',
-  'RESERVED',
-  'OCCUPIED',
-  'NEEDS_CLEANING',
-] as const;
-
 /** The cancellation reasons every restaurant starts with (mirrors the signup defaults). */
 export const BILL_CANCELLATION_REASON_DEFAULTS = [
   { code: 'GUEST_REQUEST', name: 'Guest request' },
@@ -144,16 +135,6 @@ export const BILL_CANCELLATION_REASON_DEFAULTS = [
   { code: 'ORDER_CHANGED', name: 'Order changed' },
   { code: 'OTHER', name: 'Other' },
 ] as const;
-
-/** Derives a status code from its display name, e.g. "Deep clean" → `DEEP_CLEAN`. */
-export function tableStatusCodeFromName(name: string): string {
-  return name
-    .trim()
-    .toUpperCase()
-    .replace(/[^A-Z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .slice(0, 50);
-}
 
 // ---------------------------------------------------------------------------------------------
 // Draft: the loose shape saved while the owner types. Form values stay as entered (strings), so
@@ -203,16 +184,16 @@ export const onboardingCancellationReasonDraftSchema = z
 export const onboardingFloorDraftSchema = z
   .object({
     sections: z.array(onboardingSectionDraftSchema).max(ONBOARDING_MAX_SECTIONS),
-    customStatuses: z
-      .array(z.object({ key: rowKey, name: draftText }).strict())
-      .max(ONBOARDING_MAX_CUSTOM_STATUSES),
+    // Older saved drafts can still carry this field. Drop it after parsing.
+    customStatuses: z.unknown().optional(),
     /** Undefined until the owner edits the list: the signup defaults are kept as they are. */
     cancellationReasons: z
       .array(onboardingCancellationReasonDraftSchema)
       .max(ONBOARDING_MAX_CANCELLATION_REASONS)
       .optional(),
   })
-  .strict();
+  .strict()
+  .transform(({ customStatuses: _legacyStatuses, ...floor }) => floor);
 
 export const onboardingMenuVariantDraftSchema = z
   .object({ key: rowKey, name: draftText, price: draftText })
@@ -729,18 +710,6 @@ const completeFloorSchema = z
         }),
       )
       .max(ONBOARDING_MAX_SECTIONS),
-    customStatuses: z
-      .array(
-        z.object({
-          key: rowKey,
-          name: z
-            .string()
-            .trim()
-            .min(1, 'Status name is required')
-            .max(100, 'Status name must be 100 characters or fewer'),
-        }),
-      )
-      .max(ONBOARDING_MAX_CUSTOM_STATUSES),
     cancellationReasons: z
       .array(
         z.object({
@@ -782,19 +751,6 @@ const completeFloorSchema = z
         }
         tableNumbers.add(number);
       });
-    });
-
-    const statusCodes = new Set<string>(SYSTEM_TABLE_STATUS_CODES);
-    floor.customStatuses.forEach((status, index) => {
-      const code = tableStatusCodeFromName(status.name);
-      if (!code || statusCodes.has(code)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['customStatuses', index, 'name'],
-          message: code ? 'This status already exists' : 'Use letters or numbers in the name',
-        });
-      }
-      statusCodes.add(code);
     });
 
     const reasonNames = new Set<string>();
@@ -940,7 +896,7 @@ export function findRecipeIssues(
 export function onboardingStageForPath(path: readonly (string | number)[]): OnboardingStage {
   const [step, field] = path;
   if (step === 'floor') {
-    return field === 'customStatuses' || field === 'cancellationReasons' ? 'statuses' : 'floor';
+    return field === 'cancellationReasons' ? 'statuses' : 'floor';
   }
   return onboardingStageSchema.safeParse(step).data ?? 'final';
 }
@@ -1037,7 +993,6 @@ export const completeOnboardingResponseSchema = z
       .object({
         sections: z.number().int().nonnegative(),
         tables: z.number().int().nonnegative(),
-        customStatuses: z.number().int().nonnegative(),
         menuCategories: z.number().int().nonnegative(),
         menuItems: z.number().int().nonnegative(),
         stockItems: z.number().int().nonnegative(),

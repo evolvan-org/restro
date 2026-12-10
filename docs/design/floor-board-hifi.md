@@ -110,13 +110,12 @@ Permissions stay as in the current `FloorTile`: **hide** (don't disable) anythin
 
 Add keys `border`, `label`, `pill` alongside the existing `ring/bg/dot/badge/strip`, and keep the `dark:` variants.
 
-| Code             | Tile bg / border                | Label text              | Strip + dot              | Popover pill                  |
-| ---------------- | ------------------------------- | ----------------------- | ------------------------ | ----------------------------- |
-| `AVAILABLE`      | `bg-green-50 border-green-200`  | `text-green-700`        | `bg-green-500`           | `bg-green-100 text-green-700` |
-| `OCCUPIED`       | `bg-slate-100 border-slate-300` | `text-slate-700`        | `bg-slate-500`           | `bg-slate-200 text-slate-700` |
-| `RESERVED`       | `bg-blue-50 border-blue-200`    | `text-blue-700`         | `bg-blue-500`            | `bg-blue-100 text-blue-700`   |
-| `NEEDS_CLEANING` | `bg-red-50 border-red-200`      | `text-red-700`          | `bg-red-500`             | `bg-red-100 text-red-700`     |
-| custom status    | `DEFAULT_STATUS_COLOR`          | `text-muted-foreground` | `bg-muted-foreground/40` | `bg-muted`                    |
+| Code             | Tile bg / border                | Label text       | Strip + dot    | Popover pill                  |
+| ---------------- | ------------------------------- | ---------------- | -------------- | ----------------------------- |
+| `AVAILABLE`      | `bg-green-50 border-green-200`  | `text-green-700` | `bg-green-500` | `bg-green-100 text-green-700` |
+| `OCCUPIED`       | `bg-slate-100 border-slate-300` | `text-slate-700` | `bg-slate-500` | `bg-slate-200 text-slate-700` |
+| `RESERVED`       | `bg-blue-50 border-blue-200`    | `text-blue-700`  | `bg-blue-500`  | `bg-blue-100 text-blue-700`   |
+| `NEEDS_CLEANING` | `bg-red-50 border-red-200`      | `text-red-700`   | `bg-red-500`   | `bg-red-100 text-red-700`     |
 
 **Needs attention (NEW)**, overlaid on any status:
 
