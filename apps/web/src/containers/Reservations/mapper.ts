@@ -45,6 +45,10 @@ export function minutesLate(reservation: Reservation, nowMs: number): number {
   return Math.max(0, Math.floor((nowMs - new Date(reservation.reservationAt).getTime()) / 60_000));
 }
 
+export function isSameLocalDay(iso: string, nowMs: number): boolean {
+  return new Date(iso).toDateString() === new Date(nowMs).toDateString();
+}
+
 /** Matches guest name (any case) or phone digits (spaces and symbols ignored). */
 export function matchesSearch(reservation: Reservation, query: string): boolean {
   const q = query.trim().toLowerCase();
@@ -190,7 +194,8 @@ export function primaryAction(
     if (!reservation.tableId) {
       return abilities.canAssign ? { kind: 'assign', label: 'Assign table' } : null;
     }
-    if (!abilities.canStartOrder) return null;
+    // Opening the order seats the booking at once, so only offer it on the booking's own day.
+    if (!abilities.canStartOrder || !isSameLocalDay(reservation.reservationAt, nowMs)) return null;
     const late = isLate(reservation, nowMs);
     return {
       kind: 'seat',

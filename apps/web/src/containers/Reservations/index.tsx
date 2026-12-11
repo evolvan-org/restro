@@ -96,6 +96,11 @@ export default function Reservations(): ReactElement | null {
     { page: 1, pageSize: MAX_PAGE_SIZE, sortDirection: 'asc', from: day.from, to: day.to },
     canRead,
   );
+  // Parties seated on an earlier day (e.g. before midnight) are still in the room today.
+  const seatedAnyDay = useReservations(
+    { page: 1, pageSize: MAX_PAGE_SIZE, sortDirection: 'asc', status: 'SEATED' },
+    canRead && dayOffset === 0,
+  );
   const tables = useAssignableTables(canReadFloor);
   const captains = useCaptainOptions(can(Permission.TABLE_ASSIGN_CAPTAIN));
 
@@ -106,8 +111,21 @@ export default function Reservations(): ReactElement | null {
 
   if (!isAllowed) return null;
 
-  const dayRows = reservations.data?.data ?? NO_RESERVATIONS;
-  const truncated = (reservations.data?.meta.total ?? 0) > dayRows.length;
+  // keepPreviousData shows the last day's rows while a new day loads: treat that as loading.
+  const loading =
+    reservations.isPending ||
+    reservations.isPlaceholderData ||
+    (dayOffset === 0 && (seatedAnyDay.isPending || seatedAnyDay.isPlaceholderData));
+  const windowRows = loading ? NO_RESERVATIONS : (reservations.data?.data ?? NO_RESERVATIONS);
+  const carriedOver =
+    loading || dayOffset !== 0
+      ? NO_RESERVATIONS
+      : (seatedAnyDay.data?.data ?? NO_RESERVATIONS).filter(
+          (seated) => !windowRows.some((row) => row.id === seated.id),
+        );
+  const dayRows = carriedOver.length > 0 ? [...carriedOver, ...windowRows] : windowRows;
+  const truncated =
+    (reservations.data?.meta.total ?? 0) > (reservations.data?.data.length ?? 0) && !loading;
   const counts = tabCounts(dayRows);
   const matching = dayRows.filter((r) => inTab(r, tab) && matchesSearch(r, search));
   const groups = groupReservations(matching, tab, nowMs);
@@ -299,7 +317,7 @@ export default function Reservations(): ReactElement | null {
               >
                 <span className="text-xs font-medium text-muted-foreground">{tile.label}</span>
                 <span className="text-2xl font-semibold tabular-nums">
-                  {reservations.isPending ? '–' : tile.value}
+                  {loading ? '–' : tile.value}
                 </span>
                 <span
                   className={cn(
@@ -324,7 +342,7 @@ export default function Reservations(): ReactElement | null {
                 Try again
               </Button>
             </div>
-          ) : reservations.isPending ? (
+          ) : loading ? (
             <p className="py-10 text-center text-sm text-muted-foreground">Loading reservations…</p>
           ) : groups.length === 0 ? (
             <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed px-6 py-12 text-center">
@@ -395,7 +413,7 @@ export default function Reservations(): ReactElement | null {
 
           {truncated && (
             <p className="text-center text-xs text-muted-foreground">
-              Showing the first {dayRows.length} reservations for this day.
+              Showing the first {windowRows.length} reservations for this day.
             </p>
           )}
         </section>
