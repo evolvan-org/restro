@@ -137,12 +137,14 @@ export class VoidsController {
   @ApiOperation({
     summary: 'Say what happened to a dish voided after cooking started',
     description:
-      'SERVED_ELSEWHERE keeps the sale deduction; RETURN_TO_STOCK gives the stock back (SALE_REVERSAL). Logging as waste goes through POST /waste/entries with kotItemVoidId. The first teammate to confirm wins.',
+      'SERVED_ELSEWHERE keeps the sale deduction; RETURN_TO_STOCK gives the stock back (SALE_REVERSAL), only while PREPARING or for a bar void; GIVEN_TO_GUEST (charged voids only) keeps the sale. Logging as waste goes through POST /waste/entries with kotItemVoidId. The first teammate to confirm wins.',
   })
   @ApiBody({ schema: zodOpenApiSchema(resolveVoidRequestSchema) })
   @ApiOkResponse({ schema: zodOpenApiSchema(itemVoidSchema) })
   @ApiNotFoundResponse(apiError('Void not found'))
-  @ApiConflictResponse(apiError('A teammate already resolved this void'))
+  @ApiConflictResponse(
+    apiError('A teammate already resolved this void, or the outcome is not allowed for it'),
+  )
   resolve(
     @CurrentActor() actor: Actor,
     @Param('voidId', ParseUUIDPipe) voidId: string,

@@ -41,6 +41,7 @@ function orderRecord(overrides: Partial<VoidOrderRecord> = {}): VoidOrderRecord 
         id: 'oi1',
         quantity: 3,
         voidedQuantity: 0,
+        chargedVoidQuantity: 0,
         sentQuantity: 3,
         unitPrice: new Prisma.Decimal('260'),
         selectionSnapshot: null,
@@ -62,10 +63,10 @@ function orderRecord(overrides: Partial<VoidOrderRecord> = {}): VoidOrderRecord 
   } as VoidOrderRecord;
 }
 
-function setup(order: VoidOrderRecord) {
+function setup(order: VoidOrderRecord, chargeIfPrepared = false) {
   const context = {
     order,
-    reason: jest.fn().mockResolvedValue({ ...REASON, requiresNote: false }),
+    reason: jest.fn().mockResolvedValue({ ...REASON, requiresNote: false, chargeIfPrepared }),
     maxDiscountPercent: jest.fn().mockResolvedValue(new Prisma.Decimal(20)),
     updateLine: jest.fn(),
     addKotItemVoided: jest.fn(),
@@ -147,6 +148,70 @@ describe('VoidsService.voidItem', () => {
     expect(totals?.totalAmount?.toString()).toBe('546');
   });
 
+  const openBill = {
+    id: 'b1',
+    status: 'OPEN' as const,
+    gstRate: new Prisma.Decimal(5),
+    discountAmount: new Prisma.Decimal(0),
+  };
+  const manager = actor([Permission.ORDER_VOID, Permission.ORDER_VOID_SENT]);
+
+  it('keeps a started unit on the bill when the reason presets "guest still pays"', async () => {
+    const order = orderRecord({ bill: openBill });
+    order.items[0] = {
+      ...order.items[0]!,
+      quantity: 1,
+      sentQuantity: 1,
+      kotItems: [{ ...order.items[0]!.kotItems[0]!, status: 'READY', quantity: 1 }],
+    };
+    const { service, context } = setup(order, true);
+    await service.voidItem(manager, 'o1', 'oi1', { reasonId: REASON.id }).catch(() => undefined);
+    expect(context.createVoids.mock.calls[0]?.[0]).toEqual([
+      expect.objectContaining({ kotItemId: 'ki1', chargedToGuest: true }),
+    ]);
+    // Every unit voided, but the line stays (billed) instead of being cancelled.
+    expect(context.updateLine).toHaveBeenCalledWith('oi1', {
+      voidedQuantity: 1,
+      chargedVoidQuantity: 1,
+      cancel: false,
+    });
+    const [totals, event] = context.updateBill.mock.calls[0] ?? [];
+    expect(totals?.subtotal?.toString()).toBe('260');
+    expect(event).toMatchObject({ kind: 'ITEM_VOIDED', data: { charged: true } });
+  });
+
+  it('lets the user switch the preset off and takes the unit off the bill', async () => {
+    const { service, context } = setup(orderRecord({ bill: openBill }), true);
+    await service
+      .voidItem(manager, 'o1', 'oi1', { quantity: 1, reasonId: REASON.id, chargeGuest: false })
+      .catch(() => undefined);
+    expect(context.createVoids.mock.calls[0]?.[0]).toEqual([
+      expect.objectContaining({ chargedToGuest: false }),
+    ]);
+    expect(context.updateLine).toHaveBeenCalledWith('oi1', { voidedQuantity: 1, cancel: false });
+    expect(context.updateBill.mock.calls[0]?.[0]?.subtotal?.toString()).toBe('520');
+  });
+
+  it('never charges units the kitchen had not started', async () => {
+    const order = orderRecord({ kots: [{ id: 'k1', status: 'PENDING', voidedAt: null }] });
+    order.items[0] = {
+      ...order.items[0]!,
+      kotItems: [{ ...order.items[0]!.kotItems[0]!, status: 'PENDING' }],
+    };
+    const { service, context } = setup(order, true);
+    await service
+      .voidItem(actor([Permission.ORDER_VOID]), 'o1', 'oi1', {
+        quantity: 1,
+        reasonId: REASON.id,
+        chargeGuest: true,
+      })
+      .catch(() => undefined);
+    expect(context.createVoids.mock.calls[0]?.[0]).toEqual([
+      expect.objectContaining({ resolutionStatus: 'NOT_REQUIRED', chargedToGuest: false }),
+    ]);
+    expect(context.updateLine).toHaveBeenCalledWith('oi1', { voidedQuantity: 1, cancel: false });
+  });
+
   it('takes unsent units off the line quantity without a resolution', async () => {
     const order = orderRecord({ kots: [] });
     order.items[0] = { ...order.items[0]!, sentQuantity: 0, kotItems: [] };
@@ -223,14 +288,27 @@ describe('VoidsService.voidOrder', () => {
 });
 
 describe('VoidsService.resolve', () => {
-  function resolution(status: 'PENDING_RESOLUTION' | 'SERVED_ELSEWHERE', won = true) {
+  function resolution(
+    status: 'PENDING_RESOLUTION' | 'SERVED_ELSEWHERE',
+    won = true,
+    at: {
+      kotStatusAtVoid?: 'PREPARING' | 'READY' | 'COMPLETED';
+      destination?: 'KITCHEN' | 'BAR';
+      chargedToGuest?: boolean;
+    } = {},
+  ) {
     const context = {
       record: {
         id: 'v1',
         resolutionStatus: status,
         quantity: 1,
         kotItemId: 'ki1',
-        kotItem: { quantity: 3, kot: { kotNumber: 'KOT-000104' } },
+        kotStatusAtVoid: at.kotStatusAtVoid ?? 'PREPARING',
+        chargedToGuest: at.chargedToGuest ?? false,
+        kotItem: {
+          quantity: 3,
+          kot: { kotNumber: 'KOT-000104', destination: at.destination ?? 'KITCHEN' },
+        },
       },
       shares: jest.fn().mockResolvedValue([{ stockItemId: 'paneer' }]),
       returnToStock: jest.fn(),
@@ -266,6 +344,52 @@ describe('VoidsService.resolve', () => {
     expect(context.resolve).toHaveBeenCalledWith(
       expect.objectContaining({ status: 'RETURNED_TO_STOCK' }),
     );
+  });
+
+  it('refuses to put a cooked kitchen dish back in stock', async () => {
+    const { service, context } = resolution('PENDING_RESOLUTION', true, {
+      kotStatusAtVoid: 'READY',
+    });
+    await expect(
+      service.resolve(actor([Permission.WASTE_LOG]), 'v1', { action: 'RETURN_TO_STOCK' }),
+    ).rejects.toThrow(ConflictException);
+    expect(context.returnToStock).not.toHaveBeenCalled();
+    expect(context.resolve).not.toHaveBeenCalled();
+  });
+
+  it('puts a ready bar item (sealed bottle) back in stock', async () => {
+    const { service, context } = resolution('PENDING_RESOLUTION', true, {
+      kotStatusAtVoid: 'READY',
+      destination: 'BAR',
+    });
+    await service
+      .resolve(actor([Permission.WASTE_LOG]), 'v1', { action: 'RETURN_TO_STOCK' })
+      .catch(() => undefined);
+    expect(context.returnToStock).toHaveBeenCalled();
+  });
+
+  it('gives a charged void to the guest without touching stock', async () => {
+    const { service, context } = resolution('PENDING_RESOLUTION', true, {
+      kotStatusAtVoid: 'COMPLETED',
+      chargedToGuest: true,
+    });
+    await service
+      .resolve(actor([Permission.WASTE_LOG]), 'v1', { action: 'GIVEN_TO_GUEST' })
+      .catch(() => undefined);
+    expect(context.returnToStock).not.toHaveBeenCalled();
+    expect(context.resolve).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'GIVEN_TO_GUEST' }),
+    );
+  });
+
+  it('refuses "given to guest" for a void the guest did not pay for', async () => {
+    const { service, context } = resolution('PENDING_RESOLUTION', true, {
+      kotStatusAtVoid: 'READY',
+    });
+    await expect(
+      service.resolve(actor([Permission.WASTE_LOG]), 'v1', { action: 'GIVEN_TO_GUEST' }),
+    ).rejects.toThrow(ConflictException);
+    expect(context.resolve).not.toHaveBeenCalled();
   });
 
   it('tells the second teammate it was already resolved', async () => {
