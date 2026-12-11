@@ -26,6 +26,8 @@ export const voidReasonSchema = z
     requiresNote: z.boolean(),
     /** Loss Detective lists voids with this reason as innocent explanations. */
     usuallyInnocent: z.boolean(),
+    /** Presets "Guest still pays" when the voided units were already started (REST-151). */
+    chargeIfPrepared: z.boolean(),
     isSystem: z.boolean(),
     isActive: z.boolean(),
     sortOrder: z.number().int(),
@@ -45,6 +47,7 @@ export const createVoidReasonRequestSchema = z
     name: reasonName,
     requiresNote: z.boolean().default(false),
     usuallyInnocent: z.boolean().default(false),
+    chargeIfPrepared: z.boolean().default(false),
   })
   .strict();
 export const updateVoidReasonRequestSchema = z
@@ -52,6 +55,7 @@ export const updateVoidReasonRequestSchema = z
     name: reasonName.optional(),
     requiresNote: z.boolean().optional(),
     usuallyInnocent: z.boolean().optional(),
+    chargeIfPrepared: z.boolean().optional(),
     isActive: z.boolean().optional(),
   })
   .strict()
@@ -63,6 +67,7 @@ export const VOID_RESOLUTION_STATUSES = [
   'LOGGED_AS_WASTE',
   'SERVED_ELSEWHERE',
   'RETURNED_TO_STOCK',
+  'GIVEN_TO_GUEST',
 ] as const;
 export const voidResolutionStatusSchema = z.enum(VOID_RESOLUTION_STATUSES);
 export type VoidResolutionStatus = z.infer<typeof voidResolutionStatusSchema>;
@@ -89,6 +94,11 @@ export const voidOrderItemRequestSchema = z
     kotItemId: id.optional(),
     reasonId: id,
     note: note.optional(),
+    /**
+     * "Guest still pays" (REST-151): keep the started units on the bill at full price. Defaults to
+     * the reason's `chargeIfPrepared`; ignored when no voided unit was started.
+     */
+    chargeGuest: z.boolean().optional(),
   })
   .strict();
 
@@ -118,6 +128,8 @@ export const itemVoidSchema = z
     resolvedAt: timestamp.nullable(),
     resolutionNote: z.string().nullable(),
     wasteEntryId: id.nullable(),
+    /** The units stayed on the bill at full price (REST-151). */
+    chargedToGuest: z.boolean(),
     /**
      * Detail view only: the ingredients this void's share of the sale holds, i.e. what "put stock
      * back" returns or "log as waste" moves.
@@ -146,10 +158,39 @@ export const voidOrderItemResponseSchema = voidOrderResponseSchema;
 export const pendingVoidsQuerySchema = z.object({ destination: kotDestinationSchema.optional() });
 export const pendingVoidsResponseSchema = z.array(itemVoidSchema);
 
+export const RESOLVE_VOID_ACTIONS = [
+  'SERVED_ELSEWHERE',
+  'RETURN_TO_STOCK',
+  'GIVEN_TO_GUEST',
+] as const;
+export const resolveVoidActionSchema = z.enum(RESOLVE_VOID_ACTIONS);
+export type ResolveVoidAction = z.infer<typeof resolveVoidActionSchema>;
+
+/**
+ * Outcomes a station may record for a void, by where and how far the dish got (REST-151). Logging
+ * as waste (always allowed) goes through the waste quick log, so it is not listed here. A cooked
+ * kitchen dish can't go back into stock; a bar item (sealed bottle or can) can. "Given to guest"
+ * only fits a void the guest paid for.
+ */
+export function allowedVoidActions(entry: {
+  destination: 'KITCHEN' | 'BAR' | null;
+  kotStatusAtVoid: 'PENDING' | 'PREPARING' | 'READY' | 'COMPLETED' | null;
+  chargedToGuest: boolean;
+}): ResolveVoidAction[] {
+  const status = entry.kotStatusAtVoid;
+  if (status === null || status === 'PENDING') return [];
+  if (status === 'PREPARING') return ['RETURN_TO_STOCK', 'SERVED_ELSEWHERE'];
+  return [
+    ...(entry.destination === 'BAR' ? (['RETURN_TO_STOCK'] as const) : []),
+    'SERVED_ELSEWHERE',
+    ...(entry.chargedToGuest ? (['GIVEN_TO_GUEST'] as const) : []),
+  ];
+}
+
 /** Outcomes recorded directly. Logging as waste goes through the waste quick log. */
 export const resolveVoidRequestSchema = z
   .object({
-    action: z.enum(['SERVED_ELSEWHERE', 'RETURN_TO_STOCK']),
+    action: resolveVoidActionSchema,
     note: note.optional(),
   })
   .strict();

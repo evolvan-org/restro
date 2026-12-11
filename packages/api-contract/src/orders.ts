@@ -34,13 +34,19 @@ export const orderItemSchema = z
       .min(0)
       .default(0)
       .describe('Sent units voided (REST-115); active units = quantity - voidedQuantity'),
+    chargedVoidQuantity: z
+      .number()
+      .int()
+      .min(0)
+      .default(0)
+      .describe('Of the voided units, those still billed ("guest still pays", REST-151)'),
     /** Active sent units per kitchen stage, for the void dialog and the line's status chip. */
     kitchen: z
       .array(z.object({ status: kotStatusSchema, quantity: z.number().int().positive() }).strict())
       .default([]),
     lineTotal: z
       .string()
-      .describe('Active units times snapshotted unit price, with 2 fraction digits'),
+      .describe('Billed units (active plus charged voids) times unit price, 2 fraction digits'),
     unitPrice: z.string().describe('Price snapshot as a decimal string with 2 fraction digits'),
     specialInstructions: z.string().nullable(),
     selections: orderSelectionSnapshotSchema.nullable().optional(),
