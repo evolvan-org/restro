@@ -5,6 +5,7 @@ import { roleAccessSelect } from '../../common/auth/role-access';
 import { PrismaService } from '../../common/database/prisma.service';
 
 const profileSelect = {
+  id: true,
   restaurantId: true,
   name: true,
   email: true,
