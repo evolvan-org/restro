@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { type ReactElement, useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Input } from '@/components/ui/input';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
@@ -143,11 +144,19 @@ export function WastePolicySettings(): ReactElement | null {
       </div>
 
       <div className="grid gap-4 rounded-xl border bg-card p-5 sm:grid-cols-2">
-        <label className="space-y-1.5">
-          <span className="text-sm font-medium">Daily threshold</span>
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1">
+            <label htmlFor="daily-threshold" className="text-sm font-medium">
+              Daily threshold
+            </label>
+            <ContextualHelp topic="Daily threshold">
+              {'Waste inside the recipe buffer is excluded from the daily percentage.'}
+            </ContextualHelp>
+          </div>
           <div className="flex items-center gap-2">
             <Input
               inputMode="decimal"
+              id="daily-threshold"
               value={threshold}
               onChange={(event) => setThreshold(event.target.value)}
               className="w-28"
@@ -160,13 +169,21 @@ export function WastePolicySettings(): ReactElement | null {
               Enter a percentage above 0 (up to 2 decimals).
             </span>
           )}
-        </label>
-        <label className="space-y-1.5">
-          <span className="text-sm font-medium">Single-entry limit</span>
+        </div>
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1">
+            <label htmlFor="single-entry-limit" className="text-sm font-medium">
+              Single-entry limit
+            </label>
+            <ContextualHelp topic="Single-entry limit">
+              {'A single entry above this amount is escalated immediately.'}
+            </ContextualHelp>
+          </div>
           <div className="flex items-center gap-2">
             <span className="text-sm text-muted-foreground">₹</span>
             <Input
               inputMode="decimal"
+              id="single-entry-limit"
               value={limit}
               onChange={(event) => setLimit(event.target.value)}
               className="w-32"
@@ -176,7 +193,7 @@ export function WastePolicySettings(): ReactElement | null {
           {!limitValid && (
             <span className="text-xs text-destructive">Enter an amount above ₹0.</span>
           )}
-        </label>
+        </div>
         <p className="text-sm text-muted-foreground sm:col-span-2">
           Waste inside the recipe buffer does not count toward the daily threshold. One entry
           costing more than the single-entry limit is escalated straight away.
@@ -184,7 +201,14 @@ export function WastePolicySettings(): ReactElement | null {
       </div>
 
       <section className="space-y-2 rounded-xl border bg-card p-5">
-        <h3 className="font-medium">Escalation</h3>
+        <h3 className="font-medium">
+          Escalation{' '}
+          <ContextualHelp topic="Waste escalation">
+            {
+              'Over-limit entries appear in the review inbox and notify staff whose roles can review waste.'
+            }
+          </ContextualHelp>
+        </h3>
         <p className="text-sm text-muted-foreground">
           Over-limit entries notify everyone whose role can review waste, by push and in the review
           inbox.
@@ -270,7 +294,12 @@ export function WasteReasonsSettings(): ReactElement | null {
           <thead>
             <tr className="border-b text-left text-xs text-muted-foreground uppercase">
               <th className="px-4 py-3 font-medium">Reason</th>
-              <th className="px-4 py-3 font-medium">Covered by recipe buffer</th>
+              <th className="px-4 py-3 font-medium">
+                Covered by recipe buffer
+                <ContextualHelp topic="Covered by recipe buffer">
+                  Waste inside the buffer is excluded when the daily waste threshold is calculated.
+                </ContextualHelp>
+              </th>
               <th className="px-4 py-3 font-medium">Enabled</th>
             </tr>
           </thead>

@@ -22,6 +22,7 @@ import { useForm, useWatch } from 'react-hook-form';
 
 import { useStaffLanguage } from '@/components/StaffPreferences';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { FieldError } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
@@ -369,6 +370,11 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
                 />
               ) : (
                 <>
+                  <ContextualHelp topic="Split payment">
+                    {
+                      'Choose Split payment to record more than one method. The amounts must add up to the bill total.'
+                    }
+                  </ContextualHelp>
                   <div className={styles.formFields}>
                     <label>
                       Method
@@ -515,6 +521,11 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
               <h2 className={styles.sectionTitle}>
                 <Tag className="size-4 text-muted-foreground" aria-hidden /> Discount
               </h2>
+              <ContextualHelp topic="Bill discount">
+                {
+                  'The restaurant discount limit applies to the subtotal. GST is calculated after the discount.'
+                }
+              </ContextualHelp>
               <p className="text-xs leading-relaxed text-muted-foreground">
                 Up to {bill.maxDiscountPercent}% of subtotal. GST applies after discount. Enter zero
                 to remove it.
@@ -588,6 +599,11 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
               <h2 className={styles.sectionTitle}>
                 <X className="size-4 text-muted-foreground" aria-hidden /> Cancel bill
               </h2>
+              <ContextualHelp topic="Bill cancellation">
+                {
+                  'Cancelling records a reason. If the bill can be reissued, its original invoice number, date and rate are retained.'
+                }
+              </ContextualHelp>
               <label>
                 Reason (optional)
                 <TomSelect

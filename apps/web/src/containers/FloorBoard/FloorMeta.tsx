@@ -45,13 +45,19 @@ export default function FloorMeta(props: FloorMetaProps): ReactElement {
         Covers <b className="font-semibold text-foreground">{props.coversLabel}</b>
       </span>
       <Popover.Root>
-        <Popover.Trigger className="flex h-7 items-center gap-1.5 rounded-md px-2 hover:bg-muted hover:text-foreground">
+        <Popover.Trigger className="flex min-h-11 min-w-11 items-center gap-1.5 rounded-md px-2 hover:bg-muted hover:text-foreground">
           <Info className="size-3.5" aria-hidden />
           Legend
         </Popover.Trigger>
         <Popover.Portal>
-          <Popover.Positioner className="z-50" side="bottom" align="end" sideOffset={6}>
-            <Popover.Popup className="w-68 rounded-xl border bg-popover p-3.5 text-[13px] text-popover-foreground shadow-lg focus:outline-none">
+          <Popover.Positioner
+            className="z-50"
+            side="bottom"
+            align="end"
+            sideOffset={6}
+            collisionPadding={12}
+          >
+            <Popover.Popup className="w-68 max-w-[var(--available-width)] max-h-[var(--available-height)] overflow-auto whitespace-normal rounded-xl border bg-popover p-3.5 text-[13px] text-popover-foreground shadow-lg focus:outline-none">
               <Popover.Title className="sr-only">Tile legend</Popover.Title>
               <ul className="flex flex-col gap-2.5">
                 {props.qrEnabled && (

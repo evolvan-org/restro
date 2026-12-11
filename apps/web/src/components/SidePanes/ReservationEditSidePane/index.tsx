@@ -146,7 +146,15 @@ export default function ReservationEditSidePane({
           </Field>
 
           <Field data-invalid={Boolean(errors.reservationAt)}>
-            <FieldLabel htmlFor="reservation-edit-at">{settings.labels.reservationAt}</FieldLabel>
+            <FieldLabel
+              htmlFor="reservation-edit-at"
+              help={{
+                topic: 'Reservation time',
+                text: 'The booked time is used to track when guests are expected and when the grace period ends.',
+              }}
+            >
+              {settings.labels.reservationAt}
+            </FieldLabel>
             <Input
               id="reservation-edit-at"
               type="datetime-local"

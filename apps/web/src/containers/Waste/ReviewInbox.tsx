@@ -4,6 +4,7 @@ import { Permission } from '@rms/permissions';
 import { cn } from 'cn';
 import { type ReactElement, useState } from 'react';
 
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import { useWasteEntries } from '@/services/api/requests/waste';
 
@@ -35,6 +36,9 @@ export default function ReviewInbox(): ReactElement | null {
   return (
     <div className="mx-auto w-full max-w-7xl space-y-5 px-4 py-6 sm:px-6">
       <WasteHeader subtitle="Entries escalated to the manager and the owner" />
+      <ContextualHelp topic="Waste review">
+        {'Entries can appear here when they exceed the configured waste limits.'}
+      </ContextualHelp>
       <WasteTabs />
       <div className="flex flex-wrap gap-2" role="group" aria-label="Status">
         {FILTERS.map((filter) => (

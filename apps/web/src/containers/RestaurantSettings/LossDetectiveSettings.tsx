@@ -6,6 +6,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import { type ReactElement, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/containers/Waste/WasteSettings';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
@@ -24,30 +25,35 @@ const FIELDS: {
   key: 'tolerancePct' | 'criticalPct' | 'criticalMinAmount' | 'flagLargeDiscountPct';
   label: string;
   hint: string;
+  help: string;
   suffix: string;
 }[] = [
   {
     key: 'tolerancePct',
     label: 'Tolerance',
-    hint: 'Variance an ingredient may have before it is flagged. Ingredients can override it.',
+    hint: 'Variance allowed before an ingredient is flagged.',
+    help: 'An ingredient’s own tolerance takes precedence over this default.',
     suffix: '%',
   },
   {
     key: 'criticalPct',
     label: 'Critical at',
     hint: 'A variance at or above this opens a case …',
+    help: 'A case also has to meet the minimum loss amount.',
     suffix: '%',
   },
   {
     key: 'criticalMinAmount',
     label: '… and at least',
     hint: 'Lost in the window, so small items never open cases.',
+    help: 'A loss below this amount can still appear as a variance.',
     suffix: '₹',
   },
   {
     key: 'flagLargeDiscountPct',
     label: 'Large discount',
     hint: 'A discount of at least this share of the subtotal raises a live flag.',
+    help: 'The threshold uses the subtotal before discount, not the final bill total.',
     suffix: '%',
   },
 ];
@@ -111,21 +117,29 @@ function ThresholdsForm({
     >
       <div className="grid gap-5 sm:grid-cols-2">
         {FIELDS.map((field) => (
-          <label key={field.key} className="flex flex-col gap-1.5">
-            <span className="text-sm font-medium">{field.label}</span>
+          <div key={field.key} className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-1">
+              <label htmlFor={`loss-threshold-${field.key}`} className="text-sm font-medium">
+                {field.label}
+              </label>
+              <ContextualHelp topic={field.label} besideLabel>
+                {field.help}
+              </ContextualHelp>
+            </div>
             <span className="flex items-center gap-2">
               {field.suffix === '₹' && <span className="text-sm text-muted-foreground">₹</span>}
               <Input
                 inputMode="decimal"
                 className="max-w-32"
                 disabled={!editable || update.isPending}
+                id={`loss-threshold-${field.key}`}
                 value={values[field.key]}
                 onChange={(event) => setValues({ ...values, [field.key]: event.target.value })}
               />
               {field.suffix === '%' && <span className="text-sm text-muted-foreground">%</span>}
             </span>
             <span className="text-xs text-muted-foreground">{field.hint}</span>
-          </label>
+          </div>
         ))}
         <label className="flex flex-col gap-1.5">
           <span className="text-sm font-medium">Repeated voids</span>
@@ -146,7 +160,12 @@ function ThresholdsForm({
           </span>
         </label>
         <div className="flex flex-col gap-1.5">
-          <span className="text-sm font-medium">Blind counts</span>
+          <div className="flex items-center gap-1">
+            <span className="text-sm font-medium">Blind counts</span>
+            <ContextualHelp topic="Blind counts">
+              New blind counts hide the expected quantity from counters until they submit.
+            </ContextualHelp>
+          </div>
           <span className="flex items-center gap-3">
             <Switch
               checked={values.blindCountDefault}

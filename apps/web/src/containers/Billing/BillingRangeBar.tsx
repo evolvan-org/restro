@@ -4,6 +4,7 @@ import { DATE_RANGE_PRESETS, type DateRangePreset } from '@rms/shared';
 import { type FormEvent, type ReactElement, useId, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Input } from '@/components/ui/input';
 
 import styles from './list.module.css';
@@ -86,6 +87,9 @@ export default function BillingRangeBar({
           );
         })}
       </div>
+      <ContextualHelp topic="Billing date range">
+        Use a preset or enter a custom start and end date to filter the bills shown.
+      </ContextualHelp>
       {customOpen && (
         <form
           id={`${id}-custom`}

@@ -13,6 +13,7 @@ import { useForm } from 'react-hook-form';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { FieldError } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import {
@@ -82,7 +83,14 @@ export default function Authenticator(): ReactElement {
   return (
     <Card className="lg:col-span-2">
       <CardHeader>
-        <CardTitle>Two-factor authentication</CardTitle>
+        <CardTitle>
+          Two-factor authentication{' '}
+          <ContextualHelp topic="Two-factor authentication">
+            {
+              'Once enabled, sign-in also asks for a code from your authenticator or an unused recovery code.'
+            }
+          </ContextualHelp>
+        </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         {status.isPending && <p role="status">Checking your authenticator settings…</p>}

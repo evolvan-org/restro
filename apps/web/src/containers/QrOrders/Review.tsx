@@ -29,6 +29,7 @@ import { toast } from 'sonner';
 
 import { DestinationTag, QrStatusPill, QrTimer, VegMark } from '@/components/QrStatus';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import useNow from '@/hooks/useNow';
 import { getApiErrorBody } from '@/lib/api-error';
@@ -387,6 +388,11 @@ function ReviewBody({ detail, now }: { detail: QrRoundDetail; now: number }): Re
             >
               <Check aria-hidden /> {approve.isPending ? 'Sending…' : 'Approve & send to kitchen'}
             </Button>
+            <ContextualHelp topic="Approve and send">
+              {
+                'Approving accepts the guest round and sends the remaining items to the preparation stations.'
+              }
+            </ContextualHelp>
             <div className="flex gap-2.5">
               <Button
                 variant="outline"

@@ -31,6 +31,7 @@ import { InvoiceReview, MarginDiffPanel } from '@/components/AiScan/invoice/Invo
 import { InvoiceStreaming } from '@/components/AiScan/invoice/InvoiceStreaming';
 import { ScanCapture } from '@/components/AiScan/ScanCapture';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import { isActiveJob, useAiJob } from '@/hooks/useAiJob';
 import { api } from '@/lib/api';
@@ -238,7 +239,14 @@ export default function InvoiceReceipt(): ReactElement | null {
           <ArrowLeft className="size-4" aria-hidden />
           Inventory
         </Link>
-        <h1 className="text-3xl font-semibold tracking-tight">Scan supplier invoice</h1>
+        <div className="flex flex-wrap items-center gap-1">
+          <h1 className="text-3xl font-semibold tracking-tight">Scan supplier invoice</h1>
+          <ContextualHelp topic="Saving a supplier invoice">
+            {
+              'Review ingredient matches and quantities before saving. The preview shows which ingredient costs the receipt would update.'
+            }
+          </ContextualHelp>
+        </div>
         <p className="text-sm text-muted-foreground">
           We read the invoice and match each line to an ingredient. You check it; then it is saved
           as a goods receipt.

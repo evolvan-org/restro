@@ -174,7 +174,10 @@ export default function MenuStep(): ReactElement {
       <div className="self-start">{modeSwitch}</div>
 
       {menu.mode === 'csv' && (
-        <Section title="Upload your menu">
+        <Section
+          title="Upload your menu"
+          helpText="Review the detected dishes and correct or leave out rows before saving them to your menu."
+        >
           <p className="text-sm text-muted-foreground">
             Columns: {MENU_CSV_COLUMNS.join(', ')}. Required: category, type (FOOD or BAR), name,
             price. Categories are created from the category column. Up to {ONBOARDING_MENU_MAX_ROWS}{' '}
