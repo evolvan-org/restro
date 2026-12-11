@@ -28,6 +28,8 @@ import {
   createVoidReasonRequestSchema,
   type ItemVoid,
   itemVoidSchema,
+  type MyVoidRestrictionResponse,
+  myVoidRestrictionResponseSchema,
   type PendingVoidsQuery,
   pendingVoidsQuerySchema,
   pendingVoidsResponseSchema,
@@ -78,6 +80,19 @@ export class VoidsController {
     @Query(new ZodValidationPipe(voidReasonListQuerySchema)) query: VoidReasonListQuery,
   ): Promise<VoidReason[]> {
     return this.service.reasons(actor, { ...query, activeOnly: true });
+  }
+
+  @Get('voids/my-restriction')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.ORDER_READ)
+  @ApiOperation({
+    summary: "The signed-in user's active void restriction",
+    description:
+      'Set from a Loss Detective case: until then, items the kitchen has started need another manager to void.',
+  })
+  @ApiOkResponse({ schema: zodOpenApiSchema(myVoidRestrictionResponseSchema) })
+  myRestriction(@CurrentActor() actor: Actor): Promise<MyVoidRestrictionResponse> {
+    return this.service.myRestriction(actor);
   }
 
   @Post(':orderId/void')

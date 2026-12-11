@@ -10,6 +10,7 @@ import {
   allowedVoidActions,
   type CreateVoidReasonRequest,
   type ItemVoid,
+  type MyVoidRestrictionResponse,
   orderSelectionSnapshotSchema,
   type ResolveVoidRequest,
   type UpdateVoidReasonRequest,
@@ -235,6 +236,15 @@ export class VoidsService {
         ) {
           throw new ForbiddenException('Missing void permission');
         }
+        // A Loss Detective case can tighten one person's voids: started items need someone else.
+        if (allocation.touchesStartedTicket) {
+          const until = await context.restrictedUntil(actor.userId);
+          if (until) {
+            throw new ForbiddenException(
+              `Until ${until.toISOString().slice(0, 10)}, another manager has to void items the kitchen has started.`,
+            );
+          }
+        }
 
         // "Guest still pays" (REST-151): only units the kitchen had started can stay on the bill,
         // preset from the reason. Started units already need `order:void-sent`, which is also
@@ -329,6 +339,12 @@ export class VoidsService {
   }
 
   // --- Resolve a void after cooking (Flow C) -------------------------------------------------
+
+  /** The signed-in user's active void restriction, so the void dialog can warn before they try. */
+  async myRestriction(actor: Actor): Promise<MyVoidRestrictionResponse> {
+    const until = await this.repository.restrictedUntil(actor.restaurantId, actor.userId);
+    return { restriction: until ? { until: until.toISOString() } : null };
+  }
 
   async pending(actor: Actor, destination?: 'KITCHEN' | 'BAR'): Promise<ItemVoid[]> {
     return (await this.repository.pendingVoids(actor.restaurantId, destination)).map(toItemVoid);

@@ -96,6 +96,8 @@ export type NewItemVoid = {
 
 export type LockedVoidContext = {
   order: VoidOrderRecord | null;
+  /** When the user's active void restriction ends (Loss Detective), or null. */
+  restrictedUntil: (userId: string) => Promise<Date | null>;
   reason: (
     id: string,
     scope: VoidReasonScope,
@@ -194,6 +196,10 @@ export class VoidsRepository {
    * Same lock order as settlement (payments, then reservation → table → order → bill), so a void
    * can't race a payment, a ticket advancing (`withLockedKot` takes the order lock) or a bill edit.
    */
+  restrictedUntil(restaurantId: string, userId: string): Promise<Date | null> {
+    return activeRestrictionUntil(this.prisma, restaurantId, userId);
+  }
+
   withLockedOrder<T>(
     restaurantId: string,
     orderId: string,
@@ -214,6 +220,7 @@ export class VoidsRepository {
           : null;
         return run({
           order,
+          restrictedUntil: (userId) => activeRestrictionUntil(tx, restaurantId, userId),
           reason: (id, scope) =>
             tx.voidReason.findFirst({
               where: { id, restaurantId, scope, isActive: true },
@@ -537,3 +544,17 @@ const voidReasonSelect = {
   isActive: true,
   sortOrder: true,
 } satisfies Prisma.VoidReasonSelect;
+
+/** The latest end of the user's active (not lifted, not expired) void restrictions. */
+async function activeRestrictionUntil(
+  db: Pick<Prisma.TransactionClient, 'voidRestriction'>,
+  restaurantId: string,
+  userId: string,
+): Promise<Date | null> {
+  const row = await db.voidRestriction.findFirst({
+    where: { restaurantId, userId, liftedAt: null, until: { gt: new Date() } },
+    orderBy: { until: 'desc' },
+    select: { until: true },
+  });
+  return row?.until ?? null;
+}

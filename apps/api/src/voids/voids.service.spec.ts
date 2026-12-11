@@ -66,6 +66,7 @@ function orderRecord(overrides: Partial<VoidOrderRecord> = {}): VoidOrderRecord 
 function setup(order: VoidOrderRecord, chargeIfPrepared = false) {
   const context = {
     order,
+    restrictedUntil: jest.fn().mockResolvedValue(null),
     reason: jest.fn().mockResolvedValue({ ...REASON, requiresNote: false, chargeIfPrepared }),
     maxDiscountPercent: jest.fn().mockResolvedValue(new Prisma.Decimal(20)),
     updateLine: jest.fn(),
@@ -112,6 +113,20 @@ describe('VoidsService.voidItem', () => {
         reasonId: REASON.id,
       }),
     ).rejects.toThrow(ForbiddenException);
+    expect(context.addKotItemVoided).not.toHaveBeenCalled();
+  });
+
+  it('refuses a manager whose voids a loss case tightened, for started units', async () => {
+    const { service, context } = setup(orderRecord());
+    context.restrictedUntil.mockResolvedValue(new Date('2026-12-25T00:00:00Z'));
+    await expect(
+      service.voidItem(actor([Permission.ORDER_VOID, Permission.ORDER_VOID_SENT]), 'o1', 'oi1', {
+        quantity: 1,
+        reasonId: REASON.id,
+      }),
+    ).rejects.toThrow(
+      'Until 2026-12-25, another manager has to void items the kitchen has started.',
+    );
     expect(context.addKotItemVoided).not.toHaveBeenCalled();
   });
 
