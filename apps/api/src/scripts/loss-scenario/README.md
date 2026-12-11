@@ -11,6 +11,8 @@ yarn workspace @rms/api scenario:loss --dry-run   # preview, writes nothing
 yarn workspace @rms/api scenario:loss             # about 11 minutes
 ```
 
+**Running it again starts over.** The script first clears its previous run, then replays the story: a new opening count six weeks ago, new events, and a new closing draft. It clears the orders, KOTs, voids, bills, payments, waste, purchase orders, goods receipts, both counts, Loss Detective analyses, cases and flags, and their notifications. It also clears what you added in the app on top of that run, such as an analysis of the closing count, a void you resolved, or applying the count to stock. Stock goes back to where it was. Waste that was awaiting review returns to awaiting review. Saffron and Truffle Oil are removed and added again.
+
 Then sign in as **Meera** (`manager@gmail.com` / `qwerty123`), open **Inventory → Stock count**, submit the closing count, open **Inventory → Loss Detective**, and press **Analyse** on the banner to open the case files and AI summaries.
 
 Analyse waits until no waste in the count windows is awaiting review. The run already clears the seeded ones, so it's normally ready straight away. Each press recomputes the numbers first, so waste disputed after submit is left out. The analysis gets a new id each time it's recomputed, and the page shows the new one.
@@ -18,6 +20,7 @@ Analyse waits until no waste in the count windows is awaiting review. The run al
 | Flag / env         | Effect                                                                       |
 | ------------------ | ---------------------------------------------------------------------------- |
 | `--dry-run`        | Prints the story; writes nothing                                             |
+| `--reset-only`     | Clears the previous run and stops                                            |
 | `--smoke`          | Story days only, about 1 min. For checking the API; the numbers won't add up |
 | `--force`          | Runs even if the restaurant has counts no recorded run made (adds on top)    |
 | `SCENARIO_API_URL` | Needed if the API isn't on `http://localhost:3000`                           |
@@ -146,8 +149,9 @@ Read a LOW badge as "the system can't tie this gap to one cause; look at the was
 
 ## Safety
 
-- The script writes into the database `DATABASE_URL` points at, and never deletes anything.
-- It refuses to run while a count is open, or once the restaurant already has counts. For a fresh run, reset and reseed first.
+- The script writes into the database `DATABASE_URL` points at. It deletes only its own previous run: the rows recorded in `apps/api/data/loss-scenario/<database>-<restaurant>.json` (git-ignored) and the rows that hang off them. The record is written as the run goes, so a run that failed halfway is cleared too. A record from an earlier database (reset and reseeded since) is ignored.
+- Runs from before this record existed weren't recorded. If the restaurant has counts that no recorded run made, the script stops. Reset and reseed once (`yarn workspace @rms/db migrate:reset`), or pass `--force`.
+- It refuses to run while a count it didn't make is open (DRAFT).
 - Don't use the app on the same database while it runs.
 
 ## Files
@@ -159,4 +163,5 @@ Read a LOW badge as "the system can't tie this gap to one cause; look at the was
 | `run.ts`                      | Plays one day through the API                                   |
 | `backdate.ts`                 | Moves timestamps to simulated time; re-dates live flags         |
 | `counts.ts`                   | Opening count, and the closing draft from the engine's figures  |
+| `ledger.ts`                   | Records what a run wrote; clears it before the next run         |
 | `api-client.ts`, `support.ts` | HTTP sessions, dates, seeded randomness                         |

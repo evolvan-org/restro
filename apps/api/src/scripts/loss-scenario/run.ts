@@ -379,6 +379,8 @@ export class ScenarioRunner {
     for (const entry of open) {
       await this.api.manager.post(`/waste/entries/${entry.id}/review`, { action: 'ACKNOWLEDGE' });
     }
+    // A reset puts them back to awaiting review.
+    this.timeline.ledger?.acknowledged(open.map((entry) => entry.id));
     return open.length;
   }
 
