@@ -231,6 +231,8 @@ export class ScenarioRunner {
           quantity: planned.quantity,
           reasonId: this.lookup.voidReasons.get(planned.reason),
           ...(planned.note && { note: planned.note }),
+          // Ignored by the API for units the kitchen hadn't started.
+          chargeGuest: planned.charged ?? false,
         },
       );
       this.stats.voids += 1;
@@ -257,6 +259,7 @@ export class ScenarioRunner {
     await this.api.kitchen.post(`/orders/voids/${voidId}/resolve`, {
       action: planned.outcome,
       ...(planned.outcome === 'SERVED_ELSEWHERE' && { note: 'Given to another table' }),
+      ...(planned.outcome === 'GIVEN_TO_GUEST' && { note: 'Packed to go' }),
     });
   }
 

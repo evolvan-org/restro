@@ -15,12 +15,12 @@ Then sign in as **Meera** (`manager@gmail.com` / `qwerty123`), open **Inventory 
 
 Analyse waits until no waste in the count windows is awaiting review. The run already clears the seeded ones, so it's normally ready straight away. Each press recomputes the numbers first, so waste disputed after submit is left out. The analysis gets a new id each time it's recomputed, and the page shows the new one.
 
-| Flag / env         | Effect                                                                                  |
-| ------------------ | --------------------------------------------------------------------------------------- |
-| `--dry-run`        | Prints the story; writes nothing                                                        |
-| `--smoke`          | Story days only, about 1 min. For checking the API; the numbers won't add up            |
-| `--force`          | Runs even if the restaurant already has counts (adds on top; not useful after a submit) |
-| `SCENARIO_API_URL` | Needed if the API isn't on `http://localhost:3000`                                      |
+| Flag / env         | Effect                                                                       |
+| ------------------ | ---------------------------------------------------------------------------- |
+| `--dry-run`        | Prints the story; writes nothing                                             |
+| `--smoke`          | Story days only, about 1 min. For checking the API; the numbers won't add up |
+| `--force`          | Runs even if the restaurant has counts no recorded run made (adds on top)    |
+| `SCENARIO_API_URL` | Needed if the API isn't on `http://localhost:3000`                           |
 
 ## How it works
 
@@ -72,6 +72,10 @@ The last Friday also has a Mutton void on Karan's table (unresolved). That's the
 | −27 | Goan Fish Curry    | COMPLETED | Wrong item entered               | Logged as waste   | innocent                 |
 | −12 | Butter Chicken     | COMPLETED | Guest changed mind               | Served elsewhere  | single chicken void      |
 | −5  | Chicken Biryani ×2 | COMPLETED | Guest changed mind               | Logged as waste   | guest changed mind       |
+| −9  | Mutton Rogan Josh  | READY     | Guest changed mind, guest pays   | Given to guest    | packed to go (REST-151)  |
+| −7  | Goan Fish Curry    | COMPLETED | Guest changed mind, guest pays   | Unresolved        | charged: not suspicious  |
+
+**Guest still pays (REST-151).** "Guest changed mind" now presets "Guest still pays" for dishes the kitchen had started. The script states the choice on every void: only the two voids above are charged, and the story's paneer voids stay off the bill, so they remain suspicious. A charged void stays on the bill and never counts as suspicious, even when nobody resolves it. "Given to guest" counts as a sale in the stock numbers. Every dish in the story goes to the kitchen, so the bar's "put stock back" for READY items isn't shown.
 
 **Baseline:** about 5% of orders across all 12 weeks have an honest void before cooking. Five cooked voids in the quiet weeks were all logged as waste.
 
