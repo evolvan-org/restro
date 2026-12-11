@@ -3,6 +3,7 @@ import {
   createReservationRequestSchema,
   type CreateWalkInRequest,
   createWalkInRequestSchema,
+  phoneDigitsError,
   type RestaurantTable,
 } from '@rms/api-contract';
 import { z } from 'zod';
@@ -25,6 +26,11 @@ export const guestIntakeFormSchema = createReservationRequestSchema
     reservationAt: z.string(),
   })
   .superRefine((values, context) => {
+    // REST-148: a 10-digit mobile number, with or without +91.
+    const phoneError = phoneDigitsError(values.phoneNumber.trim());
+    if (phoneError) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ['phoneNumber'], message: phoneError });
+    }
     const field = values.mode === 'WALK_IN' ? 'tableId' : 'reservationAt';
     const result =
       values.mode === 'WALK_IN'
