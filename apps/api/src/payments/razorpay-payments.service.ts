@@ -39,7 +39,7 @@ import { computeSessionBill } from '../qr-ordering/qr-views';
 import { FakeRazorpayGateway } from './fake-razorpay.gateway';
 import { type GatewayTransaction, PaymentGatewayRepository } from './payment-gateway.repository';
 import { type RazorpayGateway, RazorpayGatewayError } from './razorpay.gateway';
-import { RazorpaySettingsService,type RestaurantGateway } from './razorpay-settings.service';
+import { RazorpaySettingsService, type RestaurantGateway } from './razorpay-settings.service';
 import {
   checkoutSignature,
   verifyCheckoutSignature,
