@@ -14,7 +14,21 @@ const restaurantSettingsSelect = {
   targetFoodCostMin: true,
   targetFoodCostMax: true,
   reservationGraceMinutes: true,
+  turnTargetMinutes: true,
+  cleaningTargetMinutes: true,
+  arrivingSoonMinutes: true,
 } satisfies Prisma.RestaurantSelect;
+
+const floorBoardSettingsSelect = {
+  turnTargetMinutes: true,
+  cleaningTargetMinutes: true,
+  arrivingSoonMinutes: true,
+  reservationGraceMinutes: true,
+} satisfies Prisma.RestaurantSelect;
+
+export type FloorBoardSettingsRecord = Prisma.RestaurantGetPayload<{
+  select: typeof floorBoardSettingsSelect;
+}>;
 
 export type RestaurantSettingsRecord = Prisma.RestaurantGetPayload<{
   select: typeof restaurantSettingsSelect;
@@ -63,6 +77,31 @@ export class RestaurantSettingsRepository {
       where: { id: restaurantId },
       select: restaurantSettingsSelect,
     });
+  }
+
+  findFloorBoardSettings(restaurantId: string): Promise<FloorBoardSettingsRecord | null> {
+    return this.prisma.restaurant.findUnique({
+      where: { id: restaurantId },
+      select: floorBoardSettingsSelect,
+    });
+  }
+
+  async updateFloorBoardSettings(
+    restaurantId: string,
+    settings: FloorBoardSettingsRecord,
+  ): Promise<FloorBoardSettingsRecord | null> {
+    try {
+      return await this.prisma.restaurant.update({
+        where: { id: restaurantId },
+        data: settings,
+        select: floorBoardSettingsSelect,
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        return null;
+      }
+      throw error;
+    }
   }
 
   async update(
