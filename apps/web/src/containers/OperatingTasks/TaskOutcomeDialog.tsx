@@ -10,6 +10,7 @@ import { type ReactElement, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import {
   Dialog,
   DialogContent,
@@ -70,6 +71,9 @@ export default function TaskOutcomeDialog({
       <DialogContent className="max-h-[90svh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Record check · {task.title}</DialogTitle>
+          <ContextualHelp topic="Recording a check">
+            {'Save what you observed and whether the check passed or needs attention.'}
+          </ContextualHelp>
           <DialogDescription>
             Record what you observed. Mark an exception when corrective action is needed;
             measurements do not apply an automatic safety threshold.

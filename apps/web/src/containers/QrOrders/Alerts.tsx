@@ -7,6 +7,7 @@ import { useSearchParams } from 'next/navigation';
 import { type ReactElement, useState } from 'react';
 
 import { Button, buttonVariants } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import useNow from '@/hooks/useNow';
 import { firstNameOf, formatRupees, formatWaiting, minutesAgo } from '@/lib/qr';
 import { useDismissQrAlert, useQrAlerts } from '@/services/api/requests/qr-orders';
@@ -36,6 +37,11 @@ export default function QrAlerts(): ReactElement {
           <ArrowLeft aria-hidden />
         </Link>
         <h1 className="flex-1 text-lg font-bold">Alerts</h1>
+        <ContextualHelp topic="QR ordering alerts">
+          {
+            'Review rounds that have waited past the escalation timeout and tables that need a captain.'
+          }
+        </ContextualHelp>
       </div>
       {alerts.isPending ? (
         <div className="flex flex-col gap-3 p-4" aria-busy="true">

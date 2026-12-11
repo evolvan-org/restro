@@ -22,6 +22,7 @@ import {
   walkInAvailability,
 } from '@/components/TablePicker/mapper';
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -170,7 +171,12 @@ export default function GuestIntakeSidePane({
       <form id={FORM_ID} noValidate onSubmit={submit} className="flex-1 overflow-y-auto px-4 pb-4">
         <FieldGroup className="gap-5">
           <fieldset className="min-w-0" disabled={busy}>
-            <legend className="mb-2 text-sm font-medium">Visit type</legend>
+            <legend className="mb-2 text-sm font-medium">
+              Visit type{' '}
+              <ContextualHelp topic="Visit type" besideLabel>
+                Choose whether this guest is walking in now or booking a table for later.
+              </ContextualHelp>
+            </legend>
             <div className="grid grid-cols-2 gap-2">
               {(
                 [

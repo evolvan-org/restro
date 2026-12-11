@@ -4,6 +4,7 @@ import type { ReactElement } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { MATRIX_KEYS } from '@/lib/permission-labels';
 import { formatRoleLabel } from '@/lib/utils';
@@ -148,17 +149,24 @@ export default function RoleDetailsPanel({
               {canWrite && (
                 <div className="flex flex-col gap-2">
                   {defaults && (
-                    <Button
-                      variant="outline"
-                      className="justify-start"
-                      disabled={!editable}
-                      onClick={() => {
-                        draft.stage(role.id, defaults);
-                        onClose();
-                      }}
-                    >
-                      Reset to default
-                    </Button>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="outline"
+                        className="flex-1 justify-start"
+                        disabled={!editable}
+                        onClick={() => {
+                          draft.stage(role.id, defaults);
+                          onClose();
+                        }}
+                      >
+                        Reset to default
+                      </Button>
+                      <ContextualHelp topic="Reset to default">
+                        {
+                          'Restores the original permissions for this system role after confirmation.'
+                        }
+                      </ContextualHelp>
+                    </div>
                   )}
                   <Button variant="outline" className="justify-start" onClick={onDuplicate}>
                     Duplicate role

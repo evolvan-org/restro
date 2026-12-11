@@ -457,6 +457,7 @@ export default function FloorStep(): ReactElement {
 
       <Section
         title="Bill cancellation reasons"
+        helpText="Cashiers choose from these reasons when cancelling a bill."
         description={
           editingReasons
             ? 'Cashiers pick one of these when they cancel a bill.'

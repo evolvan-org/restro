@@ -20,6 +20,7 @@ import {
   type TableSelection,
 } from '@/components/TablePicker/mapper';
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { useAssignReservationTable, useReservations } from '@/services/api/requests/reservations';
@@ -109,6 +110,9 @@ export default function ReservationTableSidePane({
     <>
       <SheetHeader>
         <SheetTitle>{settings.title}</SheetTitle>
+        <ContextualHelp topic="Reservation table assignment">
+          {'Choose the table staff should use to seat this reservation.'}
+        </ContextualHelp>
         <SheetDescription>{settings.description}</SheetDescription>
       </SheetHeader>
 

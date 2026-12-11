@@ -371,6 +371,7 @@ export function DocumentForm({
                   {!purchase && (
                     <InventorySelect
                       label="Supplier unit"
+                      helpText="The unit in which the supplier sells this ingredient. Package contents convert it to the inventory base unit."
                       disabled={!selectedItem}
                       options={[
                         { value: '', label: 'Choose a supplier unit' },
@@ -396,6 +397,7 @@ export function DocumentForm({
                       />
                       <InventorySelect
                         label="Package contents unit"
+                        helpText="Choose the unit used to measure the contents of one supplier package."
                         options={[
                           { value: '', label: 'Choose a contents unit' },
                           ...standardOptions,

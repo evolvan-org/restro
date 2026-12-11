@@ -8,6 +8,7 @@ import type { ReactElement } from 'react';
 
 import { CostBandBadge } from '@/components/AiScan/markers';
 import { buttonVariants } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { useMarginReport } from '@/services/api/requests/ai';
@@ -26,7 +27,12 @@ export default function Margins(): ReactElement | null {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-sm font-medium text-muted-foreground">Menu</p>
-          <h1 className="mt-1 text-3xl font-semibold tracking-tight">Margins</h1>
+          <h1 className="mt-1 text-3xl font-semibold tracking-tight">
+            Margins{' '}
+            <ContextualHelp topic="Margins">
+              {'Selling price and recipe ingredient cost determine the estimated margin.'}
+            </ContextualHelp>
+          </h1>
           <p className="mt-2 text-sm text-muted-foreground">
             What every plate costs to make, from its recipe and the latest ingredient costs.
           </p>

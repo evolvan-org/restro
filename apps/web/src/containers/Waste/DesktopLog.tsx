@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { type ReactElement, useState } from 'react';
 
 import { Button, buttonVariants } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Input } from '@/components/ui/input';
 
 import PhotoSourceMenu from './PhotoSourceMenu';
@@ -90,6 +91,11 @@ export default function DesktopLog({ form }: { form: WasteLogForm }): ReactEleme
           </Link>
           <div>
             <h1 className="font-heading text-2xl font-semibold tracking-tight">Log waste</h1>
+            <ContextualHelp topic="Waste quantity and reason">
+              {
+                'Enter the quantity actually wasted and choose the reason so it appears in the right reporting category.'
+              }
+            </ContextualHelp>
             <p className="text-sm text-muted-foreground">
               Add the photo, pick what was wasted, then the quantity and reason.
             </p>

@@ -165,7 +165,15 @@ export default function StaffFormSidePane({
           </Field>
 
           <Field data-invalid={Boolean(errors.roleId)}>
-            <FieldLabel htmlFor="staff-role">Role</FieldLabel>
+            <FieldLabel
+              htmlFor="staff-role"
+              help={{
+                topic: 'Role',
+                text: 'The role determines which screens and actions this staff member can access.',
+              }}
+            >
+              Role
+            </FieldLabel>
             {isSelf ? (
               <>
                 <Input
