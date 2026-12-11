@@ -1,21 +1,18 @@
 'use client';
 
-import { LogOut, Menu } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { Menu } from 'lucide-react';
 import { type ReactElement, type ReactNode, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import NotificationBell from '@/components/NotificationBell';
 import { useStaffLanguage } from '@/components/StaffPreferences';
 import { Button } from '@/components/ui/button';
-import { useLogout } from '@/store/hooks/auth';
 
 const SETTINGS_TAB_LABELS: Record<string, string> = {
   general: 'General',
   team: 'Team',
   'dining-sections': 'Dining sections',
   tables: 'Tables',
-  'table-statuses': 'Table statuses',
   'menu-categories': 'Menu categories',
   'tax-discounts': 'Tax & discounts',
   'cancellation-reasons': 'Cancellation reasons',
@@ -41,25 +38,18 @@ export function AppHeaderSlot({ children }: { children: ReactNode }): ReactEleme
 }
 /**
  * Top bar of the app shell, sticky while the page scrolls. Primary navigation lives in the sidebar;
- * the header carries the mobile menu trigger, a page-title slot (filled by pages via
- * `AppHeaderSlot`), and account actions. Log out removes the token and returns to the login page.
+ * the header carries the compact navigation trigger, a page-title slot (filled by pages via
+ * `AppHeaderSlot`), and notifications.
  */
 export default function AppHeader({ onMenuClick }: { onMenuClick: () => void }): ReactElement {
-  const router = useRouter();
-  const logout = useLogout();
   const t = useStaffLanguage();
-
-  const handleLogout = (): void => {
-    logout();
-    router.replace('/auth/login');
-  };
 
   return (
     <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b bg-background px-4 sm:px-6">
       <Button
         variant="ghost"
         size="icon-sm"
-        className="md:hidden"
+        className="xl:hidden"
         onClick={onMenuClick}
         aria-label={t('Open navigation')}
       >
@@ -75,15 +65,6 @@ export default function AppHeader({ onMenuClick }: { onMenuClick: () => void }):
 
       <nav aria-label={t('Account')} className="flex items-center gap-1">
         <NotificationBell />
-        <Button
-          variant="destructive-ghost"
-          size="sm"
-          onClick={handleLogout}
-          aria-label={t('Log out')}
-        >
-          <LogOut aria-hidden />
-          <span className="hidden sm:inline">{t('Log out')}</span>
-        </Button>
       </nav>
     </header>
   );

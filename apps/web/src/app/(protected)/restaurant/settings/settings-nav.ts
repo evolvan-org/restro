@@ -49,11 +49,6 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
             permission: Permission.SETTINGS_READ,
           },
           { label: 'Tables', segment: 'tables', permission: Permission.SETTINGS_READ },
-          {
-            label: 'Table statuses',
-            segment: 'table-statuses',
-            permission: Permission.SETTINGS_READ,
-          },
         ],
       },
       { label: 'Menu categories', segment: 'menu-categories', permission: Permission.MENU_READ },

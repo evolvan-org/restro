@@ -14,7 +14,6 @@ export enum SidePaneType {
   Sample,
   StaffForm,
   DiningSectionForm,
-  TableStatusForm,
   WalkInForm,
   ReservationForm,
   TableForm,

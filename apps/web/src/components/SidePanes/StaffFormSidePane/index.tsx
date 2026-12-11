@@ -16,9 +16,9 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatRoleLabel } from '@/lib/utils';
 import { useProfile } from '@/services/api/requests/profile';
@@ -185,22 +185,22 @@ export default function StaffFormSidePane({
               </>
             ) : (
               <>
-                <NativeSelect
+                <TomSelect
                   id="staff-role"
                   className="w-full"
                   disabled={roles.isPending}
                   aria-invalid={Boolean(errors.roleId)}
                   {...form.register('roleId')}
                 >
-                  <NativeSelectOption value="" disabled>
+                  <TomSelectOption value="" disabled>
                     {roles.isPending ? 'Loading roles…' : 'Select a role'}
-                  </NativeSelectOption>
+                  </TomSelectOption>
                   {roleOptions.map((role) => (
-                    <NativeSelectOption key={role.id} value={role.id}>
+                    <TomSelectOption key={role.id} value={role.id}>
                       {formatRoleLabel(role.name)}
-                    </NativeSelectOption>
+                    </TomSelectOption>
                   ))}
-                </NativeSelect>
+                </TomSelect>
                 {roles.isError && (
                   <FieldDescription>Unable to load roles. Close and try again.</FieldDescription>
                 )}
