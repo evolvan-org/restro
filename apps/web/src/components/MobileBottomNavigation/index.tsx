@@ -24,6 +24,7 @@ import usePermissions from '@/hooks/auth/usePermissions';
 import { getCaptainDashboardHref, getCaptainDashboardTab } from '@/lib/captain-navigation';
 import { getRoutePermissions } from '@/lib/route-access';
 import { useProfile } from '@/services/api/requests/profile';
+import { useFloorBoardThresholds } from '@/services/api/requests/restaurant-settings';
 import { useTableBoard } from '@/services/api/requests/tables';
 
 import styles from './navigation.module.css';
@@ -47,6 +48,7 @@ function matchesPath(pathname: string, href: string): boolean {
 function AttentionBadge(): ReactElement {
   const { can } = usePermissions();
   const { data, isFetching } = useTableBoard(can(Permission.FLOOR_READ));
+  const thresholds = useFloorBoardThresholds();
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -63,7 +65,7 @@ function AttentionBadge(): ReactElement {
       id="mobile-attention-count"
       className="absolute top-0.5 left-[calc(50%+10px)] grid h-[18px] min-w-[18px] place-items-center rounded-full border-2 border-background bg-red-600 px-1 text-[11px] font-bold text-white"
     >
-      {buildCaptainEvents(data?.data ?? [], nowMs).length}
+      {buildCaptainEvents(data?.data ?? [], nowMs, thresholds).length}
       <span className="sr-only"> events</span>
     </span>
   );
