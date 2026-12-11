@@ -4,10 +4,10 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import type { Reservation } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 import { MAX_PAGE_SIZE } from '@rms/shared';
+import { useQueryClient } from '@tanstack/react-query';
 import { Calendar, Link2 } from 'lucide-react';
 import { type ReactElement, useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
-import { toast } from 'sonner';
 
 import TablePicker from '@/components/TablePicker';
 import {
@@ -23,7 +23,13 @@ import { Button } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import usePermissions from '@/hooks/auth/usePermissions';
-import { useAssignReservationTable, useReservations } from '@/services/api/requests/reservations';
+import { showUndoToast } from '@/lib/undo-toast';
+import {
+  assignReservationTableRequest,
+  refreshReservationQueries,
+  useAssignReservationTable,
+  useReservations,
+} from '@/services/api/requests/reservations';
 import { useAssignableTables } from '@/services/api/requests/tables';
 import { useHideSidePane } from '@/store/hooks/sidepane';
 
@@ -55,6 +61,11 @@ export default function ReservationTableSidePane({
     canAssign && can(Permission.RESERVATION_READ),
   );
   const hideSidePane = useHideSidePane();
+  const queryClient = useQueryClient();
+  // Undo puts back the assignment the pane opened with.
+  const [previous] = useState(() =>
+    toReservationTableRequest(toReservationTableFormDefaults(reservation)),
+  );
   const form = useForm<ReservationTableFormValues>({
     resolver: zodResolver(getReservationTableFormSchema()),
     defaultValues: toReservationTableFormDefaults(reservation),
@@ -78,10 +89,20 @@ export default function ReservationTableSidePane({
   useEffect(() => {
     if (isSuccess && data) {
       const label = reservationTablesLabel(data);
-      toast.success(label ? `Assigned ${label}.` : 'Table assignment cleared.');
+      showUndoToast(
+        label ? `Table ${label} assigned to ${data.guest.guestName}.` : 'Table assignment cleared.',
+        {
+          undo: async () => {
+            await assignReservationTableRequest(data.id, previous);
+            await refreshReservationQueries(queryClient);
+          },
+          undoneMessage: 'Table assignment restored.',
+          undoFailedMessage: 'Unable to restore the previous table.',
+        },
+      );
       hideSidePane();
     }
-  }, [isSuccess, data, hideSidePane]);
+  }, [isSuccess, data, hideSidePane, previous, queryClient]);
 
   const setSelection = (next: TableSelection): void => {
     form.setValue('tableId', next.tableId, { shouldDirty: true });
