@@ -323,6 +323,7 @@ model Restaurant {
   wasteEntries            WasteEntry[]
   voidReasons             VoidReason[]
   kotItemVoids            KotItemVoid[]
+  voidRestrictions        VoidRestriction[]
   billEvents              BillEvent[]
   servicePeriods          ServicePeriod[]
   stockCounts             StockCount[]
@@ -415,6 +416,9 @@ model User {
   itemVoids               KotItemVoid[]            @relation("KotItemVoidedBy")
   itemVoidsCaptained      KotItemVoid[]            @relation("KotItemVoidCaptain")
   itemVoidsResolved       KotItemVoid[]            @relation("KotItemVoidResolvedBy")
+  voidRestrictions        VoidRestriction[]        @relation("VoidRestrictionUser")
+  voidRestrictionsCreated VoidRestriction[]        @relation("VoidRestrictionCreatedBy")
+  voidRestrictionsLifted  VoidRestriction[]        @relation("VoidRestrictionLiftedBy")
   billEvents              BillEvent[]
   stockCountsStarted      StockCount[]             @relation("StockCountStartedBy")
   stockCountsSubmitted    StockCount[]             @relation("StockCountSubmittedBy")
@@ -2449,21 +2453,21 @@ enum VoidResolutionStatus {
 
 /// Reasons offered when voiding. Seeded per restaurant; renamable and switchable.
 model VoidReason {
-  id              String          @id @default(uuid()) @db.Uuid
-  restaurantId    String          @map("restaurant_id") @db.Uuid
-  scope           VoidReasonScope
-  name            String          @db.VarChar(80)
+  id               String          @id @default(uuid()) @db.Uuid
+  restaurantId     String          @map("restaurant_id") @db.Uuid
+  scope            VoidReasonScope
+  name             String          @db.VarChar(80)
   /// "Other": the dialog asks for text.
-  requiresNote    Boolean         @default(false) @map("requires_note")
+  requiresNote     Boolean         @default(false) @map("requires_note")
   /// Loss Detective lists voids with this reason as innocent explanations, not suspicious ones.
-  usuallyInnocent Boolean         @default(false) @map("usually_innocent")
+  usuallyInnocent  Boolean         @default(false) @map("usually_innocent")
   /// Presets "Guest still pays" when the voided units were already started (REST-151).
-  chargeIfPrepared Boolean        @default(false) @map("charge_if_prepared")
-  isSystem        Boolean         @default(false) @map("is_system")
-  isActive        Boolean         @default(true) @map("is_active")
-  sortOrder       Int             @default(0) @map("sort_order")
-  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  chargeIfPrepared Boolean         @default(false) @map("charge_if_prepared")
+  isSystem         Boolean         @default(false) @map("is_system")
+  isActive         Boolean         @default(true) @map("is_active")
+  sortOrder        Int             @default(0) @map("sort_order")
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   restaurant Restaurant    @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   voids      KotItemVoid[]
@@ -2475,6 +2479,34 @@ model VoidReason {
 
 /// One void action on one order line (and, once sent, one KOT line). Several partial voids may hit
 /// the same line. Unsent units have no KOT line.
+/// For a while, voids after cooking by this person need another manager (from a Loss Detective
+/// case). Active while `until` is ahead and it wasn't lifted.
+model VoidRestriction {
+  id           String    @id @default(uuid()) @db.Uuid
+  restaurantId String    @map("restaurant_id") @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  lossCaseId   String?   @map("loss_case_id") @db.Uuid
+  createdById  String    @map("created_by_id") @db.Uuid
+  days         Int
+  until        DateTime  @db.Timestamptz(6)
+  liftedAt     DateTime? @map("lifted_at") @db.Timestamptz(6)
+  liftedById   String?   @map("lifted_by_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
+  user       User       @relation("VoidRestrictionUser", fields: [userId], references: [id])
+  lossCase   LossCase?  @relation(fields: [lossCaseId], references: [id], onDelete: SetNull)
+  createdBy  User       @relation("VoidRestrictionCreatedBy", fields: [createdById], references: [id])
+  liftedBy   User?      @relation("VoidRestrictionLiftedBy", fields: [liftedById], references: [id])
+
+  @@index([restaurantId, userId, until])
+  @@index([lossCaseId])
+  @@index([userId])
+  @@index([createdById])
+  @@index([liftedById])
+  @@map("void_restrictions")
+}
+
 model KotItemVoid {
   id                 String               @id @default(uuid()) @db.Uuid
   restaurantId       String               @map("restaurant_id") @db.Uuid
@@ -2776,6 +2808,16 @@ enum LossCaseStatus {
   DISMISSED
 }
 
+/// What a closed case turned out to be (REST-151 case file), chosen when it is resolved.
+enum LossCaseCause {
+  STAFF_MISUSE
+  WASTE_NOT_LOGGED
+  COUNT_ERROR
+  SUPPLIER_SHORT
+  RECIPE_WRONG
+  UNEXPLAINED
+}
+
 enum LossCaseConfidence {
   LOW
   MEDIUM
@@ -2815,7 +2857,9 @@ model LossCase {
   status             LossCaseStatus      @default(OPEN)
   confidence         LossCaseConfidence
   assigneeId         String?             @map("assignee_id") @db.Uuid
-  /// Recount / spot-count / checklist state.
+  /// Set when the case is resolved: what the loss turned out to be.
+  resolutionCause    LossCaseCause?      @map("resolution_cause")
+  /// Recount / spot-count / checklist / custom-step state.
   actions            Json                @default("{}")
   estMonthlyFoodCost Decimal?            @map("est_monthly_food_cost") @db.Decimal(14, 2)
   estMonthlyUnbilled Decimal?            @map("est_monthly_unbilled") @db.Decimal(14, 2)
@@ -2829,16 +2873,17 @@ model LossCase {
   createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  restaurant   Restaurant         @relation(fields: [restaurantId], references: [id])
-  variance     LossVariance       @relation(fields: [varianceId], references: [id])
-  analysis     LossAnalysis       @relation(fields: [analysisId], references: [id])
-  stockItem    StockItem          @relation(fields: [stockItemId], references: [id])
-  previousCase LossCase?          @relation("LossCaseRepeat", fields: [previousCaseId], references: [id])
-  repeats      LossCase[]         @relation("LossCaseRepeat")
-  assignee     User?              @relation("LossCaseAssignee", fields: [assigneeId], references: [id])
-  evidence     LossCaseEvidence[]
-  events       LossCaseEvent[]
-  flags        LossFlag[]
+  restaurant       Restaurant         @relation(fields: [restaurantId], references: [id])
+  variance         LossVariance       @relation(fields: [varianceId], references: [id])
+  analysis         LossAnalysis       @relation(fields: [analysisId], references: [id])
+  stockItem        StockItem          @relation(fields: [stockItemId], references: [id])
+  previousCase     LossCase?          @relation("LossCaseRepeat", fields: [previousCaseId], references: [id])
+  repeats          LossCase[]         @relation("LossCaseRepeat")
+  assignee         User?              @relation("LossCaseAssignee", fields: [assigneeId], references: [id])
+  evidence         LossCaseEvidence[]
+  events           LossCaseEvent[]
+  flags            LossFlag[]
+  voidRestrictions VoidRestriction[]
 
   @@unique([restaurantId, number])
   @@index([restaurantId, status, createdAt])
