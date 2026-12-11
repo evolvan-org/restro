@@ -48,6 +48,7 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
             permission: Permission.SETTINGS_READ,
           },
           { label: 'Tables', segment: 'tables', permission: Permission.SETTINGS_READ },
+          { label: 'Floor board', segment: 'floor-board', permission: Permission.SETTINGS_READ },
         ],
       },
       { label: 'Menu categories', segment: 'menu-categories', permission: Permission.MENU_READ },
