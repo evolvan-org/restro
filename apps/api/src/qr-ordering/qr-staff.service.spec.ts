@@ -208,7 +208,9 @@ describe('QrStaffService payments', () => {
 
   function paymentSetup(
     view: unknown,
-    settleQrSession = jest.fn().mockResolvedValue({ tableId: 't7', closedSessions: ['s1'] }),
+    settleQrSession = jest
+      .fn()
+      .mockResolvedValue({ billId: 'b1', tableId: 't7', closedSessions: ['s1'] }),
   ) {
     const base = setup({ status: 'AWAITING_APPROVAL', ownerCaptainUserId: 'arjun' });
     const tx = { marker: 'session-tx' };
@@ -228,7 +230,11 @@ describe('QrStaffService payments', () => {
       hasUpiQr: jest.fn().mockResolvedValue(false),
     };
     const guests = { findSessionView: jest.fn().mockResolvedValue(view) };
-    const bills = { settleQrSession, announceClosedSessions: jest.fn() };
+    const bills = {
+      settleQrSession,
+      announceClosedSessions: jest.fn(),
+      sendQrSettlementReceipts: jest.fn(),
+    };
     const notifier = { live: jest.fn() };
     const service = new QrStaffService(
       repository as unknown as QrStaffRepository,
@@ -271,6 +277,7 @@ describe('QrStaffService payments', () => {
     expect(bills.settleQrSession).toHaveBeenCalledWith(captain('arjun'), tx, 'o1', 's1', undefined);
     // Only after commit: guest phones go to "All paid" and the floor drops "Bill requested".
     expect(bills.announceClosedSessions).toHaveBeenCalledWith('r1', 't7', ['s1']);
+    expect(bills.sendQrSettlementReceipts).toHaveBeenCalledWith(captain('arjun'), 'b1');
   });
 
   it('settles paise totals: ₹250 at 5% GST is due as ₹262.50, not ₹263', async () => {

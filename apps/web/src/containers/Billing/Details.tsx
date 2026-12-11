@@ -34,6 +34,7 @@ import {
   useUpdateBill,
 } from '@/services/api/requests/bills';
 
+import BillWhatsAppCard from '../WhatsApp/BillWhatsAppCard';
 import styles from './billing.module.css';
 import LineItems from './LineItems';
 import {
@@ -58,6 +59,7 @@ import {
 } from './mappers';
 import { withBillingReturnTo } from './navigation';
 import QueryState from './QueryState';
+import ReceiptRecipientField from './ReceiptRecipientField';
 
 export default function BillDetails({
   id,
@@ -231,6 +233,7 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
                   : 'Paid.'}{' '}
                 Method and reference are shown on the invoice.
               </p>
+              <BillWhatsAppCard billId={bill.id} />
             </section>
           )}
           {bill.status === 'CANCELLED' && (
@@ -386,6 +389,13 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
               <FieldError id="bill-payment-error">
                 {payment.formState.errors.referenceNumber?.message}
               </FieldError>
+              <ReceiptRecipientField
+                billId={bill.id}
+                control={payment.control}
+                setValue={payment.setValue}
+                disabled={busy}
+                error={payment.formState.errors.waPhone?.message}
+              />
               <p className="text-xs leading-relaxed text-muted-foreground">
                 {confirmingPayment
                   ? `Confirm receiving ${bill.currency} ${checkoutTotal}${mixedPayment ? ' across the selected methods' : ` by ${paymentMethod}`}. This closes the bill and order.`

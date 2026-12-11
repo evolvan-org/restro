@@ -11,3 +11,4 @@ export * from './reservation-hold';
 export * from './color-contrast';
 export * from './money';
 export * from './date-range';
+export * from './phone';

@@ -3,21 +3,26 @@
 import './qr-print.css';
 
 import {
+  API_ERROR_CODES,
   QR_DEFAULT_BRAND_COLOR,
   QR_ESCALATION_MAX_MINUTES,
   QR_ESCALATION_MIN_MINUTES,
   type QrTableCard,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
-import { contrastRatio, isReadableWithWhite } from '@rms/shared';
+import { contrastRatio, isReadableWithWhite, normalizePhone } from '@rms/shared';
 import { Download, ImageUp, Minus, Plus, Printer, RefreshCw, Trash2 } from 'lucide-react';
 import { type ChangeEvent, type ReactElement, useEffect, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { toast } from 'sonner';
 
+import PhoneOtpVerification from '@/components/PhoneOtpVerification';
 import { Button } from '@/components/ui/button';
+import { PhoneInput } from '@/components/ui/phone-input';
 import usePermissions from '@/hooks/auth/usePermissions';
-import { getApiErrorMessage } from '@/lib/api-error';
+import usePhoneOtp from '@/hooks/usePhoneOtp';
+import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
+import { phoneOtpApi, RESTAURANT_PHONE_OTP_PATH } from '@/services/api/requests/phone-otp';
 import {
   useDeleteUpiQr,
   useQrCards,
@@ -75,6 +80,13 @@ export default function QrSettings(): ReactElement {
   const [phone, setPhone] = useState('');
   const [brand, setBrand] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
+  const otpApi = useMemo(() => phoneOtpApi(RESTAURANT_PHONE_OTP_PATH), []);
+  const otp = usePhoneOtp(phone, otpApi);
+  const savedPhone = settings.data?.guestPhone ?? '';
+  const typedPhone = phone.trim() === '' ? '' : (normalizePhone(phone) ?? phone.trim());
+  // REST-116: a new or different number must be confirmed with a WhatsApp code; clearing it needs no code.
+  const phoneChanged =
+    typedPhone !== '' && typedPhone !== (normalizePhone(savedPhone) ?? savedPhone);
 
   useEffect(() => {
     if (!settings.data) return;
@@ -88,23 +100,29 @@ export default function QrSettings(): ReactElement {
     settings.data &&
     (enabled !== settings.data.enabled ||
       minutes !== settings.data.escalationMinutes ||
-      phone !== (settings.data.guestPhone ?? '') ||
+      typedPhone !== savedPhone ||
       brand.toUpperCase() !== (settings.data.brandColor ?? ''));
   const brandValid = brand === '' || /^#[0-9a-fA-F]{6}$/.test(brand);
   const ratio = brandValid && brand ? contrastRatio(brand, '#FFFFFF') : null;
 
   async function save(): Promise<void> {
     setErrors([]);
+    if (phoneChanged && !otp.token) {
+      setErrors(['Verify the new restaurant phone with the code we send to it on WhatsApp.']);
+      return;
+    }
     try {
       await update.mutateAsync({
         enabled,
         escalationMinutes: minutes,
         guestPhone: phone,
+        ...(phoneChanged && otp.token && { guestPhoneVerificationToken: otp.token }),
         brandColor: brand,
       });
       toast.success('QR ordering settings saved');
     } catch (error) {
-      setErrors([getApiErrorMessage(error, 'Could not save the settings.')]);
+      if (getApiErrorCode(error) === API_ERROR_CODES.PHONE_VERIFICATION_REQUIRED) otp.reset();
+      setErrors([getApiErrorMessage(error, 'Could not save the settings.').replace(/^\w+: /, '')]);
     }
   }
 
@@ -168,20 +186,30 @@ export default function QrSettings(): ReactElement {
         </Row>
         <Row
           title="Restaurant phone shown to guests"
-          description="Used on the “Call restaurant” button when a table can’t take orders."
+          description="Used on the “Call restaurant” button when a table can’t take orders. Use a number on WhatsApp: we send it a code to confirm it."
         >
-          <label className="sr-only" htmlFor="qr-guest-phone">
-            Restaurant phone shown to guests
-          </label>
-          <input
-            id="qr-guest-phone"
-            type="tel"
-            value={phone}
-            disabled={!canWrite}
-            onChange={(event) => setPhone(event.target.value)}
-            placeholder="+91 80 4123 4567"
-            className="h-11 w-full rounded-[7px] border bg-background px-3 sm:w-[230px]"
-          />
+          <div className="flex w-full flex-col items-stretch gap-2 sm:w-[300px]">
+            <label className="sr-only" htmlFor="qr-guest-phone">
+              Restaurant phone shown to guests
+            </label>
+            <PhoneInput
+              id="qr-guest-phone"
+              value={phone}
+              disabled={!canWrite}
+              onChange={setPhone}
+              placeholder="98765 43210"
+              inputClassName="h-11 rounded-[7px] bg-background"
+              countryClassName="h-11 rounded-[7px]"
+            />
+            {canWrite && phoneChanged && (
+              <PhoneOtpVerification
+                otp={otp}
+                idPrefix="qr-guest-phone"
+                disabled={update.isPending}
+                size="touch"
+              />
+            )}
+          </div>
         </Row>
         <Row
           title="Brand colour"

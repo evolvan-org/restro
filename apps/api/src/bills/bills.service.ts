@@ -12,6 +12,7 @@ import type {
   BillInvoice,
   BillListQuery,
   BillListResponse,
+  BillReceiptRecipient,
   BillSectionTotals,
   BillTableTotalsResponse,
   BillTimeline,
@@ -23,6 +24,7 @@ import type {
   RecordPaymentRequest,
   RecordPaymentResponse,
   UpdateBillRequest,
+  WaPaymentExtension,
 } from '@rms/api-contract';
 import { paymentTendersSchema } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
@@ -33,6 +35,8 @@ import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
 import { LossFlagService } from '../loss/loss-flag.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
+import { WhatsAppSettingsRepository } from '../restaurant/whatsapp-settings.repository';
+import { WhatsAppService } from '../whatsapp/whatsapp.service';
 import {
   billingSubtotal,
   calculateBill,
@@ -49,6 +53,8 @@ import {
   PaymentConflictError,
   type TableTotalsRow,
 } from './bills.repository';
+import { formatMoney, paymentMethodLabel, receiptFileName, renderReceiptPdf } from './receipt-pdf';
+import { pickReceiptRecipient, qrSettlementRecipients } from './receipt-recipients';
 
 @Injectable()
 export class BillsService {
@@ -58,6 +64,8 @@ export class BillsService {
     private readonly repository: BillsRepository,
     private readonly qrRealtime: QrRealtimePublisher,
     private readonly flags: LossFlagService,
+    private readonly whatsApp: WhatsAppService,
+    private readonly waRepo: WhatsAppSettingsRepository,
   ) {}
 
   cancellationReasons(actor: Actor): Promise<BillCancellationReasonsResponse> {
@@ -247,12 +255,139 @@ export class BillsService {
   async recordPayment(
     actor: Actor,
     billId: string,
-    input: RecordPaymentRequest,
+    input: RecordPaymentRequest & WaPaymentExtension,
     qrSessionId?: string,
   ): Promise<RecordPaymentResponse> {
     const { response, closedSessions } = await this.settle(actor, billId, input, qrSessionId);
     await this.announceClosedSessions(actor.restaurantId, response.bill.table.id, closedSessions);
+
+    // Best-effort WhatsApp receipt, after the transaction commits: to the number the cashier
+    // typed, else the guest's number on file. "Don't send" (waSendReceipt=false) skips it.
+    if (input.waSendReceipt === false) {
+      await this.waRepo
+        .createMessage({
+          restaurant: { connect: { id: actor.restaurantId } },
+          bill: { connect: { id: billId } },
+          sender: 'RESTRO',
+          toPhone: input.waPhone ?? '',
+          templateName: 'not_requested',
+          status: 'NOT_SENT',
+        })
+        .catch(() => void 0);
+      return response;
+    }
+    await this.sendReceipts(actor, billId, async () => {
+      if (input.waPhone) {
+        const known = pickReceiptRecipient(
+          await this.repository.receiptContacts(actor.restaurantId, billId),
+        );
+        // Keep the guest's name when the typed number is the one on file.
+        const name = known?.phone === input.waPhone ? known.name : 'Guest';
+        return [{ phone: input.waPhone, name }];
+      }
+      const recipient = pickReceiptRecipient(
+        await this.repository.receiptContacts(actor.restaurantId, billId),
+      );
+      return recipient ? [recipient] : [];
+    });
+
     return response;
+  }
+
+  /**
+   * After a QR table's shares settle its bill: every guest who paid a share gets the receipt at
+   * the number they verified when joining. Best-effort; never throws.
+   */
+  async sendQrSettlementReceipts(actor: Actor, billId: string): Promise<void> {
+    await this.sendReceipts(actor, billId, async () =>
+      qrSettlementRecipients(await this.repository.receiptContacts(actor.restaurantId, billId)),
+    );
+  }
+
+  /** Who the receipt would go to if the bill were paid now, for the payment screen. */
+  async receiptRecipient(actor: Actor, billId: string): Promise<BillReceiptRecipient> {
+    const [contacts, settings] = await Promise.all([
+      this.repository.receiptContacts(actor.restaurantId, billId),
+      this.waRepo.findByRestaurant(actor.restaurantId),
+    ]);
+    if (!contacts) throw new NotFoundException('Bill not found');
+    const recipient = pickReceiptRecipient(contacts);
+    return {
+      phone: recipient?.phone ?? null,
+      guestName: recipient?.name ?? null,
+      source: recipient?.source ?? null,
+      receiptsEnabled: settings?.waGuestReceiptsEnabled ?? false,
+      sendingAvailable: this.whatsApp.sendingAvailable,
+    };
+  }
+
+  /**
+   * Builds the itemized PDF once and sends it to each recipient, logging one message row per
+   * send. Skipped when the restaurant has receipts switched off. Failures are logged, never
+   * thrown: the payment is already recorded.
+   */
+  private async sendReceipts(
+    actor: Actor,
+    billId: string,
+    recipients: () => Promise<Array<{ phone: string; name: string }>>,
+  ): Promise<void> {
+    try {
+      const waSettings = await this.waRepo.findByRestaurant(actor.restaurantId);
+      if (!waSettings?.waGuestReceiptsEnabled) return;
+      const targets = await recipients();
+      if (!targets.length) return;
+
+      const invoice = await this.invoice(actor, billId);
+      const pdf = {
+        bytes: await renderReceiptPdf(invoice),
+        filename: receiptFileName(invoice.bill.billNumber),
+      };
+      const paidAt = new Date(invoice.payment?.paidAt ?? invoice.bill.paidAt ?? Date.now());
+      const dateTime = paidAt.toLocaleString('en-IN', {
+        timeZone: invoice.bill.timezone || 'Asia/Kolkata',
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      const amount = `${invoice.bill.currency} ${formatMoney(invoice.payment?.amount ?? invoice.bill.totalAmount)}`;
+      const method = invoice.payment?.tenders?.length
+        ? invoice.payment.tenders.map((tender) => paymentMethodLabel(tender.method)).join(' + ')
+        : paymentMethodLabel(invoice.payment?.method ?? 'CASH');
+
+      for (const target of targets) {
+        const result = await this.whatsApp.sendBillPaidReceipt({
+          restaurantId: actor.restaurantId,
+          restaurantName: invoice.restaurant.name,
+          guestPhone: target.phone,
+          guestName: target.name.trim() || 'Guest',
+          billNumber: invoice.bill.billNumber,
+          amount,
+          paymentMethod: method,
+          dateTime,
+          guestReceiptsEnabled: true,
+          pdf,
+          ...(targets.length > 1 && { idempotencySuffix: target.phone.replace(/\D/g, '') }),
+        });
+        await this.waRepo.createMessage({
+          restaurant: { connect: { id: actor.restaurantId } },
+          bill: { connect: { id: billId } },
+          sender: 'RESTRO',
+          senderReason: result.senderReason,
+          toPhone: target.phone,
+          metaMessageId: result.metaMessageId ?? undefined,
+          templateName: result.templateName,
+          status: result.metaMessageId ? 'QUEUED' : 'FAILED',
+          failReason: result.metaMessageId ? undefined : 'WhatsApp did not accept the message',
+        });
+      }
+    } catch (err) {
+      this.logger.error('Unexpected error sending the WhatsApp receipt', {
+        billId,
+        error: String(err),
+      });
+    }
   }
 
   /**
@@ -267,7 +402,7 @@ export class BillsService {
     orderId: string,
     qrSessionId: string,
     tip?: Prisma.Decimal,
-  ): Promise<{ tableId: string; closedSessions: string[] }> {
+  ): Promise<{ billId: string; tableId: string; closedSessions: string[] }> {
     const bill = await this.generate(actor, orderId, tx);
     const tipAmount = tip?.gt(0) ? tip.toFixed(2) : undefined;
     const { response, closedSessions } = await this.settle(
@@ -282,7 +417,7 @@ export class BillsService {
       qrSessionId,
       tx,
     );
-    return { tableId: response.bill.table.id, closedSessions };
+    return { billId: bill.id, tableId: response.bill.table.id, closedSessions };
   }
 
   /**
@@ -485,6 +620,27 @@ export class BillsService {
           }
         : null,
     };
+  }
+
+  async whatsAppMessages(
+    actor: Actor,
+    billId: string,
+  ): Promise<import('@rms/api-contract').WhatsAppMessage[]> {
+    const messages = await this.waRepo.findMessagesForBill(billId);
+    return messages.map((m) => ({
+      id: m.id,
+      sender: m.sender as 'OWN' | 'RESTRO',
+      senderReason: m.senderReason,
+      toPhone: m.toPhone,
+      templateName: m.templateName,
+      status: m.status as import('@rms/api-contract').WhatsAppMessage['status'],
+      failReason: m.failReason,
+      sentAt: m.sentAt?.toISOString() ?? null,
+      deliveredAt: m.deliveredAt?.toISOString() ?? null,
+      readAt: m.readAt?.toISOString() ?? null,
+      failedAt: m.failedAt?.toISOString() ?? null,
+      createdAt: m.createdAt.toISOString(),
+    }));
   }
 
   private requireServed(order: NonNullable<LockedBillingContext['order']>): void {

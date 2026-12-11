@@ -16,7 +16,12 @@ function reservationIso(value: string): string {
 }
 
 export const guestIntakeFormSchema = createReservationRequestSchema
-  .omit({ reservationAt: true, tableId: true, secondaryTableIds: true })
+  .omit({
+    reservationAt: true,
+    tableId: true,
+    secondaryTableIds: true,
+    phoneVerificationToken: true,
+  })
   .extend({
     mode: z.enum(['WALK_IN', 'RESERVATION']),
     tableId: z.string(),
@@ -59,12 +64,14 @@ export function guestIntakeDefaults(
 
 export function toGuestIntakeRequest(
   values: GuestIntakeValues,
+  phoneVerificationToken?: string,
 ):
   | { mode: 'WALK_IN'; input: CreateWalkInRequest }
   | { mode: 'RESERVATION'; input: CreateReservationRequest } {
   const common = {
     guestName: values.guestName,
     phoneNumber: values.phoneNumber,
+    ...(phoneVerificationToken && { phoneVerificationToken }),
     partySize: values.partySize,
     notes: values.notes,
   };

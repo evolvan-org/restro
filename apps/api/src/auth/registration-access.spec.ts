@@ -74,6 +74,10 @@ describe('registration access rules', () => {
 describe('AuthService.register gate', () => {
   function setup(env: Record<string, string | undefined>) {
     const provisioning = { provisionOwner: jest.fn() };
+    const phoneVerification = {
+      send: jest.fn().mockResolvedValue({ challengeId: 'c' }),
+      verify: jest.fn(),
+    };
     const config = { get: jest.fn((key: string) => env[key]) };
     const service = new AuthService(
       {} as AuthRepository,
@@ -83,11 +87,45 @@ describe('AuthService.register gate', () => {
       {} as never,
       {} as never,
       {} as never,
+      phoneVerification as never,
     );
-    return { service, provisioning };
+    return { service, provisioning, phoneVerification };
   }
 
-  const body = { name: 'A', restaurantName: 'R', email: 'a@b.co', password: 'password123' };
+  const body = {
+    name: 'A',
+    restaurantName: 'R',
+    email: 'a@b.co',
+    phone: '+919876543210',
+    phoneVerificationToken: 't'.repeat(43),
+    waOptIn: false,
+    password: 'password123',
+  };
+
+  it('keeps the sign-up phone code behind the same gate (no message when closed)', async () => {
+    const closed = setup({});
+    await expect(
+      closed.service.sendSignupPhoneOtp({ phone: '+919876543210' }, { ip: '203.0.113.7' }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      closed.service.verifySignupPhoneOtp(
+        { challengeId: '7c9e6679-7425-40de-944b-e07fc1f90ae7', code: '123456' },
+        { ip: '203.0.113.7' },
+      ),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(closed.phoneVerification.send).not.toHaveBeenCalled();
+
+    const open = setup({ REGISTRATION_ACCESS_KEY: KEY });
+    await open.service.sendSignupPhoneOtp(
+      { phone: '+919876543210' },
+      { ip: '203.0.113.7', providedKey: KEY },
+    );
+    expect(open.phoneVerification.send).toHaveBeenCalledWith(
+      { purpose: 'OWNER_SIGNUP', restaurantId: null },
+      '+919876543210',
+      { ip: '203.0.113.7' },
+    );
+  });
 
   it('answers like a missing route and creates nothing when the gate is closed', async () => {
     const { service, provisioning } = setup({});

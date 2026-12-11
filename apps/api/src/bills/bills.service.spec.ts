@@ -5,8 +5,21 @@ import { Prisma } from '@rms/db';
 import type { Actor } from '../common/auth/authenticated-request';
 import type { LossFlagService } from '../loss/loss-flag.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
+import type { WhatsAppSettingsRepository } from '../restaurant/whatsapp-settings.repository';
+import type { WhatsAppService } from '../whatsapp/whatsapp.service';
 import { type BillsRepository, PaymentConflictError } from './bills.repository';
 import { BillsService } from './bills.service';
+
+const stubWa = {
+  sendBillPaidReceipt: jest.fn().mockResolvedValue({ metaMessageId: null, senderReason: null }),
+} as unknown as WhatsAppService;
+
+const stubWaRepo = {
+  findByRestaurant: jest.fn().mockResolvedValue(null),
+  findRestaurantName: jest.fn().mockResolvedValue(null),
+  createMessage: jest.fn().mockResolvedValue({}),
+  findMessagesForBill: jest.fn().mockResolvedValue([]),
+} as unknown as WhatsAppSettingsRepository;
 
 const actor = { userId: 'u1', restaurantId: 'r1', role: 'RECEPTION' } as unknown as Actor;
 const D = (v: string): Prisma.Decimal => new Prisma.Decimal(v);
@@ -35,7 +48,11 @@ function setup(
     onBillCancelled: jest.fn(),
     onDiscount: jest.fn(),
   } as unknown as LossFlagService;
-  return { service: new BillsService(repository, qrRealtime, flags), createPayment, flags };
+  return {
+    service: new BillsService(repository, qrRealtime, flags, stubWa, stubWaRepo),
+    createPayment,
+    flags,
+  };
 }
 
 describe('BillsService.recordPayment', () => {
@@ -175,6 +192,8 @@ describe('BillsService.settleQrSession', () => {
       { withLockedOrder } as unknown as BillsRepository,
       { publish: jest.fn() } as unknown as QrRealtimePublisher,
       {} as unknown as LossFlagService,
+      stubWa,
+      stubWaRepo,
     );
     jest
       .spyOn(service, 'generate')
@@ -239,6 +258,8 @@ describe('BillsService.announceClosedSessions', () => {
       {} as BillsRepository,
       { publish } as unknown as QrRealtimePublisher,
       {} as unknown as LossFlagService,
+      stubWa,
+      stubWaRepo,
     );
     await service.announceClosedSessions('r1', 't7', []);
     expect(publish).not.toHaveBeenCalled();

@@ -3,13 +3,14 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { MAX_PARTY_SIZE } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
-import { MAX_PAGE_SIZE } from '@rms/shared';
+import { MAX_PAGE_SIZE, normalizePhone } from '@rms/shared';
 import { Link2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
 
+import PhoneOtpVerification from '@/components/PhoneOtpVerification';
 import TablePicker from '@/components/TablePicker';
 import {
   type PickerTable,
@@ -24,10 +25,13 @@ import {
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { PhoneInput } from '@/components/ui/phone-input';
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useDebouncedValue from '@/hooks/useDebouncedValue';
+import usePhoneOtp from '@/hooks/usePhoneOtp';
+import { GUEST_PHONE_OTP_PATH, phoneOtpApi } from '@/services/api/requests/phone-otp';
 import {
   useCreateReservation,
   useCreateWalkIn,
@@ -99,8 +103,14 @@ export default function GuestIntakeSidePane({
   const partySize = useWatch({ control: form.control, name: 'partySize' });
   const typedName = useWatch({ control: form.control, name: 'guestName' });
   const debouncedPhone = useDebouncedValue(phone.trim(), 700);
-  const lookup = useGuestLookup(debouncedPhone);
+  // Guests are stored in E.164: look up only complete, valid numbers.
+  const lookup = useGuestLookup(normalizePhone(debouncedPhone) ?? '');
   const existingGuest = phone.trim() === debouncedPhone ? (lookup.data ?? null) : null;
+  const otpApi = useMemo(() => phoneOtpApi(GUEST_PHONE_OTP_PATH), []);
+  const otp = usePhoneOtp(phone, otpApi);
+  // REST-116: new or unverified guests confirm their number with a WhatsApp code; verified guests skip it.
+  const settled = phone.trim() === debouncedPhone && !lookup.isFetching;
+  const needsOtp = otp.phone !== null && settled && !existingGuest?.phoneVerified;
   const tableId = useWatch({ control: form.control, name: 'tableId' });
   const secondaryTableIds = useWatch({ control: form.control, name: 'secondaryTableIds' });
   const reservationAt = useWatch({ control: form.control, name: 'reservationAt' });
@@ -152,8 +162,16 @@ export default function GuestIntakeSidePane({
   });
   const submit = form.handleSubmit(async (values) => {
     if (!coversParty) return;
+    if (!existingGuest?.phoneVerified && !otp.token) {
+      form.setError('phoneNumber', {
+        message: settled
+          ? "Verify the guest's phone with the code we send them on WhatsApp."
+          : 'Checking for an existing guest… try again in a moment.',
+      });
+      return;
+    }
     try {
-      const request = toGuestIntakeRequest(values);
+      const request = toGuestIntakeRequest(values, otp.token ?? undefined);
       if (request.mode === 'WALK_IN') await createWalkIn(request.input);
       else await createReservation(request.input);
     } catch {
@@ -228,22 +246,37 @@ export default function GuestIntakeSidePane({
           )}
           <Field data-invalid={Boolean(errors.phoneNumber)}>
             <FieldLabel htmlFor="guest-intake-phone">Phone number</FieldLabel>
-            <Input
+            <PhoneInput
               id="guest-intake-phone"
-              className="min-h-11 text-base"
-              type="tel"
+              inputClassName="min-h-11 text-base"
+              countryClassName="min-h-11"
               autoComplete="tel"
               disabled={busy}
-              {...form.register('phoneNumber')}
+              value={phone}
+              onChange={(value) => {
+                form.setValue('phoneNumber', value, { shouldDirty: true });
+                form.clearErrors('phoneNumber');
+              }}
               aria-invalid={Boolean(errors.phoneNumber)}
             />
             <FieldDescription>
               {existingGuest
-                ? `Existing guest found: ${existingGuest.guestName}. Their saved name will be used.`
+                ? `Existing guest found: ${existingGuest.guestName}. Their saved name will be used.` +
+                  (existingGuest.phoneVerified ? ' Phone already verified.' : '')
                 : lookup.isFetching
                   ? 'Checking for an existing guest…'
                   : 'Existing guests are matched by phone number.'}
             </FieldDescription>
+            {needsOtp && (
+              <PhoneOtpVerification
+                otp={otp}
+                idPrefix="guest-intake-phone"
+                disabled={busy}
+                size="touch"
+                sendLabel="Send WhatsApp code"
+                hint="Ask the guest to read the code out to you."
+              />
+            )}
             <FieldError>{errors.phoneNumber?.message}</FieldError>
           </Field>
           <Field data-invalid={Boolean(errors.guestName)}>

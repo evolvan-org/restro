@@ -27,6 +27,9 @@ import {
 import axios, { type AxiosError } from 'axios';
 import { useCallback, useSyncExternalStore } from 'react';
 
+import type { PhoneOtpApi } from '@/hooks/usePhoneOtp';
+import { phoneOtpApi } from '@/services/api/requests/phone-otp';
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000';
 
 /** Public, unauthenticated client: never carries the staff token or its 401 handling. */
@@ -225,6 +228,14 @@ function useSessionMutation<TVariables>(
       if (errorStatus(error) === 401 || errorStatus(error) === 410) clearGuest(token);
       void queryClient.invalidateQueries({ queryKey: guestKeys.session(token) });
     },
+  });
+}
+
+/** WhatsApp code calls for joining this table (REST-116); errors use the guest wording. */
+export function joinPhoneOtpApi(token: string): PhoneOtpApi {
+  return phoneOtpApi(`/qr/${token}/phone-otp`, {
+    client: guestApi,
+    errorMessage: guestErrorMessage,
   });
 }
 

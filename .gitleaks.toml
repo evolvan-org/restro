@@ -16,4 +16,8 @@ regexes = [
   # QR ordering (REST-88): `idempotencyKey` is a client-generated UUID that makes order submit
   # double-tap safe, never a credential. A UUID next to a field named "...Key" trips generic-api-key.
   '''idempotencyKey: '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'(,|\s|\})''',
+  # WhatsApp (REST-119): message idempotency keys are "<message type>_<restaurant>_<bill>[_<phone>]"
+  # built from ids, never a credential. Test expectations spell them out, e.g.
+  # 'bill_receipt_r1_B-1_919876543210', and the digits trip generic-api-key.
+  '''idempotencyKey: '(bill_receipt|bill_paid_fallback|onboarding_welcome|test)_[A-Za-z0-9_-]+'(,|\s|\})''',
 ]

@@ -78,6 +78,19 @@ enum AuthRateLimitAction {
   MENU_PHOTO_SCAN_WINDOW
   AUTHENTICATOR_ATTEMPT
   DEMO_REQUEST_IP
+  WA_CODE_SEND_HOUR
+  PHONE_OTP_SEND_PHONE_HOUR
+  PHONE_OTP_SEND_IP_HOUR
+  PHONE_OTP_SEND_ACTOR_HOUR
+  PHONE_OTP_VERIFY_IP
+}
+
+/// What a WhatsApp one-time code verifies a phone number for (REST-116).
+enum PhoneOtpPurpose {
+  OWNER_SIGNUP
+  QR_GUEST_JOIN
+  GUEST_INTAKE
+  RESTAURANT_CONTACT
 }
 
 enum NotificationType {
@@ -219,6 +232,26 @@ enum PaymentStatus {
 }
 
 // ----------------------------------------------------------------------------
+// WhatsApp (REST-119)
+// ----------------------------------------------------------------------------
+
+/// Which number sent a WhatsApp message. Only RESTRO is used today.
+enum WhatsAppSender {
+  RESTRO /// Restro's own platform WABA
+  OWN /// The restaurant's own WABA (Embedded Signup, set aside until Meta app review)
+}
+
+/// Delivery status of one outbound WhatsApp message.
+enum WhatsAppMsgStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  READ
+  FAILED
+  NOT_SENT /// Payment was recorded without requesting a receipt
+}
+
+// ----------------------------------------------------------------------------
 // Tenant
 // ----------------------------------------------------------------------------
 
@@ -251,6 +284,7 @@ model Restaurant {
   reservationGraceMinutes Int                    @default(15) @map("reservation_grace_minutes")
   /// Phone number on the guest "Call restaurant" button.
   guestPhone              String?                @map("guest_phone") @db.VarChar(30)
+  guestPhoneVerifiedAt    DateTime?              @map("guest_phone_verified_at") @db.Timestamptz(6)
   /// Guest app accent (#RRGGBB). Null uses the default; must give 4.5:1 with white text.
   brandColor              String?                @map("brand_color") @db.VarChar(7)
   /// Waste policy (REST-102): waste beyond the recipe buffer, as % of the day's food cost.
@@ -269,8 +303,14 @@ model Restaurant {
   flagRepeatedVoids       Int                    @default(3) @map("flag_repeated_voids")
   /// Live flag: a discount of at least this percent of the subtotal.
   flagLargeDiscountPct    Decimal                @default(15) @map("flag_large_discount_pct") @db.Decimal(5, 2)
-  createdAt               DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt               DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // ----- WhatsApp (REST-119) -----
+  /// Master switch: when false, no guest WhatsApp receipts are sent. Receipts always go from
+  /// Restro's own WhatsApp number, with the restaurant's name in the message.
+  waGuestReceiptsEnabled Boolean @default(false) @map("wa_guest_receipts_enabled")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   users                   User[]
   userTokens              UserToken[]
@@ -314,6 +354,7 @@ model Restaurant {
   upiQr                   RestaurantUpiQr?
   qrSessions              QrSession[]
   qrGuests                QrGuest[]
+  phoneOtpChallenges      PhoneOtpChallenge[]
   qrRounds                QrRound[]
   qrBillShares            QrBillShare[]
   qrAlerts                QrAlert[]
@@ -330,6 +371,7 @@ model Restaurant {
   lossCases               LossCase[]
   lossVariances           LossVariance[]
   lossFlags               LossFlag[]
+  whatsAppMessages        WhatsAppMessage[]
   tableMoveLogs           TableMoveLog[]
 
   @@map("restaurants")
@@ -365,6 +407,7 @@ model User {
   name                        String              @db.VarChar(255)
   email                       String              @unique @db.VarChar(255) // globally unique across all tenants
   phone                       String?             @db.VarChar(30)
+  phoneVerifiedAt             DateTime?           @map("phone_verified_at") @db.Timestamptz(6)
   /// Authentication-only; never expose through the API.
   passwordHash                String?             @map("password_hash") @db.VarChar(255)
   status                      UserStatus          @default(ACTIVE)
@@ -381,12 +424,17 @@ model User {
   lastLoginAt                 DateTime?           @map("last_login_at") @db.Timestamptz(6)
   /// Last authenticated request (throttled to one write a minute). Drives captain availability.
   lastSeenAt                  DateTime?           @map("last_seen_at") @db.Timestamptz(6)
+  /// Owner's WhatsApp number (E.164), separate from `phone`; only messaged once verified and opted in.
+  waPhone                     String?             @map("wa_phone") @db.VarChar(30)
+  waPhoneVerifiedAt           DateTime?           @map("wa_phone_verified_at") @db.Timestamptz(6)
+  waOptIn                     Boolean             @default(false) @map("wa_opt_in")
   createdAt                   DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                   DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  restaurant Restaurant  @relation(fields: [restaurantId], references: [id])
-  role       Role        @relation(fields: [roleId], references: [id]) // Restrict (default): can't delete a role in use
-  tokens     UserToken[]
+  restaurant           Restaurant                  @relation(fields: [restaurantId], references: [id])
+  role                 Role                        @relation(fields: [roleId], references: [id]) // Restrict (default): can't delete a role in use
+  tokens               UserToken[]
+  waPhoneVerifications WhatsAppPhoneVerification[]
 
   reservationsCaptained   Reservation[]            @relation("ReservationCaptain")
   reservationsCreated     Reservation[]            @relation("ReservationCreatedBy")
@@ -470,6 +518,32 @@ model UserToken {
   @@index([userId, type, createdAt])
   @@index([expiresAt])
   @@map("user_tokens")
+}
+
+/// A one-time code sent to a phone on WhatsApp (REST-116). Only an HMAC of the code is stored. Entering
+/// the right code sets `verifiedAt` and issues a single-use proof (stored hashed) that the form
+/// needing the verified number consumes, in its own transaction, before `expiresAt`.
+/// `restaurantId` is null for owner sign-up, which happens before the restaurant exists.
+model PhoneOtpChallenge {
+  id                    String          @id @default(uuid()) @db.Uuid
+  restaurantId          String?         @map("restaurant_id") @db.Uuid
+  phone                 String          @db.VarChar(16)
+  purpose               PhoneOtpPurpose
+  codeHash              String          @map("code_hash") @db.VarChar(64)
+  attemptCount          Int             @default(0) @map("attempt_count")
+  /// The code stops working after this; once verified, the proof stops working after it instead.
+  expiresAt             DateTime        @map("expires_at") @db.Timestamptz(6)
+  verifiedAt            DateTime?       @map("verified_at") @db.Timestamptz(6)
+  verificationTokenHash String?         @unique @map("verification_token_hash") @db.VarChar(64)
+  consumedAt            DateTime?       @map("consumed_at") @db.Timestamptz(6)
+  createdAt             DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  restaurant Restaurant? @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@index([phone, purpose, createdAt])
+  @@index([restaurantId])
+  @@index([expiresAt])
+  @@map("phone_otp_challenges")
 }
 
 /// Pre-authentication abuse controls cannot always be tenant scoped. Subject keys are HMAC hashes;
@@ -739,12 +813,13 @@ model TableMoveLog {
 // ----------------------------------------------------------------------------
 
 model Guest {
-  id           String   @id @default(uuid()) @db.Uuid
-  restaurantId String   @map("restaurant_id") @db.Uuid
-  guestName    String   @map("guest_name") @db.VarChar(255)
-  phoneNumber  String   @map("phone_number") @db.VarChar(30)
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id              String    @id @default(uuid()) @db.Uuid
+  restaurantId    String    @map("restaurant_id") @db.Uuid
+  guestName       String    @map("guest_name") @db.VarChar(255)
+  phoneNumber     String    @map("phone_number") @db.VarChar(30)
+  phoneVerifiedAt DateTime? @map("phone_verified_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   restaurant   Restaurant    @relation(fields: [restaurantId], references: [id])
   reservations Reservation[]
@@ -1435,11 +1510,12 @@ model Bill {
   createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  restaurant      Restaurant  @relation(fields: [restaurantId], references: [id])
-  order           Order       @relation(fields: [orderId], references: [id])
-  generatedByUser User        @relation("BillGeneratedBy", fields: [generatedByUserId], references: [id])
-  payments        Payment[]
-  events          BillEvent[]
+  restaurant       Restaurant        @relation(fields: [restaurantId], references: [id])
+  order            Order             @relation(fields: [orderId], references: [id])
+  generatedByUser  User              @relation("BillGeneratedBy", fields: [generatedByUserId], references: [id])
+  payments         Payment[]
+  events           BillEvent[]
+  whatsAppMessages WhatsAppMessage[]
 
   @@unique([restaurantId, billNumber]) // bill number unique per tenant
   @@index([restaurantId])
@@ -2397,6 +2473,46 @@ model WasteEntry {
   @@map("waste_entries")
 }
 
+// ----------------------------------------------------------------------------
+// WhatsApp message log (REST-119)
+// ----------------------------------------------------------------------------
+
+/// One outbound WhatsApp message sent for a bill receipt (or any other system template).
+/// Created when a payment is recorded with waPhone, updated as Meta webhooks arrive.
+model WhatsAppMessage {
+  id            String            @id @default(uuid()) @db.Uuid
+  restaurantId  String            @map("restaurant_id") @db.Uuid
+  /// The bill this receipt belongs to. Null for system messages (e.g. onboarding welcome).
+  billId        String?           @map("bill_id") @db.Uuid
+  /// Which WABA actually sent this message.
+  sender        WhatsAppSender
+  /// Why Restro was used instead of the restaurant's own number, if applicable.
+  senderReason  String?           @map("sender_reason") @db.VarChar(255)
+  /// E.164 recipient phone number.
+  toPhone       String            @map("to_phone") @db.VarChar(30)
+  /// Meta's message ID (returned on send, used to match webhooks).
+  metaMessageId String?           @map("meta_message_id") @db.VarChar(255)
+  /// Template name sent (e.g. "restro_bill_paid", "restro_onboarding_welcome").
+  templateName  String            @map("template_name") @db.VarChar(100)
+  status        WhatsAppMsgStatus @default(QUEUED)
+  failReason    String?           @map("fail_reason") @db.VarChar(500)
+  /// Timestamps for each status transition (null until that event arrives).
+  sentAt        DateTime?         @map("sent_at") @db.Timestamptz(6)
+  deliveredAt   DateTime?         @map("delivered_at") @db.Timestamptz(6)
+  readAt        DateTime?         @map("read_at") @db.Timestamptz(6)
+  failedAt      DateTime?         @map("failed_at") @db.Timestamptz(6)
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
+  bill       Bill?      @relation(fields: [billId], references: [id])
+
+  @@index([restaurantId])
+  @@index([billId])
+  @@index([metaMessageId])
+  @@map("whatsapp_messages")
+}
+
 /// What one waste entry removed from one ingredient (a dish has one line per recipe ingredient).
 model WasteEntryLine {
   id              String   @id @default(uuid()) @db.Uuid
@@ -2917,4 +3033,26 @@ model LossFlag {
   @@index([restaurantId, status, occurredAt])
   @@index([caseId])
   @@map("loss_flags")
+}
+
+/// One-time code sent over WhatsApp to prove a user owns a number that is on WhatsApp.
+model WhatsAppPhoneVerification {
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  /// E.164 number the code was sent to.
+  phone         String    @db.VarChar(30)
+  /// HMAC of the code; the code itself is never stored.
+  codeHash      String    @map("code_hash") @db.VarChar(64)
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(6)
+  attemptsLeft  Int       @default(3) @map("attempts_left")
+  /// Matches the delivery status in whatsapp_messages.
+  metaMessageId String?   @map("meta_message_id") @db.VarChar(255)
+  /// Set when verified or replaced by a newer code.
+  consumedAt    DateTime? @map("consumed_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("whatsapp_phone_verifications")
 }
