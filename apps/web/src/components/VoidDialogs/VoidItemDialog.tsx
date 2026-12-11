@@ -7,6 +7,7 @@ import { Minus, Plus } from 'lucide-react';
 import { type ReactElement, type ReactNode, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/containers/Waste/WasteSettings';
 import { activeUnits, billFor, kitchenChip, voidPlan } from '@/lib/voids';
 import { useVoidOrderItem, useVoidReasons } from '@/services/api/requests/voids';
 
@@ -30,10 +31,22 @@ export default function VoidItemDialog({ order, item, canVoidSent, onClose }: Pr
   const [reasonId, setReasonId] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [touched, setTouched] = useState(false);
+  /** The user's own "Guest still pays" choice; null follows the reason's preset. */
+  const [chargeChoice, setChargeChoice] = useState<boolean | null>(null);
   const plan = voidPlan(item, quantity);
   const blocked = plan.started > 0 && !canVoidSent;
   const problem = reasonProblem(reasons.data ?? [], reasonId, note);
-  const removed = Number(item.unitPrice) * quantity;
+  const reason = reasons.data?.find((entry) => entry.id === reasonId);
+  // REST-151: only units the kitchen had started can stay on the bill.
+  const canCharge = plan.started > 0 && canVoidSent;
+  const charge = canCharge && (chargeChoice ?? reason?.chargeIfPrepared ?? false);
+  const charged = charge ? plan.started : 0;
+  const removed = Number(item.unitPrice) * (quantity - charged);
+  const chargeHint = !charge
+    ? 'The dish comes off the bill'
+    : plan.started === quantity
+      ? 'Kitchen stops, but the dish stays on the bill at full price'
+      : `Kitchen stops; the ${plan.started} already started stay on the bill at full price`;
   const before = billFor(order);
   const after = billFor(order, removed);
   const chip = kitchenChip(item);
@@ -49,6 +62,7 @@ export default function VoidItemDialog({ order, item, canVoidSent, onClose }: Pr
         quantity,
         reasonId,
         ...(note.trim() && { note: note.trim() }),
+        ...(canCharge && { chargeGuest: charge }),
       });
       onClose();
     } catch {
@@ -148,11 +162,36 @@ export default function VoidItemDialog({ order, item, canVoidSent, onClose }: Pr
         reasons={reasons.data ?? []}
         reasonId={reasonId}
         note={note}
-        onReason={setReasonId}
+        onReason={(id) => {
+          setReasonId(id);
+          setChargeChoice(null);
+        }}
         onNote={setNote}
         disabled={voidItem.isPending}
         error={touched ? problem : null}
       />
+
+      {canCharge && (
+        <div className="flex items-start justify-between gap-4 rounded-[10px] border p-3.5">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold" id="void-charge-guest">
+              Guest still pays
+            </p>
+            <p className="text-[13px] text-muted-foreground">
+              {chargeHint}
+              {reason && (chargeChoice === null || chargeChoice === reason.chargeIfPrepared)
+                ? ` · default for “${reason.name}”`
+                : ''}
+            </p>
+          </div>
+          <Switch
+            checked={charge}
+            label="Guest still pays"
+            disabled={voidItem.isPending}
+            onChange={setChargeChoice}
+          />
+        </div>
+      )}
 
       <section
         className="flex flex-col gap-2 rounded-[10px] border bg-muted/40 p-4"
@@ -190,13 +229,19 @@ export default function VoidItemDialog({ order, item, canVoidSent, onClose }: Pr
             <span className="text-2xl font-bold tabular-nums">{formatRupees(after.total)}</span>
           </span>
         </div>
-        <div className="flex justify-end">
-          <span className="rounded-full border border-red-200 bg-red-50 px-2 text-xs font-medium text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
-            −{formatRupees(before.total - after.total)}
-          </span>
-        </div>
+        {removed > 0 && (
+          <div className="flex justify-end">
+            <span className="rounded-full border border-red-200 bg-red-50 px-2 text-xs font-medium text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
+              −{formatRupees(before.total - after.total)}
+            </span>
+          </div>
+        )}
         <Note>
-          Removes {name} ({formatRupees(removed)}) plus tax
+          {charged === 0
+            ? `Removes ${name} (${formatRupees(removed)}) plus tax`
+            : removed > 0
+              ? `Removes ${quantity - charged} × ${item.name} (${formatRupees(removed)}) plus tax · guest still pays for ${charged}`
+              : `No change: the guest still pays for ${name}`}
         </Note>
         <Note>
           {plan.started > 0

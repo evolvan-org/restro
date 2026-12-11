@@ -432,11 +432,13 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
                             <span className="shrink-0 tabular-nums">{item.lineTotal}</span>
                           </div>
                           <p className="text-muted-foreground">
-                            {activeUnits(item)} × {item.unitPrice}
+                            {activeUnits(item) + (item.chargedVoidQuantity ?? 0)} × {item.unitPrice}
                             {(item.voidedQuantity ?? 0) > 0 && (
                               <span className="text-red-700 dark:text-red-400">
                                 {' '}
                                 · {item.voidedQuantity} voided
+                                {(item.chargedVoidQuantity ?? 0) > 0 &&
+                                  ` (guest still pays for ${item.chargedVoidQuantity})`}
                               </span>
                             )}
                           </p>
@@ -482,7 +484,8 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
                                   : `${item.sentQuantity} of ${item.quantity} sent to kitchen`}
                               </Badge>
                               {kitchenChip(item) && <KitchenChip chip={kitchenChip(item)!} />}
-                              {canVoidItems && (
+                              {/* A line voided in full but still charged has nothing left to void. */}
+                              {canVoidItems && activeUnits(item) > 0 && (
                                 <Button
                                   type="button"
                                   variant="outline"
