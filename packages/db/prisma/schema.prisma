@@ -249,6 +249,12 @@ model Restaurant {
   qrEscalationMinutes     Int                    @default(3) @map("qr_escalation_minutes")
   /// Minutes a table stays Reserved after the booking time before the booking becomes a no-show (0–60).
   reservationGraceMinutes Int                    @default(15) @map("reservation_grace_minutes")
+  /// Floor board (REST-150): an Occupied table is flagged long-seated after this many minutes (15–480).
+  turnTargetMinutes       Int                    @default(90) @map("turn_target_minutes")
+  /// Floor board: a Needs cleaning table is flagged overdue after this many minutes (1–120).
+  cleaningTargetMinutes   Int                    @default(10) @map("cleaning_target_minutes")
+  /// Floor board: a Reserved table is flagged when its guest is due within this many minutes (1–90).
+  arrivingSoonMinutes     Int                    @default(15) @map("arriving_soon_minutes")
   /// Phone number on the guest "Call restaurant" button.
   guestPhone              String?                @map("guest_phone") @db.VarChar(30)
   /// Guest app accent (#RRGGBB). Null uses the default; must give 4.5:1 with white text.

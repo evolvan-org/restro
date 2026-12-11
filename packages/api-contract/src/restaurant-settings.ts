@@ -1,7 +1,16 @@
 import {
+  DEFAULT_ARRIVING_SOON_MINUTES,
+  DEFAULT_CLEANING_TARGET_MINUTES,
   DEFAULT_RESERVATION_GRACE_MINUTES,
+  DEFAULT_TURN_TARGET_MINUTES,
+  MAX_ARRIVING_SOON_MINUTES,
+  MAX_CLEANING_TARGET_MINUTES,
   MAX_RESERVATION_GRACE_MINUTES,
+  MAX_TURN_TARGET_MINUTES,
+  MIN_ARRIVING_SOON_MINUTES,
+  MIN_CLEANING_TARGET_MINUTES,
   MIN_RESERVATION_GRACE_MINUTES,
+  MIN_TURN_TARGET_MINUTES,
 } from '@rms/shared';
 import { z } from 'zod';
 
@@ -95,6 +104,58 @@ export const reservationGraceMinutesSchema = z
     `Minutes a table stays Reserved after the booking time before the booking is marked a no-show (default ${DEFAULT_RESERVATION_GRACE_MINUTES})`,
   );
 
+/** A whole number of minutes in [min, max], with one message for every failure. */
+function minutesSchema(label: string, min: number, max: number, description: string) {
+  const message = `${label} must be a whole number of minutes between ${min} and ${max}`;
+  return z
+    .number({ required_error: message, invalid_type_error: message })
+    .int(message)
+    .min(min, message)
+    .max(max, message)
+    .describe(description);
+}
+
+/** REST-150: an OCCUPIED table is flagged "long-seated" once seated this long. */
+export const turnTargetMinutesSchema = minutesSchema(
+  'Turn target',
+  MIN_TURN_TARGET_MINUTES,
+  MAX_TURN_TARGET_MINUTES,
+  `Minutes a table may stay Occupied before the floor board flags it as long-seated (default ${DEFAULT_TURN_TARGET_MINUTES})`,
+);
+
+/** REST-150: a NEEDS_CLEANING table is flagged "cleaning overdue" once waiting this long. */
+export const cleaningTargetMinutesSchema = minutesSchema(
+  'Cleaning target',
+  MIN_CLEANING_TARGET_MINUTES,
+  MAX_CLEANING_TARGET_MINUTES,
+  `Minutes a table may stay in Needs cleaning before the floor board flags it as overdue (default ${DEFAULT_CLEANING_TARGET_MINUTES})`,
+);
+
+/** REST-150: a RESERVED table is flagged when its guest is due within this window. */
+export const arrivingSoonMinutesSchema = minutesSchema(
+  'Arriving-soon window',
+  MIN_ARRIVING_SOON_MINUTES,
+  MAX_ARRIVING_SOON_MINUTES,
+  `Minutes before a booking when the floor board flags the reserved table as arriving soon (default ${DEFAULT_ARRIVING_SOON_MINUTES})`,
+);
+
+/** REST-150: every table-status timing on the floor board, set together on one settings page. */
+export const floorBoardSettingsSchema = z
+  .object({
+    turnTargetMinutes: turnTargetMinutesSchema,
+    cleaningTargetMinutes: cleaningTargetMinutesSchema,
+    arrivingSoonMinutes: arrivingSoonMinutesSchema,
+    reservationGraceMinutes: reservationGraceMinutesSchema,
+  })
+  .strict();
+
+export const updateFloorBoardSettingsRequestSchema = floorBoardSettingsSchema;
+export const floorBoardSettingsResponseSchema = floorBoardSettingsSchema;
+
+export type FloorBoardSettings = z.infer<typeof floorBoardSettingsSchema>;
+export type UpdateFloorBoardSettingsRequest = z.infer<typeof updateFloorBoardSettingsRequestSchema>;
+export type FloorBoardSettingsResponse = z.infer<typeof floorBoardSettingsResponseSchema>;
+
 export const updateRestaurantSettingsRequestSchema = restaurantSettingsSchema.extend({
   targetFoodCostMin: z.number().min(1).max(90).optional(),
   targetFoodCostMax: z.number().min(1).max(90).optional(),
@@ -113,6 +174,9 @@ export const restaurantSettingsResponseSchema = z
     targetFoodCostMin: z.number(),
     targetFoodCostMax: z.number(),
     reservationGraceMinutes: z.number().int(),
+    turnTargetMinutes: z.number().int(),
+    cleaningTargetMinutes: z.number().int(),
+    arrivingSoonMinutes: z.number().int(),
   })
   .strict();
 

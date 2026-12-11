@@ -55,6 +55,7 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { path: '/restaurant/settings/roles', permissions: [Permission.ROLE_READ] },
   { path: '/restaurant/settings/dining-sections', permissions: [Permission.SETTINGS_READ] },
   { path: '/restaurant/settings/tables', permissions: [Permission.SETTINGS_READ] },
+  { path: '/restaurant/settings/floor-board', permissions: [Permission.SETTINGS_READ] },
   { path: '/restaurant/settings/menu-categories', permissions: [Permission.MENU_READ] },
   { path: '/restaurant/settings/printing', permissions: [Permission.SETTINGS_READ] },
   { path: '/restaurant/settings/tax-discounts', permissions: [Permission.SETTINGS_READ] },

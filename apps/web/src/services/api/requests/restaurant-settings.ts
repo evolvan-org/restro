@@ -1,10 +1,15 @@
 import {
+  type FloorBoardSettingsResponse,
+  floorBoardSettingsResponseSchema,
   type RestaurantLogoResponse,
   restaurantLogoResponseSchema,
   type RestaurantSettingsResponse,
   restaurantSettingsResponseSchema,
+  type UpdateFloorBoardSettingsRequest,
   type UpdateRestaurantSettingsRequest,
 } from '@rms/api-contract';
+import { Permission } from '@rms/permissions';
+import { DEFAULT_FLOOR_BOARD_THRESHOLDS, type FloorBoardThresholds } from '@rms/shared';
 import {
   useMutation,
   type UseMutationResult,
@@ -12,9 +17,11 @@ import {
   useQueryClient,
   type UseQueryResult,
 } from '@tanstack/react-query';
+import { useMemo } from 'react';
 import { toast } from 'sonner';
 
 import useShowApiError from '@/hooks/api/useShowApiError';
+import usePermissions from '@/hooks/auth/usePermissions';
 import { api } from '@/lib/api';
 import { useAccessToken } from '@/store/hooks/auth';
 
@@ -54,6 +61,71 @@ export function useUpdateRestaurantSettings(): UseMutationResult<
       queryClient.setQueryData([RestaurantQueryKey.Settings], settings);
       await queryClient.invalidateQueries({ queryKey: [BILL_QUERY_KEY] });
       toast.success('Restaurant settings saved.');
+    },
+  });
+}
+
+/** How often the floor board picks up threshold changes saved elsewhere, without a reload. */
+const FLOOR_BOARD_SETTINGS_REFRESH_MS = 60_000;
+
+/** REST-150: the floor board's table-status timings, readable by everyone with `floor:read`. */
+export function useFloorBoardSettings(enabled = true): UseQueryResult<FloorBoardSettingsResponse> {
+  const accessToken = useAccessToken();
+
+  return useQuery({
+    queryKey: [RestaurantQueryKey.FloorBoardSettings],
+    queryFn: async ({ signal }): Promise<FloorBoardSettingsResponse> => {
+      const response = await api.get('/restaurant/settings/floor-board', { signal });
+      return floorBoardSettingsResponseSchema.parse(response.data);
+    },
+    enabled: enabled && Boolean(accessToken),
+    refetchInterval: FLOOR_BOARD_SETTINGS_REFRESH_MS,
+  });
+}
+
+/**
+ * The attention thresholds for `getTableAttention`: the saved values, or the defaults until they
+ * load (or if they can't), so the floor board always flags tables.
+ */
+export function useFloorBoardThresholds(): FloorBoardThresholds {
+  const { can } = usePermissions();
+  const { data } = useFloorBoardSettings(can(Permission.FLOOR_READ));
+  const turnTargetMinutes = data?.turnTargetMinutes;
+  const cleaningTargetMinutes = data?.cleaningTargetMinutes;
+  const arrivingSoonMinutes = data?.arrivingSoonMinutes;
+  return useMemo(
+    () => ({
+      turnTargetMinutes: turnTargetMinutes ?? DEFAULT_FLOOR_BOARD_THRESHOLDS.turnTargetMinutes,
+      cleaningTargetMinutes:
+        cleaningTargetMinutes ?? DEFAULT_FLOOR_BOARD_THRESHOLDS.cleaningTargetMinutes,
+      arrivingSoonMinutes:
+        arrivingSoonMinutes ?? DEFAULT_FLOOR_BOARD_THRESHOLDS.arrivingSoonMinutes,
+    }),
+    [turnTargetMinutes, cleaningTargetMinutes, arrivingSoonMinutes],
+  );
+}
+
+export function useUpdateFloorBoardSettings(): UseMutationResult<
+  FloorBoardSettingsResponse,
+  Error,
+  UpdateFloorBoardSettingsRequest
+> {
+  const queryClient = useQueryClient();
+  const showApiError = useShowApiError('Unable to save floor board settings.');
+
+  return useMutation<FloorBoardSettingsResponse, Error, UpdateFloorBoardSettingsRequest>({
+    mutationFn: async (input): Promise<FloorBoardSettingsResponse> => {
+      const response = await api.put('/restaurant/settings/floor-board', input);
+      return floorBoardSettingsResponseSchema.parse(response.data);
+    },
+    onError: showApiError,
+    onSuccess: (saved) => {
+      queryClient.setQueryData([RestaurantQueryKey.FloorBoardSettings], saved);
+      queryClient.setQueryData<RestaurantSettingsResponse>(
+        [RestaurantQueryKey.Settings],
+        (current) => (current ? { ...current, ...saved } : current),
+      );
+      toast.success('Floor board settings saved.');
     },
   });
 }

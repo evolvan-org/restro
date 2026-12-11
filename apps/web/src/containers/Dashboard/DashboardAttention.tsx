@@ -6,6 +6,7 @@ import { type ReactElement, useEffect, useState } from 'react';
 import { useStaffLanguage } from '@/components/StaffPreferences';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { useFloorBoardThresholds } from '@/services/api/requests/restaurant-settings';
 import { useTableBoard } from '@/services/api/requests/tables';
 
 import CaptainAttention from '../CaptainDashboard/CaptainAttention';
@@ -16,6 +17,7 @@ export default function DashboardAttention(): ReactElement {
   const { can } = usePermissions();
   const t = useStaffLanguage();
   const tables = useTableBoard(can(Permission.FLOOR_READ));
+  const thresholds = useFloorBoardThresholds();
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -37,7 +39,11 @@ export default function DashboardAttention(): ReactElement {
         />
       ) : (
         <CaptainAttention
-          events={buildCaptainEvents(tables.data?.data ?? [], Math.max(now, tables.dataUpdatedAt))}
+          events={buildCaptainEvents(
+            tables.data?.data ?? [],
+            Math.max(now, tables.dataUpdatedAt),
+            thresholds,
+          )}
           permissions={{
             canViewOrder: can(Permission.ORDER_READ),
             canTransitionStatus: can(Permission.TABLE_UPDATE_STATUS),
