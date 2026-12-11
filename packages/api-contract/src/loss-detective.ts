@@ -29,6 +29,15 @@ export const LOSS_VARIANCE_STATUSES = [
 ] as const;
 export const LOSS_CASE_STATUSES = ['OPEN', 'UNDER_REVIEW', 'RESOLVED', 'DISMISSED'] as const;
 export const LOSS_CASE_CONFIDENCES = ['LOW', 'MEDIUM', 'HIGH'] as const;
+/** What a resolved case turned out to be (REST-151 case file). */
+export const LOSS_CASE_CAUSES = [
+  'STAFF_MISUSE',
+  'WASTE_NOT_LOGGED',
+  'COUNT_ERROR',
+  'SUPPLIER_SHORT',
+  'RECIPE_WRONG',
+  'UNEXPLAINED',
+] as const;
 export const LOSS_NARRATIVE_STATUSES = ['PENDING', 'READY', 'FAILED'] as const;
 export const LOSS_CASE_EVENT_KINDS = [
   'COMPUTED',
@@ -55,6 +64,7 @@ export const lossAnalysisStatusSchema = z.enum(LOSS_ANALYSIS_STATUSES);
 export const lossVarianceStatusSchema = z.enum(LOSS_VARIANCE_STATUSES);
 export const lossCaseStatusSchema = z.enum(LOSS_CASE_STATUSES);
 export const lossCaseConfidenceSchema = z.enum(LOSS_CASE_CONFIDENCES);
+export const lossCaseCauseSchema = z.enum(LOSS_CASE_CAUSES);
 export const lossNarrativeStatusSchema = z.enum(LOSS_NARRATIVE_STATUSES);
 export const lossCaseEventKindSchema = z.enum(LOSS_CASE_EVENT_KINDS);
 export const lossEvidenceTypeSchema = z.enum(LOSS_EVIDENCE_TYPES);
@@ -274,6 +284,60 @@ export const lossCaseActionsStateSchema = z
     checklist: z
       .record(z.string(), z.object({ done: z.boolean(), by: z.string(), at: timestamp }).strict())
       .optional(),
+    /** Managers' own to-dos, after the suggested steps. */
+    custom: z
+      .array(
+        z
+          .object({ id, text: z.string(), done: z.boolean(), by: z.string(), at: timestamp })
+          .strict(),
+      )
+      .optional(),
+  })
+  .strict();
+
+/** One line of "Why we think so": a red flag, something ruled out, or not checked yet. */
+export const lossCaseReasonSchema = z
+  .object({
+    kind: z.enum(['FLAG', 'OK', 'OPEN']),
+    title: z.string(),
+    detail: z.string(),
+    /** The case file tab that shows the detail behind it. */
+    tab: z.enum(['voids', 'checks', 'people']).nullable(),
+  })
+  .strict();
+
+/**
+ * A suggested next step, picked from the findings. RECOUNT, SPOT_COUNT and RESTRICT run an action;
+ * TALK ticks per person; CHECK is a plain tick (key = its checklist key).
+ */
+export const lossCaseStepSchema = z
+  .object({
+    key: z.string(),
+    kind: z.enum(['RECOUNT', 'SPOT_COUNT', 'RESTRICT', 'TALK', 'CHECK']),
+    title: z.string(),
+    why: z.string(),
+    done: z.boolean(),
+    /** TALK: who to talk to (ticked one by one). RESTRICT: who can be restricted, most tied first. */
+    people: z.array(person.extend({ done: z.boolean() })),
+  })
+  .strict();
+
+export const lossCaseBriefingSchema = z
+  .object({ reasons: z.array(lossCaseReasonSchema), steps: z.array(lossCaseStepSchema) })
+  .strict();
+
+export const VOID_RESTRICTION_DAYS = [7, 14, 30] as const;
+
+export const voidRestrictionSchema = z
+  .object({
+    id,
+    user: person,
+    days: z.number().int(),
+    until: timestamp,
+    active: z.boolean(),
+    createdBy: person,
+    createdAt: timestamp,
+    liftedAt: timestamp.nullable(),
   })
   .strict();
 
@@ -323,6 +387,12 @@ export const lossCaseDetailSchema = lossCaseSummarySchema
     evidence: z.array(lossCaseEvidenceStepSchema),
     narrative: lossNarrativeSchema.nullable(),
     events: z.array(lossCaseEventSchema),
+    /** Set once resolved: what the loss turned out to be. */
+    cause: lossCaseCauseSchema.nullable(),
+    /** Plain-language reasons and suggested steps; null until the narrative is READY. */
+    briefing: lossCaseBriefingSchema.nullable(),
+    /** Void restrictions this case put in place, newest first. */
+    voidRestrictions: z.array(voidRestrictionSchema),
   })
   .strict();
 
@@ -330,11 +400,17 @@ export const updateLossCaseStatusRequestSchema = z
   .object({
     status: lossCaseStatusSchema,
     note: z.string().trim().max(2000).optional(),
+    /** Required to resolve: what it turned out to be. */
+    cause: lossCaseCauseSchema.optional(),
   })
   .strict()
   .refine((input) => !['RESOLVED', 'DISMISSED'].includes(input.status) || Boolean(input.note), {
     message: 'Add a note to resolve or dismiss a case',
     path: ['note'],
+  })
+  .refine((input) => input.status !== 'RESOLVED' || Boolean(input.cause), {
+    message: 'Pick what it turned out to be',
+    path: ['cause'],
   });
 
 export const assignLossCaseRequestSchema = z.object({ assigneeId: id.nullable() }).strict();
@@ -349,12 +425,29 @@ export const lossCaseActionRequestSchema = z.discriminatedUnion('action', [
   z
     .object({
       action: z.literal('checklist'),
-      item: z.enum(['cctv', 'talk']),
+      /** A suggested step's key ("cctv", "supplier", …) or "talk". */
+      item: z.string().regex(/^[a-z][a-z-]{0,39}$/),
       /** For "talk": the person talked to (one tick per person). */
       key: z.string().uuid().optional(),
       done: z.boolean(),
     })
     .strict(),
+  z
+    .object({
+      action: z.literal('add-step'),
+      text: z.string().trim().min(1, 'Write a step').max(200),
+    })
+    .strict(),
+  z.object({ action: z.literal('toggle-step'), id, done: z.boolean() }).strict(),
+  z.object({ action: z.literal('remove-step'), id }).strict(),
+  z
+    .object({
+      action: z.literal('restrict-voids'),
+      userId: id,
+      days: z.union([z.literal(7), z.literal(14), z.literal(30)]),
+    })
+    .strict(),
+  z.object({ action: z.literal('lift-restriction'), restrictionId: id }).strict(),
 ]);
 
 /** PDF export is built in the browser; this only records it in the audit trail. */
@@ -448,6 +541,11 @@ export type LossCaseEvent = z.infer<typeof lossCaseEventSchema>;
 export type LossNarrativeStep = z.infer<typeof lossNarrativeStepSchema>;
 export type LossNarrative = z.infer<typeof lossNarrativeSchema>;
 export type LossCaseDetail = z.infer<typeof lossCaseDetailSchema>;
+export type LossCaseCause = z.infer<typeof lossCaseCauseSchema>;
+export type LossCaseReason = z.infer<typeof lossCaseReasonSchema>;
+export type LossCaseStep = z.infer<typeof lossCaseStepSchema>;
+export type LossCaseBriefing = z.infer<typeof lossCaseBriefingSchema>;
+export type VoidRestriction = z.infer<typeof voidRestrictionSchema>;
 export type UpdateLossCaseStatusRequest = z.infer<typeof updateLossCaseStatusRequestSchema>;
 export type AssignLossCaseRequest = z.infer<typeof assignLossCaseRequestSchema>;
 export type AddLossCaseNoteRequest = z.infer<typeof addLossCaseNoteRequestSchema>;

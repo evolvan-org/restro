@@ -195,7 +195,16 @@ export const resolveVoidRequestSchema = z
   })
   .strict();
 
+/**
+ * The signed-in user's active void restriction (from a Loss Detective case): until then, their
+ * voids after cooking need another manager. Null when there is none.
+ */
+export const myVoidRestrictionResponseSchema = z
+  .object({ restriction: z.object({ until: timestamp }).strict().nullable() })
+  .strict();
+
 export type VoidReason = z.infer<typeof voidReasonSchema>;
+export type MyVoidRestrictionResponse = z.infer<typeof myVoidRestrictionResponseSchema>;
 export type VoidReasonListResponse = z.infer<typeof voidReasonListResponseSchema>;
 export type VoidReasonListQuery = z.infer<typeof voidReasonListQuerySchema>;
 export type CreateVoidReasonRequest = z.infer<typeof createVoidReasonRequestSchema>;
