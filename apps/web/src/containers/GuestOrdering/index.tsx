@@ -46,6 +46,7 @@ import {
   TableMoved,
   TableUnavailable,
 } from './EdgeStates';
+import GuestFeedback from './GuestFeedback';
 import ItemSheet from './ItemSheet';
 import JoinView from './JoinView';
 import MenuView from './MenuView';
@@ -74,6 +75,7 @@ function useOnline(): boolean {
 /** Guest QR ordering app (REST-88): public, mobile-first, restaurant-branded; no staff shell. */
 export default function GuestOrdering({ token }: { token: string }): ReactElement {
   const resolve = useQrResolve(token);
+  const queryClient = useQueryClient();
   const [viewMenuWhileClosed, setViewMenuWhileClosed] = useState(false);
   const [stillBlocked, setStillBlocked] = useState(false);
   const [unblockedBanner, setUnblockedBanner] = useState(false);
@@ -96,6 +98,12 @@ export default function GuestOrdering({ token }: { token: string }): ReactElemen
   const secret = useGuestSecret(token);
   const probe = useQrSession(token, secret, true);
   const movedTo = tableMovedTarget(probe.error);
+  const sessionErrorStatus = errorStatus(probe.error);
+  useEffect(() => {
+    if (!secret || (sessionErrorStatus !== 401 && sessionErrorStatus !== 410)) return;
+    clearGuest(token);
+    if (params.has('v')) router.replace(`/t/${token}`, { scroll: true });
+  }, [sessionErrorStatus, secret, token, params, router]);
   const wasOrdering = useRef(false);
   if (probe.data && !movedTo) wasOrdering.current = true;
   const followMove = useCallback(() => {
@@ -141,6 +149,21 @@ export default function GuestOrdering({ token }: { token: string }): ReactElemen
         <MenuSkeleton />
       </>
     );
+  else if (data.state !== 'TABLE_INACTIVE' && probe.data?.status === 'CLOSED' && probe.data.bill)
+    content = (
+      <PaidView
+        token={token}
+        bill={probe.data.bill}
+        restaurantName={brand.name}
+        tableNumber={data.table.number}
+        onStartNew={() => {
+          clearGuest(token);
+          queryClient.removeQueries({ queryKey: guestKeys.session(token) });
+          void queryClient.invalidateQueries({ queryKey: guestKeys.resolve(token) });
+          router.replace(`/t/${token}`, { scroll: true });
+        }}
+      />
+    );
   else if (data.state === 'TABLE_INACTIVE') content = <TableInactive brand={brand} />;
   else if (data.state === 'CLOSED' && !viewMenuWhileClosed)
     content = <RestaurantClosed brand={brand} onViewMenu={() => setViewMenuWhileClosed(true)} />;
@@ -153,6 +176,15 @@ export default function GuestOrdering({ token }: { token: string }): ReactElemen
         brand={brand}
         reason={data.state === 'TABLE_RESERVED' ? 'reserved' : 'cleaning'}
         onViewMenu={() => setViewMenuWhileClosed(true)}
+      />
+    );
+  else if (data.state === 'OPEN' && !secret && !menu.data)
+    content = (
+      <JoinView
+        token={token}
+        brand={brand}
+        tableNumber={data.table.number}
+        captainName={data.captainName}
       />
     );
   else if (!menu.data) content = <MenuSkeleton />;
@@ -246,6 +278,21 @@ export default function GuestOrdering({ token }: { token: string }): ReactElemen
     <div className="qrg-page">
       <main className="qrg" style={style}>
         {content}
+        {data?.state === 'NO_CAPTAIN' && !menu.data && (
+          <div className="px-5 pt-4 pb-7">
+            <GuestFeedback token={token} variant="inline" />
+          </div>
+        )}
+        {probe.data?.status !== 'CLOSED' &&
+          data &&
+          (data.state === 'CLOSED' ||
+            data.state === 'TABLE_RESERVED' ||
+            data.state === 'TABLE_CLEANING') &&
+          !viewMenuWhileClosed && (
+            <div className="px-5 pt-4 pb-7">
+              <GuestFeedback token={token} variant="inline" />
+            </div>
+          )}
       </main>
     </div>
   );
@@ -270,7 +317,6 @@ function OrderingApp({
 }): ReactElement {
   const secret = useGuestSecret(token);
   const router = useRouter();
-  const queryClient = useQueryClient();
   const pathname = usePathname();
   const params = useSearchParams();
   const online = useOnline();
@@ -330,15 +376,7 @@ function OrderingApp({
     return () => window.clearTimeout(id);
   }, [toast]);
 
-  // A rotated card, a closed visit or a cleared device all lead back to the name/phone screen.
   const status = errorStatus(session.error);
-  useEffect(() => {
-    if (status === 401 || status === 410) {
-      clearGuest(token);
-      // Drop ?v=bill / ?v=order left over from the ended visit.
-      if (params.get('v')) router.replace(pathname, { scroll: true });
-    }
-  }, [status, token, params, pathname, router]);
 
   const requested = params.get('v') as View | null;
   const hasRounds = (session.data?.rounds.length ?? 0) > 0;
@@ -373,23 +411,6 @@ function OrderingApp({
   const offline = !online || (session.isError && status === undefined);
   const bill = data.bill;
   const pendingShare = bill?.shares.find((share) => share.id === pendingShareId) ?? null;
-
-  if (data.status === 'CLOSED' && bill) {
-    return (
-      <PaidView
-        token={token}
-        bill={bill}
-        restaurantName={brand.name}
-        tableNumber={tableNumber}
-        onStartNew={() => {
-          clearGuest(token);
-          queryClient.removeQueries({ queryKey: guestKeys.session(token) });
-          void queryClient.invalidateQueries({ queryKey: guestKeys.resolve(token) });
-          router.replace(pathname, { scroll: true });
-        }}
-      />
-    );
-  }
 
   async function sendOrder(note: string): Promise<void> {
     setCartError(null);
@@ -533,6 +554,11 @@ function OrderingApp({
     <>
       {offline && <OfflineBanner onRetry={() => void session.refetch()} />}
       {body}
+      {(view === 'order' || view === 'bill') && (
+        <div className="px-5 pt-4 pb-7">
+          <GuestFeedback token={token} />
+        </div>
+      )}
       {toast && (
         <div className="toast qr-slidein" role="status" aria-live="assertive">
           <BellRing size={20} style={{ color: '#6EE7B7', flex: 'none' }} aria-hidden />
