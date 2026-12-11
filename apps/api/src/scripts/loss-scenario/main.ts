@@ -1,18 +1,21 @@
 /**
  * Loss Detective scenario for John's Bistro.
  *
- *   yarn workspace @rms/api scenario:loss [--dry-run] [--force]
+ *   yarn workspace @rms/api scenario:loss [--dry-run] [--reset-only] [--force] [--smoke]
  *
  * Plays twelve weeks of restaurant life through the running API (walk-ins, orders, KOTs, voids and
  * their resolutions, bills, discounts, payments, purchase orders, goods receipts, waste), moving
  * each step back to its simulated day, submits the opening count six weeks ago, and leaves the
- * closing count as a DRAFT for you to submit in the app. See README.md.
+ * closing count as a DRAFT for you to submit in the app. Running it again first clears the
+ * previous run (its orders, waste, deliveries, counts, Loss Detective analyses and flags, and the
+ * stock they moved), so every run starts from the same place. See README.md.
  */
 import { PrismaClient } from '@rms/db';
 
 import { ApiSession } from './api-client';
 import { applyTimeline } from './backdate';
 import { closingCount, firstCount } from './counts';
+import { Ledger } from './ledger';
 import { buildPlan, DISHES, FIRST_COUNT_MINUTE, type PlannedDay, WINDOW_DAYS } from './plan';
 import { describeError, type Lookup, ScenarioRunner, type Sessions } from './run';
 import { loadRootEnv, localDate, localTime, log, WEEKDAY } from './support';
@@ -28,17 +31,21 @@ async function main(): Promise<void> {
   const args = new Set(process.argv.slice(2));
   const dryRun = args.has('--dry-run');
   const force = args.has('--force');
+  const resetOnly = args.has('--reset-only');
   // Story days only, one ordinary order each: flushes API errors in seconds (numbers won't add up).
   const smoke = args.has('--smoke');
   const baseUrl =
     process.env.SCENARIO_API_URL ?? `http://localhost:${process.env.API_PORT ?? 3000}`;
   const password = process.env.SCENARIO_PASSWORD ?? 'qwerty123';
   const db = new PrismaClient();
+  let ledger: Ledger | null = null;
 
   try {
     const owner = await db.user.findFirst({
       where: { email: { equals: OWNER_EMAIL, mode: 'insensitive' } },
-      select: { restaurant: { select: { id: true, name: true, timezone: true } } },
+      select: {
+        restaurant: { select: { id: true, name: true, timezone: true, createdAt: true } },
+      },
     });
     if (!owner)
       throw new Error(
@@ -110,6 +117,16 @@ async function main(): Promise<void> {
       return;
     }
 
+    // ---- Clear the previous run --------------------------------------------------------------
+    const previous = Ledger.previous(database, restaurant);
+    if (previous) {
+      log(`Clearing the previous run (started ${previous.startedAt.toISOString()})…`);
+      await previous.reset(db);
+    } else if (resetOnly) {
+      log('No recorded scenario run on this database: nothing to clear.');
+    }
+    if (resetOnly) return;
+
     // ---- Guard -------------------------------------------------------------------------------
     const counts = await db.stockCount.findMany({
       where: { restaurantId: restaurant.id },
@@ -122,8 +139,9 @@ async function main(): Promise<void> {
     }
     if (counts.length && !force) {
       throw new Error(
-        `${restaurant.name} already has ${counts.length} stock count(s); the scenario may already have run. ` +
-          'Re-run with --force to add another twelve weeks on top.',
+        `${restaurant.name} already has ${counts.length} stock count(s) that no recorded scenario run made ` +
+          '(made in the app, or by a run from before reruns cleared themselves). Reset the database once ' +
+          '(yarn workspace @rms/db migrate:reset), or re-run with --force to add twelve weeks on top.',
       );
     }
 
@@ -151,6 +169,8 @@ async function main(): Promise<void> {
       servicePeriods: periods,
     });
     const runner = new ScenarioRunner(db, api, lookup);
+    ledger = await Ledger.start(db, database, restaurant);
+    runner.timeline.ledger = ledger;
     const startedAt = Date.now();
 
     // ---- Baseline weeks, a no-cost ingredient, the opening count ------------------------------
@@ -188,6 +208,12 @@ async function main(): Promise<void> {
       'Next: open Inventory → Stock count as Meera (manager@gmail.com), submit the closing count, then open Loss Detective and press Analyse.',
     );
   } finally {
+    // Also after a failure, so the next run can clear a half-written one.
+    if (ledger) {
+      await ledger
+        .sweep(db)
+        .catch((error: unknown) => log(`Could not finish the run ledger: ${describeError(error)}`));
+    }
     await db.$disconnect();
   }
 }

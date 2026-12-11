@@ -4,6 +4,8 @@ import {
   type ItemVoid,
   itemVoidSchema,
   type KotDestination,
+  type MyVoidRestrictionResponse,
+  myVoidRestrictionResponseSchema,
   pendingVoidsResponseSchema,
   type ResolveVoidRequest,
   resolveVoidRequestSchema,
@@ -51,6 +53,19 @@ export function useVoidReasons(
     queryFn: async ({ signal }) =>
       voidReasonListResponseSchema.parse(
         (await api.get('/orders/void-reasons', { params: { scope }, signal })).data,
+      ),
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
+/** The signed-in user's void restriction from a Loss Detective case (null when none). */
+export function useMyVoidRestriction(enabled = true): UseQueryResult<MyVoidRestrictionResponse> {
+  return useQuery({
+    queryKey: [VOID_QUERY_KEY, 'my-restriction'],
+    queryFn: async ({ signal }) =>
+      myVoidRestrictionResponseSchema.parse(
+        (await api.get('/orders/voids/my-restriction', { signal })).data,
       ),
     enabled,
     staleTime: 60_000,

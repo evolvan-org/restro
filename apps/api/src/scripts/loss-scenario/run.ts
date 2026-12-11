@@ -231,6 +231,8 @@ export class ScenarioRunner {
           quantity: planned.quantity,
           reasonId: this.lookup.voidReasons.get(planned.reason),
           ...(planned.note && { note: planned.note }),
+          // Ignored by the API for units the kitchen hadn't started.
+          chargeGuest: planned.charged ?? false,
         },
       );
       this.stats.voids += 1;
@@ -257,6 +259,7 @@ export class ScenarioRunner {
     await this.api.kitchen.post(`/orders/voids/${voidId}/resolve`, {
       action: planned.outcome,
       ...(planned.outcome === 'SERVED_ELSEWHERE' && { note: 'Given to another table' }),
+      ...(planned.outcome === 'GIVEN_TO_GUEST' && { note: 'Packed to go' }),
     });
   }
 
@@ -376,6 +379,8 @@ export class ScenarioRunner {
     for (const entry of open) {
       await this.api.manager.post(`/waste/entries/${entry.id}/review`, { action: 'ACKNOWLEDGE' });
     }
+    // A reset puts them back to awaiting review.
+    this.timeline.ledger?.acknowledged(open.map((entry) => entry.id));
     return open.length;
   }
 

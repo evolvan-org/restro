@@ -103,7 +103,13 @@ function ReasonList({
             event.preventDefault();
             if (!name.trim()) return;
             create.mutate(
-              { scope, name: name.trim(), requiresNote: false, usuallyInnocent: false },
+              {
+                scope,
+                name: name.trim(),
+                requiresNote: false,
+                usuallyInnocent: false,
+                chargeIfPrepared: false,
+              },
               { onSuccess: () => setName('') },
             );
           }}
@@ -129,13 +135,21 @@ function ReasonList({
               <th className="px-4 py-3 font-medium">Reason</th>
               <th className="px-4 py-3 font-medium">Needs text</th>
               <th className="px-4 py-3 font-medium">Usually innocent</th>
+              {scope === 'ITEM' && (
+                <th
+                  className="px-4 py-3 font-medium"
+                  title="Presets “Guest still pays” when the kitchen had already started the dish"
+                >
+                  Guest still pays
+                </th>
+              )}
               <th className="px-4 py-3 font-medium">Enabled</th>
             </tr>
           </thead>
           <tbody>
             {loading && (
               <tr>
-                <td colSpan={4} className="px-4 py-4 text-muted-foreground">
+                <td colSpan={scope === 'ITEM' ? 5 : 4} className="px-4 py-4 text-muted-foreground">
                   Loading…
                 </td>
               </tr>
@@ -192,7 +206,10 @@ function ReasonList({
                     </button>
                   )}
                 </td>
-                {(['requiresNote', 'usuallyInnocent', 'isActive'] as const).map((field) => (
+                {(scope === 'ITEM'
+                  ? (['requiresNote', 'usuallyInnocent', 'chargeIfPrepared', 'isActive'] as const)
+                  : (['requiresNote', 'usuallyInnocent', 'isActive'] as const)
+                ).map((field) => (
                   <td key={field} className="px-4 py-3">
                     <Switch
                       checked={reason[field]}
@@ -201,7 +218,9 @@ function ReasonList({
                           ? 'needs text'
                           : field === 'usuallyInnocent'
                             ? 'usually innocent'
-                            : 'enabled'
+                            : field === 'chargeIfPrepared'
+                              ? 'guest still pays once started'
+                              : 'enabled'
                       }`}
                       disabled={!editable || update.isPending}
                       onChange={(next) =>

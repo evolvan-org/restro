@@ -1,40 +1,30 @@
 'use client';
 
 import {
+  type LossCaseConfidence,
   type LossCaseDetail,
   type LossCaseEvent,
   lossCaseLabel,
-  type LossCaseStatus,
+  type LossCaseReason,
   type LossRecordRef,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
+import { cn } from 'cn';
 import {
   AlertTriangle,
   ArrowLeft,
-  Camera,
-  Check,
-  CheckCircle2,
-  ClipboardCheck,
-  Clock,
   Copy,
   Download,
-  ExternalLink,
-  HelpCircle,
+  Info,
   Loader2,
   MessageSquarePlus,
   RefreshCw,
-  ShieldCheck,
-  Sparkles,
-  UserCheck,
-  Users,
 } from 'lucide-react';
 import Link from 'next/link';
-import { type ReactElement, useState } from 'react';
+import { type FormEvent, type ReactElement, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
-import { Badge } from '@/components/ui/badge';
-import { Button, buttonVariants } from '@/components/ui/button';
-import { ContextualHelp } from '@/components/ui/contextual-help';
+import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -43,92 +33,121 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { getApiErrorMessage } from '@/lib/api-error';
 import {
   useAddLossCaseNote,
-  useAssignLossCase,
   useLossCase,
-  useLossCaseAction,
   useRecordLossCaseExport,
   useRetryLossNarrative,
-  useUpdateLossCaseStatus,
 } from '@/services/api/requests/loss';
+import { useProfile } from '@/services/api/requests/profile';
 import { useStaffList } from '@/services/api/requests/staff';
 
 import { type CasePdfOptions, exportCasePdf } from './case-pdf';
+import CaseActionRail, { CAUSE_LABELS } from './CaseActionRail';
 import EvidenceDrawer from './EvidenceDrawer';
-import {
-  baseQuantityLabel,
-  CaseStatusBadge,
-  ConfidenceBadge,
-  rupees,
-  shortDate,
-  shortDateTime,
-} from './loss-ui';
+import { baseQuantityLabel, CaseStatusBadge, rupees, shortDate, shortDateTime } from './loss-ui';
 
-const STATUS_FLOW: { status: LossCaseStatus; label: string }[] = [
-  { status: 'OPEN', label: 'Open' },
-  { status: 'UNDER_REVIEW', label: 'Under review' },
-  { status: 'RESOLVED', label: 'Resolved' },
-  { status: 'DISMISSED', label: 'Dismissed' },
-];
+type Unit = 'G' | 'ML' | 'UNIT';
+type Tab = 'voids' | 'checks' | 'people' | 'history';
 
-const FINDING_LABELS: Record<string, string> = {
-  stockMath: '1. Stock math',
-  salesJustify: '2. Sales justification',
-  supplierMatch: '3. Supplier PO match',
-  voidsAfterCooking: '4. Voids after cooking',
-  voidShareOfGap: '5. Void share of gap',
-  shiftConcentration: '6. Shift concentration',
-  staffConcentration: '7. Staff comparison',
-  billPatterns: '8. Bill patterns',
-  discounts: '9. Discounts',
-  resolutions: '10. Void resolutions',
-  residualSpread: '11. Residual spread',
-  ruledOut: '12. Ruled out',
+/** The 12 checks, named for a manager rather than an analyst. */
+const CHECK_LABELS: Record<string, string> = {
+  stockMath: 'Stock math',
+  salesJustify: 'What sales should have used',
+  supplierMatch: 'Deliveries vs purchase orders',
+  voidsAfterCooking: 'Dishes voided after cooking',
+  voidShareOfGap: 'How much of the gap they explain',
+  shiftConcentration: 'Which shifts',
+  staffConcentration: 'Which people',
+  billPatterns: 'Bills on those tables',
+  discounts: 'Discounts',
+  resolutions: 'What happened to the voided dishes',
+  residualSpread: 'The rest of the gap',
+  ruledOut: 'Ruled out',
 };
 
-type FindingStep = {
-  id: string;
-  step: number;
-  type: string;
-  numbers: Record<string, unknown>;
-  records: LossRecordRef[];
+const TRUST: Record<LossCaseConfidence, { title: string; text: string }> = {
+  HIGH: {
+    title: 'Strong lead, not proof.',
+    text: 'The pattern points at a few shifts and people, which is worth checking.',
+  },
+  MEDIUM: {
+    title: 'A lead worth checking.',
+    text: 'Part of the gap has a pattern; the rest could be honest mistakes.',
+  },
+  LOW: {
+    title: 'No clear pattern.',
+    text: 'Nothing points at a person or shift. Start with the count and the recipes.',
+  },
+};
+
+const RESOLUTION: Record<string, { label: string; flag: boolean }> = {
+  PENDING_RESOLUTION: { label: 'Never resolved', flag: true },
+  SERVED_ELSEWHERE: { label: 'Served to another table', flag: true },
+  LOGGED_AS_WASTE: { label: 'Logged as waste', flag: false },
+  RETURNED_TO_STOCK: { label: 'Put back in stock', flag: false },
+  GIVEN_TO_GUEST: { label: 'Guest paid, took it', flag: false },
+};
+
+type FindingStep = { type: string; numbers: Record<string, unknown> };
+
+type VoidRow = {
+  voidId: string;
+  kot: string;
+  dish: string;
+  voidedAt?: string;
+  quantity: number;
+  usage: string;
+  minutesAfterCookingStarted: number | null;
+  reason: string;
+  voidedBy: string;
+  captain: string | null;
+  resolution: string;
+  suspicious: boolean;
+};
+
+type StaffRow = {
+  person: { id: string; name: string };
+  asVoider: { voids: number; usage: string };
+  asCaptain: { voids: number; usage: string };
+  sharePct: number;
+  windowPerWeek: number;
+  baselinePerWeek: number;
 };
 
 export default function CaseFile({ caseId }: { caseId: string }): ReactElement | null {
   const allowed = usePermissionGuard([Permission.LOSS_READ]);
   const { can } = usePermissions();
   const canManage = can(Permission.LOSS_MANAGE);
-  const canReadStaff = can(Permission.USER_READ);
-
-  const staff = useStaffList({ page: 1, pageSize: 100, status: 'ACTIVE' }, allowed && canReadStaff);
+  const staff = useStaffList(
+    { page: 1, pageSize: 100, status: 'ACTIVE' },
+    allowed && can(Permission.USER_READ),
+  );
+  const profile = useProfile();
   const caseQuery = useLossCase(caseId, allowed);
-
-  const [drawerRecord, setDrawerRecord] = useState<LossRecordRef | null>(null);
-  const [statusModal, setStatusModal] = useState<LossCaseStatus | null>(null);
-  const [exportModal, setExportModal] = useState(false);
-
   const retryNarrative = useRetryLossNarrative();
-  const assignCase = useAssignLossCase();
+
+  const [tab, setTab] = useState<Tab>('voids');
+  const [drawerRecord, setDrawerRecord] = useState<LossRecordRef | null>(null);
+  const [exportModal, setExportModal] = useState(false);
+  const tabsRef = useRef<HTMLElement>(null);
 
   if (!allowed) return null;
 
   if (caseQuery.isPending) {
     return (
-      <div className="mx-auto w-full max-w-5xl px-4 py-10 text-center text-sm text-muted-foreground">
+      <div className="mx-auto w-full max-w-6xl px-4 py-10 text-center text-sm text-muted-foreground">
         Loading case file…
       </div>
     );
   }
   if (caseQuery.isError || !caseQuery.data) {
     return (
-      <div className="mx-auto w-full max-w-5xl px-4 py-10 text-center text-sm">
+      <div className="mx-auto w-full max-w-6xl px-4 py-10 text-center text-sm">
         <p className="text-destructive">
           {getApiErrorMessage(caseQuery.error, 'Could not load this case file.')}
         </p>
@@ -140,15 +159,17 @@ export default function CaseFile({ caseId }: { caseId: string }): ReactElement |
   }
 
   const c = caseQuery.data;
-  const findingsSteps = (c.findings as { steps?: FindingStep[] } | null)?.steps ?? [];
-  const people = (c.findings as { people?: { id: string; name: string }[] } | null)?.people ?? [];
+  const unit = c.stockItem.baseUnit;
+  const steps = (c.findings as { steps?: FindingStep[] } | null)?.steps ?? [];
+  const ready = c.narrativeStatus === 'READY' && c.narrative !== null;
+  const monthly = [c.estMonthlyFoodCost, c.estMonthlyUnbilled].find((v) => v && Number(v) > 0);
+  // Until the explanation is ready only the history tab exists.
+  const activeTab: Tab = ready ? tab : 'history';
 
-  // Build assignee options (current assignee + active staff if accessible).
-  const assigneeOptions = new Map<string, string>();
-  if (c.assignee) assigneeOptions.set(c.assignee.id, c.assignee.name);
-  for (const member of staff.data?.data ?? []) {
-    if (!assigneeOptions.has(member.id)) assigneeOptions.set(member.id, member.name);
-  }
+  const openTab = (next: Tab) => {
+    setTab(next);
+    tabsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const copyLink = async () => {
     try {
@@ -160,720 +181,577 @@ export default function CaseFile({ caseId }: { caseId: string }): ReactElement |
   };
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-5 px-3 py-5 sm:px-6 sm:py-6">
-      {/* Dossier header */}
-      <header className="space-y-4 rounded-xl border bg-card p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="mx-auto w-full max-w-6xl px-3 pt-4 pb-12 sm:px-6">
+      {/* Top bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-muted-foreground">
           <Link
             href={`/inventory/loss?analysis=${c.analysisId}`}
-            className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+            className="inline-flex items-center gap-1 hover:text-foreground"
           >
             <ArrowLeft className="size-4" aria-hidden />
             Loss Detective
           </Link>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" size="sm" variant="outline" onClick={copyLink}>
-              <Copy className="size-3.5" aria-hidden />
-              Copy link
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={c.narrativeStatus !== 'READY'}
-              onClick={() => setExportModal(true)}
-            >
-              <Download className="size-3.5" aria-hidden />
-              Export PDF
-            </Button>
-          </div>
+          <span aria-hidden>/</span>
+          <span className="tabular-nums">
+            {c.countLabel} · {shortDate(c.window.start)} → {shortDate(c.window.end)}
+          </span>
         </div>
-
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-sm font-semibold text-muted-foreground">
-                {lossCaseLabel(c.number)}
-              </span>
-              <CaseStatusBadge status={c.status} />
-              <ConfidenceBadge confidence={c.confidence} />
-            </div>
-            <h1 className="font-heading text-xl font-semibold tracking-tight sm:text-2xl">
-              <Link
-                href={`/inventory/loss/ingredients/${c.stockItem.id}?analysis=${c.analysisId}`}
-                className="hover:underline"
-              >
-                {c.stockItem.name}
-              </Link>
-            </h1>
-            <p className="text-xs text-muted-foreground sm:text-sm">
-              {c.countLabel} · {shortDate(c.window.start)} → {shortDate(c.window.end)} (
-              {c.window.days} days)
-              {c.previousCaseId && (
-                <>
-                  {' '}
-                  ·{' '}
-                  <Link
-                    href={`/inventory/loss/cases/${c.previousCaseId}`}
-                    className="underline hover:text-foreground"
-                  >
-                    Previous case
-                  </Link>
-                </>
-              )}
-            </p>
-          </div>
-
-          {/* Assignee */}
-          <div className="flex flex-col gap-1 sm:min-w-52">
-            <label htmlFor="case-assignee" className="text-xs font-medium text-muted-foreground">
-              Assignee
-            </label>
-            {canManage ? (
-              <TomSelect
-                id="case-assignee"
-                value={c.assignee?.id ?? ''}
-                disabled={assignCase.isPending}
-                onChange={(e) =>
-                  assignCase.mutate({
-                    id: c.id,
-                    input: { assigneeId: e.target.value || null },
-                  })
-                }
-                className="h-9 text-sm"
-              >
-                <TomSelectOption value="">Unassigned</TomSelectOption>
-                {[...assigneeOptions.entries()].map(([id, name]) => (
-                  <TomSelectOption key={id} value={id}>
-                    {name}
-                  </TomSelectOption>
-                ))}
-              </TomSelect>
-            ) : (
-              <p className="text-sm font-medium">{c.assignee?.name ?? 'Unassigned'}</p>
-            )}
-          </div>
+        <div className="flex gap-2">
+          <Button type="button" size="sm" variant="outline" onClick={copyLink}>
+            <Copy className="size-3.5" aria-hidden />
+            <span className="max-sm:sr-only">Copy link</span>
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={!ready}
+            onClick={() => setExportModal(true)}
+          >
+            <Download className="size-3.5" aria-hidden />
+            <span className="max-sm:sr-only">Export PDF</span>
+          </Button>
         </div>
-
-        {/* Status stepper */}
-        <div className="border-t pt-3">
-          <p className="mb-2 text-xs font-medium text-muted-foreground">Case status</p>
-          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-            {STATUS_FLOW.map((step) => {
-              const current = c.status === step.status;
-              return (
-                <button
-                  key={step.status}
-                  type="button"
-                  disabled={!canManage || current}
-                  onClick={() => setStatusModal(step.status)}
-                  className={
-                    current
-                      ? 'flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-primary bg-primary/10 px-2.5 py-1.5 text-xs font-semibold text-primary'
-                      : canManage
-                        ? 'flex min-h-9 items-center justify-center gap-1.5 rounded-lg border bg-background px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground'
-                        : 'flex min-h-9 cursor-default items-center justify-center gap-1.5 rounded-lg border bg-muted/30 px-2.5 py-1.5 text-xs text-muted-foreground'
-                  }
-                >
-                  {current && <Check className="size-3.5" aria-hidden />}
-                  {step.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Key numbers & monthly estimates */}
-        <div className="grid grid-cols-1 gap-2.5 border-t pt-3 sm:grid-cols-3">
-          <div className="rounded-lg border bg-muted/30 p-3">
-            <p className="text-xs text-muted-foreground">Window shortage</p>
-            <p className="mt-0.5 text-base font-bold text-red-700 tabular-nums dark:text-red-400">
-              {c.gapQuantity ? baseQuantityLabel(c.gapQuantity, c.stockItem.baseUnit) : '—'}
-              {c.gapPct ? ` (${c.gapPct}%)` : ''}
-            </p>
-            <p className="text-xs text-muted-foreground tabular-nums">
-              {c.lossAmount ? rupees(c.lossAmount) : 'Uncosted'} in window
-            </p>
-          </div>
-          <div className="rounded-lg border bg-muted/30 p-3">
-            <p className="text-xs text-muted-foreground">Est. monthly food cost</p>
-            <p className="mt-0.5 text-base font-bold tabular-nums">
-              {c.estMonthlyFoodCost ? rupees(c.estMonthlyFoodCost) : '—'}
-            </p>
-            <p className="text-xs text-muted-foreground">Estimate · scaled to 30 days</p>
-          </div>
-          <div className="rounded-lg border bg-muted/30 p-3">
-            <p className="text-xs text-muted-foreground">Est. monthly unbilled</p>
-            <p className="mt-0.5 text-base font-bold tabular-nums">
-              {c.estMonthlyUnbilled ? rupees(c.estMonthlyUnbilled) : '—'}
-            </p>
-            <p className="text-xs text-muted-foreground">Estimate · scaled to 30 days</p>
-          </div>
-        </div>
-      </header>
-
-      {/* Narrative status gate: findings stay hidden until READY */}
-      {c.narrativeStatus === 'PENDING' && (
-        <section className="flex items-center gap-3 rounded-xl border border-indigo-200 bg-indigo-50/60 p-5 text-sm dark:border-indigo-900/60 dark:bg-indigo-950/30">
-          <Loader2
-            className="size-5 shrink-0 animate-spin text-indigo-600 dark:text-indigo-400"
-            aria-hidden
-          />
-          <div>
-            <p className="font-semibold">AI summary is being written</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Findings and evidence appear automatically once the summary is validated.
-            </p>
-          </div>
-        </section>
-      )}
-
-      {c.narrativeStatus === 'FAILED' && (
-        <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive/10 p-5 text-sm">
-          <div className="flex items-start gap-2.5">
-            <AlertTriangle className="mt-0.5 size-5 shrink-0 text-destructive" aria-hidden />
-            <div>
-              <p className="font-semibold text-destructive">AI summary failed · Retry</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                The summary could not be validated against the case findings. Retry to generate a
-                verified explanation.
-              </p>
-            </div>
-          </div>
-          {canManage && (
-            <Button
-              type="button"
-              size="sm"
-              disabled={retryNarrative.isPending}
-              onClick={() => retryNarrative.mutate({ id: c.id })}
-            >
-              <RefreshCw
-                className={`size-3.5 ${retryNarrative.isPending ? 'animate-spin' : ''}`}
-                aria-hidden
-              />
-              Retry
-            </Button>
-          )}
-        </section>
-      )}
-
-      {c.narrativeStatus === 'READY' && c.narrative && (
-        <>
-          {/* AI Headline */}
-          <section className="space-y-2 rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-4 sm:p-5 dark:border-indigo-900/60 dark:bg-indigo-950/20">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-800 dark:text-indigo-300">
-                <Sparkles className="size-3.5" aria-hidden />
-                AI investigation summary
-              </span>
-              <span className="rounded-full border border-indigo-200 bg-background px-2 py-0.5 text-[11px] font-medium text-muted-foreground dark:border-indigo-900">
-                Verified against findings
-              </span>
-            </div>
-            <p className="text-sm leading-relaxed font-medium sm:text-base">
-              {c.narrative.headline}
-            </p>
-          </section>
-
-          {/* Evidence Chain */}
-          <EvidenceChainSection
-            evidence={c.evidence}
-            narrativeSteps={c.narrative.steps}
-            onOpenRecord={setDrawerRecord}
-          />
-
-          {/* Staff comparison + Ruled out */}
-          <div className="grid gap-5 lg:grid-cols-2">
-            <StaffComparisonCard steps={findingsSteps} baseUnit={c.stockItem.baseUnit} />
-            <RuledOutCard steps={findingsSteps} baseUnit={c.stockItem.baseUnit} />
-          </div>
-
-          {/* Void timeline */}
-          <VoidTimelineCard
-            steps={findingsSteps}
-            baseUnit={c.stockItem.baseUnit}
-            onOpenRecord={setDrawerRecord}
-          />
-
-          {/* Innocent explanations */}
-          {c.narrative.innocentExplanations.length > 0 && (
-            <section className="space-y-2 rounded-xl border bg-card p-4 sm:p-5">
-              <h2 className="flex items-center gap-2 text-sm font-semibold">
-                <HelpCircle className="size-4 text-muted-foreground" aria-hidden />
-                Innocent & operational explanations to consider
-              </h2>
-              <ul className="list-disc space-y-1.5 pl-5 text-sm text-muted-foreground">
-                {c.narrative.innocentExplanations.map((line, idx) => (
-                  <li key={idx}>{line}</li>
-                ))}
-              </ul>
-            </section>
-          )}
-        </>
-      )}
-
-      {/* Actions & Notes + Audit trail */}
-      <div className="grid gap-5 lg:grid-cols-2">
-        <ActionsCard detail={c} people={people} canManage={canManage} />
-        <NotesAndTrailCard detail={c} canManage={canManage} />
       </div>
 
-      {/* Modals & Drawer */}
+      {/* Title + how bad */}
+      <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 py-5">
+        <div className="min-w-0">
+          <div className="mb-1.5 flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold text-muted-foreground tabular-nums">
+              {lossCaseLabel(c.number)}
+            </span>
+            <CaseStatusBadge status={c.status} />
+            {c.cause && (
+              <span className="text-xs font-medium text-muted-foreground">
+                · {CAUSE_LABELS[c.cause]}
+              </span>
+            )}
+            {c.previousCaseId && (
+              <Link
+                href={`/inventory/loss/cases/${c.previousCaseId}`}
+                className="text-xs font-medium text-primary hover:underline"
+              >
+                Happened before: previous case
+              </Link>
+            )}
+          </div>
+          <h1 className="font-heading text-2xl font-bold tracking-tight sm:text-[28px]">
+            <Link
+              href={`/inventory/loss/ingredients/${c.stockItem.id}?analysis=${c.analysisId}`}
+              className="hover:underline"
+            >
+              {c.stockItem.name}
+            </Link>
+          </h1>
+        </div>
+        <dl className="grid grid-cols-3 gap-x-6 gap-y-1 tabular-nums sm:flex sm:gap-8">
+          <div>
+            <dt className="text-xs text-muted-foreground">Missing</dt>
+            <dd className="text-lg font-bold text-red-700 sm:text-xl dark:text-red-400">
+              {c.gapQuantity ? baseQuantityLabel(c.gapQuantity, unit) : '—'}
+              {c.gapPct && (
+                <span className="text-sm font-semibold"> · {Number(c.gapPct).toFixed(1)}%</span>
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Worth</dt>
+            <dd className="text-lg font-bold sm:text-xl">
+              {c.lossAmount ? rupees(c.lossAmount) : 'Uncosted'}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">If it continues</dt>
+            <dd className="text-lg font-bold sm:text-xl">
+              {monthly ? rupees(monthly) : '—'}
+              {monthly && (
+                <span className="text-sm font-medium text-muted-foreground"> /month</span>
+              )}
+            </dd>
+          </div>
+        </dl>
+      </header>
+
+      {/* Phone: verdict → rail → detail. Desktop: story left, rail sticky right. */}
+      <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start lg:gap-6">
+        <div className="contents lg:col-start-1 lg:flex lg:min-w-0 lg:flex-col lg:gap-5">
+          <div className="order-1">
+            <Verdict
+              detail={c}
+              canManage={canManage}
+              retrying={retryNarrative.isPending}
+              onRetry={() => retryNarrative.mutate({ id: c.id })}
+              onOpenChecks={() => openTab('checks')}
+            />
+          </div>
+
+          <div className="order-3 flex min-w-0 flex-col gap-5">
+            {ready && c.briefing && <Reasons reasons={c.briefing.reasons} onOpen={openTab} />}
+            <section
+              ref={tabsRef}
+              aria-label="Case detail"
+              className="scroll-mt-4 rounded-lg border bg-card"
+            >
+              <TabBar
+                tab={activeTab}
+                onChange={setTab}
+                voids={voidRows(steps).length}
+                ready={ready}
+              />
+              <div
+                role="tabpanel"
+                id={`case-panel-${activeTab}`}
+                aria-labelledby={`case-tab-${activeTab}`}
+              >
+                {activeTab === 'voids' && (
+                  <VoidsPanel rows={voidRows(steps)} unit={unit} onOpen={setDrawerRecord} />
+                )}
+                {activeTab === 'checks' && <ChecksPanel detail={c} onOpen={setDrawerRecord} />}
+                {activeTab === 'people' && <PeoplePanel steps={steps} unit={unit} />}
+                {activeTab === 'history' && <HistoryPanel detail={c} canManage={canManage} />}
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <aside className="order-2 lg:sticky lg:top-4 lg:col-start-2 lg:row-start-1">
+          <CaseActionRail
+            detail={c}
+            canManage={canManage}
+            viewerId={profile.data?.id ?? null}
+            staff={(staff.data?.data ?? []).map((m) => ({ id: m.id, name: m.name }))}
+          />
+        </aside>
+      </div>
+
       <EvidenceDrawer record={drawerRecord} onClose={() => setDrawerRecord(null)} />
-
-      {statusModal && (
-        <StatusModal
-          caseId={c.id}
-          currentStatus={c.status}
-          targetStatus={statusModal}
-          onClose={() => setStatusModal(null)}
-        />
-      )}
-
       {exportModal && <ExportModal detail={c} onClose={() => setExportModal(false)} />}
     </div>
   );
 }
 
-function EvidenceChainSection({
-  evidence,
-  narrativeSteps,
-  onOpenRecord,
+function Verdict({
+  detail,
+  canManage,
+  retrying,
+  onRetry,
+  onOpenChecks,
 }: {
-  evidence: LossCaseDetail['evidence'];
-  narrativeSteps: NonNullable<LossCaseDetail['narrative']>['steps'];
-  onOpenRecord: (ref: LossRecordRef) => void;
+  detail: LossCaseDetail;
+  canManage: boolean;
+  retrying: boolean;
+  onRetry: () => void;
+  onOpenChecks: () => void;
 }): ReactElement {
-  const byFindingId = new Map(narrativeSteps.map((s) => [s.findingId, s.sentence]));
+  if (detail.narrativeStatus === 'PENDING') {
+    return (
+      <section className="flex items-center gap-3 rounded-lg border bg-card p-5 text-sm">
+        <Loader2 className="size-5 shrink-0 animate-spin text-primary" aria-hidden />
+        <div>
+          <p className="font-semibold">Working out what happened…</p>
+          <p className="mt-0.5 text-[13px] text-muted-foreground">
+            The explanation and next steps appear here in a few seconds.
+          </p>
+        </div>
+      </section>
+    );
+  }
+  if (detail.narrativeStatus === 'FAILED' || !detail.narrative) {
+    return (
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/5 p-5 text-sm">
+        <div className="flex items-start gap-2.5">
+          <AlertTriangle className="mt-0.5 size-5 shrink-0 text-destructive" aria-hidden />
+          <div>
+            <p className="font-semibold">The explanation couldn’t be written</p>
+            <p className="mt-0.5 text-[13px] text-muted-foreground">
+              It didn’t match the case numbers, so it wasn’t shown. Try again.
+            </p>
+          </div>
+        </div>
+        {canManage && (
+          <Button type="button" size="sm" disabled={retrying} onClick={onRetry}>
+            <RefreshCw className={cn('size-3.5', retrying && 'animate-spin')} aria-hidden />
+            Try again
+          </Button>
+        )}
+      </section>
+    );
+  }
+
+  const trust = TRUST[detail.confidence];
+  const honest = detail.narrative.innocentExplanations[0];
   return (
-    <section aria-label="Evidence chain" className="space-y-3 rounded-xl border bg-card p-4 sm:p-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-sm font-semibold">Evidence chain (12 checks)</h2>
-        <ContextualHelp topic="Evidence checks">
-          {
-            'Use these checks to see which explanations the case investigated and what still needs review.'
-          }
-        </ContextualHelp>
-        <span className="text-xs text-muted-foreground">
-          Click any record chip to inspect its full lifecycle
-        </span>
+    <section className="rounded-lg border bg-card p-5 sm:p-6" aria-labelledby="verdict-title">
+      <p id="verdict-title" className="mb-1.5 text-[13px] font-semibold text-muted-foreground">
+        What happened
+      </p>
+      <p className="text-[17px] leading-snug font-semibold sm:text-[19px]">
+        {detail.narrative.headline}
+      </p>
+      <div className="mt-4 flex items-start gap-3 rounded-md bg-amber-50/70 px-3.5 py-3 dark:bg-amber-950/20">
+        <Info className="mt-0.5 size-4.5 shrink-0 text-primary" aria-hidden />
+        <p className="text-[13.5px]">
+          <b>{trust.title}</b> {trust.text}
+          {honest && <> It could still be honest: {lowerFirst(honest)}</>}
+        </p>
       </div>
-      <ol className="divide-y">
-        {evidence.map((ev) => {
-          const fid = `F${ev.step}`;
-          const sentence = byFindingId.get(fid);
+      <p className="mt-3 text-xs text-muted-foreground">
+        Written by AI from the case numbers, and checked against them.{' '}
+        <button
+          type="button"
+          onClick={onOpenChecks}
+          className="font-medium text-primary hover:underline"
+        >
+          See the 12 checks
+        </button>
+      </p>
+    </section>
+  );
+}
+
+function lowerFirst(text: string): string {
+  return text ? text[0]!.toLowerCase() + text.slice(1) : text;
+}
+
+const REASON_MARK: Record<LossCaseReason['kind'], { mark: string; cls: string; sr: string }> = {
+  FLAG: {
+    mark: '!',
+    cls: 'bg-red-50 text-red-800 dark:bg-red-950/50 dark:text-red-300',
+    sr: 'Red flag',
+  },
+  OK: {
+    mark: '✓',
+    cls: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300',
+    sr: 'Ruled out',
+  },
+  OPEN: { mark: '?', cls: 'bg-muted text-muted-foreground', sr: 'Not checked yet' },
+};
+
+const REASON_LINK: Record<NonNullable<LossCaseReason['tab']>, string> = {
+  voids: 'See voids',
+  checks: 'See checks',
+  people: 'See people',
+};
+
+function Reasons({
+  reasons,
+  onOpen,
+}: {
+  reasons: LossCaseReason[];
+  onOpen: (tab: Tab) => void;
+}): ReactElement {
+  return (
+    <section
+      className="rounded-lg border bg-card px-5 py-4 sm:px-6"
+      aria-labelledby="reasons-title"
+    >
+      <h2 id="reasons-title" className="mb-1 text-[15px] font-semibold">
+        Why we think so
+      </h2>
+      <ul>
+        {reasons.map((r) => {
+          const mark = REASON_MARK[r.kind];
           return (
-            <li key={ev.step} className="space-y-2 py-3 first:pt-1 last:pb-1">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <span className="text-xs font-semibold text-muted-foreground uppercase">
-                  {FINDING_LABELS[ev.findingType] ?? `${ev.step}. ${ev.findingType}`}
-                </span>
-                <span className="font-mono text-[11px] text-muted-foreground">{fid}</span>
+            <li key={r.title} className="flex items-start gap-3 border-t py-3 first:border-t-0">
+              <span
+                className={cn(
+                  'grid size-[22px] shrink-0 place-items-center rounded-full text-xs font-bold',
+                  mark.cls,
+                )}
+              >
+                <span aria-hidden>{mark.mark}</span>
+                <span className="sr-only">{mark.sr}:</span>
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">{r.title}</p>
+                <p className="text-[13px] text-muted-foreground">{r.detail}</p>
               </div>
-              {sentence && <p className="text-sm leading-relaxed">{sentence}</p>}
-              {ev.records.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {ev.records.map((ref) => (
-                    <button
-                      key={`${ev.step}:${ref.type}:${ref.id}`}
-                      type="button"
-                      onClick={() => onOpenRecord(ref)}
-                      className="inline-flex min-h-7 items-center rounded-md border bg-muted/40 px-2 py-0.5 text-xs font-medium hover:bg-muted"
-                    >
-                      {ref.label}
-                    </button>
-                  ))}
-                </div>
+              {r.tab && (
+                <button
+                  type="button"
+                  onClick={() => onOpen(r.tab!)}
+                  className="shrink-0 text-[13px] font-medium text-primary hover:underline max-sm:hidden"
+                >
+                  {REASON_LINK[r.tab]}
+                </button>
               )}
             </li>
           );
         })}
-      </ol>
-    </section>
-  );
-}
-
-function StaffComparisonCard({
-  steps,
-  baseUnit,
-}: {
-  steps: FindingStep[];
-  baseUnit: 'G' | 'ML' | 'UNIT';
-}): ReactElement {
-  const staffStep = steps.find((s) => s.type === 'staffConcentration');
-  const rows = (staffStep?.numbers.staff ?? []) as {
-    person: { id: string; name: string };
-    asVoider: { voids: number; usage: string };
-    asCaptain: { voids: number; usage: string };
-    sharePct: number;
-    windowPerWeek: number;
-    baselinePerWeek: number;
-  }[];
-
-  return (
-    <section
-      aria-label="Staff comparison"
-      className="space-y-3 rounded-xl border bg-card p-4 sm:p-5"
-    >
-      <div className="flex items-center gap-2">
-        <Users className="size-4 text-muted-foreground" aria-hidden />
-        <h2 className="text-sm font-semibold">Staff comparison (voider & captain)</h2>
-      </div>
-      {rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No post-cooking voids were linked to specific staff in this window.
-        </p>
-      ) : (
-        <div className="space-y-2.5">
-          {rows.map((row) => (
-            <div key={row.person.id} className="rounded-lg border bg-muted/20 p-3 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-semibold">{row.person.name}</span>
-                <Badge variant="outline" className="tabular-nums">
-                  {row.sharePct}% of suspicious gap
-                </Badge>
-              </div>
-              <div className="mt-2 grid grid-cols-2 gap-2">
-                <div>
-                  <span className="text-muted-foreground">As voider</span>
-                  <p className="font-medium tabular-nums">
-                    {row.asVoider.voids} ({baseQuantityLabel(row.asVoider.usage, baseUnit)})
-                  </p>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">As captain</span>
-                  <p className="font-medium tabular-nums">
-                    {row.asCaptain.voids} ({baseQuantityLabel(row.asCaptain.usage, baseUnit)})
-                  </p>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">Window rate</span>
-                  <p className="font-medium tabular-nums">{row.windowPerWeek} / week</p>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">6-wk baseline</span>
-                  <p className="font-medium tabular-nums">{row.baselinePerWeek} / week</p>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
-
-function RuledOutCard({
-  steps,
-  baseUnit,
-}: {
-  steps: FindingStep[];
-  baseUnit: 'G' | 'ML' | 'UNIT';
-}): ReactElement {
-  const ruled = steps.find((s) => s.type === 'ruledOut')?.numbers ?? {};
-  const supplier = String(ruled.supplier ?? 'NO_RECEIPTS');
-  const waste = String(ruled.waste ?? 'NONE_LOGGED');
-  const wasteLogged = String(ruled.wasteLogged ?? '0');
-  const otherShifts = String(ruled.otherShifts ?? 'NOT_CLEAR');
-  const countError = String(ruled.countError ?? 'NOT_YET_CHECKED');
-
-  const items = [
-    {
-      label: 'Supplier short-delivery',
-      ok: supplier === 'RULED_OUT',
-      value:
-        supplier === 'RULED_OUT'
-          ? 'Ruled out — all receipts matched POs'
-          : supplier === 'NO_RECEIPTS'
-            ? 'No receipts in window'
-            : 'Not ruled out — check short / non-PO receipts',
-    },
-    {
-      label: 'Waste logging',
-      ok: waste === 'LOGGED',
-      value:
-        waste === 'LOGGED'
-          ? `${baseQuantityLabel(wasteLogged, baseUnit)} logged as waste`
-          : 'No waste logged in window',
-    },
-    {
-      label: 'Other shifts',
-      ok: otherShifts === 'NORMAL',
-      value:
-        otherShifts === 'NORMAL'
-          ? 'Normal outside flagged shifts'
-          : 'No narrow shift concentration',
-    },
-    {
-      label: 'Count / unit error',
-      ok: countError === 'RECHECKED',
-      value:
-        countError === 'RECHECKED'
-          ? 'Recount submitted after window'
-          : 'Not yet checked — request a recount below',
-    },
-  ];
-
-  return (
-    <section
-      aria-label="Ruled out checks"
-      className="space-y-3 rounded-xl border bg-card p-4 sm:p-5"
-    >
-      <div className="flex items-center gap-2">
-        <ShieldCheck className="size-4 text-muted-foreground" aria-hidden />
-        <h2 className="text-sm font-semibold">Ruled out & remaining checks</h2>
-      </div>
-      <ul className="space-y-2.5">
-        {items.map((item) => (
-          <li
-            key={item.label}
-            className="flex items-start gap-2.5 rounded-lg border bg-muted/20 p-3 text-xs"
-          >
-            {item.ok ? (
-              <CheckCircle2
-                className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
-                aria-hidden
-              />
-            ) : (
-              <HelpCircle
-                className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
-                aria-hidden
-              />
-            )}
-            <div>
-              <p className="font-semibold">{item.label}</p>
-              <p className="text-muted-foreground">{item.value}</p>
-            </div>
-          </li>
-        ))}
       </ul>
     </section>
   );
 }
 
-function VoidTimelineCard({
-  steps,
-  baseUnit,
-  onOpenRecord,
+function TabBar({
+  tab,
+  onChange,
+  voids,
+  ready,
 }: {
-  steps: FindingStep[];
-  baseUnit: 'G' | 'ML' | 'UNIT';
-  onOpenRecord: (ref: LossRecordRef) => void;
+  tab: Tab;
+  onChange: (tab: Tab) => void;
+  voids: number;
+  ready: boolean;
 }): ReactElement {
-  const f4 = steps.find((s) => s.type === 'voidsAfterCooking');
-  const voids = (f4?.numbers.voids ?? []) as {
-    voidId: string;
-    kot: string;
-    dish: string;
-    quantity: number;
-    usage: string;
-    minutesAfterCookingStarted: number | null;
-    reason: string;
-    voidedBy: string;
-    captain: string | null;
-    resolution: string;
-    suspicious: boolean;
-  }[];
-
+  const tabs: { id: Tab; label: string }[] = [
+    ...(ready
+      ? [
+          { id: 'voids' as const, label: `Voids (${voids})` },
+          { id: 'checks' as const, label: 'All 12 checks' },
+          { id: 'people' as const, label: 'People' },
+        ]
+      : []),
+    { id: 'history', label: 'History & notes' },
+  ];
+  const current = tab;
   return (
-    <section
-      aria-label="Post-cooking void timeline"
-      className="space-y-3 rounded-xl border bg-card p-4 sm:p-5"
+    <div
+      role="tablist"
+      aria-label="Case detail"
+      className="flex gap-1 overflow-x-auto overflow-y-hidden border-b px-3 sm:px-4"
     >
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">Post-cooking void timeline</h2>
-        <span className="text-xs text-muted-foreground">{voids.length} voids</span>
-      </div>
-
-      {voids.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No post-cooking voids touched this ingredient in the window.
-        </p>
-      ) : (
-        <ul className="space-y-2.5">
-          {voids.map((v) => (
-            <li
-              key={v.voidId}
-              className="flex flex-wrap items-start justify-between gap-2 rounded-lg border bg-muted/20 p-3 text-xs"
-            >
-              <div className="min-w-0 space-y-1">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onOpenRecord({ type: 'void', id: v.voidId, label: `Void · ${v.kot}` })
-                    }
-                    className="rounded border bg-background px-1.5 py-0.5 font-medium hover:bg-muted"
-                  >
-                    Void · {v.kot}
-                  </button>
-                  <span className="font-semibold">
-                    {v.quantity} × {v.dish}
-                  </span>
-                  {v.suspicious && <Badge variant="destructive">Flagged</Badge>}
-                </div>
-                <p className="text-muted-foreground">
-                  {v.reason} · Voided by {v.voidedBy}
-                  {v.captain ? ` · Captain ${v.captain}` : ''}
-                  {v.minutesAfterCookingStarted !== null
-                    ? ` · ${v.minutesAfterCookingStarted} min after cooking started`
-                    : ''}
-                </p>
-              </div>
-              <div className="text-right tabular-nums">
-                <p className="font-semibold">{baseQuantityLabel(v.usage, baseUnit)}</p>
-                <p className="text-muted-foreground">
-                  {v.resolution.replace(/_/g, ' ').toLowerCase()}
-                </p>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
+      {tabs.map((t) => {
+        const on = t.id === current;
+        return (
+          <button
+            key={t.id}
+            id={`case-tab-${t.id}`}
+            type="button"
+            role="tab"
+            aria-selected={on}
+            aria-controls={`case-panel-${t.id}`}
+            onClick={() => onChange(t.id)}
+            className={cn(
+              '-mb-px h-11 shrink-0 border-b-2 px-3 text-sm whitespace-nowrap',
+              on
+                ? 'border-primary font-semibold text-foreground'
+                : 'border-transparent font-medium text-muted-foreground hover:text-foreground',
+            )}
+          >
+            {t.label}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
-function ActionsCard({
+function voidRows(steps: FindingStep[]): VoidRow[] {
+  return (steps.find((s) => s.type === 'voidsAfterCooking')?.numbers.voids ?? []) as VoidRow[];
+}
+
+function VoidsPanel({
+  rows,
+  unit,
+  onOpen,
+}: {
+  rows: VoidRow[];
+  unit: Unit;
+  onOpen: (ref: LossRecordRef) => void;
+}): ReactElement {
+  if (rows.length === 0) {
+    return (
+      <p className="px-5 py-6 text-sm text-muted-foreground">
+        No dish with this ingredient was voided after cooking in this window.
+      </p>
+    );
+  }
+  const sorted = [...rows].sort((a, b) => (b.voidedAt ?? '').localeCompare(a.voidedAt ?? ''));
+  const outcome = (v: VoidRow) => {
+    const meta = RESOLUTION[v.resolution] ?? { label: v.resolution, flag: false };
+    return (
+      <span
+        className={cn(
+          'inline-flex rounded px-1.5 py-0.5 text-xs font-semibold whitespace-nowrap',
+          v.suspicious
+            ? 'bg-red-50 text-red-800 dark:bg-red-950/50 dark:text-red-300'
+            : 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300',
+        )}
+      >
+        {meta.label}
+      </span>
+    );
+  };
+  const when = (v: VoidRow) => (v.voidedAt ? shortDateTime(v.voidedAt) : v.kot);
+  const open = (v: VoidRow) => onOpen({ type: 'void', id: v.voidId, label: `Void · ${v.kot}` });
+
+  return (
+    <div className="px-4 pb-4 sm:px-5">
+      <p className="pt-3 pb-2 text-[13px] text-muted-foreground">
+        Dishes voided after the kitchen started them. Red ones weren’t logged as waste and nobody
+        paid for them. Tap a row for the full record.
+      </p>
+      {/* Desktop table */}
+      <table className="w-full text-[13px] max-md:hidden">
+        <thead>
+          <tr className="text-left text-xs text-muted-foreground">
+            <th className="py-2 pr-2 font-medium">When</th>
+            <th className="p-2 font-medium">Dish</th>
+            <th className="p-2 font-medium">Voided by · captain</th>
+            <th className="p-2 font-medium">Reason</th>
+            <th className="p-2 font-medium">What happened</th>
+            <th className="py-2 pl-2 text-right font-medium">Used</th>
+          </tr>
+        </thead>
+        <tbody>
+          {sorted.map((v) => (
+            <tr
+              key={v.voidId}
+              onClick={() => open(v)}
+              className="cursor-pointer border-t hover:bg-muted/40"
+            >
+              <td className="py-2.5 pr-2 whitespace-nowrap tabular-nums">
+                <button type="button" onClick={() => open(v)} className="hover:underline">
+                  {when(v)}
+                </button>
+              </td>
+              <td className="p-2">
+                {v.quantity} × {v.dish}
+              </td>
+              <td className="p-2">
+                {v.voidedBy}
+                {v.captain ? ` · ${v.captain}` : ''}
+              </td>
+              <td className="p-2 text-muted-foreground">{v.reason}</td>
+              <td className="p-2">{outcome(v)}</td>
+              <td className="py-2.5 pl-2 text-right whitespace-nowrap tabular-nums">
+                {baseQuantityLabel(v.usage, unit)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {/* Phone cards */}
+      <ul className="space-y-2 md:hidden">
+        {sorted.map((v) => (
+          <li key={v.voidId}>
+            <button
+              type="button"
+              onClick={() => open(v)}
+              className="w-full rounded-md border p-3 text-left text-[13px] hover:bg-muted/40"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <span className="font-semibold">
+                  {v.quantity} × {v.dish}
+                </span>
+                <span className="tabular-nums">{baseQuantityLabel(v.usage, unit)}</span>
+              </div>
+              <p className="mt-0.5 text-muted-foreground tabular-nums">
+                {when(v)} · {v.voidedBy}
+                {v.captain ? ` · ${v.captain}` : ''}
+              </p>
+              <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                {outcome(v)}
+                <span className="text-muted-foreground">{v.reason}</span>
+              </div>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function ChecksPanel({
   detail,
-  people,
-  canManage,
+  onOpen,
 }: {
   detail: LossCaseDetail;
-  people: { id: string; name: string }[];
-  canManage: boolean;
+  onOpen: (ref: LossRecordRef) => void;
 }): ReactElement {
-  const act = useLossCaseAction();
-  const [spotDays, setSpotDays] = useState(7);
-  const { recount, spotCount, checklist = {} } = detail.actions;
-  const cctvDone = Boolean(checklist.cctv?.done);
-
+  const sentences = new Map(detail.narrative?.steps.map((s) => [s.findingId, s.sentence]) ?? []);
   return (
-    <section
-      aria-label="Recommended actions"
-      className="space-y-4 rounded-xl border bg-card p-4 sm:p-5"
-    >
-      <h2 className="text-sm font-semibold">Actions & verification checklist</h2>
-
-      {/* Recount */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 p-3 text-sm">
-        <div className="min-w-0">
-          <p className="font-medium">Request blind recount</p>
-          <p className="text-xs text-muted-foreground">
-            Adds {detail.stockItem.name} to an open spot count and notifies counters.
-          </p>
-          {recount && (
-            <Link
-              href={`/inventory/stock-count/${recount.countId}`}
-              className="mt-1 inline-flex items-center gap-1 text-xs text-indigo-700 underline dark:text-indigo-300"
-            >
-              Open recount sheet
-              <ExternalLink className="size-3" aria-hidden />
-            </Link>
-          )}
+    <div className="px-4 pb-3 sm:px-5">
+      <p className="pt-3 pb-1 text-[13px] text-muted-foreground">
+        Every check the case ran. Open a record to see where a number came from.
+      </p>
+      <ol>
+        {detail.evidence.map((ev) => (
+          <li key={ev.step} className="flex gap-3 border-t py-3">
+            <span className="w-5 shrink-0 text-xs text-muted-foreground tabular-nums">
+              {ev.step}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold">{CHECK_LABELS[ev.findingType] ?? ev.findingType}</p>
+              {sentences.get(`F${ev.step}`) && (
+                <p className="text-[13px]">{sentences.get(`F${ev.step}`)}</p>
+              )}
+              {ev.records.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {ev.records.slice(0, 12).map((ref) => (
+                    <button
+                      key={`${ref.type}:${ref.id}`}
+                      type="button"
+                      onClick={() => onOpen(ref)}
+                      className="inline-flex min-h-7 items-center rounded border bg-muted/40 px-2 text-xs font-medium hover:bg-muted"
+                    >
+                      {ref.label}
+                    </button>
+                  ))}
+                  {ev.records.length > 12 && (
+                    <span className="self-center text-xs text-muted-foreground">
+                      +{ev.records.length - 12} more
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          </li>
+        ))}
+      </ol>
+      {detail.narrative && detail.narrative.innocentExplanations.length > 0 && (
+        <div className="mt-1 border-t pt-3">
+          <p className="text-[13px] font-semibold">Honest explanations to rule out</p>
+          <ul className="mt-1 list-disc space-y-1 pl-5 text-[13px] text-muted-foreground">
+            {detail.narrative.innocentExplanations.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
         </div>
-        {canManage && (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={act.isPending}
-            onClick={() => act.mutate({ id: detail.id, input: { action: 'recount' } })}
-          >
-            <ClipboardCheck className="size-3.5" aria-hidden />
-            {recount ? 'Recount again' : 'Request recount'}
-          </Button>
-        )}
-      </div>
-
-      {/* Daily spot count */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 p-3 text-sm">
-        <div className="min-w-0">
-          <p className="font-medium">Daily spot count</p>
-          <p className="text-xs text-muted-foreground">
-            {spotCount
-              ? `Marked due daily until ${spotCount.until} (${spotCount.days} days).`
-              : `Mark ${detail.stockItem.name} "Due today" on every count sheet.`}
-          </p>
-        </div>
-        {canManage && (
-          <div className="flex items-center gap-1.5">
-            <Input
-              type="number"
-              min={1}
-              max={30}
-              aria-label="Spot count days"
-              value={spotDays}
-              onChange={(e) => setSpotDays(Math.max(1, Math.min(30, Number(e.target.value) || 1)))}
-              className="h-8 w-16 text-center text-xs tabular-nums"
-            />
-            <span className="text-xs text-muted-foreground">days</span>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={act.isPending}
-              onClick={() =>
-                act.mutate({ id: detail.id, input: { action: 'spot-count', days: spotDays } })
-              }
-            >
-              Set
-            </Button>
-          </div>
-        )}
-      </div>
-
-      {/* CCTV & Talk checklist */}
-      <div className="space-y-2 rounded-lg border bg-muted/20 p-3 text-sm">
-        <p className="font-medium">Investigation checklist</p>
-        <label className="flex min-h-8 items-center gap-2.5 text-xs sm:text-sm">
-          <input
-            type="checkbox"
-            className="size-4"
-            checked={cctvDone}
-            disabled={!canManage || act.isPending}
-            onChange={(e) =>
-              act.mutate({
-                id: detail.id,
-                input: { action: 'checklist', item: 'cctv', done: e.target.checked },
-              })
-            }
-          />
-          <Camera className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-          <span>Review kitchen/pass CCTV for the flagged shifts</span>
-        </label>
-        {people.map((person) => {
-          const done = Boolean(checklist[`talk:${person.id}`]?.done);
-          return (
-            <label key={person.id} className="flex min-h-8 items-center gap-2.5 text-xs sm:text-sm">
-              <input
-                type="checkbox"
-                className="size-4"
-                checked={done}
-                disabled={!canManage || act.isPending}
-                onChange={(e) =>
-                  act.mutate({
-                    id: detail.id,
-                    input: {
-                      action: 'checklist',
-                      item: 'talk',
-                      key: person.id,
-                      done: e.target.checked,
-                    },
-                  })
-                }
-              />
-              <UserCheck className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-              <span>Talk with {person.name} about the flagged voids</span>
-            </label>
-          );
-        })}
-      </div>
-    </section>
+      )}
+    </div>
   );
 }
 
-function NotesAndTrailCard({
+function PeoplePanel({ steps, unit }: { steps: FindingStep[]; unit: Unit }): ReactElement {
+  const rows = (steps.find((s) => s.type === 'staffConcentration')?.numbers.staff ??
+    []) as StaffRow[];
+  if (rows.length === 0) {
+    return (
+      <p className="px-5 py-6 text-sm text-muted-foreground">
+        No voids after cooking tie to anyone in this window.
+      </p>
+    );
+  }
+  return (
+    <div className="grid gap-3 p-4 sm:grid-cols-2 sm:p-5">
+      {rows.map((row) => {
+        const roles = [
+          row.asVoider.voids > 0 &&
+            `voided ${row.asVoider.voids} (${baseQuantityLabel(row.asVoider.usage, unit)})`,
+          row.asCaptain.voids > 0 &&
+            `${row.asCaptain.voids} on their tables (${baseQuantityLabel(row.asCaptain.usage, unit)})`,
+        ].filter(Boolean);
+        return (
+          <div key={row.person.id} className="rounded-md border p-3.5">
+            <p className="font-semibold">{row.person.name}</p>
+            <p className="mt-1 text-xl font-bold tabular-nums">{row.sharePct}%</p>
+            <p className="text-xs text-muted-foreground">of the suspicious voids tie to them</p>
+            <p className="mt-2 text-[13px]">{roles.join(' · ') || 'No voids'}</p>
+            <p className="mt-0.5 text-[13px] text-muted-foreground tabular-nums">
+              {row.windowPerWeek} voids a week now, {row.baselinePerWeek} before
+            </p>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function HistoryPanel({
   detail,
   canManage,
 }: {
@@ -882,150 +760,124 @@ function NotesAndTrailCard({
 }): ReactElement {
   const [note, setNote] = useState('');
   const addNote = useAddLossCaseNote();
-
-  const submitNote = (e: React.FormEvent) => {
+  const submit = (e: FormEvent) => {
     e.preventDefault();
     const trimmed = note.trim();
     if (!trimmed) return;
     addNote.mutate({ id: detail.id, input: { note: trimmed } }, { onSuccess: () => setNote('') });
   };
+  const events = [...detail.events].filter((e) => e.kind !== 'VIEWED').reverse();
 
   return (
-    <section
-      aria-label="Notes and audit trail"
-      className="space-y-4 rounded-xl border bg-card p-4 sm:p-5"
-    >
-      <h2 className="text-sm font-semibold">Notes & audit trail</h2>
-
+    <div className="px-4 pb-4 sm:px-5">
       {canManage && (
-        <form onSubmit={submitNote} className="space-y-2">
+        <form onSubmit={submit} className="flex flex-col gap-2 pt-4 sm:flex-row">
           <Textarea
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="Add an investigation note…"
-            rows={2}
+            placeholder="Add a note for the team…"
+            rows={1}
             maxLength={2000}
-            aria-label="Investigation note"
+            aria-label="Add a note"
+            className="min-h-9 flex-1"
           />
           <Button type="submit" size="sm" disabled={addNote.isPending || !note.trim()}>
             <MessageSquarePlus className="size-3.5" aria-hidden />
-            {addNote.isPending ? 'Saving…' : 'Add note'}
+            Add note
           </Button>
         </form>
       )}
-
-      <ol className="max-h-96 space-y-2.5 overflow-y-auto border-l-2 border-border pl-3.5 text-xs">
-        {[...detail.events].reverse().map((ev) => (
-          <li key={ev.id} className="relative">
-            <span
-              className="absolute top-1.5 -left-[19px] size-2 rounded-full border-2 border-background bg-muted-foreground"
-              aria-hidden
-            />
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <span className="font-semibold">{eventLabel(ev)}</span>
-              <span className="inline-flex items-center gap-1 text-muted-foreground tabular-nums">
-                <Clock className="size-3" aria-hidden />
-                {shortDateTime(ev.createdAt)}
-              </span>
-            </div>
-            {ev.actor && <p className="text-muted-foreground">By {ev.actor.name}</p>}
-            {ev.note && (
-              <p className="mt-1 rounded bg-muted/50 px-2.5 py-1.5 text-xs text-foreground">
-                {ev.note}
+      <ol className="mt-3">
+        {events.map((ev) => (
+          <li
+            key={ev.id}
+            className="flex flex-col gap-0.5 border-t py-2.5 text-[13px] sm:flex-row sm:gap-3"
+          >
+            <span className="shrink-0 text-muted-foreground tabular-nums sm:w-32">
+              {shortDateTime(ev.createdAt)}
+            </span>
+            <div className="min-w-0">
+              <p>
+                {eventLabel(ev, detail)}
+                {ev.actor && <span className="text-muted-foreground"> · {ev.actor.name}</span>}
               </p>
-            )}
+              {ev.note && <p className="mt-1 rounded bg-muted/60 px-2.5 py-1.5">{ev.note}</p>}
+            </div>
           </li>
         ))}
       </ol>
-    </section>
+    </div>
   );
 }
 
-function eventLabel(ev: LossCaseEvent): string {
+const STATUS_WORDS: Record<string, string> = {
+  OPEN: 'open',
+  UNDER_REVIEW: 'under review',
+  RESOLVED: 'closed',
+  DISMISSED: 'dismissed',
+};
+
+function eventLabel(ev: LossCaseEvent, detail: LossCaseDetail): string {
+  const d = ev.data;
+  const name = (id: unknown) =>
+    detail.voidRestrictions.find((r) => r.user.id === id)?.user.name ??
+    (detail.findings as { people?: { id: string; name: string }[] } | null)?.people?.find(
+      (p) => p.id === id,
+    )?.name ??
+    'someone';
   switch (ev.kind) {
+    case 'COMPUTED':
     case 'OPENED':
-      return 'Case opened';
+      return `Case opened after ${detail.countLabel}`;
     case 'NARRATIVE_READY':
-      return 'AI summary ready';
+      return 'Explanation written and checked against the numbers';
     case 'NARRATIVE_FAILED':
-      return 'AI summary failed';
-    case 'VIEWED':
-      return 'Case viewed';
+      return 'Explanation failed the number check';
     case 'STATUS_CHANGED':
-      return `Status changed (${String(ev.data.from ?? '')} → ${String(ev.data.to ?? '')})`;
+      return d.to === 'RESOLVED' && typeof d.cause === 'string'
+        ? `Closed: ${CAUSE_LABELS[d.cause as keyof typeof CAUSE_LABELS] ?? d.cause}`
+        : `Marked ${STATUS_WORDS[String(d.to)] ?? String(d.to)}`;
     case 'ASSIGNED':
-      return ev.data.assigneeId ? 'Case assigned' : 'Assignee cleared';
+      return d.assigneeId ? `Assigned to ${name(d.assigneeId)}` : 'Unassigned';
     case 'NOTE':
-      return 'Note added';
-    case 'ACTION':
-      return `Action: ${String(ev.data.action ?? '')}`;
+      return 'Note';
     case 'EXPORTED':
-      return 'Exported PDF';
+      return 'Exported as PDF';
+    case 'ACTION':
+      switch (d.action) {
+        case 'recount':
+          return 'Recount requested';
+        case 'spot-count':
+          return `Daily count started until ${String(d.until)}`;
+        case 'checklist':
+          return `${d.done ? 'Done' : 'Not done'}: ${checklistWords(String(d.item), name)}`;
+        case 'add-step':
+          return `Step added: ${String(d.text)}`;
+        case 'toggle-step':
+          return `${d.done ? 'Done' : 'Not done'}: ${String(d.text)}`;
+        case 'remove-step':
+          return `Step removed: ${String(d.text)}`;
+        case 'restrict-voids':
+          return `Voids tightened for ${name(d.userId)}, ${String(d.days)} days`;
+        case 'lift-restriction':
+          return `Void restriction lifted for ${name(d.userId)}`;
+        default:
+          return String(d.action ?? 'Action');
+      }
     default:
       return ev.kind;
   }
 }
 
-function StatusModal({
-  caseId,
-  currentStatus,
-  targetStatus,
-  onClose,
-}: {
-  caseId: string;
-  currentStatus: LossCaseStatus;
-  targetStatus: LossCaseStatus;
-  onClose: () => void;
-}): ReactElement {
-  const [note, setNote] = useState('');
-  const update = useUpdateLossCaseStatus();
-  const needsNote = targetStatus === 'RESOLVED' || targetStatus === 'DISMISSED';
-
+function checklistWords(item: string, name: (id: unknown) => string): string {
+  if (item.startsWith('talk:')) return `talked to ${name(item.slice(5))}`;
   return (
-    <Dialog open onOpenChange={(open) => !open && !update.isPending && onClose()}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Move case to {targetStatus.replace('_', ' ').toLowerCase()}?</DialogTitle>
-          <DialogDescription>
-            Current status is {currentStatus.replace('_', ' ').toLowerCase()}.
-            {needsNote ? ' Add a closing note for the audit trail.' : ' Add an optional note.'}
-          </DialogDescription>
-        </DialogHeader>
-        <Textarea
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          placeholder={
-            needsNote ? 'Explain the finding or resolution (required)…' : 'Optional note…'
-          }
-          rows={3}
-          maxLength={2000}
-          aria-label="Status change note"
-        />
-        <DialogFooter>
-          <Button type="button" variant="outline" disabled={update.isPending} onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            disabled={update.isPending || (needsNote && !note.trim())}
-            onClick={() =>
-              update.mutate(
-                {
-                  id: caseId,
-                  input: {
-                    status: targetStatus,
-                    ...(note.trim() && { note: note.trim() }),
-                  },
-                },
-                { onSuccess: onClose },
-              )
-            }
-          >
-            {update.isPending ? 'Saving…' : 'Confirm'}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    {
+      cctv: 'CCTV checked',
+      supplier: 'raised with supplier',
+      'waste-log': 'kitchen reminded to log waste',
+      recipe: 'portions checked',
+    }[item] ?? item
   );
 }
 

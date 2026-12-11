@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@rms/db';
 
 import { shiftOf } from '../../loss/engine/detection';
+import type { Ledger } from './ledger';
 
 /**
  * Time travel for API-made history. The API stamps everything "now"; while a simulated service
@@ -38,6 +39,8 @@ const TABLES: readonly { table: string; anchor: string; tenant: boolean }[] = [
 
 export class Timeline {
   private readonly marks: Mark[] = [];
+  /** Where the rows each backdate creates are recorded, so a later run can clear them. */
+  ledger: Ledger | null = null;
 
   /** Starts a stretch of real time that maps onto `sim` onwards. */
   begin(sim: Date): void {
@@ -126,6 +129,15 @@ export async function applyTimeline(
       .map((col) => `("${col}" > '${start}'::timestamptz AND "${col}" <= '${end}'::timestamptz)`)
       .join(' OR ');
     const tenantFilter = tenant ? `"restaurant_id" = '${restaurant.id}'::uuid AND` : '';
+    // Rows made in this stretch (not ones merely touched), recorded before their times move.
+    const created = await db.$queryRawUnsafe<{ id: string }[]>(
+      `SELECT "id"::text AS id FROM "${table}"
+       WHERE ${tenantFilter} "${anchor}" > '${start}'::timestamptz AND "${anchor}" <= '${end}'::timestamptz`,
+    );
+    timeline.ledger?.record(
+      table,
+      created.map((row) => row.id),
+    );
     const rows = await db.$queryRawUnsafe<{ id: string }[]>(
       `UPDATE "${table}" SET ${sets}
        WHERE ${tenantFilter} ("${anchor}" > '${start}'::timestamptz AND "${anchor}" <= '${end}'::timestamptz OR ${inRange})

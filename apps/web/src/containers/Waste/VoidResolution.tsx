@@ -1,9 +1,9 @@
 'use client';
 
-import type { ItemVoid } from '@rms/api-contract';
+import { allowedVoidActions, type ItemVoid, type ResolveVoidAction } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 import { cn } from 'cn';
-import { Camera, Check, ChevronRight, RotateCcw, Utensils } from 'lucide-react';
+import { Camera, Check, ChevronRight, RotateCcw, ShoppingBag, Utensils } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type ReactElement, type ReactNode, useState } from 'react';
@@ -41,8 +41,23 @@ const OUTCOME: Record<ItemVoid['resolutionStatus'], string> = {
   PENDING_RESOLUTION: 'Waiting',
   LOGGED_AS_WASTE: 'Logged as waste',
   SERVED_ELSEWHERE: 'Served to another table',
-  RETURNED_TO_STOCK: 'Not cooked, put stock back',
+  RETURNED_TO_STOCK: 'Put stock back',
+  GIVEN_TO_GUEST: 'Given to guest',
 };
+
+const CONFIRMED: Record<ResolveVoidAction, string> = {
+  SERVED_ELSEWHERE: 'Marked as served elsewhere',
+  RETURN_TO_STOCK: 'Stock put back',
+  GIVEN_TO_GUEST: 'Marked as given to guest',
+};
+
+function GuestPaysChip(): ReactElement {
+  return (
+    <span className="inline-flex h-6 items-center rounded-full border border-amber-200 bg-amber-100 px-2 text-xs font-medium text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-300">
+      Guest still pays
+    </span>
+  );
+}
 
 function VoidedChip(): ReactElement {
   return (
@@ -61,7 +76,7 @@ function PendingList({ activeId }: { activeId?: string }): ReactElement {
       <h1 className="text-base font-semibold">Voided dishes</h1>
       <ContextualHelp topic="Resolving voided dishes">
         {
-          'Log cooked food as waste if discarded, choose another table if it was served there, or return stock if it was never cooked.'
+          'Log cooked food as waste if discarded, or choose another table if it was served there. Stock can go back only if the dish was not cooked yet, or for an unopened bar item. If the guest still paid, you can mark it as given to them.'
         }
       </ContextualHelp>
       <p className="-mt-2 text-xs text-muted-foreground">
@@ -108,7 +123,7 @@ export default function VoidResolution({ id }: { id: string }): ReactElement | n
   const router = useRouter();
   const entry = useItemVoid(allowed ? id : null);
   const resolve = useResolveVoid();
-  const [choice, setChoice] = useState<'served' | 'putback' | null>(null);
+  const [choice, setChoice] = useState<'served' | 'putback' | 'given' | null>(null);
   const [note, setNote] = useState('');
   const [lostRace, setLostRace] = useState(false);
   if (!allowed) return null;
@@ -116,17 +131,22 @@ export default function VoidResolution({ id }: { id: string }): ReactElement | n
   const close = (): void => router.push('/waste/voids');
   const data = entry.data;
 
-  async function confirm(action: 'SERVED_ELSEWHERE' | 'RETURN_TO_STOCK'): Promise<void> {
+  async function confirm(action: ResolveVoidAction): Promise<void> {
     try {
       await resolve.mutateAsync({ id, action, ...(note.trim() && { note: note.trim() }) });
-      toast.success(action === 'RETURN_TO_STOCK' ? 'Stock put back' : 'Marked as served elsewhere');
+      toast.success(CONFIRMED[action]);
       close();
     } catch (error) {
-      // 409: a teammate resolved it first; the refetched void shows who and what.
+      // 409: usually a teammate resolved it first (the refetched void shows who and what), or the
+      // outcome no longer fits this void.
       if ((error as { response?: { status?: number } }).response?.status === 409) setLostRace(true);
-      else toast.error(getApiErrorMessage(error, 'Could not save. Try again.'));
+      toast.error(getApiErrorMessage(error, 'Could not save. Try again.'));
     }
   }
+
+  // REST-151: what fits depends on the station and how far the dish got.
+  const allowedActions = data ? allowedVoidActions(data) : [];
+  const cooked = data?.kotStatusAtVoid === 'READY' || data?.kotStatusAtVoid === 'COMPLETED';
 
   const resolvedByOther =
     data &&
@@ -154,6 +174,7 @@ export default function VoidResolution({ id }: { id: string }): ReactElement | n
             <>
               <div className="flex items-center gap-2">
                 <VoidedChip />
+                {data.chargedToGuest && <GuestPaysChip />}
                 <span className="text-xs text-muted-foreground">
                   {data.tableNumber} · {data.kotNumber}
                 </span>
@@ -169,7 +190,9 @@ export default function VoidResolution({ id }: { id: string }): ReactElement | n
                   <p className="text-sm text-muted-foreground">
                     {data.reason} · {data.voidedBy.name}
                     {data.voidedBy.role ? ` (${formatRoleLabel(data.voidedBy.role)})` : ''} ·{' '}
-                    {time(data.voidedAt)}. It was already being prepared.
+                    {time(data.voidedAt)}.{' '}
+                    {cooked ? 'It was already cooked.' : 'It was already being prepared.'}
+                    {data.chargedToGuest && ' The guest still pays for it.'}
                   </p>
                   <div className="flex flex-col gap-2.5">
                     <Option
@@ -178,70 +201,97 @@ export default function VoidResolution({ id }: { id: string }): ReactElement | n
                       body="Opens the camera with dish, quantity and KOT filled in"
                       onClick={() => router.push(`/waste/new?void=${data.id}`)}
                     />
-                    <Option
-                      icon={<Utensils className="size-5" aria-hidden />}
-                      title="Served to another table"
-                      body="Sale stays, stock stays deducted"
-                      selected={choice === 'served'}
-                      onClick={() => setChoice('served')}
-                    >
-                      <Input
-                        aria-label="Short note"
-                        className="h-11 text-[15px]"
-                        maxLength={255}
-                        placeholder="Short note, e.g. Table T9 (optional)"
-                        value={note}
-                        onChange={(event) => setNote(event.target.value)}
-                      />
-                      <p className="text-[13px] text-muted-foreground">
-                        Stock stays deducted — no stock change.
-                      </p>
-                      <ConfirmButton
-                        busy={resolve.isPending}
-                        onClick={() => void confirm('SERVED_ELSEWHERE')}
+                    {allowedActions.includes('SERVED_ELSEWHERE') && (
+                      <Option
+                        icon={<Utensils className="size-5" aria-hidden />}
+                        title="Served to another table"
+                        body="Sale stays, stock stays deducted"
+                        selected={choice === 'served'}
+                        onClick={() => setChoice('served')}
                       >
-                        Confirm · Served to another table
-                      </ConfirmButton>
-                    </Option>
-                    <Option
-                      icon={<RotateCcw className="size-5" aria-hidden />}
-                      title="Not cooked, put stock back"
-                      body="Returns ingredients to stock"
-                      selected={choice === 'putback'}
-                      onClick={() => setChoice('putback')}
-                    >
-                      <div className="rounded-lg bg-muted/60 p-3">
-                        <p className="mb-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                          Returning to stock
+                        <Input
+                          aria-label="Short note"
+                          className="h-11 text-[15px]"
+                          maxLength={255}
+                          placeholder="Short note, e.g. Table T9 (optional)"
+                          value={note}
+                          onChange={(event) => setNote(event.target.value)}
+                        />
+                        <p className="text-[13px] text-muted-foreground">
+                          Stock stays deducted — no stock change.
                         </p>
-                        {(data.stock ?? []).length === 0 ? (
-                          <p className="text-sm text-muted-foreground">
-                            No stock was deducted for this dish.
-                          </p>
-                        ) : (
-                          <ul className="flex flex-col gap-1 text-sm">
-                            {(data.stock ?? []).map((line) => (
-                              <li key={line.stockItemId} className="flex justify-between">
-                                <span>{line.name}</span>
-                                <span className="font-medium tabular-nums">
-                                  +{Number(line.quantity)} {UNIT_LABEL[line.baseUnit ?? 'UNIT']}
-                                </span>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                      <p className="text-[13px] text-muted-foreground">
-                        From the recipe for {data.quantity} × {data.itemName}. Recorded as
-                        SALE_REVERSAL.
-                      </p>
-                      <ConfirmButton
-                        busy={resolve.isPending}
-                        onClick={() => void confirm('RETURN_TO_STOCK')}
+                        <ConfirmButton
+                          busy={resolve.isPending}
+                          onClick={() => void confirm('SERVED_ELSEWHERE')}
+                        >
+                          Confirm · Served to another table
+                        </ConfirmButton>
+                      </Option>
+                    )}
+                    {allowedActions.includes('GIVEN_TO_GUEST') && (
+                      <Option
+                        icon={<ShoppingBag className="size-5" aria-hidden />}
+                        title="Given to guest"
+                        body="The guest paid and took it, e.g. packed to go"
+                        selected={choice === 'given'}
+                        onClick={() => setChoice('given')}
                       >
-                        Confirm · Put stock back
-                      </ConfirmButton>
-                    </Option>
+                        <p className="text-[13px] text-muted-foreground">
+                          Sale stands, stock stays deducted — no stock change.
+                        </p>
+                        <ConfirmButton
+                          busy={resolve.isPending}
+                          onClick={() => void confirm('GIVEN_TO_GUEST')}
+                        >
+                          Confirm · Given to guest
+                        </ConfirmButton>
+                      </Option>
+                    )}
+                    {allowedActions.includes('RETURN_TO_STOCK') && (
+                      <Option
+                        icon={<RotateCcw className="size-5" aria-hidden />}
+                        title={cooked ? 'Unopened, put stock back' : 'Not cooked, put stock back'}
+                        body={
+                          cooked
+                            ? 'Sealed bottle or can goes back to stock'
+                            : 'Returns ingredients to stock'
+                        }
+                        selected={choice === 'putback'}
+                        onClick={() => setChoice('putback')}
+                      >
+                        <div className="rounded-lg bg-muted/60 p-3">
+                          <p className="mb-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                            Returning to stock
+                          </p>
+                          {(data.stock ?? []).length === 0 ? (
+                            <p className="text-sm text-muted-foreground">
+                              No stock was deducted for this dish.
+                            </p>
+                          ) : (
+                            <ul className="flex flex-col gap-1 text-sm">
+                              {(data.stock ?? []).map((line) => (
+                                <li key={line.stockItemId} className="flex justify-between">
+                                  <span>{line.name}</span>
+                                  <span className="font-medium tabular-nums">
+                                    +{Number(line.quantity)} {UNIT_LABEL[line.baseUnit ?? 'UNIT']}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                        <p className="text-[13px] text-muted-foreground">
+                          From the recipe for {data.quantity} × {data.itemName}. Recorded as
+                          SALE_REVERSAL.
+                        </p>
+                        <ConfirmButton
+                          busy={resolve.isPending}
+                          onClick={() => void confirm('RETURN_TO_STOCK')}
+                        >
+                          Confirm · Put stock back
+                        </ConfirmButton>
+                      </Option>
+                    )}
                   </div>
                 </>
               )}
@@ -344,7 +394,9 @@ function Resolved({
         ? (entry.resolutionNote ?? 'Sale stays, stock stays deducted')
         : entry.resolutionStatus === 'LOGGED_AS_WASTE'
           ? 'Moved from sales to waste'
-          : null;
+          : entry.resolutionStatus === 'GIVEN_TO_GUEST'
+            ? (entry.resolutionNote ?? 'Sale stands, stock stays deducted')
+            : null;
   return (
     <div className="flex flex-col gap-3">
       <div>

@@ -13,6 +13,7 @@ const passwordWithinBcryptLimit = (value: string): boolean =>
 
 export const profileResponseSchema = z
   .object({
+    id: z.string().uuid(),
     name: z.string(),
     email: z.string().email(),
     phone: z.string().nullable(),

@@ -34,6 +34,15 @@ export type AnalysisRecord = Prisma.LossAnalysisGetPayload<{ include: typeof ana
 export type VarianceRecord = Prisma.LossVarianceGetPayload<{ include: typeof varianceInclude }>;
 export type CaseRecord = Prisma.LossCaseGetPayload<{ include: typeof caseInclude }>;
 export type CaseEventRecord = Prisma.LossCaseEventGetPayload<{ include: { actor: typeof person } }>;
+export type CaseRestrictionRecord = {
+  id: string;
+  days: number;
+  until: Date;
+  liftedAt: Date | null;
+  createdAt: Date;
+  user: { id: string; name: string };
+  createdBy: { id: string; name: string };
+};
 export type CaseEvidenceRecord = Prisma.LossCaseEvidenceGetPayload<object>;
 
 @Injectable()
@@ -136,6 +145,38 @@ export class LossReadRepository {
 
   caseEvidence(caseId: string): Promise<CaseEvidenceRecord[]> {
     return this.prisma.lossCaseEvidence.findMany({ where: { caseId }, orderBy: { step: 'asc' } });
+  }
+
+  caseRestrictions(caseId: string): Promise<CaseRestrictionRecord[]> {
+    return this.prisma.voidRestriction.findMany({
+      where: { lossCaseId: caseId },
+      select: {
+        id: true,
+        days: true,
+        until: true,
+        liftedAt: true,
+        createdAt: true,
+        user: person,
+        createdBy: person,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  /** Users whose voids are restricted right now (any case). */
+  async restrictedUserIds(restaurantId: string, userIds: readonly string[]): Promise<string[]> {
+    if (!userIds.length) return [];
+    const rows = await this.prisma.voidRestriction.findMany({
+      where: {
+        restaurantId,
+        userId: { in: [...userIds] },
+        liftedAt: null,
+        until: { gt: new Date() },
+      },
+      select: { userId: true },
+      distinct: ['userId'],
+    });
+    return rows.map((row) => row.userId);
   }
 
   caseEvents(caseId: string): Promise<CaseEventRecord[]> {

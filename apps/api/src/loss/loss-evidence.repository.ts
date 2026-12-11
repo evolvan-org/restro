@@ -175,6 +175,7 @@ export class LossEvidenceRepository {
             reasonName: true,
             voidedAt: true,
             wasteEntryId: true,
+            chargedToGuest: true,
             reason: { select: { usuallyInnocent: true } },
             voidedBy: person,
             orderCaptain: person,
@@ -226,6 +227,7 @@ export class LossEvidenceRepository {
           resolution: entry.resolutionStatus,
           resolvedBy: entry.resolvedBy,
           wasteEntryId: entry.wasteEntryId,
+          chargedToGuest: entry.chargedToGuest,
         });
       }
       sales.push({

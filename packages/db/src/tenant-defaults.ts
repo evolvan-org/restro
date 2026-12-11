@@ -35,24 +35,48 @@ export const WASTE_REASONS = [
 
 /**
  * Void reasons seeded per restaurant (REST-115), per dialog. "Other" asks for text. Innocent
- * reasons are listed by Loss Detective as explanations, not as suspicious voids.
+ * reasons are listed by Loss Detective as explanations, not as suspicious voids. `chargeIfPrepared`
+ * presets "Guest still pays" when the kitchen had started the voided units (REST-151).
  */
 export const VOID_REASONS = [
-  { scope: 'ORDER', name: 'Guest left', requiresNote: false, usuallyInnocent: false, sortOrder: 0 },
+  {
+    scope: 'ORDER',
+    name: 'Guest left',
+    requiresNote: false,
+    usuallyInnocent: false,
+    chargeIfPrepared: false,
+    sortOrder: 0,
+  },
   {
     scope: 'ORDER',
     name: 'Entered by mistake',
     requiresNote: false,
     usuallyInnocent: true,
+    chargeIfPrepared: false,
     sortOrder: 1,
   },
-  { scope: 'ORDER', name: 'Wrong table', requiresNote: false, usuallyInnocent: true, sortOrder: 2 },
-  { scope: 'ORDER', name: 'Other', requiresNote: true, usuallyInnocent: false, sortOrder: 3 },
+  {
+    scope: 'ORDER',
+    name: 'Wrong table',
+    requiresNote: false,
+    usuallyInnocent: true,
+    chargeIfPrepared: false,
+    sortOrder: 2,
+  },
+  {
+    scope: 'ORDER',
+    name: 'Other',
+    requiresNote: true,
+    usuallyInnocent: false,
+    chargeIfPrepared: false,
+    sortOrder: 3,
+  },
   {
     scope: 'ITEM',
     name: 'Guest changed mind',
     requiresNote: false,
     usuallyInnocent: false,
+    chargeIfPrepared: true,
     sortOrder: 0,
   },
   {
@@ -60,6 +84,7 @@ export const VOID_REASONS = [
     name: 'Wrong item entered',
     requiresNote: false,
     usuallyInnocent: true,
+    chargeIfPrepared: false,
     sortOrder: 1,
   },
   {
@@ -67,9 +92,17 @@ export const VOID_REASONS = [
     name: 'Taking too long',
     requiresNote: false,
     usuallyInnocent: false,
+    chargeIfPrepared: false,
     sortOrder: 2,
   },
-  { scope: 'ITEM', name: 'Other', requiresNote: true, usuallyInnocent: false, sortOrder: 3 },
+  {
+    scope: 'ITEM',
+    name: 'Other',
+    requiresNote: true,
+    usuallyInnocent: false,
+    chargeIfPrepared: false,
+    sortOrder: 3,
+  },
 ] as const;
 
 /** Service windows seeded per restaurant (REST-94), in minutes from local midnight. */

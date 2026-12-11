@@ -24,6 +24,7 @@ const voidOrderSelect = {
       id: true,
       quantity: true,
       voidedQuantity: true,
+      chargedVoidQuantity: true,
       sentQuantity: true,
       unitPrice: true,
       selectionSnapshot: true,
@@ -62,6 +63,7 @@ export const itemVoidSelect = {
   resolvedAt: true,
   resolutionNote: true,
   wasteEntryId: true,
+  chargedToGuest: true,
   voidedBy: { select: { id: true, name: true, role: { select: { name: true } } } },
   resolvedBy: { select: { id: true, name: true } },
   kot: { select: { kotNumber: true, destination: true } },
@@ -88,19 +90,36 @@ export type NewItemVoid = {
   quantity: number;
   kotStatusAtVoid: Prisma.KotItemVoidUncheckedCreateInput['kotStatusAtVoid'];
   resolutionStatus: VoidResolutionStatus;
+  /** "Guest still pays" (REST-151): only on rows for started units. */
+  chargedToGuest: boolean;
 };
 
 export type LockedVoidContext = {
   order: VoidOrderRecord | null;
+  /** When the user's active void restriction ends (Loss Detective), or null. */
+  restrictedUntil: (userId: string) => Promise<Date | null>;
   reason: (
     id: string,
     scope: VoidReasonScope,
-  ) => Promise<{ id: string; name: string; requiresNote: boolean } | null>;
+  ) => Promise<{
+    id: string;
+    name: string;
+    requiresNote: boolean;
+    chargeIfPrepared: boolean;
+  } | null>;
   maxDiscountPercent: () => Promise<Prisma.Decimal>;
-  /** Lowers an unsent line's quantity, adds sent voided units and cancels a line with none left. */
+  /**
+   * Lowers an unsent line's quantity, adds sent voided units (and those the guest still pays for)
+   * and cancels a line with none left.
+   */
   updateLine: (
     id: string,
-    change: { quantity?: number; voidedQuantity?: number; cancel: boolean },
+    change: {
+      quantity?: number;
+      voidedQuantity?: number;
+      chargedVoidQuantity?: number;
+      cancel: boolean;
+    },
   ) => Promise<void>;
   addKotItemVoided: (id: string, quantity: number) => Promise<void>;
   /** Stamps `voided_at` on pending tickets whose every unit is now voided. */
@@ -126,7 +145,7 @@ export type LockedVoidContext = {
       kind: 'ITEM_VOIDED' | 'CANCELLED';
       actorId: string;
       reason: string | null;
-      data: Record<string, string>;
+      data: Record<string, string | boolean>;
     },
   ) => Promise<void>;
   /** Unpaid QR split shares go stale when the bill changes; drops them and the split choice. */
@@ -149,13 +168,21 @@ export type ResolutionContext = {
     resolutionStatus: VoidResolutionStatus;
     quantity: number;
     kotItemId: string | null;
-    kotItem: { quantity: number; kot: { kotNumber: string } } | null;
+    kotStatusAtVoid: VoidOrderRecord['kots'][number]['status'] | null;
+    chargedToGuest: boolean;
+    kotItem: {
+      quantity: number;
+      kot: { kotNumber: string; destination: 'KITCHEN' | 'BAR' };
+    } | null;
   } | null;
   shares: () => Promise<SaleShare[]>;
   returnToStock: (shares: readonly SaleShare[], actorId: string, reason: string) => Promise<void>;
   /** First to confirm wins: false when someone resolved it meanwhile. */
   resolve: (data: {
-    status: Extract<VoidResolutionStatus, 'SERVED_ELSEWHERE' | 'RETURNED_TO_STOCK'>;
+    status: Extract<
+      VoidResolutionStatus,
+      'SERVED_ELSEWHERE' | 'RETURNED_TO_STOCK' | 'GIVEN_TO_GUEST'
+    >;
     resolvedByUserId: string;
     resolutionNote: string | null;
   }) => Promise<boolean>;
@@ -169,6 +196,10 @@ export class VoidsRepository {
    * Same lock order as settlement (payments, then reservation → table → order → bill), so a void
    * can't race a payment, a ticket advancing (`withLockedKot` takes the order lock) or a bill edit.
    */
+  restrictedUntil(restaurantId: string, userId: string): Promise<Date | null> {
+    return activeRestrictionUntil(this.prisma, restaurantId, userId);
+  }
+
   withLockedOrder<T>(
     restaurantId: string,
     orderId: string,
@@ -189,10 +220,11 @@ export class VoidsRepository {
           : null;
         return run({
           order,
+          restrictedUntil: (userId) => activeRestrictionUntil(tx, restaurantId, userId),
           reason: (id, scope) =>
             tx.voidReason.findFirst({
               where: { id, restaurantId, scope, isActive: true },
-              select: { id: true, name: true, requiresNote: true },
+              select: { id: true, name: true, requiresNote: true, chargeIfPrepared: true },
             }),
           maxDiscountPercent: async () =>
             (
@@ -208,6 +240,9 @@ export class VoidsRepository {
                 ...(change.quantity !== undefined && { quantity: change.quantity }),
                 ...(change.voidedQuantity && {
                   voidedQuantity: { increment: change.voidedQuantity },
+                }),
+                ...(change.chargedVoidQuantity && {
+                  chargedVoidQuantity: { increment: change.chargedVoidQuantity },
                 }),
                 ...(change.cancel && { status: 'CANCELLED' }),
               },
@@ -315,7 +350,14 @@ export class VoidsRepository {
             resolutionStatus: true,
             quantity: true,
             kotItemId: true,
-            kotItem: { select: { quantity: true, kot: { select: { kotNumber: true } } } },
+            kotStatusAtVoid: true,
+            chargedToGuest: true,
+            kotItem: {
+              select: {
+                quantity: true,
+                kot: { select: { kotNumber: true, destination: true } },
+              },
+            },
           },
         });
         return run({
@@ -450,7 +492,13 @@ export class VoidsRepository {
 
   async createReason(
     restaurantId: string,
-    data: { scope: VoidReasonScope; name: string; requiresNote: boolean; usuallyInnocent: boolean },
+    data: {
+      scope: VoidReasonScope;
+      name: string;
+      requiresNote: boolean;
+      usuallyInnocent: boolean;
+      chargeIfPrepared: boolean;
+    },
   ) {
     const last = await this.prisma.voidReason.aggregate({
       where: { restaurantId, scope: data.scope },
@@ -465,7 +513,13 @@ export class VoidsRepository {
   async updateReason(
     restaurantId: string,
     id: string,
-    data: { name?: string; requiresNote?: boolean; usuallyInnocent?: boolean; isActive?: boolean },
+    data: {
+      name?: string;
+      requiresNote?: boolean;
+      usuallyInnocent?: boolean;
+      chargeIfPrepared?: boolean;
+      isActive?: boolean;
+    },
   ) {
     const { count } = await this.prisma.voidReason.updateMany({
       where: { id, restaurantId },
@@ -485,7 +539,22 @@ const voidReasonSelect = {
   name: true,
   requiresNote: true,
   usuallyInnocent: true,
+  chargeIfPrepared: true,
   isSystem: true,
   isActive: true,
   sortOrder: true,
 } satisfies Prisma.VoidReasonSelect;
+
+/** The latest end of the user's active (not lifted, not expired) void restrictions. */
+async function activeRestrictionUntil(
+  db: Pick<Prisma.TransactionClient, 'voidRestriction'>,
+  restaurantId: string,
+  userId: string,
+): Promise<Date | null> {
+  const row = await db.voidRestriction.findFirst({
+    where: { restaurantId, userId, liftedAt: null, until: { gt: new Date() } },
+    orderBy: { until: 'desc' },
+    select: { until: true },
+  });
+  return row?.until ?? null;
+}

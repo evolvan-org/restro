@@ -190,13 +190,23 @@ export function orderTotal(items: OrderRecord['items']): string {
     .toFixed(2);
 }
 
-/** Units still being charged for: ordered minus voided after sending (REST-115). */
-export function activeQuantity(item: { quantity: number; voidedQuantity?: number }): number {
-  return item.quantity - (item.voidedQuantity ?? 0);
+/**
+ * Units still being charged for: ordered minus voided after sending (REST-115), plus voided units
+ * the guest still pays for (REST-151).
+ */
+export function activeQuantity(item: {
+  quantity: number;
+  voidedQuantity?: number;
+  chargedVoidQuantity?: number;
+}): number {
+  return item.quantity - (item.voidedQuantity ?? 0) + (item.chargedVoidQuantity ?? 0);
 }
 
 export function orderItemTotal(
-  item: Pick<OrderRecord['items'][number], 'quantity' | 'unitPrice'> & { voidedQuantity?: number },
+  item: Pick<OrderRecord['items'][number], 'quantity' | 'unitPrice'> & {
+    voidedQuantity?: number;
+    chargedVoidQuantity?: number;
+  },
 ): Prisma.Decimal {
   return item.unitPrice.mul(activeQuantity(item));
 }

@@ -112,6 +112,19 @@ describe('splitSales', () => {
     ).toEqual({ unresolved: '200', servedElsewhere: '200', loggedAsWaste: '200', returned: '0' });
   });
 
+  it('counts a void given to the guest as served usage (REST-151)', () => {
+    const split = splitSales([
+      sale({
+        kotQuantity: 2,
+        quantity: D(400),
+        voids: [{ quantity: 1, kotStatusAtVoid: 'READY', resolutionStatus: 'GIVEN_TO_GUEST' }],
+      }),
+    ]);
+    expect(split.theoretical.toFixed()).toBe('400');
+    expect(split.dishes[0]?.portions).toBe(2);
+    expect(Object.values(split.outcomes).every((value) => value.isZero())).toBe(true);
+  });
+
   it('counts the unresolved and served-elsewhere share as voided cooked', () => {
     const result = computeVariance(
       input({

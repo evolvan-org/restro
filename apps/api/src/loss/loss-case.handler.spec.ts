@@ -61,6 +61,7 @@ function sampleEvidence(): CaseEvidence {
         resolution: 'PENDING_RESOLUTION',
         resolvedBy: null,
         wasteEntryId: null,
+        chargedToGuest: false,
       },
     ],
     receipts: [],

@@ -66,6 +66,7 @@ const orderSelect = {
       menuItem: { select: { name: true, itemType: true } },
       quantity: true,
       voidedQuantity: true,
+      chargedVoidQuantity: true,
       unitPrice: true,
       nameSnapshot: true,
       itemTypeSnapshot: true,

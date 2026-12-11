@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import {
   BadRequestException,
   ConflictException,
@@ -20,6 +22,7 @@ import { Permission } from '@rms/permissions';
 import { AiJobRunner } from '../ai/jobs/ai-job-runner';
 import type { Actor } from '../common/auth/authenticated-request';
 import { NotificationsService } from '../notifications/notifications.service';
+import { CHECK_STEP_KEYS } from './engine/briefing';
 import { toLossCaseActions } from './loss.mapper';
 import { LossCasesRepository } from './loss-cases.repository';
 import { LossReadService } from './loss-read.service';
@@ -52,14 +55,15 @@ export class LossCasesService {
         `The case is already ${input.status.toLowerCase().replace('_', ' ')}`,
       );
     }
+    const cause = input.status === 'RESOLVED' ? (input.cause ?? null) : null;
     await this.cases.update(
       id,
-      { status: input.status },
+      { status: input.status, resolutionCause: cause },
       {
         actorId: actor.userId,
         kind: 'STATUS_CHANGED',
         note: input.note || null,
-        data: { from: state.status, to: input.status },
+        data: { from: state.status, to: input.status, ...(cause && { cause }) },
       },
     );
     return this.read.caseFile(actor, id, false);
@@ -109,8 +113,9 @@ export class LossCasesService {
     const actions = toLossCaseActions(state.actions);
     const stamp = { by: actor.userId, at: new Date().toISOString() };
     const label = lossCaseLabel(state.number);
-    let next: LossCaseActionsState;
+    let next: LossCaseActionsState = actions;
     let data: Prisma.InputJsonObject;
+    const change: Prisma.LossCaseUpdateInput = {};
 
     if (input.action === 'recount') {
       const item = state.stockItem;
@@ -151,7 +156,66 @@ export class LossCasesService {
       }
       next = { ...actions, spotCount: { until, days: input.days, ...stamp } };
       data = { action: 'spot-count', days: input.days, until };
+    } else if (input.action === 'add-step') {
+      const custom = actions.custom ?? [];
+      if (custom.length >= 20) throw new ConflictException('A case can have up to 20 own steps');
+      const step = { id: randomUUID(), text: input.text, done: false, ...stamp };
+      next = { ...actions, custom: [...custom, step] };
+      data = { action: 'add-step', stepId: step.id, text: input.text };
+    } else if (input.action === 'toggle-step' || input.action === 'remove-step') {
+      const custom = actions.custom ?? [];
+      const step = custom.find((s) => s.id === input.id);
+      if (!step) throw new NotFoundException('Step not found');
+      if (input.action === 'toggle-step') {
+        next = {
+          ...actions,
+          custom: custom.map((s) => (s.id === input.id ? { ...s, done: input.done, ...stamp } : s)),
+        };
+        data = { action: 'toggle-step', stepId: step.id, text: step.text, done: input.done };
+      } else {
+        next = { ...actions, custom: custom.filter((s) => s.id !== input.id) };
+        data = { action: 'remove-step', stepId: step.id, text: step.text };
+      }
+    } else if (input.action === 'restrict-voids') {
+      if (!state.namedUserIds.includes(input.userId)) {
+        throw new BadRequestException('Tighten voids only for someone named in the case');
+      }
+      if (input.userId === actor.userId) {
+        throw new BadRequestException("You can't tighten your own voids");
+      }
+      if (state.restrictions.some((r) => r.userId === input.userId)) {
+        throw new ConflictException('Voids are already tightened for them');
+      }
+      const until = new Date(Date.now() + input.days * 86_400_000);
+      change.voidRestrictions = {
+        create: {
+          restaurant: { connect: { id: actor.restaurantId } },
+          user: { connect: { id: input.userId } },
+          createdBy: { connect: { id: actor.userId } },
+          days: input.days,
+          until,
+        },
+      };
+      data = {
+        action: 'restrict-voids',
+        userId: input.userId,
+        days: input.days,
+        until: until.toISOString(),
+      };
+    } else if (input.action === 'lift-restriction') {
+      const restriction = state.restrictions.find((r) => r.id === input.restrictionId);
+      if (!restriction) throw new NotFoundException('No active restriction to lift');
+      change.voidRestrictions = {
+        update: {
+          where: { id: restriction.id },
+          data: { liftedAt: new Date(), liftedBy: { connect: { id: actor.userId } } },
+        },
+      };
+      data = { action: 'lift-restriction', userId: restriction.userId };
     } else {
+      if (input.item !== 'talk' && !(CHECK_STEP_KEYS as readonly string[]).includes(input.item)) {
+        throw new BadRequestException('Unknown step');
+      }
       if (input.key && (input.item !== 'talk' || !state.namedUserIds.includes(input.key))) {
         throw new BadRequestException('Tick a talk for someone named in the case');
       }
@@ -163,9 +227,11 @@ export class LossCasesService {
       data = { action: 'checklist', item: key, done: input.done };
     }
 
+    // Acting on an open case means someone is looking into it.
+    if (state.status === 'OPEN') change.status = 'UNDER_REVIEW';
     await this.cases.update(
       id,
-      { actions: next as Prisma.InputJsonObject },
+      { ...change, actions: next as Prisma.InputJsonObject },
       { actorId: actor.userId, kind: 'ACTION', data },
     );
     return this.read.caseFile(actor, id, false);

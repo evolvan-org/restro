@@ -7,8 +7,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  allowedVoidActions,
   type CreateVoidReasonRequest,
   type ItemVoid,
+  type MyVoidRestrictionResponse,
   orderSelectionSnapshotSchema,
   type ResolveVoidRequest,
   type UpdateVoidReasonRequest,
@@ -131,6 +133,7 @@ export class VoidsService {
               quantity: left,
               kotStatusAtVoid: kotItem.status,
               resolutionStatus: 'NOT_REQUIRED',
+              chargedToGuest: false,
             });
           }
           const unsent = item.quantity - sent;
@@ -233,8 +236,26 @@ export class VoidsService {
         ) {
           throw new ForbiddenException('Missing void permission');
         }
+        // A Loss Detective case can tighten one person's voids: started items need someone else.
+        if (allocation.touchesStartedTicket) {
+          const until = await context.restrictedUntil(actor.userId);
+          if (until) {
+            throw new ForbiddenException(
+              `Until ${until.toISOString().slice(0, 10)}, another manager has to void items the kitchen has started.`,
+            );
+          }
+        }
+
+        // "Guest still pays" (REST-151): only units the kitchen had started can stay on the bill,
+        // preset from the reason. Started units already need `order:void-sent`, which is also
+        // what lets the user override the preset.
+        const charge =
+          allocation.startedUnits > 0 && (input.chargeGuest ?? reason.chargeIfPrepared);
+        const chargedUnits = charge ? allocation.startedUnits : 0;
 
         const activeAfter = item.quantity - item.voidedQuantity - allocation.units;
+        // A line with units the guest still pays for stays on the bill, so it is never cancelled.
+        const keepLine = activeAfter > 0 || item.chargedVoidQuantity + chargedUnits > 0;
         const rows: NewItemVoid[] = [];
         if (allocation.unsentUnits > 0) rows.push(this.unsentRow(item.id, allocation.unsentUnits));
         for (const part of allocation.parts) {
@@ -246,17 +267,19 @@ export class VoidsService {
             quantity: part.quantity,
             kotStatusAtVoid: part.status,
             resolutionStatus: part.status === 'PENDING' ? 'NOT_REQUIRED' : 'PENDING_RESOLUTION',
+            chargedToGuest: charge && part.status !== 'PENDING',
           });
         }
         // Unsent units simply come off the line; sent ones are counted as voided.
         const newQuantity =
-          allocation.unsentUnits > 0 && activeAfter > 0
+          allocation.unsentUnits > 0 && keepLine
             ? item.quantity - allocation.unsentUnits
             : item.quantity;
         await context.updateLine(item.id, {
           ...(newQuantity !== item.quantity && { quantity: newQuantity }),
           voidedQuantity: allocation.sentUnits,
-          cancel: activeAfter === 0,
+          ...(chargedUnits > 0 && { chargedVoidQuantity: chargedUnits }),
+          cancel: !keepLine,
         });
         await context.retireEmptyTickets(
           allocation.parts.filter((part) => part.status === 'PENDING').map((part) => part.kotId),
@@ -270,13 +293,14 @@ export class VoidsService {
           const lines = order.items.flatMap((line) =>
             line.id !== item.id
               ? [line]
-              : activeAfter === 0
+              : !keepLine
                 ? []
                 : [
                     {
                       ...line,
                       quantity: newQuantity,
                       voidedQuantity: line.voidedQuantity + allocation.sentUnits,
+                      chargedVoidQuantity: line.chargedVoidQuantity + chargedUnits,
                     },
                   ],
           );
@@ -292,6 +316,7 @@ export class VoidsService {
             data: {
               totalAmount: totals.totalAmount.toFixed(2),
               discountAmount: totals.discountAmount.toFixed(2),
+              charged: charge,
             },
           });
         }
@@ -315,6 +340,12 @@ export class VoidsService {
 
   // --- Resolve a void after cooking (Flow C) -------------------------------------------------
 
+  /** The signed-in user's active void restriction, so the void dialog can warn before they try. */
+  async myRestriction(actor: Actor): Promise<MyVoidRestrictionResponse> {
+    const until = await this.repository.restrictedUntil(actor.restaurantId, actor.userId);
+    return { restriction: until ? { until: until.toISOString() } : null };
+  }
+
   async pending(actor: Actor, destination?: 'KITCHEN' | 'BAR'): Promise<ItemVoid[]> {
     return (await this.repository.pendingVoids(actor.restaurantId, destination)).map(toItemVoid);
   }
@@ -334,21 +365,46 @@ export class VoidsService {
     return { ...toItemVoid(record), stock };
   }
 
-  /** "Served to another table" or "Not cooked, put stock back". The first teammate wins. */
+  /**
+   * "Served to another table", "Put stock back" or "Given to guest". The first teammate wins. What
+   * is allowed depends on the station and how far the dish got (REST-151): a cooked kitchen dish
+   * can't go back into stock, and only a void the guest paid for can be given to the guest.
+   */
   async resolve(actor: Actor, voidId: string, input: ResolveVoidRequest): Promise<ItemVoid> {
     await this.repository.withResolution(actor.restaurantId, voidId, async (context) => {
-      if (!context.record) throw new NotFoundException('Void not found');
-      if (context.record.resolutionStatus !== 'PENDING_RESOLUTION') throw this.alreadyResolved();
+      const record = context.record;
+      if (!record) throw new NotFoundException('Void not found');
+      if (record.resolutionStatus !== 'PENDING_RESOLUTION') throw this.alreadyResolved();
+      const allowed = allowedVoidActions({
+        destination: record.kotItem?.kot.destination ?? null,
+        kotStatusAtVoid: record.kotStatusAtVoid,
+        chargedToGuest: record.chargedToGuest,
+      });
+      if (!allowed.includes(input.action)) {
+        throw new ConflictException(
+          input.action === 'RETURN_TO_STOCK'
+            ? 'This dish was already cooked, so it can’t go back into stock. Log it as waste or say where it went.'
+            : input.action === 'GIVEN_TO_GUEST'
+              ? 'Only a void the guest still paid for can be given to the guest.'
+              : 'That outcome doesn’t fit this void.',
+        );
+      }
       if (input.action === 'RETURN_TO_STOCK') {
-        const kotNumber = context.record.kotItem?.kot.kotNumber ?? '';
+        const kotNumber = record.kotItem?.kot.kotNumber ?? '';
         await context.returnToStock(
           await context.shares(),
           actor.userId,
           `Void put back · ${kotNumber}`.trim(),
         );
       }
+      // Given to guest: the sale stands and its stock stays deducted.
       const won = await context.resolve({
-        status: input.action === 'RETURN_TO_STOCK' ? 'RETURNED_TO_STOCK' : 'SERVED_ELSEWHERE',
+        status:
+          input.action === 'RETURN_TO_STOCK'
+            ? 'RETURNED_TO_STOCK'
+            : input.action === 'GIVEN_TO_GUEST'
+              ? 'GIVEN_TO_GUEST'
+              : 'SERVED_ELSEWHERE',
         resolvedByUserId: actor.userId,
         resolutionNote: input.note || null,
       });
@@ -380,7 +436,7 @@ export class VoidsService {
     reasonId: string,
     scope: VoidReasonScope,
     note: string | undefined,
-  ): Promise<{ id: string; name: string }> {
+  ): Promise<{ id: string; name: string; chargeIfPrepared: boolean }> {
     const reason = await context.reason(reasonId, scope);
     if (!reason) throw new BadRequestException('Pick a reason from the list');
     if (reason.requiresNote && !note) throw new BadRequestException('Add a few words for "Other"');
@@ -395,6 +451,7 @@ export class VoidsService {
       quantity,
       kotStatusAtVoid: null,
       resolutionStatus: 'NOT_REQUIRED',
+      chargedToGuest: false,
     };
   }
 
