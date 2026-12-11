@@ -9,7 +9,11 @@ import { type ReactElement, type ReactNode, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/containers/Waste/WasteSettings';
 import { activeUnits, billFor, kitchenChip, voidPlan } from '@/lib/voids';
-import { useVoidOrderItem, useVoidReasons } from '@/services/api/requests/voids';
+import {
+  useMyVoidRestriction,
+  useVoidOrderItem,
+  useVoidReasons,
+} from '@/services/api/requests/voids';
 
 import { KitchenChip } from './KitchenChip';
 import { DestructiveButton, InfoBanner, ReasonPicker, reasonProblem, VoidSurface } from './parts';
@@ -34,7 +38,10 @@ export default function VoidItemDialog({ order, item, canVoidSent, onClose }: Pr
   /** The user's own "Guest still pays" choice; null follows the reason's preset. */
   const [chargeChoice, setChargeChoice] = useState<boolean | null>(null);
   const plan = voidPlan(item, quantity);
-  const blocked = plan.started > 0 && !canVoidSent;
+  // A Loss Detective case can tighten this user's voids: started items need another manager.
+  const restriction = useMyVoidRestriction(canVoidSent).data?.restriction ?? null;
+  const restricted = plan.started > 0 && canVoidSent && restriction !== null;
+  const blocked = (plan.started > 0 && !canVoidSent) || restricted;
   const problem = reasonProblem(reasons.data ?? [], reasonId, note);
   const reason = reasons.data?.find((entry) => entry.id === reasonId);
   // REST-151: only units the kitchen had started can stay on the bill.
@@ -110,9 +117,11 @@ export default function VoidItemDialog({ order, item, canVoidSent, onClose }: Pr
 
       {plan.started > 0 ? (
         <InfoBanner tone="warning">
-          {canVoidSent
-            ? 'Already preparing — kitchen will be asked about stock'
-            : 'The kitchen has already started this. Ask a manager to void it.'}
+          {restricted
+            ? `Until ${new Date(restriction.until).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}, another manager has to void items the kitchen has started.`
+            : canVoidSent
+              ? 'Already preparing — kitchen will be asked about stock'
+              : 'The kitchen has already started this. Ask a manager to void it.'}
         </InfoBanner>
       ) : (
         <InfoBanner>
