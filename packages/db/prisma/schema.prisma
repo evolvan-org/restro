@@ -1290,6 +1290,9 @@ model OrderItem {
   sentQuantity        Int?            @map("sent_quantity")
   /// Units voided (REST-115). Active quantity = quantity − voided_quantity; 0 active → CANCELLED.
   voidedQuantity      Int             @default(0) @map("voided_quantity")
+  /// Of the voided units, those the guest still pays for (REST-151). Billed quantity =
+  /// quantity − voided_quantity + charged_void_quantity; a line with any is never CANCELLED.
+  chargedVoidQuantity Int             @default(0) @map("charged_void_quantity")
   specialInstructions String?         @map("special_instructions") @db.VarChar(255)
   status              OrderItemStatus @default(ACTIVE)
   createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -2440,6 +2443,8 @@ enum VoidResolutionStatus {
   LOGGED_AS_WASTE
   SERVED_ELSEWHERE
   RETURNED_TO_STOCK
+  /// The guest paid for the voided dish and took it (REST-151): the sale stands, stock stays out.
+  GIVEN_TO_GUEST
 }
 
 /// Reasons offered when voiding. Seeded per restaurant; renamable and switchable.
@@ -2452,6 +2457,8 @@ model VoidReason {
   requiresNote    Boolean         @default(false) @map("requires_note")
   /// Loss Detective lists voids with this reason as innocent explanations, not suspicious ones.
   usuallyInnocent Boolean         @default(false) @map("usually_innocent")
+  /// Presets "Guest still pays" when the voided units were already started (REST-151).
+  chargeIfPrepared Boolean        @default(false) @map("charge_if_prepared")
   isSystem        Boolean         @default(false) @map("is_system")
   isActive        Boolean         @default(true) @map("is_active")
   sortOrder       Int             @default(0) @map("sort_order")
@@ -2491,6 +2498,8 @@ model KotItemVoid {
   resolvedAt         DateTime?            @map("resolved_at") @db.Timestamptz(6)
   wasteEntryId       String?              @unique @map("waste_entry_id") @db.Uuid
   resolutionNote     String?              @map("resolution_note") @db.VarChar(255)
+  /// The units stayed on the bill at full price (REST-151): cancelled for the kitchen only.
+  chargedToGuest     Boolean              @default(false) @map("charged_to_guest")
 
   restaurant   Restaurant  @relation(fields: [restaurantId], references: [id])
   order        Order       @relation(fields: [orderId], references: [id])
