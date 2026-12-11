@@ -33,6 +33,8 @@ import {
   qrChannelAuthRequestSchema,
   type QrChannelAuthResponse,
   qrChannelAuthResponseSchema,
+  type QrFeedbackFormResponse,
+  qrFeedbackFormResponseSchema,
   type QrFeedbackRequest,
   qrFeedbackRequestSchema,
   type QrJoinRequest,
@@ -97,17 +99,28 @@ export class QrGuestController {
     return this.service.resolve(token, clientIp(request));
   }
 
+  @Get('feedback/form')
+  @Header('Cache-Control', 'no-store')
+  @ApiOkResponse({ schema: zodOpenApiSchema(qrFeedbackFormResponseSchema) })
+  getFeedbackForm(
+    @Param('token', QrTokenPipe) token: string,
+    @Req() request: Request,
+  ): Promise<QrFeedbackFormResponse> {
+    return this.feedback.getGuestForm(token, clientIp(request));
+  }
+
   @Post('feedback')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Send anonymous feedback about this table visit' })
+  @ApiOperation({ summary: 'Send feedback about this table visit' })
   @ApiBody({ schema: zodOpenApiSchema(qrFeedbackRequestSchema) })
   @ApiOkResponse({ schema: zodOpenApiSchema(okResponseSchema) })
   submitFeedback(
     @Param('token', QrTokenPipe) token: string,
     @Req() request: Request,
     @Body(new ZodValidationPipe(qrFeedbackRequestSchema)) input: QrFeedbackRequest,
+    @Headers(GUEST_SECRET_HEADER) secret?: string,
   ): Promise<OkResponse> {
-    return this.feedback.submit(token, clientIp(request), input);
+    return this.feedback.submit(token, clientIp(request), input, secret);
   }
 
   @Get('menu')

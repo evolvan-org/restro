@@ -90,8 +90,18 @@ export default function ProtectedLayout({
 
   const tableOrder = /^\/orders\/tables\/[^/]+$/.test(pathname);
 
+  const feedbackPage = pathname === '/guest-feedback';
+
   return (
-    <div className={cn('flex', tableOrder ? 'h-dvh' : 'min-h-svh', navigationStyles.shell)}>
+    <div
+      className={cn(
+        'flex',
+        tableOrder ? 'h-dvh' : 'min-h-svh',
+        feedbackPage &&
+          'bg-white text-[#191919] [--background:#fff] [--border:#e6e6e6] [--card:#fff] [--foreground:#191919] [--muted:#f4f4f4] [--muted-foreground:#666] [--primary:#1f1f1f] [--primary-foreground:#fff] [--sidebar:#fafafa] [--sidebar-accent:#ededed] [--sidebar-accent-foreground:#191919] [--sidebar-border:#e6e6e6] [--sidebar-foreground:#262626]',
+        navigationStyles.shell,
+      )}
+    >
       {variant === 'station' ? (
         <div className={cn('min-w-0 flex-1', navigationStyles.contentWithBottomBar)}>
           {children}
