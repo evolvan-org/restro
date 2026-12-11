@@ -96,17 +96,20 @@ export function toGuestIntakeRequest(
 }
 
 export function intakeModeSettings(mode: IntakeMode): {
+  title: string;
   description: string;
   submit: string;
   pending: string;
 } {
   return mode === 'WALK_IN'
     ? {
+        title: 'Seat a walk-in',
         description: 'Seat an arriving guest at an available table.',
         submit: 'Register walk-in',
         pending: 'Registering…',
       }
     : {
+        title: 'New reservation',
         description: 'Book a future visit. Tables can be picked now or assigned later.',
         submit: 'Book reservation',
         pending: 'Booking…',
