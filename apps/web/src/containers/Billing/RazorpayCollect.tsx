@@ -9,7 +9,7 @@ import { type ReactElement, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { FieldError } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import { useCreateRazorpayLink, useSimulateRazorpayLink } from '@/services/api/requests/bills';
 
 import styles from './billing.module.css';
@@ -138,18 +138,15 @@ export default function RazorpayCollect({
       {(tipAmount ?? 0) > 0 && state.waiters.length > 0 && (
         <label className="flex flex-col gap-1.5 font-medium">
           Tip goes to
-          <NativeSelect
-            value={recipientId}
-            onChange={(event) => setRecipientId(event.target.value)}
-          >
-            <NativeSelectOption value="">No one in particular</NativeSelectOption>
+          <TomSelect value={recipientId} onChange={(event) => setRecipientId(event.target.value)}>
+            <TomSelectOption value="">No one in particular</TomSelectOption>
             {state.waiters.map((waiter) => (
-              <NativeSelectOption key={waiter.id} value={waiter.id}>
+              <TomSelectOption key={waiter.id} value={waiter.id}>
                 {waiter.name}
                 {waiter.isTableCaptain ? ' (table captain)' : ''}
-              </NativeSelectOption>
+              </TomSelectOption>
             ))}
-          </NativeSelect>
+          </TomSelect>
         </label>
       )}
       <div className="flex flex-col gap-1 rounded-md border bg-muted/40 px-3.5 py-3">
