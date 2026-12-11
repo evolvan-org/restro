@@ -310,6 +310,7 @@ export function voidsAfterCooking(e: CaseEvidence): Finding {
         voidId: v.id,
         kot: kotLabel(v.kotNumber),
         dish: v.dishName,
+        voidedAt: v.voidedAt.toISOString(),
         quantity: v.quantity,
         usage: q3(v.usage),
         minutesAfterCookingStarted: v.cookingStartedAt
