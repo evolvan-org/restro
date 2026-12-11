@@ -11,8 +11,10 @@ export type TableAllocation = {
   partySize: number;
   reservationAt: Date;
   excludeId?: string;
-  /** Seat now (walk-in): every table must also be Available right now. */
+  /** Seat now (walk-in): every newly occupied table must also be Available right now. */
   immediate?: boolean;
+  /** The host confirmed that the walk-in is the party already using the primary table. */
+  attachingToPrimaryVisit?: boolean;
 };
 
 /**
@@ -62,7 +64,11 @@ export async function assertTablesAvailable(
   }
 
   if (allocation.immediate) {
-    const busy = tables.find((table) => table.currentStatus.code !== 'AVAILABLE');
+    const busy = tables.find(
+      (table) =>
+        table.currentStatus.code !== 'AVAILABLE' &&
+        !(allocation.attachingToPrimaryVisit && table.id === primary.id),
+    );
     if (busy) {
       throw new ConflictException(
         merged
@@ -84,6 +90,7 @@ export async function assertTablesAvailable(
   }
 
   for (const table of tables) {
+    if (allocation.attachingToPrimaryVisit && table.id === primary.id) continue;
     const overlap = await context.findOverlap({
       tableId: table.id,
       ...getReservationOverlapWindow(allocation.reservationAt),

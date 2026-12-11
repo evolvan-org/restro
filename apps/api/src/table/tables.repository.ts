@@ -103,6 +103,23 @@ const restaurantTableSelect = (
       },
       orderBy: [{ reservationAt: 'asc' }, { id: 'asc' }],
     },
+    qrSessions: {
+      where: { status: 'OPEN' },
+      select: {
+        id: true,
+        createdAt: true,
+        guests: {
+          select: {
+            id: true,
+            displayName: true,
+            guest: { select: { phoneNumber: true } },
+          },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        },
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: 1,
+    },
     orders: {
       where: {
         restaurantId,

@@ -72,6 +72,8 @@ export class OrdersService {
         reservation,
         reservationGraceMinutes,
         existingOrder,
+        isOnlySeatedParty,
+        attachToExistingOrder,
         create,
         seatAndOccupy,
       }) => {
@@ -100,6 +102,15 @@ export class OrdersService {
           );
         }
         if (existingOrder) {
+          // A QR round opened the table's visit before staff linked it. If this reservation is the
+          // only party staff have seated here, the visit belongs to it, so attach and carry on.
+          const sameVisit =
+            existingOrder.tableId === table.id &&
+            existingOrder.reservationId === null &&
+            reservation.status === 'SEATED' &&
+            isOnlySeatedParty;
+          const attached = sameVisit ? await attachToExistingOrder() : null;
+          if (attached) return attached;
           throw new ConflictException({
             message: 'This table or reservation already has an active order',
             error: 'Conflict',

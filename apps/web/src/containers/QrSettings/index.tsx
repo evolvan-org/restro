@@ -7,6 +7,7 @@ import {
   QR_ESCALATION_MAX_MINUTES,
   QR_ESCALATION_MIN_MINUTES,
   type QrTableCard,
+  updateQrSettingsRequestSchema,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 import { contrastRatio, isReadableWithWhite } from '@rms/shared';
@@ -72,14 +73,17 @@ export default function QrSettings(): ReactElement {
   const settings = useQrSettings(true);
   const update = useUpdateQrSettings();
   const [enabled, setEnabled] = useState(false);
+  const [splitBillsEnabled, setSplitBillsEnabled] = useState(false);
   const [minutes, setMinutes] = useState(3);
   const [phone, setPhone] = useState('');
+  const [phoneTouched, setPhoneTouched] = useState(false);
   const [brand, setBrand] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
 
   useEffect(() => {
     if (!settings.data) return;
     setEnabled(settings.data.enabled);
+    setSplitBillsEnabled(settings.data.splitBillsEnabled);
     setMinutes(settings.data.escalationMinutes);
     setPhone(settings.data.guestPhone ?? '');
     setBrand(settings.data.brandColor ?? '');
@@ -88,17 +92,23 @@ export default function QrSettings(): ReactElement {
   const dirty =
     settings.data &&
     (enabled !== settings.data.enabled ||
+      splitBillsEnabled !== settings.data.splitBillsEnabled ||
       minutes !== settings.data.escalationMinutes ||
       phone !== (settings.data.guestPhone ?? '') ||
       brand.toUpperCase() !== (settings.data.brandColor ?? ''));
   const brandValid = brand === '' || /^#[0-9a-fA-F]{6}$/.test(brand);
   const ratio = brandValid && brand ? contrastRatio(brand, '#FFFFFF') : null;
+  const phoneResult = updateQrSettingsRequestSchema.shape.guestPhone.safeParse(phone);
+  const phoneError = phoneTouched && !phoneResult.success && phoneResult.error.issues[0]?.message;
 
   async function save(): Promise<void> {
     setErrors([]);
+    setPhoneTouched(true);
+    if (!phoneResult.success) return;
     try {
       await update.mutateAsync({
         enabled,
+        splitBillsEnabled,
         escalationMinutes: minutes,
         guestPhone: phone,
         brandColor: brand,
@@ -131,6 +141,17 @@ export default function QrSettings(): ReactElement {
             checked={enabled}
             onChange={setEnabled}
             label="QR ordering"
+            disabled={!canWrite}
+          />
+        </Row>
+        <Row
+          title="Guest bill splitting"
+          description="Guests can split a QR bill equally, by item, or by a custom amount. Existing shares can still be paid if you turn this off."
+        >
+          <Switch
+            checked={splitBillsEnabled}
+            onChange={setSplitBillsEnabled}
+            label="Guest bill splitting"
             disabled={!canWrite}
           />
         </Row>
@@ -172,21 +193,31 @@ export default function QrSettings(): ReactElement {
         </Row>
         <Row
           title="Restaurant phone shown to guests"
-          description="Enter the number guests should call for assistance."
+          description="Optional. Enter the number guests should call for assistance."
           help="The guest page uses this number for the Call restaurant button when the table can’t accept orders."
         >
           <label className="sr-only" htmlFor="qr-guest-phone">
             Restaurant phone shown to guests
           </label>
-          <input
-            id="qr-guest-phone"
-            type="tel"
-            value={phone}
-            disabled={!canWrite}
-            onChange={(event) => setPhone(event.target.value)}
-            placeholder="+91 80 4123 4567"
-            className="h-11 w-full rounded-[7px] border bg-background px-3 sm:w-[230px]"
-          />
+          <div className="w-full sm:w-[230px]">
+            <input
+              id="qr-guest-phone"
+              type="tel"
+              value={phone}
+              disabled={!canWrite}
+              onChange={(event) => setPhone(event.target.value)}
+              onBlur={() => setPhoneTouched(true)}
+              aria-invalid={Boolean(phoneError)}
+              aria-describedby={phoneError ? 'qr-guest-phone-error' : undefined}
+              placeholder="+91 80 4123 4567"
+              className="h-11 w-full rounded-[7px] border bg-background px-3"
+            />
+            {phoneError && (
+              <p id="qr-guest-phone-error" role="alert" className="mt-1 text-sm text-destructive">
+                {phoneError}
+              </p>
+            )}
+          </div>
         </Row>
         <Row
           title="Brand colour"

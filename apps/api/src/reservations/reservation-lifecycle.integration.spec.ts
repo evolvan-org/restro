@@ -1,11 +1,17 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
-import { TABLE_STATUS_OPEN_ORDER, TABLE_STATUS_SEATED_RESERVATION } from '@rms/api-contract';
+import {
+  API_ERROR_CODES,
+  TABLE_STATUS_OPEN_ORDER,
+  TABLE_STATUS_SEATED_RESERVATION,
+} from '@rms/api-contract';
 import { SYSTEM_TABLE_STATUSES } from '@rms/db';
 
 import type { Actor } from '../common/auth/authenticated-request';
 import { PrismaService } from '../common/database/prisma.service';
 import type { NotificationsService } from '../notifications/notifications.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
+import { toOrder } from '../orders/orders.mapper';
+import { OrdersRepository } from '../orders/orders.repository';
 import { TablesRepository } from '../table/tables.repository';
 import { TablesService } from '../table/tables.service';
 import { TableMovesRepository } from '../table-moves/table-moves.repository';
@@ -118,6 +124,7 @@ describeWithPostgres('Reservation lifecycle in PostgreSQL', () => {
     if (!restaurantId) return;
     await prisma.$transaction([
       prisma.tableMoveLog.deleteMany({ where: { restaurantId } }),
+      prisma.qrSession.deleteMany({ where: { restaurantId } }),
       prisma.order.deleteMany({ where: { restaurantId } }),
       prisma.reservation.deleteMany({ where: { restaurantId } }),
       prisma.restaurantTable.deleteMany({ where: { restaurantId } }),
@@ -338,7 +345,9 @@ describeWithPostgres('Reservation lifecycle in PostgreSQL', () => {
 
   it('checks the hold for walk-in intake and seats the guest after the booking is released', async () => {
     const booking = await reservations.create(actor, newBooking(30, tableA));
-    const walkIns = new WalkInsService(repository);
+    const walkIns = new WalkInsService(repository, {
+      reservationCreated: notify,
+    } as unknown as NotificationsService);
     const { guestName, phoneNumber, partySize } = newBooking(0, tableA, 'Walk-in guest');
     const intake = { tableId: tableA, secondaryTableIds: [], guestName, phoneNumber, partySize };
 
@@ -350,6 +359,51 @@ describeWithPostgres('Reservation lifecycle in PostgreSQL', () => {
     const result = await board.board(actor);
     expect(result.data.find(({ id }) => id === tableA)?.activeReservation?.id).toBe(seated.id);
     expect(result.data.find(({ id }) => id === tableB)?.activeReservation?.id).toBe(booking.id);
+  });
+
+  it('seats a confirmed QR party across tables and keeps its existing order on the primary', async () => {
+    const { restaurantId, userId } = actor;
+    const order = await prisma.order.create({
+      data: { restaurantId, tableId: tableA, createdByUserId: userId, openedAt: new Date() },
+    });
+    const visit = await prisma.qrSession.create({
+      data: { restaurantId, tableId: tableA, orderId: order.id },
+    });
+    await manual(tableA, 'AVAILABLE', 'OCCUPIED');
+    const walkIns = new WalkInsService(repository, {
+      reservationCreated: notify,
+    } as unknown as NotificationsService);
+    const { guestName, phoneNumber } = newBooking(0);
+    const intake = {
+      tableId: tableA,
+      secondaryTableIds: [tableB],
+      guestName,
+      phoneNumber,
+      partySize: 6,
+    };
+    const openVisit = { kind: 'qr-session', id: visit.id } as const;
+
+    await expect(walkIns.create(actor, intake)).rejects.toMatchObject({
+      response: { code: API_ERROR_CODES.WALK_IN_TABLE_HAS_OPEN_VISIT, openVisit },
+    });
+    expect((await readTable(tableB)).mergedIntoTableId).toBeNull();
+
+    const seated = await walkIns.create(actor, { ...intake, attachToOpenOrder: openVisit });
+    expect(seated.secondaryTables.map(({ id }) => id)).toEqual([tableB]);
+    expect(await readTable(tableB)).toMatchObject({
+      mergedIntoTableId: tableA,
+      currentStatus: { code: 'OCCUPIED' },
+    });
+    const current = await new OrdersRepository(prisma).findCurrent(restaurantId, tableA);
+    expect(current && toOrder(current)).toMatchObject({
+      id: order.id,
+      table: { id: tableA, mergedTableNumbers: ['T7'] },
+      reservation: { id: seated.id, partySize: 6 },
+      qrSession: { id: visit.id },
+    });
+    expect(await prisma.qrSession.findUnique({ where: { id: visit.id } })).toMatchObject({
+      reservationId: seated.id,
+    });
   });
 
   it('rejects writes to inactive or oversized tables without creating a booking', async () => {

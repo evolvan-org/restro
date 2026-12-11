@@ -665,6 +665,7 @@ function toRestaurantTable(record: TableRecord, actor: Actor, asOf = new Date())
   const activeReservation = record.isActive
     ? selectTableReservation(record.reservations, record.currentStatus.code, asOf, graceMinutes)
     : null;
+  const activeQrSession = record.qrSessions?.[0] ?? null;
   const activeOrders = record.orders.filter(
     (order) => order.status === 'OPEN' || order.status === 'SUBMITTED',
   );
@@ -712,6 +713,16 @@ function toRestaurantTable(record: TableRecord, actor: Actor, asOf = new Date())
               : null,
         }
       : null,
+    activeQrSession: activeQrSession && {
+      id: activeQrSession.id,
+      startedAt: activeQrSession.createdAt.toISOString(),
+      guestCount: activeQrSession.guests.length,
+      guests: activeQrSession.guests.map((guest) => ({
+        id: guest.id,
+        displayName: guest.displayName,
+        phoneNumber: guest.guest.phoneNumber,
+      })),
+    },
     openOrderId: currentOrder?.id ?? null,
     openOrderStarted: Boolean(currentOrder?.kots.length),
     readyKotCount: activeOrders.reduce((count, order) => count + order._count.kots, 0),

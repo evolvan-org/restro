@@ -75,12 +75,22 @@ export const envSchema = z.object({
   AI_PRICE_JUMP_PERCENT: z.coerce.number().positive().default(15),
   /** Fake provider only: force a failure state (`unreadable`, `partial`, `unavailable`). */
   AI_FAKE_SCENARIO: z.enum(['ok', 'unreadable', 'partial', 'unavailable', 'flaky']).default('ok'),
+
+  // ----- Razorpay online payments (REST-121) -----
+  /** `fake` is only a non-production fallback for unconfigured restaurants. */
+  RAZORPAY_PROVIDER: z.enum(['razorpay', 'fake']).default('fake'),
+  RAZORPAY_ENCRYPTION_KEY: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .regex(/^[a-fA-F0-9]{64}$/, 'Enter a 32-byte hexadecimal key')
+      .optional(),
+  ),
 });
 
 export type Env = z.infer<typeof envSchema>;
 
 const VAPID_KEYS = ['VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'VAPID_SUBJECT'] as const;
-
 export function validateEnv(config: Record<string, unknown>): Env {
   const parsed = envSchema
     .refine((env) => VAPID_KEYS.every((key) => env[key]) || VAPID_KEYS.every((key) => !env[key]), {

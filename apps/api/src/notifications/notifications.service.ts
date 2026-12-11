@@ -131,7 +131,7 @@ export class NotificationsService {
     await this.bestEffort(() =>
       this.notify(restaurantId, Permission.RESERVATION_WRITE, {
         type: NotificationType.RESERVATION_CREATED,
-        title: 'New reservation',
+        title: reservation.status === 'SEATED' ? 'Walk-in seated' : 'New reservation',
         body: `${reservation.guest.guestName} — party of ${reservation.partySize}, ${reservation.reservationAt}`,
         entity: NotificationEntity.RESERVATION,
         entityId: reservation.id,

@@ -1,7 +1,12 @@
 import { z } from 'zod';
 
 import { billSummarySchema } from './bill-summary';
-import { paginatedResponseSchema, paginationQuerySchema } from './common';
+import {
+  API_ERROR_CODES,
+  errorResponseSchema,
+  paginatedResponseSchema,
+  paginationQuerySchema,
+} from './common';
 import { restaurantTableSchema } from './tables';
 
 // Preserve the existing export while keeping the constant's definition in @rms/shared.
@@ -155,6 +160,18 @@ export const guestLookupQuerySchema = z
 
 export const guestLookupResponseSchema = guestSchema.nullable();
 
+const walkInOpenVisitSchema = z
+  .object({
+    kind: z.enum(['qr-session', 'order']),
+    id: z.string().uuid(),
+  })
+  .strict();
+
+export const walkInOpenVisitErrorSchema = errorResponseSchema.extend({
+  code: z.literal(API_ERROR_CODES.WALK_IN_TABLE_HAS_OPEN_VISIT),
+  openVisit: walkInOpenVisitSchema,
+});
+
 export const createWalkInRequestSchema = z
   .object({
     guestName: guestNameSchema,
@@ -163,6 +180,11 @@ export const createWalkInRequestSchema = z
     tableId: z.string().uuid('Table id must be a valid UUID'),
     secondaryTableIds: secondaryTableIdsSchema,
     notes: reservationNotesSchema,
+    /**
+     * Staff confirm these are the guests already ordering at the table (by QR) before anyone
+     * recorded them. Only allowed when the table's open order has no party linked to it yet.
+     */
+    attachToOpenOrder: walkInOpenVisitSchema.optional(),
   })
   .strict();
 

@@ -1,10 +1,16 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { MAX_PARTY_SIZE } from '@rms/api-contract';
+import {
+  API_ERROR_CODES,
+  type CreateWalkInRequest,
+  errorResponseSchema,
+  MAX_PARTY_SIZE,
+  walkInOpenVisitErrorSchema,
+} from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 import { MAX_PAGE_SIZE } from '@rms/shared';
-import { Link2 } from 'lucide-react';
+import { Link2, QrCode } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
@@ -29,6 +35,7 @@ import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/compon
 import { Textarea } from '@/components/ui/textarea';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useDebouncedValue from '@/hooks/useDebouncedValue';
+import { getApiErrorBody } from '@/lib/api-error';
 import {
   useCreateReservation,
   useCreateWalkIn,
@@ -86,6 +93,13 @@ export default function GuestIntakeSidePane({
   } = useCreateReservation();
   const hideSidePane = useHideSidePane();
   const existingGuestRef = useRef<{ guestName: string } | null>(null);
+  const visitPromptRef = useRef<HTMLDivElement>(null);
+  const tablePickerRef = useRef<HTMLDivElement>(null);
+  // Set when guests at the chosen table are already ordering by QR and no party is recorded yet.
+  const [openVisitWalkIn, setOpenVisitWalkIn] = useState<{
+    input: (CreateWalkInRequest & Required<Pick<CreateWalkInRequest, 'attachToOpenOrder'>>) | null;
+    message: string;
+  } | null>(null);
   const form = useForm<GuestIntakeValues>({
     resolver: (values, context, options) =>
       zodResolver(guestIntakeFormSchema)(
@@ -107,6 +121,7 @@ export default function GuestIntakeSidePane({
   const reservationAt = useWatch({ control: form.control, name: 'reservationAt' });
   const tables = useAssignableTables(canPickTables);
   const tableRows = tables.data ?? NO_TABLES;
+  const tableSummaries = tables.data ?? preset;
   const slot = mode === 'RESERVATION' ? reservationDate(reservationAt) : null;
   const slotRange = slot ? slotWindow(slot) : null;
   // Bookings around the chosen slot, so overlapping tables are greyed out with who and when.
@@ -117,7 +132,7 @@ export default function GuestIntakeSidePane({
   const selection: TableSelection = { tableId, secondaryTableIds };
   const selectedIds = selectedTableIds(selection);
   const party = Number(partySize) || 1;
-  const seats = seatSummary(selectedIds, tableRows, party);
+  const seats = seatSummary(selectedIds, tableSummaries, party);
   const coversParty = selectedIds.length === 0 || seats.fits;
   const combined = selectedIds.length > 1;
   const busy = seating || booking;
@@ -131,10 +146,14 @@ export default function GuestIntakeSidePane({
     clearErrors(['tableId', 'reservationAt']);
   }, [mode, clearErrors]);
   const setSelection = (next: TableSelection): void => {
+    setOpenVisitWalkIn(null);
     form.setValue('tableId', next.tableId, { shouldDirty: true });
     form.setValue('secondaryTableIds', next.secondaryTableIds, { shouldDirty: true });
     clearErrors('tableId');
   };
+  useEffect(() => {
+    if (openVisitWalkIn) visitPromptRef.current?.focus();
+  }, [openVisitWalkIn]);
   useEffect(() => {
     if (seated && walkIn) {
       toast.success(`${walkIn.guest.guestName} is seated.`);
@@ -151,16 +170,40 @@ export default function GuestIntakeSidePane({
   const partySizeField = form.register('partySize', {
     setValueAs: (value: string) => (value === '' ? value : Number(value)),
   });
+  function showOpenVisit(input: CreateWalkInRequest, error: unknown): void {
+    const body = getApiErrorBody(error, errorResponseSchema);
+    if (body?.code !== API_ERROR_CODES.WALK_IN_TABLE_HAS_OPEN_VISIT) {
+      setOpenVisitWalkIn(null);
+      return;
+    }
+    const conflict = getApiErrorBody(error, walkInOpenVisitErrorSchema);
+    setOpenVisitWalkIn({
+      input: conflict ? { ...input, attachToOpenOrder: conflict.openVisit } : null,
+      message: Array.isArray(body.message) ? body.message.join(' ') : body.message,
+    });
+  }
   const submit = form.handleSubmit(async (values) => {
-    if (!coversParty) return;
+    if (openVisitWalkIn || !coversParty) return;
+    let request: ReturnType<typeof toGuestIntakeRequest> | undefined;
     try {
-      const request = toGuestIntakeRequest(values);
+      request = toGuestIntakeRequest(values);
       if (request.mode === 'WALK_IN') await createWalkIn(request.input);
       else await createReservation(request.input);
-    } catch {
-      /* Request hooks report API failures; keep the form and its draft open. */
+    } catch (error) {
+      if (request?.mode === 'WALK_IN') showOpenVisit(request.input, error);
+      /* Request hooks report other API failures; keep the form and its draft open. */
     }
   });
+  const attachToOpenVisit = async (): Promise<void> => {
+    const input = openVisitWalkIn?.input;
+    if (!input) return;
+    try {
+      await createWalkIn(input);
+      setOpenVisitWalkIn(null);
+    } catch (error) {
+      showOpenVisit(input, error);
+    }
+  };
 
   return (
     <>
@@ -168,7 +211,15 @@ export default function GuestIntakeSidePane({
         <SheetTitle>Walk-in / Reservation</SheetTitle>
         <SheetDescription>{settings.description}</SheetDescription>
       </SheetHeader>
-      <form id={FORM_ID} noValidate onSubmit={submit} className="flex-1 overflow-y-auto px-4 pb-4">
+      <form
+        id={FORM_ID}
+        noValidate
+        onChange={() => {
+          if (openVisitWalkIn) setOpenVisitWalkIn(null);
+        }}
+        onSubmit={submit}
+        className="flex-1 overflow-y-auto px-4 pb-4"
+      >
         <FieldGroup className="gap-5">
           <fieldset className="min-w-0" disabled={busy}>
             <legend className="mb-2 text-sm font-medium">
@@ -195,7 +246,7 @@ export default function GuestIntakeSidePane({
             </div>
           </fieldset>
           {canPickTables ? (
-            <Field data-invalid={Boolean(errors.tableId)}>
+            <Field ref={tablePickerRef} tabIndex={-1} data-invalid={Boolean(errors.tableId)}>
               <FieldLabel>Table{mode === 'RESERVATION' && ' (optional)'}</FieldLabel>
               {tables.isPending ? (
                 <p className="text-sm text-muted-foreground">Loading tables…</p>
@@ -333,36 +384,88 @@ export default function GuestIntakeSidePane({
           </Field>
         </FieldGroup>
       </form>
-      <SheetFooter>
-        {!coversParty && (
-          <p className="text-center text-xs text-muted-foreground">
-            Seat button unlocks once selected seats cover the party.
-          </p>
+      <SheetFooter className={openVisitWalkIn ? 'border-t' : undefined}>
+        {openVisitWalkIn ? (
+          <>
+            <div
+              ref={visitPromptRef}
+              role="group"
+              tabIndex={-1}
+              aria-labelledby="walk-in-visit-title"
+              aria-describedby="walk-in-visit-description"
+              className="mb-1 flex items-start gap-3 rounded-lg bg-muted/60 p-3"
+            >
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-amber-100 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300">
+                <QrCode className="size-4" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+                <p id="walk-in-visit-title" className="font-semibold">
+                  {openVisitWalkIn.input ? 'Is this the same party?' : 'QR visit in progress'}
+                </p>
+                <p id="walk-in-visit-description" className="text-sm text-muted-foreground">
+                  {openVisitWalkIn.message}
+                </p>
+              </div>
+            </div>
+            {openVisitWalkIn.input && (
+              <Button
+                type="button"
+                className="min-h-11 w-full whitespace-normal"
+                disabled={busy}
+                onClick={() => void attachToOpenVisit()}
+              >
+                {seating ? 'Attaching…' : 'Yes, attach to QR visit'}
+              </Button>
+            )}
+            <Button
+              type="button"
+              className="min-h-11 w-full whitespace-normal"
+              variant="outline"
+              disabled={busy}
+              onClick={() => {
+                setOpenVisitWalkIn(null);
+                if (openVisitWalkIn.input) {
+                  toast.info('Choose another table for this party.');
+                  tablePickerRef.current?.focus();
+                }
+              }}
+            >
+              {openVisitWalkIn.input ? 'No, different party' : 'Back to form'}
+            </Button>
+          </>
+        ) : (
+          <>
+            {!coversParty && (
+              <p className="text-center text-xs text-muted-foreground">
+                Seat button unlocks once selected seats cover the party.
+              </p>
+            )}
+            <Button
+              type="submit"
+              className="min-h-11 gap-1.5"
+              form={FORM_ID}
+              disabled={busy || !coversParty}
+            >
+              {combined && <Link2 className="size-4" aria-hidden />}
+              {busy
+                ? settings.pending
+                : combined && mode === 'WALK_IN'
+                  ? 'Merge & seat guests'
+                  : combined
+                    ? `Book ${selectionLabel(selectedIds, tableSummaries)}`
+                    : settings.submit}
+            </Button>
+            <Button
+              type="button"
+              className="min-h-11"
+              variant="outline"
+              disabled={busy}
+              onClick={onCancel}
+            >
+              Cancel
+            </Button>
+          </>
         )}
-        <Button
-          type="submit"
-          className="min-h-11 gap-1.5"
-          form={FORM_ID}
-          disabled={busy || !coversParty}
-        >
-          {combined && <Link2 className="size-4" aria-hidden />}
-          {busy
-            ? settings.pending
-            : combined && mode === 'WALK_IN'
-              ? 'Merge & seat guests'
-              : combined
-                ? `Book ${selectionLabel(selectedIds, tableRows)}`
-                : settings.submit}
-        </Button>
-        <Button
-          type="button"
-          className="min-h-11"
-          variant="outline"
-          disabled={busy}
-          onClick={onCancel}
-        >
-          Cancel
-        </Button>
       </SheetFooter>
     </>
   );

@@ -36,6 +36,31 @@ const orderSelect = {
     },
   },
   reservationId: true,
+  reservation: {
+    select: {
+      id: true,
+      partySize: true,
+      status: true,
+      reservationAt: true,
+      guest: { select: { id: true, guestName: true, phoneNumber: true } },
+    },
+  },
+  qrSessions: {
+    select: {
+      id: true,
+      createdAt: true,
+      guests: {
+        select: {
+          id: true,
+          displayName: true,
+          guest: { select: { phoneNumber: true } },
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      },
+    },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    take: 1,
+  },
   createdByUserId: true,
   guestCount: true,
   status: true,
@@ -158,6 +183,25 @@ const captainOrderSelect = {
       tableNumber: true,
       mergedTables: { select: { tableNumber: true }, orderBy: { tableNumber: 'asc' as const } },
     },
+  },
+  reservation: {
+    select: {
+      partySize: true,
+      guest: { select: { guestName: true, phoneNumber: true } },
+    },
+  },
+  qrSessions: {
+    select: {
+      guests: {
+        select: {
+          displayName: true,
+          guest: { select: { phoneNumber: true } },
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      },
+    },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    take: 1,
   },
   bill: { select: { billNumber: true, status: true, totalAmount: true } },
   kots: { where: { voidedAt: null }, select: { status: true } },
@@ -293,6 +337,10 @@ export type OrderOpeningContext = {
   /** The restaurant's late-arrival grace, to tell a live booking from an overdue one (REST-144). */
   reservationGraceMinutes: number;
   existingOrder: OrderRecord | null;
+  /** True when this reservation is the only party SEATED at the table. */
+  isOnlySeatedParty: boolean;
+  /** Links the table's open order, if it has no party yet, to this reservation. */
+  attachToExistingOrder: () => Promise<OrderRecord | null>;
   create: (details: NewOrder) => Promise<OrderRecord>;
   seatAndOccupy: () => Promise<void>;
 };
@@ -870,6 +918,11 @@ export class OrdersRepository {
         select: orderSelect,
         orderBy: [{ openedAt: 'asc' }, { id: 'asc' }],
       });
+      const seated = await tx.reservation.findMany({
+        where: { restaurantId, tableId, status: 'SEATED' },
+        select: { id: true },
+        take: 2,
+      });
 
       return open({
         table,
@@ -877,6 +930,31 @@ export class OrdersRepository {
         reservation,
         reservationGraceMinutes,
         existingOrder,
+        isOnlySeatedParty: seated.length === 1 && seated[0]?.id === reservationId,
+        attachToExistingOrder: async () => {
+          if (!existingOrder) return null;
+          await tx.$queryRaw`SELECT id FROM orders WHERE id = ${existingOrder.id}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
+          const { count } = await tx.order.updateMany({
+            where: {
+              id: existingOrder.id,
+              restaurantId,
+              tableId,
+              reservationId: null,
+              status: { in: ['OPEN', 'SUBMITTED'] },
+            },
+            data: { reservationId },
+          });
+          if (count === 0) return null;
+          // The QR visit that opened this order belongs to the same party now.
+          await tx.qrSession.updateMany({
+            where: { restaurantId, orderId: existingOrder.id, status: 'OPEN', reservationId: null },
+            data: { reservationId },
+          });
+          return tx.order.findFirstOrThrow({
+            where: { id: existingOrder.id, restaurantId },
+            select: orderSelect,
+          });
+        },
         create: (details) =>
           tx.order.create({
             data: { restaurantId, tableId, ...details },

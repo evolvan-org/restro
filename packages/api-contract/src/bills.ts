@@ -7,7 +7,11 @@ import { dateOnlySchema, paginatedResponseSchema, paginationQuerySchema } from '
 /** Decimal wire values; never transport billing money through binary floats. */
 export const billMoneySchema = z.string().regex(/^\d{1,10}\.\d{2}$/);
 export { billStatusSchema } from './bill-summary';
+/** Methods staff record by hand (and guests ask for at the table). */
 export const paymentMethodSchema = z.enum(['CASH', 'CARD', 'UPI']);
+/** Every method a settled payment can carry: the manual ones plus the online gateway. */
+export const settledPaymentMethodSchema = z.enum(['CASH', 'CARD', 'UPI', 'RAZORPAY']);
+export type SettledPaymentMethod = z.infer<typeof settledPaymentMethodSchema>;
 export const generateBillRequestSchema = z.object({}).strict();
 
 /**
@@ -227,7 +231,7 @@ export const billSchema = z
   .strict();
 
 export const billListResponseSchema = paginatedResponseSchema(
-  billSchema.extend({ paymentMethod: paymentMethodSchema.nullable().optional() }),
+  billSchema.extend({ paymentMethod: settledPaymentMethodSchema.nullable().optional() }),
 );
 export const updateBillRequestSchema = z
   .object({
@@ -272,6 +276,10 @@ export const paymentTenderInputSchema = z
 
 export const paymentTenderSchema = paymentTenderInputSchema
   .extend({
+    method: settledPaymentMethodSchema,
+    /** Includes this tender's tip, if any. */
+    amount: billMoneySchema,
+    tipAmount: billMoneySchema.optional(),
     referenceNumber: z.string().nullable(),
     recordedByUserId: z.string().uuid().optional(),
     paidAt: z.string().datetime().optional(),
@@ -291,18 +299,33 @@ export const recordPaymentRequestSchema = z
   })
   .strict();
 
+/** Who received which tip: one row per waiter (null user = not attributed). */
+export const tipBreakdownEntrySchema = z
+  .object({
+    userId: z.string().uuid().nullable(),
+    name: z.string().nullable(),
+    amount: billMoneySchema,
+    qrShareId: z.string().uuid().optional(),
+    razorpayPaymentId: z.string().optional(),
+  })
+  .strict();
+export const tipBreakdownSchema = z.array(tipBreakdownEntrySchema);
+export type TipBreakdownEntry = z.infer<typeof tipBreakdownEntrySchema>;
+
 export const paymentSchema = z
   .object({
     id: z.string().uuid(),
     billId: z.string().uuid(),
-    recordedByUserId: z.string().uuid(),
-    paymentMethod: paymentMethodSchema,
+    /** Null when a guest paid online or the gateway webhook settled the bill. */
+    recordedByUserId: z.string().uuid().nullable(),
+    paymentMethod: settledPaymentMethodSchema,
     amount: billMoneySchema,
     tipAmount: billMoneySchema,
     status: z.enum(['PENDING', 'COMPLETED', 'FAILED']),
     referenceNumber: z.string().nullable(),
     paidAt: z.string().datetime().nullable(),
     tenders: paymentTendersSchema.optional(),
+    tipBreakdown: tipBreakdownSchema.optional(),
   })
   .strict();
 
@@ -335,12 +358,13 @@ export const billInvoiceSchema = z
     // Read-only invoice summary, not a payment-recording request contract.
     payment: z
       .object({
-        method: paymentMethodSchema,
+        method: settledPaymentMethodSchema,
         tipAmount: billMoneySchema,
         amount: billMoneySchema,
         referenceNumber: z.string().nullable(),
         paidAt: z.string().datetime().nullable(),
         tenders: paymentTendersSchema.optional(),
+        tipBreakdown: tipBreakdownSchema.optional(),
       })
       .strict()
       .nullable(),

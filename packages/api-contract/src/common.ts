@@ -26,6 +26,18 @@ export const API_ERROR_CODES = {
   AI_UNAVAILABLE: 'AI_UNAVAILABLE',
   /** The supplier invoice number was already recorded; resend with `acknowledgeDuplicate` (409). */
   RECEIPT_DUPLICATE_INVOICE: 'RECEIPT_DUPLICATE_INVOICE',
+  /**
+   * Guests are already at the walk-in's table through QR, and no party is linked to their visit yet
+   * (409). If staff are recording those same guests, resend with `attachToOpenOrder`. If it's a
+   * different party, choose another table.
+   */
+  WALK_IN_TABLE_HAS_OPEN_VISIT: 'WALK_IN_TABLE_HAS_OPEN_VISIT',
+  /**
+   * A QR round is waiting at a table where staff have seated a party, and its QR visit hasn't been
+   * confirmed as belonging to that party (409, both parties attached). Resend with
+   * `partyResolution`: `same-party` to join their bill, or `move` to another table.
+   */
+  QR_ROUND_TABLE_HAS_OTHER_PARTY: 'QR_ROUND_TABLE_HAS_OTHER_PARTY',
   /** A guest phone opened the old table after its session moved; `movedTo` is attached (409). */
   QR_TABLE_MOVED: 'QR_TABLE_MOVED',
 } as const;

@@ -48,6 +48,12 @@ function OrderCard({
         <span className="truncate text-xl font-bold md:text-[22px]" title={tableLabel}>
           {tableLabel}
         </span>
+        {order.guest && (
+          <span className="truncate text-[13px] text-muted-foreground">
+            {order.guest.name}
+            {order.guest.isQr ? ' · QR' : ''}
+          </span>
+        )}
         {order.bill && (
           <span className="truncate text-[13px] text-muted-foreground">
             Bill {order.bill.billNumber}

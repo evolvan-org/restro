@@ -213,10 +213,8 @@ export default function TrackerView({
   const steps = stepsFor(current);
   const captain = current.captainName ?? 'your server';
   const pendingCart = session.cart.itemCount;
-  const anyApproved = session.rounds.some(
-    (round) =>
-      round.status !== 'rejected' && round.status !== 'awaiting' && round.status !== 'escalated',
-  );
+  // "Request bill" appears once everything ordered has been served; "View bill" stays once asked.
+  const showBillButton = session.billRequestedAt !== null || session.allServed;
 
   return (
     <div style={{ paddingBottom: 24 }}>
@@ -464,23 +462,16 @@ export default function TrackerView({
               </button>
             )}
           </div>
-          {anyApproved && (
-            <>
-              <button
-                type="button"
-                className="gb o s"
-                disabled={requestingBill || (!session.billRequestedAt && !session.allServed)}
-                onClick={onRequestBill}
-              >
-                <Receipt size={18} aria-hidden />{' '}
-                {session.billRequestedAt ? 'View bill' : 'Request bill'}
-              </button>
-              {!session.billRequestedAt && !session.allServed && (
-                <p className="gm" style={{ textAlign: 'center', fontSize: 13 }}>
-                  You can ask for the bill once all your food has been served.
-                </p>
-              )}
-            </>
+          {showBillButton && (
+            <button
+              type="button"
+              className="gb o s"
+              disabled={requestingBill}
+              onClick={onRequestBill}
+            >
+              <Receipt size={18} aria-hidden />{' '}
+              {session.billRequestedAt ? 'View bill' : 'Request bill'}
+            </button>
           )}
         </div>
       )}

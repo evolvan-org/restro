@@ -210,6 +210,9 @@ export function formatThermalReceipt(
       ...(payment
         ? [
             ...(payment.tipAmount === '0.00' ? [] : ['Tip ' + payment.tipAmount]),
+            ...(payment.tipBreakdown ?? []).map(
+              (tip) => '  ' + tip.amount + ' to ' + (tip.name ?? 'the team'),
+            ),
             ...(payment.tenders?.length
               ? [
                   ...payment.tenders.flatMap((tender) => [

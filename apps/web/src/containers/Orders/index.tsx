@@ -124,7 +124,7 @@ export default function Orders(): ReactElement | null {
   const meta = orders.data?.meta;
   const rows = orders.data?.data ?? [];
   const hasFilters = Boolean(status || from || to || captainId || debouncedTable);
-  const columnCount = canSeeAll ? 7 : 6;
+  const columnCount = canSeeAll ? 8 : 7;
 
   return (
     <main className="mx-auto w-full max-w-6xl px-6 py-10 sm:py-14">
@@ -252,6 +252,7 @@ export default function Orders(): ReactElement | null {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Table</TableHead>
+                    <TableHead>Guest</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Items</TableHead>
                     {canSeeAll && <TableHead>Captain</TableHead>}
@@ -277,6 +278,20 @@ export default function Orders(): ReactElement | null {
                                 order.table.mergedTableNumbers,
                               )}
                             </Link>
+                          </TableCell>
+                          <TableCell>
+                            {order.guest ? (
+                              <span className="inline-flex items-center gap-1.5">
+                                <span>{order.guest.name}</span>
+                                {order.guest.isQr && (
+                                  <Badge variant="secondary" className="text-[10px]">
+                                    QR
+                                  </Badge>
+                                )}
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground">—</span>
+                            )}
                           </TableCell>
                           <TableCell>
                             <Badge

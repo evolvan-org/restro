@@ -1,4 +1,5 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { tableBoardResponseSchema } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 
 import type { Actor } from '../common/auth/authenticated-request';
@@ -213,6 +214,7 @@ describe('TablesService table number uniqueness per section', () => {
     captain: null,
     restaurant: { reservationGraceMinutes: 15 },
     reservations: [],
+    qrSessions: [],
     orders: [],
     mergedIntoTableId: null,
     mergedTables: [],
@@ -328,6 +330,7 @@ describe('TablesService.assignCaptains', () => {
       captain: captainUserId ? { id: captainUserId, name: 'Raj K', role: captainRole } : null,
       restaurant: { reservationGraceMinutes: 15 },
       reservations: [],
+      qrSessions: [],
       orders: [],
       mergedIntoTableId: null,
       mergedTables: [],
@@ -428,6 +431,88 @@ describe('TablesService.assignCaptains', () => {
   it('rejects tables outside the restaurant with 404', async () => {
     const { service } = setupBulk({ result: null });
     await expect(service.assignCaptains(manager, input)).rejects.toThrow(NotFoundException);
+  });
+});
+
+describe('TablesService.board QR session mapping', () => {
+  it('maps open QR session guest details onto activeQrSession', async () => {
+    const qrStartedAt = new Date('2026-12-03T11:45:06.252Z');
+    const findActiveBoard = jest.fn().mockResolvedValue([
+      {
+        id: 'ae7eb0c0-433f-4ea1-9f8d-75c383f3e905',
+        tableNumber: 'T2',
+        restaurant: { reservationGraceMinutes: 15 },
+        mergedInto: null,
+        mergedTables: [],
+        reservationTables: [],
+        section: { id: '11111111-1111-4111-8111-111111111111', name: 'Main Hall' },
+        capacity: 4,
+        isActive: true,
+        captainUserId: null,
+        captain: null,
+        reservations: [],
+        qrSessions: [
+          {
+            id: 'b28f8a67-fd1e-4363-9b27-783b96da620b',
+            createdAt: qrStartedAt,
+            guests: [
+              {
+                id: 'e5339ccf-4f9e-44f6-85a6-ab771a08070e',
+                displayName: 'Abhishek',
+                guest: { phoneNumber: '+916239712997' },
+              },
+            ],
+          },
+        ],
+        orders: [
+          {
+            id: '464d11ef-4924-4dba-8e74-99afdc98aefd',
+            status: 'SUBMITTED',
+            openedAt: qrStartedAt,
+            completedAt: null,
+            bill: null,
+            kots: [],
+            _count: { kots: 0 },
+          },
+        ],
+        currentStatus: {
+          id: '22222222-2222-4222-8222-222222222222',
+          code: 'OCCUPIED',
+          name: 'Occupied',
+        },
+        statusChangedAt: qrStartedAt,
+        createdAt: qrStartedAt,
+        updatedAt: qrStartedAt,
+      },
+    ]);
+    const repository = {
+      reconcileStatuses: jest.fn().mockResolvedValue(undefined),
+      findActiveBoard,
+    } as unknown as TablesRepository;
+    const service = new TablesService(repository, {
+      publish: jest.fn(),
+    } as unknown as QrRealtimePublisher);
+
+    const board = await service.board(actor({}));
+    expect(() => tableBoardResponseSchema.parse(board)).not.toThrow();
+
+    expect(board.data[0]).toMatchObject({
+      tableNumber: 'T2',
+      openOrderId: '464d11ef-4924-4dba-8e74-99afdc98aefd',
+      activeReservation: null,
+      activeQrSession: {
+        id: 'b28f8a67-fd1e-4363-9b27-783b96da620b',
+        startedAt: '2026-12-03T11:45:06.252Z',
+        guestCount: 1,
+        guests: [
+          {
+            id: 'e5339ccf-4f9e-44f6-85a6-ab771a08070e',
+            displayName: 'Abhishek',
+            phoneNumber: '+916239712997',
+          },
+        ],
+      },
+    });
   });
 });
 

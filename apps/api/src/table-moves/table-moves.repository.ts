@@ -51,7 +51,12 @@ export type MoveOrderRecord = {
   itemCount: number;
 };
 
-export type MoveSessionRecord = { id: string; guestCount: number; roundCount: number };
+export type MoveSessionRecord = {
+  id: string;
+  reservationId: string | null;
+  guestCount: number;
+  roundCount: number;
+};
 
 /** Everything sitting on one table (or held by one booking) that a move would carry. */
 export type MoveParty = {
@@ -96,6 +101,7 @@ export class MoveConflictError extends Error {
       | 'party-gone'
       | 'reservation-not-active'
       | 'table-not-found'
+      | 'unconfirmed-qr-party'
       | 'same-table'
       | 'destination-unavailable',
     readonly detail?: MoveUnavailable,
@@ -230,6 +236,14 @@ export class TableMovesRepository {
       // The seated reservation found before locking must still be the one on this table.
       if ((party.reservation?.id ?? null) !== (seated?.id ?? null)) {
         throw new MoveConflictError('party-gone');
+      }
+      // A shared table number doesn't establish that the QR visit belongs to the seated party.
+      if (
+        party.reservation &&
+        party.session &&
+        party.session.reservationId !== party.reservation.id
+      ) {
+        throw new MoveConflictError('unconfirmed-qr-party');
       }
       if (party.order) {
         await tx.$queryRaw`SELECT id FROM orders WHERE id = ${party.order.id}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
@@ -469,7 +483,11 @@ export class TableMovesRepository {
       }),
       db.qrSession.findFirst({
         where: { restaurantId, tableId, status: 'OPEN' },
-        select: { id: true, _count: { select: { guests: true, rounds: true } } },
+        select: {
+          id: true,
+          reservationId: true,
+          _count: { select: { guests: true, rounds: true } },
+        },
       }),
     ]);
     if (!reservation && !order && !session) return null;
@@ -487,7 +505,12 @@ export class TableMovesRepository {
           }
         : null,
       session: session
-        ? { id: session.id, guestCount: session._count.guests, roundCount: session._count.rounds }
+        ? {
+            id: session.id,
+            reservationId: session.reservationId,
+            guestCount: session._count.guests,
+            roundCount: session._count.rounds,
+          }
         : null,
     };
   }

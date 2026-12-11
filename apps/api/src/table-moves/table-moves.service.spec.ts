@@ -99,7 +99,7 @@ describe('TableMovesService.moveSeated', () => {
         captain: { id: 'meera', name: 'Meera' },
       },
       order: { id: 'o1', reservationId: 'res1', guestCount: 4, openedAt: new Date(), itemCount: 3 },
-      session: { id: 'qs1', guestCount: 3, roundCount: 1 },
+      session: { id: 'qs1', reservationId: 'res1', guestCount: 3, roundCount: 1 },
     };
     const repository = {
       findSeatedParty: jest.fn().mockResolvedValue(party),

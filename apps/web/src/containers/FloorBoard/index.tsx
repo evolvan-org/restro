@@ -197,10 +197,17 @@ export default function FloorBoard(): ReactElement | null {
   for (const status of statuses) {
     counts[status.code] = rows.filter((t) => t.currentStatus.code === status.code).length;
   }
-  // Only seated parties count as covers, never a booking that is still on its way.
+  // Count seated parties and occupied QR visits. A booking still on its way adds no covers.
   const occupiedCovers = rows
-    .filter((t) => t.currentStatus.code === 'OCCUPIED' && t.activeReservation?.status === 'SEATED')
-    .reduce((sum, t) => sum + (t.activeReservation?.partySize ?? 0), 0);
+    .filter((t) => t.currentStatus.code === 'OCCUPIED')
+    .reduce(
+      (sum, t) =>
+        sum +
+        (t.activeReservation?.status === 'SEATED'
+          ? t.activeReservation.partySize
+          : (t.activeQrSession?.guestCount ?? 0)),
+      0,
+    );
   const totalCapacity = rows.reduce((sum, t) => sum + t.capacity, 0);
 
   const sectionsWithCounts = sections

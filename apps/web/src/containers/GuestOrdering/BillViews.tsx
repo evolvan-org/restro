@@ -1,9 +1,15 @@
 'use client';
 
-import type { QrGuestBill, QrSessionResponse, QrShare } from '@rms/api-contract';
+import type {
+  QrGuestBill,
+  QrPaymentOptionsResponse,
+  QrSessionResponse,
+  QrShare,
+} from '@rms/api-contract';
 import {
   Banknote,
   Check,
+  ChevronDown,
   CircleCheck,
   Clock,
   Download,
@@ -19,12 +25,36 @@ import { formatClockTime, formatRupees } from '@/lib/qr';
 
 import { signed } from './CartView';
 import GuestFeedback from './GuestFeedback';
+import {
+  CheckoutAlert,
+  type CheckoutNotice,
+  PaidOnlineSummary,
+  TipCheckout,
+  type TipState,
+} from './OnlinePayment';
 import { Stepper, TopBar } from './parts';
 
-const METHOD: Record<'UPI' | 'CASH' | 'CARD', string> = {
+const METHOD: Record<'UPI' | 'CASH' | 'CARD' | 'RAZORPAY', string> = {
   UPI: 'UPI',
   CASH: 'Cash at table',
   CARD: 'Card at table',
+  RAZORPAY: 'Paid online (Razorpay)',
+};
+
+function methodPill(method: QrShare['paymentMethod']): string {
+  if (method === 'RAZORPAY') return 'Paid · Online';
+  if (method === 'UPI') return 'Paid · UPI';
+  if (method === 'CARD') return 'Paid · Card';
+  return 'Paid · Cash';
+}
+
+/** Online checkout (REST-121): present when Razorpay is set up for this restaurant. */
+export type OnlineCheckout = {
+  options: QrPaymentOptionsResponse;
+  tip: TipState;
+  onTipChange: (next: TipState) => void;
+  notice: CheckoutNotice;
+  busy: boolean;
 };
 
 /** Itemised bill for every round (G6a). */
@@ -37,16 +67,26 @@ export function BillView({
   onSplit,
   onPayFull,
   busy,
+  online,
+  onPayFullOnline,
+  onPayFullAtTable,
 }: {
   session: QrSessionResponse;
   bill: QrGuestBill;
   tableNumber: string;
   captainName: string;
   onBack: () => void;
-  onSplit: () => void;
+  onSplit?: () => void;
   onPayFull: () => void;
   busy: boolean;
+  online?: OnlineCheckout;
+  onPayFullOnline?: () => void;
+  onPayFullAtTable?: () => void;
 }): ReactElement {
+  const [showItems, setShowItems] = useState(!online);
+  const itemCount = bill.lines.reduce((count, line) => count + line.quantity, 0);
+  const partlyPaid = Number(bill.paid) > 0;
+  const existingSharesOnly = !session.splitBillsEnabled && Boolean(onSplit);
   return (
     <div>
       <TopBar title={`Bill · Table ${tableNumber}`} onBack={onBack} />
@@ -76,19 +116,36 @@ export function BillView({
           <b style={{ flex: 1 }}>
             Table {tableNumber} · {bill.roundCount} {bill.roundCount === 1 ? 'round' : 'rounds'}
           </b>
+          {online && (
+            <button
+              type="button"
+              className="gm row"
+              style={{ gap: 4, fontSize: 13, minHeight: 32 }}
+              aria-expanded={showItems}
+              onClick={() => setShowItems((value) => !value)}
+            >
+              {itemCount} {itemCount === 1 ? 'item' : 'items'}
+              <ChevronDown
+                size={16}
+                aria-hidden
+                style={{ transform: showItems ? 'rotate(180deg)' : undefined }}
+              />
+            </button>
+          )}
         </div>
-        {bill.lines.map((line) => (
-          <div
-            key={line.orderItemId}
-            className="row"
-            style={{ justifyContent: 'space-between', padding: '7px 0', gap: 10 }}
-          >
-            <span style={{ flex: 1 }}>
-              <span className="gm">{line.quantity} ×</span> {line.name}
-            </span>
-            <span>{formatRupees(line.lineTotal)}</span>
-          </div>
-        ))}
+        {showItems &&
+          bill.lines.map((line) => (
+            <div
+              key={line.orderItemId}
+              className="row"
+              style={{ justifyContent: 'space-between', padding: '7px 0', gap: 10 }}
+            >
+              <span style={{ flex: 1 }}>
+                <span className="gm">{line.quantity} ×</span> {line.name}
+              </span>
+              <span>{formatRupees(line.lineTotal)}</span>
+            </div>
+          ))}
         <div
           className="col"
           style={{ borderTop: '1px dashed #CBB9A6', marginTop: 6, paddingTop: 8, gap: 4 }}
@@ -109,25 +166,69 @@ export function BillView({
             <Row label="Round off" value={signed(bill.totals.roundOff)} />
           )}
           <div className="row" style={{ justifyContent: 'space-between', marginTop: 8 }}>
-            <b style={{ fontSize: 17 }}>Total</b>
+            <b style={{ fontSize: 17 }}>{online ? 'Bill total' : 'Total'}</b>
             <b style={{ fontSize: 22 }}>{formatRupees(bill.payable)}</b>
           </div>
         </div>
       </div>
-      <div style={{ padding: 16 }}>
-        <button type="button" className="gb" onClick={onSplit}>
-          Split the bill
-        </button>
-        <button
-          type="button"
-          className="gb o"
-          style={{ marginTop: 10 }}
-          disabled={busy || Number(bill.paid) > 0}
-          onClick={onPayFull}
-        >
-          <QrCode size={20} aria-hidden /> Pay full amount · {formatRupees(bill.payable)}
-        </button>
-      </div>
+      {existingSharesOnly ? (
+        <div style={{ padding: 16 }}>
+          <button type="button" className="gb" onClick={onSplit}>
+            View shares
+          </button>
+        </div>
+      ) : online && onPayFullOnline && onPayFullAtTable ? (
+        partlyPaid ? (
+          <div style={{ padding: 16 }}>
+            <p className="gm" style={{ marginBottom: 10, fontSize: 14 }}>
+              {formatRupees(bill.paid)} is already paid.{' '}
+              {onSplit
+                ? 'Pay what’s left from Split the bill.'
+                : 'Ask your server to collect the remaining balance.'}
+            </p>
+            {onSplit && (
+              <button type="button" className="gb" onClick={onSplit}>
+                Split the bill
+              </button>
+            )}
+          </div>
+        ) : (
+          <>
+            <div style={{ height: 14 }} />
+            <CheckoutAlert notice={online.notice} />
+            <TipCheckout
+              options={online.options}
+              tip={online.tip}
+              onTipChange={online.onTipChange}
+              base={Number(bill.payable)}
+              shareLabel="Bill total"
+              notice={online.notice}
+              busy={busy || online.busy}
+              canPay
+              onPayOnline={onPayFullOnline}
+              onPayAtTable={onPayFullAtTable}
+              onSplit={onSplit}
+            />
+          </>
+        )
+      ) : (
+        <div style={{ padding: 16 }}>
+          {onSplit && (
+            <button type="button" className="gb" onClick={onSplit}>
+              Split the bill
+            </button>
+          )}
+          <button
+            type="button"
+            className={onSplit ? 'gb o' : 'gb'}
+            style={onSplit ? { marginTop: 10 } : undefined}
+            disabled={busy || partlyPaid}
+            onClick={onPayFull}
+          >
+            <QrCode size={20} aria-hidden /> Pay full amount · {formatRupees(bill.payable)}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -182,10 +283,7 @@ function ShareRow({ share }: { share: QrShare }): ReactElement {
       <div className="col" style={{ alignItems: 'flex-end', gap: 4 }}>
         <b>{formatRupees(share.paidAmount ?? share.amount)}</b>
         {share.status === 'PAID' ? (
-          <QrStatusPill
-            status="ready"
-            label={`Paid · ${share.paymentMethod === 'UPI' ? 'UPI' : share.paymentMethod === 'CARD' ? 'Card' : 'Cash'}`}
-          />
+          <QrStatusPill status="ready" label={methodPill(share.paymentMethod)} />
         ) : (
           <QrStatusPill
             status="awaiting"
@@ -209,6 +307,8 @@ export function SplitView({
   onPay,
   busy,
   error,
+  online,
+  onPayOnline,
 }: {
   session: QrSessionResponse;
   bill: QrGuestBill;
@@ -218,7 +318,10 @@ export function SplitView({
   onPay: (shareId: string, method: 'UPI' | 'CASH') => void;
   busy: boolean;
   error: string | null;
+  online?: OnlineCheckout;
+  onPayOnline?: (share: QrShare) => void;
 }): ReactElement {
+  const canChangeSplit = session.splitBillsEnabled;
   const initialMode: Mode =
     bill.splitMode === 'BY_ITEM' || bill.splitMode === 'CUSTOM' ? bill.splitMode : 'EQUAL';
   const [mode, setMode] = useState<Mode>(initialMode);
@@ -226,6 +329,7 @@ export function SplitView({
   const [people, setPeople] = useState(Math.max(2, equalShares || session.guests.length));
   const myShare = bill.shares.find((share) => share.isMine && share.status !== 'PAID');
   const firstUnclaimed = bill.shares.find((share) => !share.guestId && share.status === 'UNPAID');
+  const existingShare = myShare ?? firstUnclaimed;
   const payable = Number(bill.payable);
   // Same split as the server: paise, with the first shares carrying the leftover paise.
   const payablePaise = Math.round(payable * 100);
@@ -267,9 +371,17 @@ export function SplitView({
   const customAmount = Number(custom) || 0;
   const remaining = Number(bill.remaining);
 
-  async function payMy(method: 'UPI' | 'CASH'): Promise<void> {
+  async function payMy(method: 'UPI' | 'CASH' | 'ONLINE'): Promise<void> {
+    const pay = (share: QrShare): void => {
+      if (method === 'ONLINE') onPayOnline?.(share);
+      else onPay(share.id, method);
+    };
+    if (!canChangeSplit) {
+      if (existingShare) pay(existingShare);
+      return;
+    }
     if (mode === 'EQUAL') {
-      let share = myShare ?? firstUnclaimed;
+      let share = existingShare;
       if (!equalApplied) {
         const next = await onSplit({ mode: 'EQUAL', people });
         const shares = next?.bill?.shares ?? [];
@@ -277,7 +389,7 @@ export function SplitView({
           shares.find((s) => s.isMine && s.status !== 'PAID') ??
           shares.find((s) => !s.guestId && s.status === 'UNPAID');
       }
-      if (share) onPay(share.id, method);
+      if (share) pay(share);
       return;
     }
     const next =
@@ -290,64 +402,79 @@ export function SplitView({
           })
         : await onSplit({ mode: 'CUSTOM', amount: customAmount.toFixed(2) });
     const share = next?.bill?.shares.find((s) => s.isMine && s.status !== 'PAID');
-    if (share) onPay(share.id, method);
+    if (share) pay(share);
   }
 
-  const payAmount =
-    mode === 'EQUAL'
-      ? Number((myShare ?? firstUnclaimed)?.amount ?? preview)
+  const payAmount = !canChangeSplit
+    ? Number(existingShare?.amount ?? 0)
+    : mode === 'EQUAL'
+      ? Number(existingShare?.amount ?? preview)
       : mode === 'BY_ITEM'
         ? byItemAmount
         : customAmount;
   const canPay =
     !busy &&
-    (mode === 'EQUAL'
-      ? !anyPaid || equalApplied
-      : mode === 'BY_ITEM'
-        ? pickedSubtotal > 0
-        : customAmount > 0 && customAmount <= remaining);
+    (!canChangeSplit
+      ? payAmount > 0 && payAmount <= remaining
+      : mode === 'EQUAL'
+        ? !anyPaid || equalApplied
+        : mode === 'BY_ITEM'
+          ? pickedSubtotal > 0
+          : customAmount > 0 && customAmount <= remaining);
 
   return (
     <div style={{ paddingBottom: 24 }}>
       <TopBar
-        title="Split the bill"
+        title={canChangeSplit ? 'Split the bill' : 'Bill shares'}
         onBack={onBack}
         right={
-          <ContextualHelp topic="Bill split methods">
-            Divide the bill equally, select the items you had, or enter a custom amount toward the
-            remaining balance.
-          </ContextualHelp>
+          canChangeSplit ? (
+            <ContextualHelp topic="Bill split methods">
+              Divide the bill equally, select the items you had, or enter a custom amount toward the
+              remaining balance.
+            </ContextualHelp>
+          ) : undefined
         }
       />
       <div style={{ height: 12 }} />
-      <div
-        className="row"
-        role="tablist"
-        aria-label="How to split"
-        style={{ gap: 6, padding: '0 16px' }}
-      >
-        {(
-          [
-            ['EQUAL', 'Equally'],
-            ['BY_ITEM', 'My items'],
-            ['CUSTOM', 'Custom'],
-          ] as const
-        ).map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            role="tab"
-            aria-selected={mode === value}
-            className="gtab"
-            style={{ flex: 1, justifyContent: 'center', padding: '0 6px' }}
-            onClick={() => setMode(value)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      {canChangeSplit && (
+        <div
+          className="row"
+          role="tablist"
+          aria-label="How to split"
+          style={{ gap: 6, padding: '0 16px' }}
+        >
+          {(
+            [
+              ['EQUAL', 'Equally'],
+              ['BY_ITEM', 'My items'],
+              ['CUSTOM', 'Custom'],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={mode === value}
+              className="gtab"
+              style={{ flex: 1, justifyContent: 'center', padding: '0 6px' }}
+              onClick={() => setMode(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
 
-      {mode === 'EQUAL' && (
+      {!canChangeSplit && (
+        <div style={{ padding: '0 16px' }}>
+          {bill.shares.map((share) => (
+            <ShareRow key={share.id} share={share} />
+          ))}
+        </div>
+      )}
+
+      {canChangeSplit && mode === 'EQUAL' && (
         <>
           <div className="gc" style={{ margin: 16, padding: 16 }}>
             <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -396,7 +523,7 @@ export function SplitView({
         </>
       )}
 
-      {mode === 'BY_ITEM' && (
+      {canChangeSplit && mode === 'BY_ITEM' && (
         <div style={{ padding: '8px 16px 0' }}>
           <div className="gm" style={{ margin: '10px 0 2px' }}>
             Tick what you had. Shared dishes can be split with others.
@@ -485,7 +612,7 @@ export function SplitView({
         </div>
       )}
 
-      {mode === 'CUSTOM' && (
+      {canChangeSplit && mode === 'CUSTOM' && (
         <div className="gc" style={{ margin: 16, padding: 16 }}>
           <label className="col">
             <span className="gm" style={{ fontSize: 13, fontWeight: 700 }}>
@@ -527,31 +654,64 @@ export function SplitView({
         </p>
       )}
 
-      <div className="footer" style={{ marginTop: 16 }}>
-        {mode === 'BY_ITEM' && (
-          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
-            <span className="gm">Your items + GST</span>
-            <b style={{ fontSize: 20 }}>{formatRupees(byItemAmount)}</b>
-          </div>
-        )}
-        <div className="col" style={{ gap: 10 }}>
-          <button type="button" className="gb" disabled={!canPay} onClick={() => void payMy('UPI')}>
-            Pay {formatRupees(payAmount)} via UPI
-          </button>
-          <button
-            type="button"
-            className="gb o s"
-            style={{ minHeight: 48 }}
-            disabled={!canPay}
-            onClick={() => void payMy('CASH')}
-          >
-            <Banknote size={18} aria-hidden /> Pay at table (cash or card)
-          </button>
-          <div className="gm" style={{ textAlign: 'center', fontSize: 13 }}>
-            {captainName} brings the restaurant’s UPI QR to your table and confirms your payment.
+      {!canChangeSplit && !existingShare ? (
+        <p className="gm" style={{ padding: '0 16px' }}>
+          Ask your server if you need to pay the remaining balance.
+        </p>
+      ) : online && onPayOnline ? (
+        <div style={{ marginTop: 4 }}>
+          {canChangeSplit && mode === 'BY_ITEM' && (
+            <div className="row" style={{ justifyContent: 'space-between', margin: '0 16px 12px' }}>
+              <span className="gm">Your items + GST</span>
+              <b style={{ fontSize: 20 }}>{formatRupees(byItemAmount)}</b>
+            </div>
+          )}
+          <CheckoutAlert notice={online.notice} />
+          <TipCheckout
+            options={online.options}
+            tip={online.tip}
+            onTipChange={online.onTipChange}
+            base={payAmount}
+            shareLabel="Your share"
+            notice={online.notice}
+            busy={busy || online.busy}
+            canPay={canPay}
+            onPayOnline={() => void payMy('ONLINE')}
+            onPayAtTable={() => void payMy('CASH')}
+          />
+        </div>
+      ) : (
+        <div className="footer" style={{ marginTop: 16 }}>
+          {canChangeSplit && mode === 'BY_ITEM' && (
+            <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
+              <span className="gm">Your items + GST</span>
+              <b style={{ fontSize: 20 }}>{formatRupees(byItemAmount)}</b>
+            </div>
+          )}
+          <div className="col" style={{ gap: 10 }}>
+            <button
+              type="button"
+              className="gb"
+              disabled={!canPay}
+              onClick={() => void payMy('UPI')}
+            >
+              Pay {formatRupees(payAmount)} via UPI
+            </button>
+            <button
+              type="button"
+              className="gb o s"
+              style={{ minHeight: 48 }}
+              disabled={!canPay}
+              onClick={() => void payMy('CASH')}
+            >
+              <Banknote size={18} aria-hidden /> Pay at table (cash or card)
+            </button>
+            <div className="gm" style={{ textAlign: 'center', fontSize: 13 }}>
+              {captainName} brings the restaurant’s UPI QR to your table and confirms your payment.
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
@@ -668,6 +828,31 @@ export function PaidView({
   token: string;
   onStartNew?: () => void;
 }): ReactElement {
+  // G7: the guest's own online payment gets the full receipt view with tip and Razorpay ref.
+  const onlineShare = bill.shares.find(
+    (share) => share.isMine && share.status === 'PAID' && share.paymentMethod === 'RAZORPAY',
+  );
+  if (onlineShare) {
+    return (
+      <div>
+        <PaidOnlineSummary
+          bill={bill}
+          share={onlineShare}
+          restaurantName={restaurantName}
+          tableNumber={tableNumber}
+          allPaid
+        />
+        <div className="col" style={{ padding: '0 16px 24px', gap: 10 }}>
+          {onStartNew && (
+            <button type="button" className="gb o" onClick={onStartNew}>
+              Start new order
+            </button>
+          )}
+          <GuestFeedback token={token} />
+        </div>
+      </div>
+    );
+  }
   function downloadReceipt(): void {
     const lines = [
       restaurantName,
@@ -689,11 +874,17 @@ export function PaidView({
       '',
       ...bill.shares
         .filter((share) => share.status === 'PAID')
-        .map(
-          (share) =>
-            `${share.label} · ${share.paymentMethod ?? ''}`.padEnd(32) +
+        .flatMap((share) => [
+          `${share.label} · ${share.paymentMethod ?? ''}`.padEnd(32) +
             formatRupees(share.paidAmount ?? share.amount),
-        ),
+          ...(Number(share.tipAmount) > 0
+            ? [
+                `  Tip${share.tipRecipientName ? ` to ${share.tipRecipientName}` : ''}`.padEnd(32) +
+                  formatRupees(share.tipAmount),
+              ]
+            : []),
+          ...(share.razorpayPaymentId ? [`  Razorpay ref ${share.razorpayPaymentId}`] : []),
+        ]),
     ];
     const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -767,10 +958,7 @@ export function PaidView({
                 </div>
                 <div className="col" style={{ alignItems: 'flex-end', gap: 4 }}>
                   <b>{formatRupees(share.paidAmount ?? share.amount)}</b>
-                  <QrStatusPill
-                    status="ready"
-                    label={`Paid · ${share.paymentMethod === 'UPI' ? 'UPI' : share.paymentMethod === 'CARD' ? 'Card' : 'Cash'}`}
-                  />
+                  <QrStatusPill status="ready" label={methodPill(share.paymentMethod)} />
                 </div>
               </div>
             ))}

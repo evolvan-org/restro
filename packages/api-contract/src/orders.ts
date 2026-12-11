@@ -7,8 +7,9 @@ import {
   paginationQuerySchema,
 } from './common';
 import { servingTypeSchema } from './serving-types';
-import { kotStatusSchema, preparationSchema } from './preparation';
 import { orderSelectionSnapshotSchema } from './order-selections';
+import { kotStatusSchema, preparationSchema } from './preparation';
+import { tableActiveQrSessionSchema } from './tables';
 import { thermalTicketPrintStatusSchema } from './thermal-printing';
 
 export const orderStatusSchema = z.enum(['OPEN', 'SUBMITTED', 'COMPLETED', 'CANCELLED']);
@@ -51,6 +52,24 @@ export const orderItemSchema = z
   })
   .strict();
 
+export const orderGuestSummarySchema = z
+  .object({
+    id: z.string().uuid(),
+    guestName: z.string(),
+    phoneNumber: z.string(),
+  })
+  .strict();
+
+export const orderReservationSummarySchema = z
+  .object({
+    id: z.string().uuid(),
+    partySize: z.number().int(),
+    status: z.enum(['BOOKED', 'SEATED', 'COMPLETED', 'CANCELLED', 'NO_SHOW']),
+    reservationAt: z.string().datetime(),
+    guest: orderGuestSummarySchema,
+  })
+  .strict();
+
 export const orderSchema = z
   .object({
     id: z.string().uuid(),
@@ -64,6 +83,8 @@ export const orderSchema = z
       })
       .strict(),
     reservationId: z.string().uuid().nullable(),
+    reservation: orderReservationSummarySchema.nullable().default(null),
+    qrSession: tableActiveQrSessionSchema.nullable().default(null),
     createdByUserId: z.string().uuid(),
     guestCount: z.number().int().positive().nullable().default(null),
     status: orderStatusSchema,
@@ -305,6 +326,16 @@ export const captainOrderSummarySchema = z
       })
       .strict(),
     status: orderStatusSchema,
+    guest: z
+      .object({
+        name: z.string(),
+        phoneNumber: z.string(),
+        partySize: z.number().int().nonnegative(),
+        isQr: z.boolean(),
+      })
+      .strict()
+      .nullable()
+      .default(null),
     bill: z
       .object({
         billNumber: z.string(),

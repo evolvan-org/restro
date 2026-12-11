@@ -7,25 +7,26 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import type {
-  QrAlert,
-  QrAlertsResponse,
-  QrApproveRoundRequest,
-  QrAssignCaptainRequest,
-  QrAssignCaptainResponse,
-  QrCaptainOptionsResponse,
-  QrChannelAuthRequest,
-  QrChannelAuthResponse,
-  QrCollectAtTableRequest,
-  QrFloorResponse,
-  QrQueueQuery,
-  QrQueueResponse,
-  QrRealtimeConfig,
-  QrRecordSharePaymentRequest,
-  QrRejectRoundRequest,
-  QrRoundDetail,
-  QrStaffBill,
-  QrSummaryResponse,
+import {
+  API_ERROR_CODES,
+  type QrAlert,
+  type QrAlertsResponse,
+  type QrApproveRoundRequest,
+  type QrAssignCaptainRequest,
+  type QrAssignCaptainResponse,
+  type QrCaptainOptionsResponse,
+  type QrChannelAuthRequest,
+  type QrChannelAuthResponse,
+  type QrCollectAtTableRequest,
+  type QrFloorResponse,
+  type QrQueueQuery,
+  type QrQueueResponse,
+  type QrRealtimeConfig,
+  type QrRecordSharePaymentRequest,
+  type QrRejectRoundRequest,
+  type QrRoundDetail,
+  type QrStaffBill,
+  type QrSummaryResponse,
 } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 import { Permission } from '@rms/permissions';
@@ -179,17 +180,19 @@ export class QrStaffService {
       outcome = await this.repository.withLockedRound(
         actor.restaurantId,
         roundId,
-        async ({ round, tx }) => {
+        async ({ round, tx, seatedIds }) => {
           this.requireActionable(actor, round);
           const result = await this.repository.approveRound(tx, {
             restaurantId: actor.restaurantId,
             roundId,
             sessionId: round.sessionId,
             tableId: round.tableId,
+            seatedIds,
             approverUserId: actor.userId,
             edits,
             note: input.note?.trim() || null,
             now,
+            ...(input.partyResolution && { partyResolution: input.partyResolution }),
           });
           if (result.kind === 'empty') {
             throw new BadRequestException(
@@ -201,8 +204,31 @@ export class QrStaffService {
               'This table’s bill is already paid. Ask staff to reset it.',
             );
           }
-          return { kotIds: result.kotIds, sessionId: round.sessionId, tableId: round.tableId };
+          if (result.kind === 'other-party') {
+            throw new ConflictException({
+              message:
+                'Staff seated another party at this table after these guests started ordering by QR. Add the order to the seated party’s bill only if they are the same party; otherwise move these guests to another table.',
+              error: 'Conflict',
+              code: API_ERROR_CODES.QR_ROUND_TABLE_HAS_OTHER_PARTY,
+              seatedParties: result.seatedParties,
+              qrGuests: result.qrGuests,
+            });
+          }
+          if (result.kind === 'move-target-unavailable') {
+            throw new ConflictException(
+              'That table isn’t free any more. Choose an available table with no guests.',
+            );
+          }
+          if (result.kind === 'move-session-has-order') {
+            throw new ConflictException(
+              'These guests already have items on a bill here. Move the order instead of the QR visit.',
+            );
+          }
+          return { kotIds: result.kotIds, sessionId: round.sessionId, tableId: result.tableId };
         },
+        input.partyResolution?.kind === 'move'
+          ? { moveToTableId: input.partyResolution.tableId }
+          : {},
       );
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -508,10 +534,12 @@ export class QrStaffService {
   async floor(actor: Actor): Promise<QrFloorResponse> {
     const restaurant = await this.restaurant(actor);
     const floor = await this.repository.floor(actor.restaurantId);
-    const waiting = new Map<string, { submittedAt: Date; escalated: boolean }>();
+    const canReadQrOrders = actorCan(actor, Permission.QR_ORDER_READ);
+    const waiting = new Map<string, { id: string; submittedAt: Date; escalated: boolean }>();
     for (const round of floor.waiting) {
       const current = waiting.get(round.tableId);
       waiting.set(round.tableId, {
+        id: current?.id ?? round.id,
         submittedAt: current?.submittedAt ?? round.submittedAt,
         escalated: (current?.escalated ?? false) || round.escalatedAt !== null,
       });
@@ -521,6 +549,7 @@ export class QrStaffService {
       enabled: restaurant.qrOrderingEnabled,
       tables: floor.tables.map((table) => ({
         tableId: table.id,
+        waitingRoundId: canReadQrOrders ? (waiting.get(table.id)?.id ?? null) : null,
         waitingSince: waiting.get(table.id)?.submittedAt.toISOString() ?? null,
         escalated: waiting.get(table.id)?.escalated ?? false,
         billRequested: billRequested.has(table.id),
@@ -642,7 +671,7 @@ export class QrStaffService {
   }
 
   /**
-   * No collection may exceed what is still owed (tips are out of scope), so guest and staff totals
+   * No collection may exceed what is still owed (tips sit apart in `tipAmount`), so guest and staff totals
    * always agree. Runs under the session lock, after any concurrent payment has committed.
    */
   private async assertWithinRemaining(

@@ -1,10 +1,17 @@
 import { Injectable } from '@nestjs/common';
+import type { QrApproveRoundRequest, QrRoundOtherPartyError } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 
 import { roleAccessSelect } from '../common/auth/role-access';
 import { createKotTickets, groupByDestination } from '../common/database/kot-tickets';
-import { lockOrderLifecycle, lockRestaurantPayments } from '../common/database/order-lifecycle';
+import {
+  lockOrderLifecycle,
+  lockRestaurantPayments,
+  OrderLifecycleChangedError,
+  retryOnOrderLifecycleChange,
+} from '../common/database/order-lifecycle';
 import { PrismaService } from '../common/database/prisma.service';
+import { lockSeatedParties } from '../common/database/seated-party';
 import { setTableLifecycleStatus } from '../common/database/table-lifecycle';
 import { recipeObservation, recipeObservationSelect } from '../orders/order-selections';
 
@@ -89,6 +96,7 @@ export type QrAlertRecord = Prisma.QrAlertGetPayload<{ select: typeof alertSelec
 
 const settingsSelect = {
   qrOrderingEnabled: true,
+  qrSplitBillsEnabled: true,
   qrEscalationMinutes: true,
   guestPhone: true,
   brandColor: true,
@@ -111,6 +119,10 @@ const pendingBillRequest = {
 
 export type ApproveEdits = Map<string, { quantity: number; outOfStock: boolean }>;
 
+export type QrPartyResolution = NonNullable<QrApproveRoundRequest['partyResolution']>;
+
+export type OtherPartyDetails = Pick<QrRoundOtherPartyError, 'seatedParties' | 'qrGuests'>;
+
 export type LockedRoundContext = {
   round: {
     id: string;
@@ -121,6 +133,7 @@ export type LockedRoundContext = {
     roundNumber: number;
   } | null;
   tx: Tx;
+  seatedIds: string[];
 };
 
 @Injectable()
@@ -246,33 +259,67 @@ export class QrStaffRepository {
     });
   }
 
-  /** Every round mutation locks the round row first, then works in the same transaction. */
+  /** Approval and takeover both lock the tables before locking the rounds they can change. */
   withLockedRound<T>(
     restaurantId: string,
     roundId: string,
     run: (context: LockedRoundContext) => Promise<T>,
+    approval?: { moveToTableId?: string },
   ): Promise<T> {
-    return this.prisma.$transaction(
-      async (tx) => {
-        const rows = await tx.$queryRaw<
-          {
-            id: string;
-            status: 'AWAITING_APPROVAL' | 'APPROVED' | 'REJECTED';
-            sessionId: string;
-            tableId: string;
-            ownerCaptainUserId: string | null;
-            roundNumber: number;
-          }[]
-        >`
+    return retryOnOrderLifecycleChange(() =>
+      this.prisma.$transaction(
+        async (tx) => {
+          let expectedTableId: string | undefined;
+          let seatedIds: string[] = [];
+          if (approval) {
+            const roundLookup = {
+              where: { id: roundId, restaurantId },
+              select: { tableId: true, sessionId: true } as const,
+            };
+            const candidate = await tx.qrRound.findFirst(roundLookup);
+            if (!candidate) return run({ round: null, tx, seatedIds });
+            expectedTableId = candidate.tableId;
+            const destination = approval.moveToTableId ?? expectedTableId;
+            const seated = await lockSeatedParties(tx, restaurantId, destination);
+            const tableIds = [...new Set([expectedTableId, destination])].sort();
+            for (const id of tableIds) {
+              // Keep FK checks from guest round creation compatible while waiting for its session.
+              await tx.$queryRaw`SELECT id FROM restaurant_tables WHERE id = ${id}::uuid AND restaurant_id = ${restaurantId}::uuid FOR NO KEY UPDATE`;
+            }
+            seatedIds = await seated.resolve();
+            if (destination !== expectedTableId) {
+              const current = await tx.qrRound.findFirst(roundLookup);
+              if (!current || current.tableId !== expectedTableId)
+                throw new OrderLifecycleChangedError();
+              // A guest submitting a round must either finish before the move or see the new table.
+              await tx.$queryRaw`SELECT id FROM qr_sessions WHERE id = ${candidate.sessionId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
+              await tx.$queryRaw`SELECT id FROM qr_rounds WHERE session_id = ${candidate.sessionId}::uuid AND restaurant_id = ${restaurantId}::uuid ORDER BY id FOR UPDATE`;
+            }
+          }
+          const rows = await tx.$queryRaw<
+            {
+              id: string;
+              status: 'AWAITING_APPROVAL' | 'APPROVED' | 'REJECTED';
+              sessionId: string;
+              tableId: string;
+              ownerCaptainUserId: string | null;
+              roundNumber: number;
+            }[]
+          >`
           SELECT id, status, session_id AS "sessionId", table_id AS "tableId",
                  owner_captain_user_id AS "ownerCaptainUserId", round_number AS "roundNumber"
           FROM qr_rounds
           WHERE id = ${roundId}::uuid AND restaurant_id = ${restaurantId}::uuid
           FOR UPDATE
         `;
-        return run({ round: rows[0] ?? null, tx });
-      },
-      { timeout: 20_000 },
+          const round = rows[0] ?? null;
+          if (round && expectedTableId && round.tableId !== expectedTableId) {
+            throw new OrderLifecycleChangedError();
+          }
+          return run({ round, tx, seatedIds });
+        },
+        { timeout: 20_000 },
+      ),
     );
   }
 
@@ -288,17 +335,23 @@ export class QrStaffRepository {
       roundId: string;
       sessionId: string;
       tableId: string;
+      seatedIds: string[];
       approverUserId: string;
       edits: ApproveEdits;
       note: string | null;
       now: Date;
+      partyResolution?: QrPartyResolution;
     },
   ): Promise<
-    | { kind: 'approved'; kotIds: string[]; orderId: string }
+    | { kind: 'approved'; kotIds: string[]; orderId: string; tableId: string }
     | { kind: 'empty' }
     | { kind: 'table-busy' }
+    | ({ kind: 'other-party' } & OtherPartyDetails)
+    | { kind: 'move-target-unavailable' }
+    | { kind: 'move-session-has-order' }
   > {
-    const { restaurantId, roundId, sessionId, tableId, approverUserId, edits, now } = input;
+    const { restaurantId, roundId, sessionId, approverUserId, edits, now, seatedIds } = input;
+    let tableId = input.tableId;
     const items = await tx.qrRoundItem.findMany({
       where: { roundId },
       select: {
@@ -334,25 +387,60 @@ export class QrStaffRepository {
     }
     if (finalLines.length === 0) return { kind: 'empty' };
 
-    // Same lock order as staff order opening: the table, then its order.
-    await tx.$queryRaw`SELECT id FROM restaurant_tables WHERE id = ${tableId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
+    if (input.partyResolution?.kind === 'move') {
+      // A different party is ordering by QR at a table staff gave to someone else. Move their
+      // visit to the table the captain chose, then approve the round there on its own bill.
+      const moved = await this.moveSession(tx, {
+        restaurantId,
+        sessionId,
+        fromTableId: tableId,
+        toTableId: input.partyResolution.tableId,
+      });
+      if (moved !== 'moved') return { kind: moved };
+      tableId = input.partyResolution.tableId;
+    }
+
     const session = await tx.qrSession.findUniqueOrThrow({
       where: { id: sessionId },
-      select: { orderId: true },
+      select: { orderId: true, reservationId: true },
     });
+
+    // Whose visit is this? Never decide that just because two parties share a table number.
+    let partyId: string | null;
+    if (session.reservationId && seatedIds.includes(session.reservationId)) {
+      partyId = session.reservationId; // Already claimed by the party staff seated.
+    } else if (seatedIds.length === 0) {
+      partyId = null; // Guests are ordering before anyone recorded them.
+    } else if (
+      input.partyResolution?.kind === 'same-party' &&
+      seatedIds.length === 1 &&
+      seatedIds[0] === input.partyResolution.reservationId
+    ) {
+      // The captain confirmed these guests are the party they were shown, and it's still the one
+      // seated here. If the seated party changed since, the conflict below shows the new one.
+      partyId = seatedIds[0];
+    } else {
+      // Staff seated a party after this QR visit started, so it may be someone else's table.
+      return { kind: 'other-party', ...(await this.otherPartyDetails(tx, sessionId, seatedIds)) };
+    }
+
     let order = session.orderId
       ? await tx.order.findFirst({
           where: { id: session.orderId, restaurantId, status: { in: ['OPEN', 'SUBMITTED'] } },
-          select: { id: true },
+          select: { id: true, reservationId: true },
         })
       : null;
     if (!order) {
       // Staff may already have an order open on the table; join it so there is one bill.
       order = await tx.order.findFirst({
         where: { restaurantId, tableId, status: { in: ['OPEN', 'SUBMITTED'] } },
-        select: { id: true },
+        select: { id: true, reservationId: true },
         orderBy: [{ openedAt: 'asc' }, { id: 'asc' }],
       });
+    }
+    if (order && partyId && order.reservationId && order.reservationId !== partyId) {
+      // The open bill belongs to another party. Don't put this round on it.
+      return { kind: 'other-party', ...(await this.otherPartyDetails(tx, sessionId, seatedIds)) };
     }
     if (order) {
       const bill = await tx.bill.findUnique({
@@ -365,17 +453,27 @@ export class QrStaffRepository {
         data: {
           restaurantId,
           tableId,
-          reservationId: null,
+          reservationId: partyId,
           createdByUserId: approverUserId,
           status: 'OPEN',
           openedAt: now,
         },
-        select: { id: true },
+        select: { id: true, reservationId: true },
       });
       await setTableLifecycleStatus(tx, restaurantId, tableId, 'OCCUPIED');
     }
     await tx.$queryRaw`SELECT id FROM orders WHERE id = ${order.id}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
-    await tx.qrSession.update({ where: { id: sessionId }, data: { orderId: order.id } });
+    if (partyId && !order.reservationId) {
+      // The visit's bill was opened before its party was known. It belongs to that party now.
+      await tx.order.updateMany({
+        where: { id: order.id, restaurantId, reservationId: null },
+        data: { reservationId: partyId },
+      });
+    }
+    await tx.qrSession.update({
+      where: { id: sessionId },
+      data: { orderId: order.id, ...(partyId && { reservationId: partyId }) },
+    });
 
     const kotLines: { orderItemId: string; quantity: number; itemType: 'FOOD' | 'BAR' }[] = [];
     for (const line of finalLines) {
@@ -429,7 +527,96 @@ export class QrStaffRepository {
       },
     });
     await this.resolveRoundAlerts(tx, roundId, approverUserId, 'Approved', now);
-    return { kind: 'approved', kotIds: kots.map((kot) => kot.id), orderId: order.id };
+    return { kind: 'approved', kotIds: kots.map((kot) => kot.id), orderId: order.id, tableId };
+  }
+
+  /** Who is seated at the table and who is ordering by QR, so the captain can tell them apart. */
+  private async otherPartyDetails(
+    tx: Tx,
+    sessionId: string,
+    seatedIds: string[],
+  ): Promise<OtherPartyDetails> {
+    const [seated, qrGuests] = await Promise.all([
+      tx.reservation.findMany({
+        where: { id: { in: seatedIds } },
+        select: {
+          id: true,
+          partySize: true,
+          guest: { select: { guestName: true, phoneNumber: true } },
+        },
+        orderBy: { id: 'asc' },
+      }),
+      tx.qrGuest.findMany({
+        where: { sessionId },
+        select: { displayName: true, guest: { select: { phoneNumber: true } } },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      }),
+    ]);
+    return {
+      seatedParties: seated.map((party) => ({
+        reservationId: party.id,
+        guestName: party.guest.guestName,
+        phoneNumber: party.guest.phoneNumber,
+        partySize: party.partySize,
+      })),
+      qrGuests: qrGuests.map((guest) => ({
+        displayName: guest.displayName,
+        phoneNumber: guest.guest.phoneNumber,
+      })),
+    };
+  }
+
+  /**
+   * Moves a QR visit (its phones, rounds and alerts) to another table. Only before anything from it
+   * has been approved: once it has a bill, staff move the order instead. The target table must be
+   * free: available, with no open order, QR visit or seated party.
+   */
+  private async moveSession(
+    tx: Tx,
+    input: { restaurantId: string; sessionId: string; fromTableId: string; toTableId: string },
+  ): Promise<'moved' | 'move-target-unavailable' | 'move-session-has-order'> {
+    const { restaurantId, sessionId, fromTableId, toTableId } = input;
+    if (toTableId === fromTableId) return 'move-target-unavailable';
+    // The approval transaction already holds both tables and the affected rounds.
+    const session = await tx.qrSession.findFirst({
+      where: { id: sessionId, restaurantId, tableId: fromTableId, status: 'OPEN' },
+      select: { orderId: true },
+    });
+    if (!session) return 'move-target-unavailable';
+    if (session.orderId) return 'move-session-has-order';
+
+    const [target, openOrder, openSession, seated] = await Promise.all([
+      tx.restaurantTable.findFirst({
+        where: { id: toTableId, restaurantId, isActive: true },
+        select: { currentStatus: { select: { code: true } } },
+      }),
+      tx.order.findFirst({
+        where: { restaurantId, tableId: toTableId, status: { in: ['OPEN', 'SUBMITTED'] } },
+        select: { id: true },
+      }),
+      tx.qrSession.findFirst({
+        where: { restaurantId, tableId: toTableId, status: 'OPEN' },
+        select: { id: true },
+      }),
+      tx.reservation.findFirst({
+        where: { restaurantId, tableId: toTableId, status: 'SEATED' },
+        select: { id: true },
+      }),
+    ]);
+    if (target?.currentStatus.code !== 'AVAILABLE' || openOrder || openSession || seated) {
+      return 'move-target-unavailable';
+    }
+
+    await tx.qrSession.update({
+      where: { id: sessionId },
+      data: { tableId: toTableId, reservationId: null },
+    });
+    await tx.qrRound.updateMany({ where: { sessionId }, data: { tableId: toTableId } });
+    await tx.qrAlert.updateMany({
+      where: { restaurantId, round: { sessionId } },
+      data: { tableId: toTableId },
+    });
+    return 'moved';
   }
 
   async rejectRound(
@@ -472,23 +659,23 @@ export class QrStaffRepository {
     restaurantId?: string,
   ): Promise<{ id: string; restaurantId: string; sessionId: string }[]> {
     return this.prisma.$transaction(async (tx) => {
-      const claimed = restaurantId
-        ? await tx.$queryRaw<
-            { id: string; restaurantId: string; sessionId: string; tableId: string }[]
-          >`
-            UPDATE qr_rounds SET escalated_at = ${now}, updated_at = ${now}
-            WHERE status = 'AWAITING_APPROVAL' AND escalated_at IS NULL AND on_my_way_at IS NULL
-              AND escalate_at <= ${now} AND restaurant_id = ${restaurantId}::uuid
-            RETURNING id, restaurant_id AS "restaurantId", session_id AS "sessionId", table_id AS "tableId"
-          `
-        : await tx.$queryRaw<
-            { id: string; restaurantId: string; sessionId: string; tableId: string }[]
-          >`
-            UPDATE qr_rounds SET escalated_at = ${now}, updated_at = ${now}
-            WHERE status = 'AWAITING_APPROVAL' AND escalated_at IS NULL AND on_my_way_at IS NULL
-              AND escalate_at <= ${now}
-            RETURNING id, restaurant_id AS "restaurantId", session_id AS "sessionId", table_id AS "tableId"
-          `;
+      const restaurantScope = restaurantId
+        ? Prisma.sql`AND restaurant_id = ${restaurantId}::uuid`
+        : Prisma.empty;
+      const claimed = await tx.$queryRaw<
+        { id: string; restaurantId: string; sessionId: string; tableId: string }[]
+      >`
+        WITH due AS (
+          SELECT id FROM qr_rounds
+          WHERE status = 'AWAITING_APPROVAL' AND escalated_at IS NULL AND on_my_way_at IS NULL
+            AND escalate_at <= ${now} ${restaurantScope}
+          ORDER BY id FOR UPDATE SKIP LOCKED
+        )
+        UPDATE qr_rounds AS r SET escalated_at = ${now}, updated_at = ${now}
+        FROM due WHERE r.id = due.id
+        RETURNING r.id, r.restaurant_id AS "restaurantId",
+                  r.session_id AS "sessionId", r.table_id AS "tableId"
+      `;
       if (claimed.length) {
         await tx.qrAlert.createMany({
           data: claimed.map((round) => ({
@@ -708,7 +895,7 @@ export class QrStaffRepository {
 
   async floor(restaurantId: string): Promise<{
     tables: { id: string; captainUserId: string | null }[];
-    waiting: { tableId: string; submittedAt: Date; escalatedAt: Date | null }[];
+    waiting: { id: string; tableId: string; submittedAt: Date; escalatedAt: Date | null }[];
     billRequested: { tableId: string }[];
   }> {
     const [tables, waiting, billRequested] = await this.prisma.$transaction([
@@ -718,8 +905,8 @@ export class QrStaffRepository {
       }),
       this.prisma.qrRound.findMany({
         where: { restaurantId, status: 'AWAITING_APPROVAL' },
-        select: { tableId: true, submittedAt: true, escalatedAt: true },
-        orderBy: { submittedAt: 'asc' },
+        select: { id: true, tableId: true, submittedAt: true, escalatedAt: true },
+        orderBy: [{ submittedAt: 'asc' }, { id: 'asc' }],
       }),
       this.prisma.qrSession.findMany({
         where: { restaurantId, ...pendingBillRequest },
@@ -740,6 +927,7 @@ export class QrStaffRepository {
     restaurantId: string,
     data: {
       qrOrderingEnabled: boolean;
+      qrSplitBillsEnabled?: boolean;
       qrEscalationMinutes: number;
       guestPhone: string | null;
       brandColor: string | null;
@@ -836,27 +1024,29 @@ export class QrStaffRepository {
     run: (tx: Tx, found: boolean) => Promise<T>,
     collectingPayment = false,
   ): Promise<T> {
-    return this.prisma.$transaction(
-      async (tx) => {
-        if (collectingPayment) {
-          await lockRestaurantPayments(tx, restaurantId);
-          const link = await tx.qrSession.findFirst({
-            where: { id: sessionId, restaurantId },
-            select: { orderId: true, tableId: true },
-          });
-          if (link?.orderId) await lockOrderLifecycle(tx, restaurantId, link.orderId);
-          else if (link) {
-            await tx.$queryRaw`SELECT id FROM restaurant_tables WHERE id = ${link.tableId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
+    return retryOnOrderLifecycleChange(() =>
+      this.prisma.$transaction(
+        async (tx) => {
+          if (collectingPayment) {
+            await lockRestaurantPayments(tx, restaurantId);
+            const link = await tx.qrSession.findFirst({
+              where: { id: sessionId, restaurantId },
+              select: { orderId: true, tableId: true },
+            });
+            if (link?.orderId) await lockOrderLifecycle(tx, restaurantId, link.orderId);
+            else if (link) {
+              await tx.$queryRaw`SELECT id FROM restaurant_tables WHERE id = ${link.tableId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
+            }
           }
-        }
-        const rows = await tx.$queryRaw<{ id: string }[]>`
+          const rows = await tx.$queryRaw<{ id: string }[]>`
           SELECT id FROM qr_sessions
           WHERE id = ${sessionId}::uuid AND restaurant_id = ${restaurantId}::uuid
           FOR UPDATE
         `;
-        return run(tx, rows.length > 0);
-      },
-      { timeout: 20_000 },
+          return run(tx, rows.length > 0);
+        },
+        { timeout: 20_000 },
+      ),
     );
   }
 

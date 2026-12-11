@@ -4,10 +4,12 @@ import {
   GoneException,
   UnauthorizedException,
 } from '@nestjs/common';
+import type { QrSplitRequest } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 
 import type { RateLimitService } from '../common/rate-limit/rate-limit.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
+import type { RazorpayPaymentsService } from '../payments/razorpay-payments.service';
 import type { QrEscalationService } from './qr-escalation.service';
 import type { QrGuestRepository, QrTableContext } from './qr-guest.repository';
 import { hashGuestSecret, QrGuestService } from './qr-guest.service';
@@ -41,6 +43,7 @@ function table(overrides: Partial<QrTableContext> = {}): QrTableContext {
       currency: 'INR',
       defaultGstRate: new Prisma.Decimal(5),
       qrOrderingEnabled: true,
+      qrSplitBillsEnabled: false,
       qrEscalationMinutes: 3,
       guestPhone: '+91 80 4123 4567',
       brandColor: null,
@@ -65,7 +68,7 @@ function setup(context: QrTableContext = table()) {
     }),
     withLockedSession: jest.fn(
       (_r: string, _s: string, run: (tx: unknown, s: unknown) => unknown) =>
-        run(tx, { id: 's1', status: 'OPEN' }),
+        run(tx, { id: 's1', status: 'OPEN', tableId: context.id }),
     ),
     findRoundByIdempotencyKey: jest.fn().mockResolvedValue(null),
     findCartForSubmit: jest.fn().mockResolvedValue([
@@ -109,6 +112,7 @@ function setup(context: QrTableContext = table()) {
     realtime as unknown as QrRealtimePublisher,
     rateLimit as unknown as RateLimitService,
     escalation as unknown as QrEscalationService,
+    {} as unknown as RazorpayPaymentsService,
   );
   return { service, repository, notifier, escalation, rateLimit };
 }
@@ -392,15 +396,25 @@ describe('QrGuestService.requestPayment', () => {
     expect(repository.requestSharePayment).not.toHaveBeenCalled();
   });
 
-  it('only asks the captain to collect; it never marks the share paid', async () => {
+  it('still asks the captain to collect an existing share with bill splitting off', async () => {
     const { service, repository, notifier } = setup();
+    repository.findSessionView.mockResolvedValue({
+      id: 's1',
+      status: 'OPEN',
+      guests: [],
+      rounds: [],
+      cartItems: [],
+      order: null,
+    });
     repository.findShareForGuest.mockResolvedValue({
       id: 'sh1',
       status: 'UNPAID',
       guestId: null,
       amount: new Prisma.Decimal(491),
     });
-    await service.requestPayment(TOKEN, SECRET, 'sh1', { method: 'UPI' }).catch(() => undefined);
+    await expect(
+      service.requestPayment(TOKEN, SECRET, 'sh1', { method: 'UPI' }),
+    ).resolves.toMatchObject({ splitBillsEnabled: false });
     expect(repository.requestSharePayment).toHaveBeenCalledWith({}, 'sh1', 'g1', 'UPI', 'Riya');
     expect(notifier.toCaptain).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -409,6 +423,89 @@ describe('QrGuestService.requestPayment', () => {
         body: 'Riya wants to pay ₹491 by UPI.',
       }),
     );
+  });
+});
+
+describe('QrGuestService.requestBill (only once everything is served)', () => {
+  type Kot = { status: 'PENDING' | 'PREPARING' | 'READY' | 'COMPLETED'; voidedAt?: Date };
+  const round = (status: 'AWAITING_APPROVAL' | 'APPROVED' | 'REJECTED', kots: Kot[] = []) => ({
+    status,
+    escalatedAt: null,
+    submittedAt: new Date(),
+    reassignedFromUserId: null,
+    items: [],
+    kots,
+  });
+  const served = round('APPROVED', [{ status: 'COMPLETED' }]);
+  const retired = { status: 'PENDING', voidedAt: new Date() } as const;
+
+  function withRounds(rounds: ReturnType<typeof round>[], billRequestedAt: Date | null = null) {
+    const ctx = setup();
+    ctx.repository.findSessionView.mockResolvedValue({
+      billRequestedAt,
+      id: 's1',
+      status: 'OPEN',
+      rounds,
+      order: {
+        id: 'o1',
+        bill: null,
+        items: [
+          {
+            id: 'i1',
+            quantity: 1,
+            unitPrice: new Prisma.Decimal(100),
+            menuItem: { name: 'Rice' },
+            qrRoundItems: [],
+          },
+        ],
+      },
+      shares: [],
+      cartItems: [],
+      guests: [],
+    });
+    Object.assign(ctx.repository, { markBillRequested: jest.fn().mockResolvedValue(false) });
+    return ctx as typeof ctx & {
+      repository: typeof ctx.repository & { markBillRequested: jest.Mock };
+    };
+  }
+
+  it.each([
+    ['still in the kitchen', [round('APPROVED', [{ status: 'PREPARING' }])]],
+    ['ready but not yet served', [round('APPROVED', [{ status: 'READY' }])]],
+    ['approved, not started', [round('APPROVED', [{ status: 'PENDING' }])]],
+    ['served, with another round awaiting approval', [served, round('AWAITING_APPROVAL')]],
+    [
+      'served, with another round still cooking',
+      [served, round('APPROVED', [{ status: 'PREPARING' }])],
+    ],
+  ])('refuses while a round is %s', async (_label, rounds) => {
+    const { service, repository } = withRounds(rounds);
+    await expect(service.requestBill(TOKEN, SECRET)).rejects.toBeInstanceOf(ConflictException);
+    expect(repository.markBillRequested).not.toHaveBeenCalled();
+  });
+
+  it('allows it once every round is served (rejected rounds do not count)', async () => {
+    const { service, repository } = withRounds([served, round('REJECTED')]);
+    await expect(service.requestBill(TOKEN, SECRET)).resolves.toMatchObject({ allServed: true });
+    expect(repository.markBillRequested).toHaveBeenCalledWith('r1', 's1');
+  });
+
+  it('enables bill requests for a served round alongside fully or partially voided tickets', async () => {
+    const { service, repository } = withRounds([
+      round('APPROVED', [{ status: 'COMPLETED' }, retired]),
+      round('APPROVED', [retired]),
+    ]);
+    await expect(service.requestBill(TOKEN, SECRET)).resolves.toMatchObject({ allServed: true });
+    expect(repository.markBillRequested).toHaveBeenCalledWith('r1', 's1');
+  });
+
+  it('keeps letting guests reopen a bill they already asked for', async () => {
+    const { service, repository } = withRounds(
+      [served, round('AWAITING_APPROVAL')],
+      new Date('2026-12-04T12:00:00Z'),
+    );
+    await service.requestBill(TOKEN, SECRET).catch(() => undefined);
+    expect(repository.markBillRequested).toHaveBeenCalled();
   });
 });
 
@@ -425,10 +522,16 @@ describe('QrGuestService.split (paise-exact shares)', () => {
     menuItem: { name: `Dish ${id.slice(-1)}` },
     qrRoundItems: [],
   });
-  const view = (items: ReturnType<typeof line>[], shares: unknown[] = []) => ({
+  const view = (
+    items: ReturnType<typeof line>[],
+    shares: unknown[] = [],
+    splitMode: 'EQUAL' | null = null,
+  ) => ({
     id: 's1',
     status: 'OPEN',
-    splitMode: null,
+    splitMode,
+    cartItems: [],
+    rounds: [],
     guests: [
       { id: 'g1', displayName: 'Riya' },
       { id: 'g2', displayName: 'Kabir' },
@@ -437,8 +540,10 @@ describe('QrGuestService.split (paise-exact shares)', () => {
     shares,
   });
 
-  function splitSetup(session: unknown) {
-    const base = setup();
+  function splitSetup(session: unknown, splitBillsEnabled = true) {
+    const context = table();
+    context.restaurant.qrSplitBillsEnabled = splitBillsEnabled;
+    const base = setup(context);
     Object.assign(base.repository, {
       findSessionView: jest.fn().mockResolvedValue(session),
       replaceMyShare: jest.fn(),
@@ -448,6 +553,42 @@ describe('QrGuestService.split (paise-exact shares)', () => {
       repository: { replaceMyShare: jest.Mock; replaceUnpaidShares: jest.Mock };
     };
   }
+
+  const disabledSplitRequests: QrSplitRequest[] = [
+    { mode: 'EQUAL', people: 2 },
+    { mode: 'BY_ITEM', items: [{ orderItemId: ids[0], quantity: 1 }] },
+    { mode: 'CUSTOM', amount: '25.00' },
+  ];
+
+  it.each(disabledSplitRequests)('rejects $mode when bill splitting is off', async (input) => {
+    const { service, repository } = splitSetup(view([line(ids[0], '250')]), false);
+
+    await expect(service.split(TOKEN, SECRET, input)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(repository.withLockedSession).not.toHaveBeenCalled();
+  });
+
+  it('allows full payment when the restaurant has turned off bill splitting', async () => {
+    const { service, repository } = splitSetup(view([line(ids[0], '250')]), false);
+
+    await expect(service.split(TOKEN, SECRET, { mode: 'FULL' })).resolves.toMatchObject({
+      splitBillsEnabled: false,
+    });
+    expect(repository.replaceUnpaidShares).toHaveBeenCalledWith({}, 'r1', 's1', 'FULL', [
+      { label: 'Riya', amount: new Prisma.Decimal('262.50'), guestId: 'g1' },
+    ]);
+  });
+
+  it('keeps existing unpaid shares when someone tries to replace them with a full payment', async () => {
+    const { service, repository } = splitSetup(
+      view([line(ids[0], '250')], [{ status: 'UNPAID' }], 'EQUAL'),
+      false,
+    );
+
+    await expect(service.split(TOKEN, SECRET, { mode: 'FULL' })).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(repository.replaceUnpaidShares).not.toHaveBeenCalled();
+  });
 
   it('splits ₹262.50 equally into ₹131.25 shares, not whole rupees', async () => {
     const { service, repository } = splitSetup(view([line(ids[0], '250')]));

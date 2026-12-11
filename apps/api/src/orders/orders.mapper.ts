@@ -33,11 +33,33 @@ export function lineName(name: string, variantName: string | null | undefined): 
 }
 
 export function toOrder(record: OrderRecord): Order {
-  const { kots, restaurant, bill, ...order } = record;
+  const { kots, reservation, qrSessions, restaurant, bill, ...order } = record;
   const openBill = bill && bill.status !== 'CANCELLED' ? bill : null;
+  const qrSession = qrSessions?.[0] ?? null;
   return {
     ...order,
     table: toTableRef(order.table),
+    reservation: reservation
+      ? {
+          id: reservation.id,
+          partySize: reservation.partySize,
+          status: reservation.status,
+          reservationAt: reservation.reservationAt.toISOString(),
+          guest: reservation.guest,
+        }
+      : null,
+    qrSession: qrSession
+      ? {
+          id: qrSession.id,
+          startedAt: qrSession.createdAt.toISOString(),
+          guestCount: qrSession.guests.length,
+          guests: qrSession.guests.map((guest) => ({
+            id: guest.id,
+            displayName: guest.displayName,
+            phoneNumber: guest.guest.phoneNumber,
+          })),
+        }
+      : null,
     billing: {
       gstRate: (openBill?.gstRate ?? restaurant.defaultGstRate).toFixed(2),
       discountAmount: (openBill?.discountAmount ?? 0).toFixed(2),
@@ -201,6 +223,35 @@ export function orderItemTotal(
   return item.unitPrice.mul(activeQuantity(item));
 }
 
+function formatGuestNames(names: readonly string[]): string {
+  if (names.length === 0) return '';
+  if (names.length <= 2) return names.join(', ');
+  return `${names[0]}, ${names[1]} +${names.length - 2}`;
+}
+
+function summarizeOrderGuest(
+  record: Pick<CaptainOrderRecord, 'reservation' | 'qrSessions'>,
+): CaptainOrderSummary['guest'] {
+  const qrGuests = record.qrSessions?.[0]?.guests ?? [];
+  if (record.reservation) {
+    return {
+      name: record.reservation.guest.guestName,
+      phoneNumber: record.reservation.guest.phoneNumber,
+      partySize: record.reservation.partySize,
+      isQr: qrGuests.length > 0,
+    };
+  }
+  if (qrGuests.length > 0) {
+    return {
+      name: formatGuestNames(qrGuests.map((guest) => guest.displayName)),
+      phoneNumber: qrGuests[0]!.guest.phoneNumber,
+      partySize: qrGuests.length,
+      isQr: true,
+    };
+  }
+  return null;
+}
+
 /** A compact order card for the captain dashboard; a paid bill's total wins over the line sum. */
 export function toCaptainOrderSummary(record: CaptainOrderRecord): CaptainOrderSummary {
   const active = record.items.filter((item) => item.status === 'ACTIVE');
@@ -220,6 +271,7 @@ export function toCaptainOrderSummary(record: CaptainOrderRecord): CaptainOrderS
     id: record.id,
     table: toTableRef(record.table),
     status: record.status,
+    guest: summarizeOrderGuest(record),
     bill: record.bill ? { billNumber: record.bill.billNumber, status: record.bill.status } : null,
     itemCount: active.reduce((count, item) => count + activeQuantity(item), 0),
     itemNames: [
