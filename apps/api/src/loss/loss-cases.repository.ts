@@ -319,8 +319,8 @@ export class LossCasesRepository {
     }
   }
 
-  caseState(restaurantId: string, id: string) {
-    return this.prisma.lossCase.findFirst({
+  async caseState(restaurantId: string, id: string) {
+    const row = await this.prisma.lossCase.findFirst({
       where: { id, restaurantId },
       select: {
         id: true,
@@ -341,8 +341,13 @@ export class LossCasesRepository {
           },
         },
         restaurant: { select: { timezone: true, stockCountBlindDefault: true } },
+        voidRestrictions: {
+          where: { liftedAt: null, until: { gt: new Date() } },
+          select: { id: true, userId: true },
+        },
       },
     });
+    return row && { ...row, restrictions: row.voidRestrictions };
   }
 
   /** Changes the case and appends its audit event together. */

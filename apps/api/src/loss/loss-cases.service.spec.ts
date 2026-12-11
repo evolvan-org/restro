@@ -36,6 +36,7 @@ function state(overrides: Record<string, unknown> = {}) {
       spotCountUntil: null as Date | null,
     },
     restaurant: { timezone: 'Asia/Kolkata', stockCountBlindDefault: true },
+    restrictions: [] as { id: string; userId: string }[],
     ...overrides,
   };
 }
@@ -74,14 +75,18 @@ function setup(current = state()) {
 describe('LossCasesService', () => {
   it('records a status change with its note', async () => {
     const { service, cases, read } = setup();
-    await service.setStatus(actor, 'case1', { status: 'RESOLVED', note: 'Talked to the team' });
+    await service.setStatus(actor, 'case1', {
+      status: 'RESOLVED',
+      note: 'Talked to the team',
+      cause: 'STAFF_MISUSE',
+    });
     expect(cases.update).toHaveBeenCalledWith(
       'case1',
-      { status: 'RESOLVED' },
+      { status: 'RESOLVED', resolutionCause: 'STAFF_MISUSE' },
       expect.objectContaining({
         kind: 'STATUS_CHANGED',
         note: 'Talked to the team',
-        data: { from: 'OPEN', to: 'RESOLVED' },
+        data: { from: 'OPEN', to: 'RESOLVED', cause: 'STAFF_MISUSE' },
       }),
     );
     expect(read.caseFile).toHaveBeenCalledWith(actor, 'case1', false);
@@ -115,7 +120,10 @@ describe('LossCasesService', () => {
     );
     expect(cases.update).toHaveBeenCalledWith(
       'case1',
-      { actions: { recount: expect.objectContaining({ countId: 'count9' }) } },
+      {
+        status: 'UNDER_REVIEW',
+        actions: { recount: expect.objectContaining({ countId: 'count9' }) },
+      },
       expect.objectContaining({ kind: 'ACTION' }),
     );
   });
@@ -143,8 +151,77 @@ describe('LossCasesService', () => {
     await service.act(actor, 'case1', { action: 'checklist', item: 'cctv', done: true });
     expect(cases.update).toHaveBeenCalledWith(
       'case1',
-      { actions: { checklist: { cctv: expect.objectContaining({ done: true }) } } },
+      {
+        status: 'UNDER_REVIEW',
+        actions: { checklist: { cctv: expect.objectContaining({ done: true }) } },
+      },
       expect.objectContaining({ data: { action: 'checklist', item: 'cctv', done: true } }),
+    );
+  });
+
+  it('refuses a checklist step the case file never suggests', async () => {
+    await expect(
+      setup().service.act(actor, 'case1', { action: 'checklist', item: 'bribe', done: true }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('adds, ticks and removes a manager’s own step', async () => {
+    const { service, cases } = setup();
+    await service.act(actor, 'case1', {
+      action: 'add-step',
+      text: 'Ask the supplier for a credit',
+    });
+    const added = cases.update.mock.calls[0][1].actions.custom[0];
+    expect(added).toEqual(
+      expect.objectContaining({ text: 'Ask the supplier for a credit', done: false }),
+    );
+
+    const withStep = setup(state({ status: 'UNDER_REVIEW', actions: { custom: [added] } }));
+    await withStep.service.act(actor, 'case1', { action: 'toggle-step', id: added.id, done: true });
+    expect(withStep.cases.update).toHaveBeenCalledWith(
+      'case1',
+      { actions: { custom: [expect.objectContaining({ id: added.id, done: true })] } },
+      expect.objectContaining({ data: expect.objectContaining({ action: 'toggle-step' }) }),
+    );
+    await withStep.service.act(actor, 'case1', { action: 'remove-step', id: added.id });
+    expect(withStep.cases.update).toHaveBeenLastCalledWith(
+      'case1',
+      { actions: { custom: [] } },
+      expect.anything(),
+    );
+  });
+
+  it('tightens voids for someone named in the case, once', async () => {
+    const { service, cases } = setup();
+    await service.act(actor, 'case1', { action: 'restrict-voids', userId: 'u-ravi', days: 14 });
+    const change = cases.update.mock.calls[0][1];
+    expect(change.voidRestrictions.create).toEqual(
+      expect.objectContaining({ days: 14, user: { connect: { id: 'u-ravi' } } }),
+    );
+    const until = change.voidRestrictions.create.until as Date;
+    expect(Math.round((until.getTime() - Date.now()) / 86_400_000)).toBe(14);
+
+    await expect(
+      setup(state({ restrictions: [{ id: 'vr1', userId: 'u-ravi' }] })).service.act(
+        actor,
+        'case1',
+        { action: 'restrict-voids', userId: 'u-ravi', days: 7 },
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      service.act(actor, 'case1', {
+        action: 'restrict-voids',
+        userId: '00000000-0000-4000-8000-000000000000',
+        days: 7,
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('lifts an active restriction', async () => {
+    const { service, cases } = setup(state({ restrictions: [{ id: 'vr1', userId: 'u-ravi' }] }));
+    await service.act(actor, 'case1', { action: 'lift-restriction', restrictionId: 'vr1' });
+    expect(cases.update.mock.calls[0][1].voidRestrictions.update).toEqual(
+      expect.objectContaining({ where: { id: 'vr1' } }),
     );
   });
 
