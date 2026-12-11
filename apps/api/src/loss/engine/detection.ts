@@ -35,6 +35,8 @@ export type EvidenceVoid = {
   resolution: VoidResolutionStatus;
   resolvedBy: Person | null;
   wasteEntryId: string | null;
+  /** The guest still paid for the voided units (REST-151): the revenue was collected. */
+  chargedToGuest: boolean;
 };
 
 /** A KOT line's served usage of this ingredient (theoretical share), when it was deducted. */
@@ -165,10 +167,15 @@ function uniqueRefs(refs: readonly RecordRef[]): RecordRef[] {
   });
 }
 
-/** Not marked usually-innocent, and the food wasn't logged as waste or put back. */
+/**
+ * Not marked usually-innocent, not paid for by the guest, and the food wasn't logged as waste, put
+ * back or given to the guest (REST-151: a charged void collected its revenue, whatever happened to
+ * the dish).
+ */
 export function isSuspicious(entry: EvidenceVoid): boolean {
   return (
     !entry.innocent &&
+    !entry.chargedToGuest &&
     (entry.resolution === 'PENDING_RESOLUTION' || entry.resolution === 'SERVED_ELSEWHERE')
   );
 }

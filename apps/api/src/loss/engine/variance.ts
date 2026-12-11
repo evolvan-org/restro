@@ -128,7 +128,8 @@ export function splitSales(sales: readonly VarianceSale[]): SalesSplit {
 
     let voidedAfter = 0;
     for (const entry of sale.voids) {
-      if (!isCookedVoid(entry)) continue;
+      // Given to the guest (REST-151): the dish left as a sale, so it counts as served usage.
+      if (!isCookedVoid(entry) || entry.resolutionStatus === 'GIVEN_TO_GUEST') continue;
       const units = Math.min(entry.quantity, cooked - voidedAfter);
       if (units <= 0) continue;
       voidedAfter += units;

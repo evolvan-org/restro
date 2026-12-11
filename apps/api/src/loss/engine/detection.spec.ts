@@ -5,6 +5,7 @@ import {
   confidenceOf,
   type EvidenceBill,
   type EvidenceVoid,
+  isSuspicious,
   receiptMatch,
   runDetection,
   shiftOf,
@@ -45,6 +46,7 @@ function voidOf(n: number, overrides: Partial<EvidenceVoid> = {}): EvidenceVoid 
     resolution: 'PENDING_RESOLUTION',
     resolvedBy: null,
     wasteEntryId: null,
+    chargedToGuest: false,
     ...overrides,
   };
 }
@@ -192,6 +194,27 @@ describe('runDetection', () => {
     );
     expect(findings.window.days).toBe(15);
     expect(findings.estimates.monthlyFoodCost).toBe('1459.20');
+  });
+});
+
+describe('isSuspicious', () => {
+  it('flags unresolved and served-elsewhere voids nobody paid for', () => {
+    expect(isSuspicious(voidOf(1))).toBe(true);
+    expect(isSuspicious(voidOf(1, { resolution: 'SERVED_ELSEWHERE' }))).toBe(true);
+  });
+
+  it('excludes voids the guest still paid for, whatever their resolution (REST-151)', () => {
+    expect(isSuspicious(voidOf(1, { chargedToGuest: true }))).toBe(false);
+    expect(isSuspicious(voidOf(1, { chargedToGuest: true, resolution: 'SERVED_ELSEWHERE' }))).toBe(
+      false,
+    );
+  });
+
+  it('treats "given to guest" as accounted for, like waste', () => {
+    expect(isSuspicious(voidOf(1, { resolution: 'GIVEN_TO_GUEST', chargedToGuest: true }))).toBe(
+      false,
+    );
+    expect(isSuspicious(voidOf(1, { resolution: 'LOGGED_AS_WASTE' }))).toBe(false);
   });
 });
 
