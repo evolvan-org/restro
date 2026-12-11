@@ -25,6 +25,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { TomSelect } from '@/components/ui/tom-select';
 import useShowApiError from '@/hooks/api/useShowApiError';
 import {
   useConfigureMenuItem,
@@ -220,8 +221,8 @@ export default function MenuCustomizationsDialog({ item, onClose }: Props): Reac
               <div key={field.id} className="space-y-2 rounded border p-3">
                 <label className="block text-sm">
                   Menu item
-                  <select
-                    className="w-full rounded border p-2"
+                  <TomSelect
+                    className="w-full"
                     {...form.register(`components.${index}.menuItemId`)}
                     value={selectedComponents[index]?.menuItemId ?? ''}
                   >
@@ -233,7 +234,7 @@ export default function MenuCustomizationsDialog({ item, onClose }: Props): Reac
                           {candidate.name}
                         </option>
                       ))}
-                  </select>
+                  </TomSelect>
                 </label>
                 <label className="block text-sm">
                   Quantity included

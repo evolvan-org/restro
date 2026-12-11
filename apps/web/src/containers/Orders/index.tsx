@@ -13,7 +13,6 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import {
   Table,
   TableBody,
@@ -22,6 +21,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import {
   getOrderStatus,
   ORDER_TONE_CLASS,
@@ -153,17 +153,17 @@ export default function Orders(): ReactElement | null {
               <FieldLabel htmlFor="orders-status" className={labelClassName}>
                 Status
               </FieldLabel>
-              <NativeSelect
+              <TomSelect
                 id="orders-status"
                 className="min-w-40"
                 {...filters.register('status', resetPage)}
               >
                 {STATUS_FILTERS.map((filter) => (
-                  <NativeSelectOption key={filter.value} value={filter.value}>
+                  <TomSelectOption key={filter.value} value={filter.value}>
                     {filter.label}
-                  </NativeSelectOption>
+                  </TomSelectOption>
                 ))}
-              </NativeSelect>
+              </TomSelect>
             </Field>
             <Field className="w-auto gap-1.5">
               <FieldLabel htmlFor="orders-from" className={labelClassName}>
@@ -199,18 +199,18 @@ export default function Orders(): ReactElement | null {
                 <FieldLabel htmlFor="orders-captain" className={labelClassName}>
                   Captain
                 </FieldLabel>
-                <NativeSelect
+                <TomSelect
                   id="orders-captain"
                   className="min-w-40"
                   {...filters.register('captainId', resetPage)}
                 >
-                  <NativeSelectOption value="">All captains</NativeSelectOption>
+                  <TomSelectOption value="">All captains</TomSelectOption>
                   {(captains.data ?? []).map((captain) => (
-                    <NativeSelectOption key={captain.id} value={captain.id}>
+                    <TomSelectOption key={captain.id} value={captain.id}>
                       {captain.name}
-                    </NativeSelectOption>
+                    </TomSelectOption>
                   ))}
-                </NativeSelect>
+                </TomSelect>
               </Field>
             )}
             <Field className="w-auto gap-1.5">
