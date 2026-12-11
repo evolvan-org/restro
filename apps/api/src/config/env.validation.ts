@@ -71,6 +71,7 @@ export const envSchema = z.object({
   AI_IMAGE_TTL_HOURS: z.coerce.number().int().positive().default(72),
   AI_DAILY_MENU_SCANS: z.coerce.number().int().nonnegative().default(10),
   AI_DAILY_INVOICE_SCANS: z.coerce.number().int().nonnegative().default(20),
+  AI_DAILY_RECIPE_DRAFTS: z.coerce.number().int().nonnegative().default(10),
   AI_MAX_CONCURRENT_JOBS: z.coerce.number().int().positive().max(20).default(3),
   AI_PRICE_JUMP_PERCENT: z.coerce.number().positive().default(15),
   /** Fake provider only: force a failure state (`unreadable`, `partial`, `unavailable`). */

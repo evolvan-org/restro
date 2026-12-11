@@ -4,7 +4,16 @@ import { type AiJobKind, type AiUsageResponse, API_ERROR_CODES } from '@rms/api-
 
 import { PrismaService } from '../../common/database/prisma.service';
 
-type MeteredKind = Extract<AiJobKind, 'MENU_SCAN' | 'INVOICE_SCAN'>;
+type MeteredKind = Extract<AiJobKind, 'MENU_SCAN' | 'INVOICE_SCAN' | 'RECIPE_DRAFT'>;
+
+const LIMIT_MESSAGES: Record<MeteredKind, (limit: number) => string> = {
+  MENU_SCAN: (limit) =>
+    `You've used today's ${limit} menu scans. Try again tomorrow, or import a CSV or add items by hand.`,
+  INVOICE_SCAN: (limit) =>
+    `You've used today's ${limit} invoice scans. Try again tomorrow, or import a CSV or add items by hand.`,
+  RECIPE_DRAFT: (limit) =>
+    `You've used today's ${limit} recipe drafts. Try again tomorrow, or add recipes by hand.`,
+};
 
 /** The restaurant's calendar day (limits reset at local midnight), as a UTC date for the column. */
 export function usageDay(now: Date, timeZone: string): Date {
@@ -18,7 +27,7 @@ export function usageDay(now: Date, timeZone: string): Date {
 }
 
 /**
- * Daily scan limits per restaurant and token accounting. Reserving a scan is one atomic upsert that
+ * Daily scan and recipe-draft limits per restaurant and token accounting. Reserving a scan is one atomic upsert that
  * only increments below the limit, so concurrent uploads can't overshoot it.
  */
 @Injectable()
@@ -32,6 +41,7 @@ export class AiQuotaService {
     this.limits = {
       MENU_SCAN: config.get<number>('AI_DAILY_MENU_SCANS') ?? 10,
       INVOICE_SCAN: config.get<number>('AI_DAILY_INVOICE_SCANS') ?? 20,
+      RECIPE_DRAFT: config.get<number>('AI_DAILY_RECIPE_DRAFTS') ?? 10,
     };
   }
 
@@ -57,7 +67,7 @@ export class AiQuotaService {
       if (rows.length) await this.release(restaurantId, kind);
       throw new HttpException(
         {
-          message: `You've used today's ${limit} ${kind === 'MENU_SCAN' ? 'menu' : 'invoice'} scans. Try again tomorrow, or import a CSV or add items by hand.`,
+          message: LIMIT_MESSAGES[kind](limit),
           error: 'Too Many Requests',
           code: API_ERROR_CODES.AI_QUOTA_EXCEEDED,
           limit,

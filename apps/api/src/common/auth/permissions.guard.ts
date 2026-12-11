@@ -8,9 +8,9 @@ import {
 import { Reflector } from '@nestjs/core';
 import type { Permission } from '@rms/permissions';
 
-import { actorCanAll } from './actor-permissions';
+import { actorCan, actorCanAll } from './actor-permissions';
 import type { AuthorizedRequest } from './authenticated-request';
-import { REQUIRED_PERMISSIONS_KEY } from './require-permissions.decorator';
+import { ANY_PERMISSIONS_KEY, REQUIRED_PERMISSIONS_KEY } from './require-permissions.decorator';
 
 /**
  * Authorizes the caller against `@RequirePermissions(...)` using the permissions resolved from
@@ -37,7 +37,14 @@ export class PermissionsGuard implements CanActivate {
       throw new UnauthorizedException('Authentication is required');
     }
 
-    if (!actorCanAll(actor, required)) {
+    const anyOf =
+      this.reflector.getAllAndOverride<Permission[] | undefined>(ANY_PERMISSIONS_KEY, [
+        context.getHandler(),
+        context.getClass(),
+      ]) ?? [];
+
+    const hasOneOf = !anyOf.length || anyOf.some((permission) => actorCan(actor, permission));
+    if (!actorCanAll(actor, required) || !hasOneOf) {
       throw new ForbiddenException('You do not have permission to perform this action');
     }
     return true;

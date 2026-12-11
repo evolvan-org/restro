@@ -186,7 +186,7 @@ describe('resuming interrupted AI streams', () => {
     const resumed = calls[1]!;
     expect(resumed.draftedBefore.length).toBeGreaterThan(0);
     for (const dish of dishes) {
-      expect(resumed.prompt.includes(`- ref ${dish.ref}:`)).toBe(
+      expect(resumed.prompt.includes(`"ref":"${dish.ref}"`)).toBe(
         !resumed.draftedBefore.includes(dish.ref),
       );
     }

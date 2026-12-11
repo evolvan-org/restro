@@ -36,6 +36,7 @@ import {
   type ScanImageType,
 } from '../storage/scan-image.store';
 import { AiQuotaService } from '../usage/ai-quota.service';
+import { AiRateLimitService } from '../usage/ai-rate-limit.service';
 import { AiJobRunner } from './ai-job-runner';
 import { type AiJobRecord, AiJobsRepository } from './ai-jobs.repository';
 
@@ -114,6 +115,7 @@ export class AiJobsService {
     private readonly runner: AiJobRunner,
     private readonly images: ScanImageStore,
     private readonly quota: AiQuotaService,
+    private readonly rateLimit: AiRateLimitService,
     private readonly catalog: IngredientCatalogService,
     @Inject(AI_PROVIDER) private readonly provider: AiProvider,
   ) {}
@@ -129,6 +131,7 @@ export class AiJobsService {
     fields: CreateScanFields,
   ): Promise<AiJobDetailResponse> {
     if (!this.provider.isAvailable()) throw unavailable();
+    await this.rateLimit.consume(actor, kind === 'MENU_SCAN' ? 'menu-scan' : 'invoice-scan');
     const pages = checkPages(files);
     if (fields.pageInfo.length !== pages.length) {
       throw new BadRequestException('Send one page entry per uploaded photo');
@@ -180,6 +183,7 @@ export class AiJobsService {
     file: UploadedPage | undefined,
   ): Promise<AiJobDetailResponse> {
     if (!this.provider.isAvailable()) throw unavailable();
+    await this.rateLimit.consume(actor, 'retake');
     const job = await this.requireJob(actor, jobId);
     if (job.kind !== kind) throw new NotFoundException('Scan not found');
     if (job.status === 'QUEUED' || job.status === 'RUNNING') {
@@ -190,10 +194,21 @@ export class AiJobsService {
     if (!pageResult) throw new BadRequestException('That page is not part of this scan');
     const [image] = checkPages(file ? [file] : undefined);
 
-    await this.images.save(actor.restaurantId, job.id, page, image!.type, image!.data);
-    await this.repository.deletePageItems(job.id, page);
-    Object.assign(pageResult, { status: 'pending', quality: null, itemCount: 0, title: null });
-    await this.repository.requeue(job.id, job.result);
+    await this.rateLimit.consumeRetake(job.id);
+
+    // Only one of several parallel retakes wins; the rest must not queue another read.
+    if (!(await this.repository.claimForRetake(job.id, job.status))) {
+      throw new ConflictException('Wait for the current read to finish, then retake the page');
+    }
+    try {
+      await this.images.save(actor.restaurantId, job.id, page, image!.type, image!.data);
+      await this.repository.deletePageItems(job.id, page);
+      Object.assign(pageResult, { status: 'pending', quality: null, itemCount: 0, title: null });
+      await this.repository.requeue(job.id, job.result);
+    } catch (error) {
+      await this.repository.abandonRetake(job.id, job.status);
+      throw error;
+    }
     this.runner.kick();
     return this.detail(actor, job.id, -1);
   }
@@ -203,17 +218,25 @@ export class AiJobsService {
     input: CreateRecipeDraftRequest,
   ): Promise<AiJobDetailResponse> {
     if (!this.provider.isAvailable()) throw unavailable();
+    await this.rateLimit.consume(actor, 'recipe-draft');
     const refs = new Set(input.dishes.map((dish) => dish.ref));
     if (refs.size !== input.dishes.length)
       throw new BadRequestException('Each dish needs its own ref');
-    const job = await this.repository.create({
-      restaurantId: actor.restaurantId,
-      userId: actor.userId,
-      kind: 'RECIPE_DRAFT',
-      context: input.context,
-      input: { portionStyle: input.portionStyle, dishes: input.dishes },
-      pagesTotal: input.dishes.length,
-    });
+    await this.quota.reserve(actor.restaurantId, 'RECIPE_DRAFT');
+    let job: AiJobRecord;
+    try {
+      job = await this.repository.create({
+        restaurantId: actor.restaurantId,
+        userId: actor.userId,
+        kind: 'RECIPE_DRAFT',
+        context: input.context,
+        input: { portionStyle: input.portionStyle, dishes: input.dishes },
+        pagesTotal: input.dishes.length,
+      });
+    } catch (error) {
+      await this.quota.release(actor.restaurantId, 'RECIPE_DRAFT');
+      throw error;
+    }
     this.runner.kick();
     return { job: toAiJob(job, 0), items: [] };
   }
@@ -280,19 +303,16 @@ export class AiJobsService {
     await this.repository.markImagesPurged(jobs.map((job) => job.id));
   }
 
-  /** Same restaurant, and the person who started it (or the owner / someone allowed to scan). */
+  /** Same restaurant, and currently allowed to run this kind of job (the owner always is). */
   private async requireJob(actor: Actor, jobId: string): Promise<AiJobRecord> {
     const job = await this.repository.find(actor.restaurantId, jobId);
-    if (!job) throw new NotFoundException('Scan not found');
-    const allowed =
-      job.createdByUserId === actor.userId ||
-      actor.isOwner ||
-      (job.kind === 'LOSS_CASE' || job.kind === 'LOSS_COUNT_SUMMARY'
-        ? false // Loss Detective jobs are read through their case/analysis, never as a scan.
-        : job.kind === 'RECIPE_DRAFT'
-          ? actorCan(actor, Permission.MENU_WRITE)
-          : actorCan(actor, SCAN_PERMISSION[job.kind]));
-    if (!allowed) throw new ForbiddenException('You cannot open this scan');
+    // Loss Detective jobs are reached through their case or analysis, never through /ai.
+    if (!job || job.kind === 'LOSS_CASE' || job.kind === 'LOSS_COUNT_SUMMARY') {
+      throw new NotFoundException('Scan not found');
+    }
+    const permission =
+      job.kind === 'RECIPE_DRAFT' ? Permission.MENU_WRITE : SCAN_PERMISSION[job.kind];
+    if (!actorCan(actor, permission)) throw new ForbiddenException('You cannot open this scan');
     return job;
   }
 }
