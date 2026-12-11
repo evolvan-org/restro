@@ -4,6 +4,7 @@ import { Eye, Info, TriangleAlert, X } from 'lucide-react';
 import type { ReactElement } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { shortNameOf } from '@/lib/qr';
 
 import type { CaptainAssignment } from './useCaptainAssignment';
@@ -97,6 +98,11 @@ export default function AssignInfoBar({
           Select tables, then drag them onto a captain or use Assign to…
         </span>
       </span>
+      <ContextualHelp topic={'Assigning a captain'}>
+        {
+          'The assigned captain manages service for the selected tables and receives their guest QR orders.'
+        }
+      </ContextualHelp>
       {visibleUnassignedIds.length > 0 && (
         <button
           type="button"

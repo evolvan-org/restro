@@ -5,6 +5,7 @@ import type { ReactElement } from 'react';
 
 import { CaptainAvatar, formatClockTime } from '@/components/FloorTile';
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import {
   Dialog,
   DialogContent,
@@ -53,6 +54,11 @@ export default function TakeoverDialog({
           <DialogTitle>
             Move {tablesLabel} to {target}?
           </DialogTitle>
+          <ContextualHelp topic="Captain takeover">
+            {
+              'Moving the assignment transfers the table from its current captain to the selected captain.'
+            }
+          </ContextualHelp>
           <DialogDescription>
             {taken.length === 1 ? 'This table is' : 'These tables are'} currently held by another
             captain. They stop seeing {taken.length === 1 ? 'it' : 'them'} once you move{' '}

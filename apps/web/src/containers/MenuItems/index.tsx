@@ -25,6 +25,7 @@ import MenuItemHistoryDialog from '@/components/MenuItemHistoryDialog';
 import MenuItemPriceEditor from '@/components/MenuItemPriceEditor';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import {
@@ -284,17 +285,18 @@ export default function MenuItems(): ReactElement | null {
                         </Badge>
                       )}
                       {item.isActive && item.setupIssues.length > 0 && (
-                        <Badge
-                          variant="outline"
-                          className="ml-2 border-amber-300 text-amber-800"
-                          title={`Can't be ordered yet: ${item.setupIssues
-                            .map((issue) => MENU_SETUP_ISSUE_LABELS[issue].toLowerCase())
-                            .join('; ')}`}
-                        >
+                        <Badge variant="outline" className="ml-2 border-amber-300 text-amber-800">
                           {item.setupIssues.includes('RECIPE_MISSING')
                             ? 'Needs recipe'
                             : 'Needs setup'}
                         </Badge>
+                      )}
+                      {item.isActive && item.setupIssues.length > 0 && (
+                        <ContextualHelp topic={`setup for ${item.name}`}>
+                          {item.setupIssues
+                            .map((issue) => MENU_SETUP_ISSUE_LABELS[issue])
+                            .join(' · ')}
+                        </ContextualHelp>
                       )}
                     </TableCell>
                     <TableCell>

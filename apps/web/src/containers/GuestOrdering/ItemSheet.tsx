@@ -5,6 +5,7 @@ import { X } from 'lucide-react';
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 
 import { VegMark } from '@/components/QrStatus';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { formatRupees } from '@/lib/qr';
 
 import { DishTile, Stepper } from './parts';
@@ -28,7 +29,7 @@ export default function ItemSheet({
   useEffect(() => {
     closeRef.current?.focus();
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape' && !event.defaultPrevented) onClose();
     };
     document.addEventListener('keydown', onKey);
     const overflow = document.body.style.overflow;
@@ -97,9 +98,15 @@ export default function ItemSheet({
           {item.description && <p className="gm">{item.description}</p>}
         </div>
         <div style={{ padding: '16px 20px 0' }}>
-          <label className="col b7" style={{ gap: 8 }}>
-            Special instructions
+          <div className="col b7" style={{ gap: 8 }}>
+            <div className="flex items-center gap-1">
+              <label htmlFor="guest-item-instructions">Special instructions</label>
+              <ContextualHelp topic="Special instructions" besideLabel>
+                These notes apply to the item you are adding. Use them for preparation requests.
+              </ContextualHelp>
+            </div>
             <textarea
+              id="guest-item-instructions"
               className="gfield"
               rows={2}
               maxLength={255}
@@ -108,7 +115,7 @@ export default function ItemSheet({
               onChange={(event) => setInstructions(event.target.value)}
               style={{ fontWeight: 400 }}
             />
-          </label>
+          </div>
         </div>
         <div className="row" style={{ gap: 12, padding: '16px 20px 20px' }}>
           <Stepper

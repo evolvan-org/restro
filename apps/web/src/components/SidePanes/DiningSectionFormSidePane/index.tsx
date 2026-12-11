@@ -146,7 +146,15 @@ export default function DiningSectionFormSidePane({
           </Field>
 
           <Field data-invalid={Boolean(errors.sortOrder)}>
-            <FieldLabel htmlFor="section-sort-order">Display order</FieldLabel>
+            <FieldLabel
+              htmlFor="section-sort-order"
+              help={{
+                topic: 'Display order',
+                text: 'Lower numbers appear earlier when dining sections are listed.',
+              }}
+            >
+              Display order
+            </FieldLabel>
             <Input
               id="section-sort-order"
               type="text"

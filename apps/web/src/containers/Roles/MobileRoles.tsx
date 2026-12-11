@@ -3,6 +3,7 @@ import { type ReactElement, useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Input } from '@/components/ui/input';
 import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import { MATRIX_KEYS, PERMISSION_GROUPS } from '@/lib/permission-labels';
@@ -130,6 +131,11 @@ export default function MobileRoles(props: Props): ReactElement {
           <ChevronLeft className="size-4" /> Roles
         </button>
         <h2 className="text-lg font-semibold">Compare roles</h2>
+        <ContextualHelp topic="Comparing roles">
+          {
+            'Compare which permissions each role grants. A locked permission cannot be changed from this account.'
+          }
+        </ContextualHelp>
         <div className="grid grid-cols-2 gap-2">
           {[0, 1].map((slot) => (
             <TomSelect

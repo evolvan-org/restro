@@ -14,6 +14,7 @@ import {
 import { type ReactElement, useMemo, useState } from 'react';
 
 import { QrStatusPill } from '@/components/QrStatus';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { formatClockTime, formatRupees } from '@/lib/qr';
 
 import { signed } from './CartView';
@@ -308,7 +309,16 @@ export function SplitView({
 
   return (
     <div style={{ paddingBottom: 24 }}>
-      <TopBar title="Split the bill" onBack={onBack} />
+      <TopBar
+        title="Split the bill"
+        onBack={onBack}
+        right={
+          <ContextualHelp topic="Bill split methods">
+            Divide the bill equally, select the items you had, or enter a custom amount toward the
+            remaining balance.
+          </ContextualHelp>
+        }
+      />
       <div style={{ height: 12 }} />
       <div
         className="row"
