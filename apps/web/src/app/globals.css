@@ -118,17 +118,11 @@
   --color-rs-od-mfg: var(--rs-od-mfg);
   --color-rs-od-soft: var(--rs-od-soft);
 }
-/*
- * The landing page shows no scrollbars (the page's own, or any inside it), but still scrolls by
- * wheel, touch, keyboard and trackpad. Scoped with :has so the app's scrollbars are untouched.
- * `scrollbar-width` covers Firefox and Chrome 121+; the pseudo-element covers Safari.
- */
-html:has([data-landing]),
-[data-landing] * {
+/* Hide scrollbars on the page and nested scroll containers while preserving overflow behavior. */
+* {
   scrollbar-width: none;
 }
-html:has([data-landing])::-webkit-scrollbar,
-[data-landing] *::-webkit-scrollbar {
+*::-webkit-scrollbar {
   display: none;
 }
 
