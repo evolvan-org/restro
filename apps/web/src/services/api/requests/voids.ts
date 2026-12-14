@@ -9,6 +9,8 @@ import {
   pendingVoidsResponseSchema,
   type ResolveVoidRequest,
   resolveVoidRequestSchema,
+  type SettleKitchenWasteRequest,
+  settleKitchenWasteRequestSchema,
   type UpdateVoidReasonRequest,
   updateVoidReasonRequestSchema,
   type VoidOrderItemRequest,
@@ -21,6 +23,8 @@ import {
   voidReasonListResponseSchema,
   voidReasonSchema,
   type VoidReasonScope,
+  type WasteOrderItemRequest,
+  wasteOrderItemRequestSchema,
 } from '@rms/api-contract';
 import {
   type QueryClient,
@@ -139,6 +143,77 @@ export function useVoidOrderItem(): UseMutationResult<
     },
     onSuccess: async (response) => {
       toast.success('Item voided');
+      await refreshAfterVoid(queryClient, response);
+    },
+  });
+}
+
+/**
+ * Send started units to waste (REST-151): from the order screen (photo required, off the bill) or
+ * a kitchen / bar display (photo optional, stays billed until the captain decides).
+ */
+export function useWasteOrderItem(): UseMutationResult<
+  VoidOrderResponse,
+  Error,
+  WasteOrderItemRequest & { orderId: string; itemId: string; photo: Blob | null }
+> {
+  const queryClient = useQueryClient();
+  const showApiError = useShowApiError('Could not send it to waste.');
+  return useMutation<
+    VoidOrderResponse,
+    Error,
+    WasteOrderItemRequest & { orderId: string; itemId: string; photo: Blob | null }
+  >({
+    mutationFn: async ({ orderId, itemId, photo, ...input }) => {
+      const form = new FormData();
+      if (photo) form.append('photo', photo, 'waste.jpg');
+      form.append('entry', JSON.stringify(wasteOrderItemRequestSchema.parse(input)));
+      return voidOrderResponseSchema.parse(
+        (await api.post(`/orders/${orderId}/items/${itemId}/waste`, form)).data,
+      );
+    },
+    onError: async (error) => {
+      showApiError(error);
+      await queryClient.invalidateQueries({ queryKey: [OrderQueryKey.Current] });
+    },
+    onSuccess: async (response) => {
+      toast.success('Sent to waste');
+      await refreshAfterVoid(queryClient, response);
+      await queryClient.invalidateQueries({ queryKey: [WASTE_QUERY_KEY] });
+    },
+  });
+}
+
+/** The captain's answer to a dish the kitchen wasted: remake it, or take it off the bill. */
+export function useSettleKitchenWaste(): UseMutationResult<
+  VoidOrderResponse,
+  Error,
+  SettleKitchenWasteRequest & { orderId: string; voidId: string }
+> {
+  const queryClient = useQueryClient();
+  const showApiError = useShowApiError('Could not update the order.');
+  return useMutation<
+    VoidOrderResponse,
+    Error,
+    SettleKitchenWasteRequest & { orderId: string; voidId: string }
+  >({
+    mutationFn: async ({ orderId, voidId, ...input }) =>
+      voidOrderResponseSchema.parse(
+        (
+          await api.post(
+            `/orders/${orderId}/kitchen-waste/${voidId}`,
+            settleKitchenWasteRequestSchema.parse(input),
+          )
+        ).data,
+      ),
+    onError: async (error) => {
+      showApiError(error);
+      await queryClient.invalidateQueries({ queryKey: [OrderQueryKey.Current] });
+    },
+    onSuccess: async (response, input) => {
+      toast.success(
+        input.decision === 'REMAKE' ? 'Sent to the kitchen again' : 'Taken off the bill',
+      );
       await refreshAfterVoid(queryClient, response);
     },
   });

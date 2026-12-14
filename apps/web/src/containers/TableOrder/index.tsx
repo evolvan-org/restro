@@ -5,7 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { currentOrderQuerySchema, type MenuItem } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 import { formatTableLabel } from '@rms/shared';
-import { ArrowLeft, ArrowRightLeft, ShoppingCart, Trash2, Utensils } from 'lucide-react';
+import { ArrowLeft, ArrowRightLeft, Flame, ShoppingCart, Trash2, Utensils } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { type ReactElement, useCallback, useEffect, useRef, useState } from 'react';
@@ -22,6 +22,7 @@ import { Input } from '@/components/ui/input';
 import { Sheet, SheetClose, SheetPortal, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import { KitchenChip } from '@/components/VoidDialogs/KitchenChip';
+import SendToWasteDialog from '@/components/VoidDialogs/SendToWasteDialog';
 import VoidItemDialog from '@/components/VoidDialogs/VoidItemDialog';
 import VoidOrderDialog from '@/components/VoidDialogs/VoidOrderDialog';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
@@ -29,7 +30,7 @@ import usePermissions from '@/hooks/auth/usePermissions';
 import useMobileLayout from '@/hooks/useMobileLayout';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/utils';
-import { activeUnits, kitchenChip, unstartedUnits } from '@/lib/voids';
+import { activeUnits, kitchenChip, startedUnits, unstartedUnits } from '@/lib/voids';
 import { useGenerateBill, useOrderBill } from '@/services/api/requests/bills';
 import {
   useAddOrderItem,
@@ -42,6 +43,7 @@ import {
   useUpdateOrderItemInstructions,
   useUpdateOrderItemQuantity,
 } from '@/services/api/requests/orders';
+import { useSettleKitchenWaste } from '@/services/api/requests/voids';
 import { useShowChangeTableModal } from '@/store/hooks/modal';
 
 import {
@@ -93,6 +95,8 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
   const { mutateAsync: sendOrder, ...fireOrder } = useFireOrder();
   const [isSendDialogOpen, setIsSendDialogOpen] = useState(false);
   const [voidingItemId, setVoidingItemId] = useState<string | null>(null);
+  const [wastingItemId, setWastingItemId] = useState<string | null>(null);
+  const settleKitchenWaste = useSettleKitchenWaste();
   const [isVoidOrderOpen, setIsVoidOrderOpen] = useState(false);
   const isMutating =
     addItem.isPending ||
@@ -197,6 +201,10 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
     Boolean(order && ['OPEN', 'SUBMITTED'].includes(order.status)) &&
     !orderStarted;
   const voidingItem = activeItems.find((item) => item.id === voidingItemId) ?? null;
+  // REST-151: anyone who logs waste can send a started dish to waste, with a photo as the proof.
+  const orderOpen = Boolean(order && ['OPEN', 'SUBMITTED'].includes(order.status));
+  const canWasteItems = orderOpen && can(Permission.WASTE_LOG);
+  const wastingItem = activeItems.find((item) => item.id === wastingItemId) ?? null;
   const error = current.error ?? table.error;
   const tableNumber = order
     ? formatTableLabel(order.table.tableNumber, order.table.mergedTableNumbers)
@@ -468,6 +476,53 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
                               }}
                             />
                           )}
+                          {item.kitchenWaste?.map((wasted) => (
+                            <div
+                              key={wasted.voidId}
+                              role="status"
+                              className="flex flex-col gap-2 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+                            >
+                              <p>
+                                <span className="font-semibold">
+                                  {wasted.quantity} wasted by the kitchen.
+                                </span>{' '}
+                                Still on the bill until you choose.
+                              </p>
+                              {orderOpen && (
+                                <span className="flex gap-2">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    disabled={settleKitchenWaste.isPending}
+                                    onClick={() =>
+                                      settleKitchenWaste.mutate({
+                                        orderId: order.id,
+                                        voidId: wasted.voidId,
+                                        decision: 'REMAKE',
+                                      })
+                                    }
+                                  >
+                                    Remake
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={settleKitchenWaste.isPending}
+                                    onClick={() =>
+                                      settleKitchenWaste.mutate({
+                                        orderId: order.id,
+                                        voidId: wasted.voidId,
+                                        decision: 'TAKE_OFF_BILL',
+                                      })
+                                    }
+                                  >
+                                    Take off bill
+                                  </Button>
+                                </span>
+                              )}
+                            </div>
+                          ))}
                           {(!canEdit || item.sentQuantity > 0) && item.specialInstructions && (
                             <p className="break-words">{item.specialInstructions}</p>
                           )}
@@ -484,6 +539,24 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
                                   : `${item.sentQuantity} of ${item.quantity} sent to kitchen`}
                               </Badge>
                               {kitchenChip(item) && <KitchenChip chip={kitchenChip(item)!} />}
+                              {canWasteItems &&
+                                startedUnits(item) > 0 &&
+                                !item.selections?.components.length && (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className={cn(
+                                      !(canVoidItems && activeUnits(item) > 0) && 'ml-auto',
+                                    )}
+                                    disabled={isMutating}
+                                    aria-label={`Send ${item.name} to waste`}
+                                    onClick={() => setWastingItemId(item.id)}
+                                  >
+                                    <Flame className="size-4" aria-hidden />
+                                    Waste
+                                  </Button>
+                                )}
                               {/* A line voided in full but still charged has nothing left to void. */}
                               {canVoidItems && activeUnits(item) > 0 && (
                                 <Button
@@ -666,6 +739,19 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
             item={voidingItem}
             canVoidSent={canVoidSent}
             onClose={() => setVoidingItemId(null)}
+          />
+        )}
+        {wastingItem && order && (
+          <SendToWasteDialog
+            key={wastingItem.id}
+            source="ORDER"
+            orderId={order.id}
+            itemId={wastingItem.id}
+            itemName={wastingItem.name}
+            tableLabel={formatTableLabel(order.table.tableNumber, order.table.mergedTableNumbers)}
+            max={startedUnits(wastingItem)}
+            unitPrice={wastingItem.unitPrice}
+            onClose={() => setWastingItemId(null)}
           />
         )}
         {isVoidOrderOpen && order && (

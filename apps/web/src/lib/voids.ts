@@ -38,6 +38,13 @@ export function voidPlan(
   return { unsent, pending, started: quantity - unsent - pending };
 }
 
+/** Units the kitchen has started and not voided: what can be sent to waste (REST-151). */
+export function startedUnits(item: OrderItem): number {
+  return (item.kitchen ?? [])
+    .filter((stage) => stage.status !== 'PENDING')
+    .reduce((total, stage) => total + stage.quantity, 0);
+}
+
 /** Units of a line that can still be voided by someone without `order:void-sent`. */
 export function unstartedUnits(item: OrderItem): number {
   const pending = (item.kitchen ?? []).find((stage) => stage.status === 'PENDING')?.quantity ?? 0;

@@ -1,6 +1,7 @@
 'use client';
 
 import type { KotQueueItem } from '@rms/api-contract';
+import { Permission } from '@rms/permissions';
 import { formatTableLabel } from '@rms/shared';
 import { useIsMutating } from '@tanstack/react-query';
 import {
@@ -8,6 +9,7 @@ import {
   Check,
   CheckCheck,
   CircleAlert,
+  Flame,
   LoaderCircle,
   MapPin,
   QrCode,
@@ -17,6 +19,8 @@ import { memo, type ReactElement, useState } from 'react';
 import { toast } from 'sonner';
 
 import ThermalPrint from '@/components/ThermalPrint';
+import SendToWasteDialog from '@/components/VoidDialogs/SendToWasteDialog';
+import usePermissions from '@/hooks/auth/usePermissions';
 import { useTransitionKot } from '@/services/api/requests/kots';
 import { KotQueryKey } from '@/services/api/types/KotQueryKey';
 
@@ -78,6 +82,10 @@ function TicketCard({
   const { destination } = station;
   // This flag only tracks the operator opening and closing the preparation dialog.
   const [controlsOpen, setControlsOpen] = useState(false);
+  // REST-151: a started dish can be sent to waste from the display; the captain then decides.
+  const [wastingId, setWastingId] = useState<string | null>(null);
+  const canWaste = usePermissions().can(Permission.WASTE_LOG) && canAdvance && !disabled;
+  const wasting = ticket.items.find((item) => item.id === wastingId) ?? null;
   const { mutateAsync: advanceTicket } = useTransitionKot(destination, ticket.id);
   const isPending =
     useIsMutating({ mutationKey: [KotQueryKey.Transition, destination, ticket.id] }) > 0;
@@ -155,9 +163,20 @@ function TicketCard({
                 <span className="grid h-[30px] min-w-[34px] shrink-0 place-items-center rounded-lg bg-[var(--surface2)] px-1.5 text-[17px] font-extrabold">
                   {item.quantity - (item.voidedQuantity ?? 0)}×
                 </span>
-                <span className="text-[19px] leading-[30px] font-semibold text-pretty">
+                <span className="min-w-0 flex-1 text-[19px] leading-[30px] font-semibold text-pretty">
                   {item.name}
                 </span>
+                {canWaste && ticket.status !== 'PENDING' && (
+                  <button
+                    type="button"
+                    onClick={() => setWastingId(item.id)}
+                    aria-label={`Send ${item.name} to waste, table ${tableNumber}`}
+                    className="inline-flex h-[30px] shrink-0 items-center gap-1 rounded-lg border border-[var(--border)] px-2 text-sm font-semibold text-[var(--muted)]"
+                  >
+                    <Flame className="size-4" strokeWidth={2.4} aria-hidden />
+                    Waste
+                  </button>
+                )}
               </div>
             )}
             {(item.voidedQuantity ?? 0) > 0 && (
@@ -243,6 +262,18 @@ function TicketCard({
             {isPending ? 'Updating…' : lane.action}
           </button>
         </div>
+      )}
+      {wasting && (
+        <SendToWasteDialog
+          source="STATION"
+          orderId={ticket.orderId}
+          itemId={wasting.orderItemId}
+          kotItemId={wasting.id}
+          itemName={wasting.name}
+          tableLabel={tableNumber}
+          max={wasting.quantity - (wasting.voidedQuantity ?? 0)}
+          onClose={() => setWastingId(null)}
+        />
       )}
       {controlsOpen && (
         <PreparationDialog
