@@ -166,6 +166,7 @@ const captainOrderSelect = {
     select: {
       quantity: true,
       voidedQuantity: true,
+      chargedVoidQuantity: true,
       unitPrice: true,
       status: true,
       nameSnapshot: true,
