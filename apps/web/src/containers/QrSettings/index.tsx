@@ -401,10 +401,10 @@ function TableCards(): ReactElement {
     () =>
       data
         ? {
-          name: data.restaurant.name,
-          initials: data.restaurant.initials,
-          brandColor: data.restaurant.brandColor,
-        }
+            name: data.restaurant.name,
+            initials: data.restaurant.initials,
+            brandColor: data.restaurant.brandColor,
+          }
         : null,
     [data],
   );
