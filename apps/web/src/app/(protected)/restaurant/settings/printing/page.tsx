@@ -16,6 +16,7 @@ import { useForm, useWatch } from 'react-hook-form';
 
 import printStyles from '@/components/ThermalPrint/thermal.module.css';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Input } from '@/components/ui/input';
 import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import usePermissions from '@/hooks/auth/usePermissions';
@@ -163,9 +164,16 @@ function PrinterProfile({
         {!isDirty && check.isError && <p className="text-destructive">Connection check failed.</p>}
       </div>
 
-      <fieldset disabled={!editable || pending} className="space-y-4">
-        <fieldset className="space-y-2">
-          <legend className="text-sm font-medium">Connection</legend>
+      <div className="space-y-4">
+        <fieldset disabled={!editable || pending} className="space-y-2">
+          <legend className="text-sm font-medium">
+            Connection{' '}
+            <ContextualHelp topic="Printer connection" besideLabel>
+              {
+                'Choose how this printer is reached. Connector-based printing requires the restaurant print connector to be available.'
+              }
+            </ContextualHelp>
+          </legend>
           <div className="grid gap-2 sm:grid-cols-2">
             {connections.map((value) => (
               <label key={value} className="relative">
@@ -190,6 +198,7 @@ function PrinterProfile({
                 <span className="block font-medium">Printer IPv4 address</span>
                 <Input
                   {...register('host')}
+                  disabled={!editable || pending}
                   inputMode="decimal"
                   placeholder="192.168.1.50"
                   aria-invalid={!!errors.host}
@@ -202,6 +211,7 @@ function PrinterProfile({
                 <span className="block font-medium">TCP port</span>
                 <Input
                   {...register('port')}
+                  disabled={!editable || pending}
                   inputMode="numeric"
                   placeholder="9100"
                   aria-invalid={!!errors.port}
@@ -222,6 +232,7 @@ function PrinterProfile({
             <span className="block font-medium">USB printer device</span>
             <Input
               {...register('usbDevice')}
+              disabled={!editable || pending}
               placeholder="/dev/usb/lp0"
               aria-invalid={Boolean(errors.usbDevice)}
             />
@@ -234,8 +245,13 @@ function PrinterProfile({
           </label>
         )}
 
-        <fieldset className="space-y-2">
-          <legend className="text-sm font-medium">Paper width</legend>
+        <fieldset disabled={!editable || pending} className="space-y-2">
+          <legend className="text-sm font-medium">
+            Paper width{' '}
+            <ContextualHelp topic="Paper width" besideLabel>
+              {'Match the width to the roll loaded in the printer so the ticket fits.'}
+            </ContextualHelp>
+          </legend>
           <div className="grid grid-cols-2 gap-2">
             {widths.map((value) => (
               <label key={value} className="relative">
@@ -251,7 +267,7 @@ function PrinterProfile({
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block space-y-1 text-sm">
             <span className="block font-medium">Character set</span>
-            <TomSelect className="w-full" {...register('codePage')}>
+            <TomSelect className="w-full" disabled={!editable || pending} {...register('codePage')}>
               <TomSelectOption value="ASCII">ASCII</TomSelectOption>
               <TomSelectOption value="CP437">CP437</TomSelectOption>
               <TomSelectOption value="CP858">CP858 (Western European and €)</TomSelectOption>
@@ -261,6 +277,7 @@ function PrinterProfile({
             <span className="block font-medium">Characters per line</span>
             <Input
               {...register('columns')}
+              disabled={!editable || pending}
               inputMode="numeric"
               placeholder={paper === '58' ? '32 (default)' : '48 (default)'}
               aria-invalid={!!errors.columns}
@@ -276,7 +293,11 @@ function PrinterProfile({
               <span className="block font-medium">
                 {receipt ? 'Receipt layout' : 'Ticket layout'}
               </span>
-              <TomSelect className="w-full" {...register('ticketLayout')}>
+              <TomSelect
+                className="w-full"
+                disabled={!editable || pending}
+                {...register('ticketLayout')}
+              >
                 <TomSelectOption value="STANDARD">Standard</TomSelectOption>
                 <TomSelectOption value="COMPACT">Compact</TomSelectOption>
                 <TomSelectOption value="DETAILED">Detailed</TomSelectOption>
@@ -284,7 +305,12 @@ function PrinterProfile({
             </label>
             {!receipt && (
               <label className="flex items-start gap-2 text-sm">
-                <input type="checkbox" className="mt-1" {...register('autoPrint')} />
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  disabled={!editable || pending}
+                  {...register('autoPrint')}
+                />
                 <span>
                   <span className="block font-medium">Print on send</span>
                   <span className="block text-muted-foreground">
@@ -306,7 +332,7 @@ function PrinterProfile({
             ))}
           </article>
         </div>
-      </fieldset>
+      </div>
 
       {editable && (
         <div className="flex flex-wrap gap-2 border-t pt-4">
@@ -329,6 +355,11 @@ function PrinterProfile({
           >
             {test.isPending ? 'Sending…' : 'Send test print'}
           </Button>
+          <ContextualHelp topic={'Test print'}>
+            {
+              'Sends a sample ticket to the selected printer so you can check that the connection and paper width work.'
+            }
+          </ContextualHelp>
         </div>
       )}
     </form>
@@ -452,22 +483,32 @@ export default function PrinterSettings(): ReactElement {
       )}
       {config && (
         <>
-          <div
-            aria-label="Printer destination"
-            role="group"
-            className="flex flex-wrap gap-2 border-b pb-3"
-          >
-            {printers.data?.map((printer) => (
-              <Button
-                key={printer.destination}
-                type="button"
-                variant={destination === printer.destination ? 'secondary' : 'ghost'}
-                aria-pressed={destination === printer.destination}
-                onClick={() => setDestination(printer.destination)}
-              >
-                {names[printer.destination]}
-              </Button>
-            ))}
+          <div className="space-y-1 border-b pb-3">
+            <div className="flex items-center gap-1">
+              <span id="printer-destination-label" className="text-sm font-medium">
+                Printer destination
+              </span>
+              <ContextualHelp topic="Printer destination" besideLabel>
+                Each destination can use its own printer settings.
+              </ContextualHelp>
+            </div>
+            <div
+              aria-labelledby="printer-destination-label"
+              role="group"
+              className="flex flex-wrap gap-2"
+            >
+              {printers.data?.map((printer) => (
+                <Button
+                  key={printer.destination}
+                  type="button"
+                  variant={destination === printer.destination ? 'secondary' : 'ghost'}
+                  aria-pressed={destination === printer.destination}
+                  onClick={() => setDestination(printer.destination)}
+                >
+                  {names[printer.destination]}
+                </Button>
+              ))}
+            </div>
           </div>
           <PrinterProfile
             key={destination}

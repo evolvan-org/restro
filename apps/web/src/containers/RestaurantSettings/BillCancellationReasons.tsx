@@ -14,6 +14,7 @@ import { useForm, useWatch } from 'react-hook-form';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -56,7 +57,14 @@ export default function BillCancellationReasons({ canEdit }: { canEdit: boolean 
   return (
     <Card size="sm" className="mt-6 min-w-0" id="bill-cancellation-reasons">
       <CardHeader>
-        <CardTitle>Bill cancellation reasons</CardTitle>
+        <div className="flex flex-wrap items-center gap-1">
+          <CardTitle>Bill cancellation reasons</CardTitle>
+          <ContextualHelp topic="Bill cancellation reasons">
+            {
+              'Active reasons can be selected when cancelling a bill. Deactivate a reason to remove it from new cancellations.'
+            }
+          </ContextualHelp>
+        </div>
         {canEdit && (
           <CardDescription>
             Manage cancellation choices. Previously cancelled bills keep their saved reason.

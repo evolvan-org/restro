@@ -18,18 +18,21 @@ import { Input } from '@/components/ui/input';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 
-type Labelled = { label: string; error?: string };
+type Labelled = { label: string; error?: string; helpText?: string };
 export type Choice = { label: string; value: string };
 
 export function InventoryInput({
   label,
   error,
+  helpText,
   ...props
 }: Labelled & ComponentProps<typeof Input>): ReactElement {
   const id = useId();
   return (
     <Field>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <FieldLabel htmlFor={id} help={helpText ? { topic: label, text: helpText } : undefined}>
+        {label}
+      </FieldLabel>
       <Input
         {...props}
         id={id}
@@ -64,13 +67,16 @@ export function InventoryPhoneInput({
 export function InventorySelect({
   label,
   error,
+  helpText,
   options,
   ...props
 }: Labelled & ComponentProps<typeof TomSelect> & { options: readonly Choice[] }): ReactElement {
   const id = useId();
   return (
     <Field>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <FieldLabel htmlFor={id} help={helpText ? { topic: label, text: helpText } : undefined}>
+        {label}
+      </FieldLabel>
       <TomSelect
         {...props}
         className="w-full"

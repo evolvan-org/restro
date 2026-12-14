@@ -5,6 +5,7 @@ import { type ReactElement, useEffect } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import {
   Dialog,
   DialogContent,
@@ -178,7 +179,12 @@ export default function PreparationDialog({
             Save target
           </Button>
         </form>
-        <h3 className="font-semibold">Preparation history</h3>
+        <h3 className="font-semibold">
+          Preparation history{' '}
+          <ContextualHelp topic="Preparation history">
+            {'See the preparation actions already recorded for this item.'}
+          </ContextualHelp>
+        </h3>
         {history.isPending && <p role="status">Loading preparation history…</p>}
         {history.isError && <p role="alert">Unable to load history. Close and try again.</p>}
         {history.isSuccess && history.data.data.length === 0 && (

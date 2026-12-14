@@ -22,6 +22,7 @@ import { MenuScanReview } from '@/components/AiScan/menu/MenuScanReview';
 import { MenuScanStreaming } from '@/components/AiScan/menu/MenuScanStreaming';
 import { ScanCapture } from '@/components/AiScan/ScanCapture';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import { isActiveJob, useAiJob } from '@/hooks/useAiJob';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
@@ -169,7 +170,14 @@ export default function MenuImport(): ReactElement | null {
           <ArrowLeft className="size-4" aria-hidden />
           Menu items
         </Link>
-        <h1 className="text-3xl font-semibold tracking-tight">Import menu from photo</h1>
+        <div className="flex flex-wrap items-center gap-1">
+          <h1 className="text-3xl font-semibold tracking-tight">Import menu from photo</h1>
+          <ContextualHelp topic="Menu scan review">
+            {
+              'Review the detected dishes and correct or leave out rows before saving them to your menu.'
+            }
+          </ContextualHelp>
+        </div>
         <p className="text-sm text-muted-foreground">
           We read the menu and draft the items. You review them; nothing is added until you import.
         </p>
