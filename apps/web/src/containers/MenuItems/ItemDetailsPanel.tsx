@@ -27,6 +27,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useUpdateMenuItem } from '@/services/api/requests/menu-items';
 import { useShowMenuItemStatusModal } from '@/store/hooks/modal';
 
+import IngredientStock from './IngredientStock';
 import { choicesSummary, recipeSummary, type RecipeTone } from './menu-items-view';
 
 type ItemDetailsPanelProps = {
@@ -365,6 +366,8 @@ export default function ItemDetailsPanel({
             )}
           </fieldset>
         </fieldset>
+
+        <IngredientStock itemId={item.id} />
 
         {canWrite && (
           <div className="mx-5 divide-y overflow-hidden rounded-lg border">

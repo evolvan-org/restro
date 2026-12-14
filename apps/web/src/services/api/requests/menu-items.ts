@@ -11,6 +11,8 @@ import {
   type MenuItemSearchQuery,
   type MenuItemSearchResponse,
   menuItemSearchResponseSchema,
+  type MenuItemStock,
+  menuItemStockSchema,
   type StockItem,
   stockItemListResponseSchema,
   type UpdateMenuItemAvailabilityRequest,
@@ -80,6 +82,18 @@ export function useMenuItemHistory(
     },
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
+  });
+}
+
+/** A dish's ingredients with the stock behind them; stock fields are null without `stock:read`. */
+export function useMenuItemStock(id: string, enabled: boolean): UseQueryResult<MenuItemStock> {
+  return useQuery({
+    // Under the items key, so saving an item or its recipe refreshes it too.
+    queryKey: [MenuItemQueryKey.Items, 'stock', id],
+    queryFn: async ({ signal }): Promise<MenuItemStock> =>
+      menuItemStockSchema.parse((await api.get(`/menu-items/${id}/stock`, { signal })).data),
+    enabled,
+    staleTime: 0,
   });
 }
 
