@@ -18,7 +18,11 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html
+      lang="en"
+      suppressHydrationWarning
+      className="has-[[data-guest-feedback]]:[scrollbar-width:none] has-[[data-guest-feedback]]:[&::-webkit-scrollbar]:hidden"
+    >
       <head>
         <script dangerouslySetInnerHTML={{ __html: initializeStaffPreferences }} />
       </head>

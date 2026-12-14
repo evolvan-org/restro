@@ -13,7 +13,7 @@ import { api } from '@/lib/api';
 
 const formKey = ['qr-feedback-staff-form'];
 const exampleCaptain = { id: 'preview-captain', name: 'Your assigned captain' };
-const card = 'rounded-lg border bg-card p-4';
+const card = 'rounded-xl border bg-card p-4';
 
 export default function FeedbackBuilder({ onBack }: { onBack: () => void }): ReactElement {
   const result = useQuery({
@@ -25,8 +25,8 @@ export default function FeedbackBuilder({ onBack }: { onBack: () => void }): Rea
   });
   if (result.data) return <Editor saved={result.data} onBack={onBack} />;
   return (
-    <div className="space-y-3 p-8">
-      <Button variant="ghost" onClick={onBack}>
+    <div className="mx-auto w-full max-w-6xl space-y-3 px-4 py-8 sm:px-6">
+      <Button variant="ghost" className="self-start" onClick={onBack}>
         <ArrowLeft /> Guest feedback
       </Button>
       {result.isError ? (
@@ -81,13 +81,13 @@ function Editor({ saved, onBack }: { saved: QrFeedbackForm; onBack: () => void }
   }
 
   return (
-    <section className="mx-auto max-w-[1440px] space-y-4 px-5 py-6 sm:px-8">
-      <Button variant="ghost" onClick={onBack}>
+    <section className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6">
+      <Button variant="ghost" className="self-start" onClick={onBack}>
         <ArrowLeft aria-hidden /> Guest feedback
       </Button>
       <header>
-        <h1 className="text-2xl font-semibold">Customize feedback form</h1>
-        <p className="text-sm text-muted-foreground">
+        <h1 className="text-3xl font-semibold tracking-tight">Customize feedback form</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
           Choose what guests are asked when they leave feedback after scanning a table QR code.
         </p>
       </header>

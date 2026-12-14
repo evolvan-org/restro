@@ -74,12 +74,12 @@ export default function GuestFeedbackPage(): ReactElement | null {
   const summary = response?.summary;
   const total = response?.meta.total ?? 0;
   return (
-    <section className="mx-auto w-full max-w-[1440px] space-y-5 px-5 py-6 sm:px-8">
-      <header className="flex flex-wrap items-end justify-between gap-3">
+    <section className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6">
+      <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-xs text-muted-foreground">Guest experience</p>
-          <h1 className="text-2xl font-semibold tracking-tight">Guest feedback</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="text-sm font-medium text-muted-foreground">Guest experience</p>
+          <h1 className="mt-1 text-3xl font-semibold tracking-tight">Guest feedback</h1>
+          <p className="mt-2 text-sm text-muted-foreground">
             See how guests rate their visits and the team that serves them.
           </p>
         </div>
@@ -98,13 +98,15 @@ export default function GuestFeedbackPage(): ReactElement | null {
       {summary && (
         <>
           <section className="grid gap-3 md:grid-cols-[1fr_1.45fr_1.05fr]">
-            <div className="space-y-1 rounded-lg border bg-card p-4">
+            <div className="space-y-1 rounded-xl border bg-card p-4">
               <h2 className="text-sm font-medium">Overall experience</h2>
-              <p className="text-4xl font-semibold">{summary.average?.toFixed(1) ?? '—'}</p>
+              <p className="text-2xl font-bold tabular-nums">
+                {summary.average?.toFixed(1) ?? '—'}
+              </p>
               <Stars value={Math.round(summary.average ?? 0)} />
               <p className="text-xs text-muted-foreground">{total} responses</p>
             </div>
-            <div className="space-y-1 rounded-lg border bg-card p-4">
+            <div className="space-y-1 rounded-xl border bg-card p-4">
               <h2 className="mb-2 text-sm font-medium">Rating distribution</h2>
               {summary.distribution.map(({ rating, count }) => (
                 <div
@@ -122,7 +124,7 @@ export default function GuestFeedbackPage(): ReactElement | null {
                 </div>
               ))}
             </div>
-            <div className="space-y-2 rounded-lg border bg-card p-4">
+            <div className="space-y-2 rounded-xl border bg-card p-4">
               <h2 className="text-sm font-medium">Category averages</h2>
               {summary.criteria.length ? (
                 summary.criteria.map(({ id, label, average }) => (
@@ -146,7 +148,7 @@ export default function GuestFeedbackPage(): ReactElement | null {
                   key={id}
                   type="button"
                   aria-pressed={filters.captainUserId === id}
-                  className="flex items-center gap-2 rounded-lg border bg-card p-3 text-left hover:bg-muted aria-pressed:ring-2 aria-pressed:ring-ring"
+                  className="flex items-center gap-2 rounded-xl border bg-card p-3 text-left hover:bg-muted aria-pressed:ring-2 aria-pressed:ring-ring"
                   onClick={() => filter('captainUserId', filters.captainUserId === id ? '' : id)}
                 >
                   <span
@@ -268,7 +270,7 @@ export default function GuestFeedbackPage(): ReactElement | null {
         )}
         {!response && feedback.isFetching && <p role="status">Loading feedback…</p>}
         {response && (
-          <ul className="divide-y rounded-lg border bg-card">
+          <ul className="divide-y rounded-xl border bg-card">
             {!response.data.length && (
               <li className="p-5 text-sm text-muted-foreground">
                 No feedback matches these filters.
