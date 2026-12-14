@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { paginatedResponseSchema, paginationQuerySchema } from './common';
 import { menuCustomizationsSchema } from './menu-customizations';
 import { servingTypeSchema } from './serving-types';
-import { wasteBufferPctSchema } from './inventory';
+import { inventoryBaseUnitSchema, wasteBufferPctSchema } from './inventory';
 import { stockItemSchema, unitSchema } from './stock-items';
 
 export const menuItemNameSchema = z
@@ -323,6 +323,47 @@ export const menuItemDetailsFormSchema = z.object({
 });
 
 export type MenuItemDetailsForm = z.infer<typeof menuItemDetailsFormSchema>;
+
+/** One recipe line with the stock behind it (REST-152). */
+export const menuItemStockLineSchema = z
+  .object({
+    stockItemId: z.string().uuid(),
+    name: z.string(),
+    /** Recipe quantity per portion, in the recipe's own unit. */
+    quantity: z.string(),
+    unit: unitSchema,
+    /** The buffer percent the line uses: its override, else the ingredient's default. */
+    bufferPct: z.string(),
+    /** Amount one portion uses in the ingredient's base unit, buffer included; null without a base unit. */
+    perPortion: z.string().nullable(),
+    baseUnit: inventoryBaseUnitSchema.nullable(),
+    /** Opening stock has been recorded. */
+    opened: z.boolean(),
+    /** Stock on hand in the base unit; null when the caller can't see stock. */
+    currentStock: z.string().nullable(),
+    /** At or below the reorder level; null when the caller can't see stock. */
+    lowStock: z.boolean().nullable(),
+    /** Whole portions this ingredient's stock covers; null when hidden or not computable. */
+    portions: z.number().int().nullable(),
+  })
+  .strict();
+
+export const menuItemStockSchema = z
+  .object({
+    menuItemId: z.string().uuid(),
+    recipeRequired: z.boolean(),
+    /** The caller holds `stock:read`; without it, stock fields are null. */
+    stockVisible: z.boolean(),
+    /** Whole portions the current stock can make (the lowest line); null when unknown or hidden. */
+    portions: z.number().int().nullable(),
+    /** The ingredient that sets `portions`. */
+    limitingStockItemId: z.string().uuid().nullable(),
+    lines: z.array(menuItemStockLineSchema),
+  })
+  .strict();
+
+export type MenuItemStockLine = z.infer<typeof menuItemStockLineSchema>;
+export type MenuItemStock = z.infer<typeof menuItemStockSchema>;
 
 export type RecipeRow = z.infer<typeof recipeRowSchema>;
 export type RecipeItem = z.infer<typeof recipeItemSchema>;
