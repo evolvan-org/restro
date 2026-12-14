@@ -89,13 +89,19 @@ export function useMenuItems(
   enabled: boolean,
 ): UseQueryResult<MenuItem[]> {
   return useQuery({
-    queryKey: [MenuItemQueryKey.Items, query.categoryId ?? 'all', query.itemType ?? 'all'],
+    queryKey: [
+      MenuItemQueryKey.Items,
+      query.categoryId ?? 'all',
+      query.itemType ?? 'all',
+      query.activeOnly ?? false,
+    ],
     queryFn: async ({ signal }): Promise<MenuItem[]> => {
       const response = await api.get('/menu-items', { params: query, signal });
       return menuItemListResponseSchema.parse(response.data);
     },
     enabled,
     staleTime: 0,
+    placeholderData: keepPreviousData,
   });
 }
 
