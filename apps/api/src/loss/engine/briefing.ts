@@ -80,7 +80,14 @@ export function buildBriefing(input: BriefingInput): LossCaseBriefing {
 
   const share = find('voidShareOfGap');
   const suspicious = num(share.suspiciousVoids);
-  const outcomes = (find('resolutions').outcomes ?? {}) as Record<string, number>;
+  // Outcomes of the suspicious voids only, so they add up to the count in the line's title.
+  const outcomes: Record<string, number> = {};
+  for (const v of (find('voidsAfterCooking').voids ?? []) as {
+    resolution: string;
+    suspicious: boolean;
+  }[]) {
+    if (v.suspicious) outcomes[v.resolution] = (outcomes[v.resolution] ?? 0) + 1;
+  }
   const shifts = find('shiftConcentration');
   const topSlots = (shifts.topSlots ?? []) as { weekday: string; period: string }[];
   const cells = (shifts.cells ?? []) as { day: string; weekday: string; period: string }[];

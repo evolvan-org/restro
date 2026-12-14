@@ -18,7 +18,18 @@ function staffRow(person: { id: string; name: string }, voider: number, captain:
 function steps(overrides: Record<string, Record<string, unknown>> = {}) {
   const base: Record<string, Record<string, unknown>> = {
     voidShareOfGap: { suspiciousVoids: 6, suspiciousUsage: '2300.000', sharePct: 71 },
-    resolutions: { outcomes: { PENDING_RESOLUTION: 4, SERVED_ELSEWHERE: 2 } },
+    voidsAfterCooking: {
+      voids: [
+        ...Array.from({ length: 4 }, () => ({
+          resolution: 'PENDING_RESOLUTION',
+          suspicious: true,
+        })),
+        ...Array.from({ length: 2 }, () => ({ resolution: 'SERVED_ELSEWHERE', suspicious: true })),
+        // Innocent or charged: not part of the suspicious count.
+        { resolution: 'PENDING_RESOLUTION', suspicious: false },
+        { resolution: 'LOGGED_AS_WASTE', suspicious: false },
+      ],
+    },
     shiftConcentration: {
       topSlots: [
         { weekday: 'Tue', period: 'Dinner' },
@@ -130,7 +141,7 @@ describe('buildBriefing', () => {
     const { reasons, steps: next } = brief({
       steps: steps({
         voidShareOfGap: { suspiciousVoids: 0, suspiciousUsage: '0', sharePct: 0 },
-        resolutions: { outcomes: {} },
+        voidsAfterCooking: { voids: [] },
         staffConcentration: { staff: [] },
         supplierMatch: { receipts: 4, short: 2, over: 0, noPo: 1 },
         residualSpread: { residual: '3200', residualPct: 100, reading: 'EVEN' },
