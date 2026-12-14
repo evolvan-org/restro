@@ -46,15 +46,31 @@ const API_ROOT = resolve(__dirname, '../../..');
 const DIR = resolve(API_ROOT, 'data/loss-scenario');
 const CHUNK = 5_000;
 
+/** Tables with no restaurant_id: scoped to the restaurant through their parent row. */
+const PARENT_SCOPE: Readonly<Record<string, { column: string; parent: string }>> = {
+  order_items: { column: 'order_id', parent: 'orders' },
+  kot_items: { column: 'kot_id', parent: 'kots' },
+  payments: { column: 'bill_id', parent: 'bills' },
+  stock_count_lines: { column: 'count_id', parent: 'stock_counts' },
+};
+
+/** A WHERE prefix keeping `table`'s rows to one restaurant, so other tenants are never touched. */
+export function tenantFilter(table: string, restaurantId: string): string {
+  const scope = PARENT_SCOPE[table];
+  return scope
+    ? `"${scope.column}" IN (SELECT "id" FROM "${scope.parent}" WHERE "restaurant_id" = '${restaurantId}'::uuid) AND`
+    : `"restaurant_id" = '${restaurantId}'::uuid AND`;
+}
+
 /** Tables swept at the end of a run for rows written after its last backdate (anchor column). */
-export const SWEEP_TABLES: readonly { table: string; anchor: string; tenant: boolean }[] = [
-  { table: 'stock_items', anchor: 'created_at', tenant: true },
-  { table: 'stock_counts', anchor: 'created_at', tenant: true },
-  { table: 'stock_count_lines', anchor: 'created_at', tenant: false },
-  { table: 'notifications', anchor: 'created_at', tenant: true },
-  { table: 'loss_flags', anchor: 'created_at', tenant: true },
-  { table: 'loss_analyses', anchor: 'created_at', tenant: true },
-  { table: 'loss_variances', anchor: 'created_at', tenant: true },
+export const SWEEP_TABLES: readonly { table: string; anchor: string }[] = [
+  { table: 'stock_items', anchor: 'created_at' },
+  { table: 'stock_counts', anchor: 'created_at' },
+  { table: 'stock_count_lines', anchor: 'created_at' },
+  { table: 'notifications', anchor: 'created_at' },
+  { table: 'loss_flags', anchor: 'created_at' },
+  { table: 'loss_analyses', anchor: 'created_at' },
+  { table: 'loss_variances', anchor: 'created_at' },
 ];
 
 export class Ledger {
@@ -124,10 +140,10 @@ export class Ledger {
 
   /** Records rows written since the run started that no backdate picked up. */
   async sweep(db: PrismaClient): Promise<void> {
-    for (const { table, anchor, tenant } of SWEEP_TABLES) {
-      const tenantFilter = tenant ? `"restaurant_id" = '${this.data.restaurantId}'::uuid AND` : '';
+    for (const { table, anchor } of SWEEP_TABLES) {
+      const scope = tenantFilter(table, this.data.restaurantId);
       const rows = await db.$queryRawUnsafe<{ id: string }[]>(
-        `SELECT "id"::text AS id FROM "${table}" WHERE ${tenantFilter} "${anchor}" >= $1::timestamptz`,
+        `SELECT "id"::text AS id FROM "${table}" WHERE ${scope} "${anchor}" >= $1::timestamptz`,
         this.data.startedAt,
       );
       this.record(

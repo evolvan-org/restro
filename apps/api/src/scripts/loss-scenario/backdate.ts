@@ -1,7 +1,7 @@
 import type { PrismaClient } from '@rms/db';
 
 import { shiftOf } from '../../loss/engine/detection';
-import type { Ledger } from './ledger';
+import { type Ledger, tenantFilter } from './ledger';
 
 /**
  * Time travel for API-made history. The API stamps everything "now"; while a simulated service
@@ -12,29 +12,29 @@ import type { Ledger } from './ledger';
 type Mark = { real: number; sim: number };
 
 /** Tables the scenario writes, with the column that says when a row was made. */
-const TABLES: readonly { table: string; anchor: string; tenant: boolean }[] = [
-  { table: 'guests', anchor: 'created_at', tenant: true },
-  { table: 'reservations', anchor: 'created_at', tenant: true },
-  { table: 'orders', anchor: 'created_at', tenant: true },
-  { table: 'order_items', anchor: 'created_at', tenant: false },
-  { table: 'kots', anchor: 'created_at', tenant: true },
-  { table: 'kot_items', anchor: 'created_at', tenant: false },
-  { table: 'preparation_events', anchor: 'created_at', tenant: true },
-  { table: 'kot_item_voids', anchor: 'voided_at', tenant: true },
-  { table: 'bills', anchor: 'created_at', tenant: true },
-  { table: 'bill_events', anchor: 'created_at', tenant: true },
-  { table: 'payments', anchor: 'created_at', tenant: false },
-  { table: 'stock_movements', anchor: 'created_at', tenant: true },
-  { table: 'stock_batches', anchor: 'received_at', tenant: true },
-  { table: 'inventory_purchase_orders', anchor: 'created_at', tenant: true },
-  { table: 'inventory_receipts', anchor: 'created_at', tenant: true },
-  { table: 'waste_entries', anchor: 'created_at', tenant: true },
-  { table: 'notifications', anchor: 'created_at', tenant: true },
-  { table: 'loss_flags', anchor: 'created_at', tenant: true },
-  { table: 'stock_counts', anchor: 'created_at', tenant: true },
-  { table: 'stock_count_lines', anchor: 'created_at', tenant: false },
-  { table: 'loss_analyses', anchor: 'created_at', tenant: true },
-  { table: 'loss_variances', anchor: 'created_at', tenant: true },
+const TABLES: readonly { table: string; anchor: string }[] = [
+  { table: 'guests', anchor: 'created_at' },
+  { table: 'reservations', anchor: 'created_at' },
+  { table: 'orders', anchor: 'created_at' },
+  { table: 'order_items', anchor: 'created_at' },
+  { table: 'kots', anchor: 'created_at' },
+  { table: 'kot_items', anchor: 'created_at' },
+  { table: 'preparation_events', anchor: 'created_at' },
+  { table: 'kot_item_voids', anchor: 'voided_at' },
+  { table: 'bills', anchor: 'created_at' },
+  { table: 'bill_events', anchor: 'created_at' },
+  { table: 'payments', anchor: 'created_at' },
+  { table: 'stock_movements', anchor: 'created_at' },
+  { table: 'stock_batches', anchor: 'received_at' },
+  { table: 'inventory_purchase_orders', anchor: 'created_at' },
+  { table: 'inventory_receipts', anchor: 'created_at' },
+  { table: 'waste_entries', anchor: 'created_at' },
+  { table: 'notifications', anchor: 'created_at' },
+  { table: 'loss_flags', anchor: 'created_at' },
+  { table: 'stock_counts', anchor: 'created_at' },
+  { table: 'stock_count_lines', anchor: 'created_at' },
+  { table: 'loss_analyses', anchor: 'created_at' },
+  { table: 'loss_variances', anchor: 'created_at' },
 ];
 
 export class Timeline {
@@ -121,18 +121,19 @@ export async function applyTimeline(
 
   let wasteIds: string[] = [];
   let flagIds: string[] = [];
-  for (const { table, anchor, tenant } of TABLES) {
+  for (const { table, anchor } of TABLES) {
     const cols = columns.get(table) ?? [];
     if (!cols.length) continue;
     const sets = cols.map((col) => `"${col}" = ${mapExpression(col, segments)}`).join(',\n');
     const inRange = cols
       .map((col) => `("${col}" > '${start}'::timestamptz AND "${col}" <= '${end}'::timestamptz)`)
       .join(' OR ');
-    const tenantFilter = tenant ? `"restaurant_id" = '${restaurant.id}'::uuid AND` : '';
+    // Every table is kept to this restaurant (directly or through its parent row).
+    const scope = tenantFilter(table, restaurant.id);
     // Rows made in this stretch (not ones merely touched), recorded before their times move.
     const created = await db.$queryRawUnsafe<{ id: string }[]>(
       `SELECT "id"::text AS id FROM "${table}"
-       WHERE ${tenantFilter} "${anchor}" > '${start}'::timestamptz AND "${anchor}" <= '${end}'::timestamptz`,
+       WHERE ${scope} "${anchor}" > '${start}'::timestamptz AND "${anchor}" <= '${end}'::timestamptz`,
     );
     timeline.ledger?.record(
       table,
@@ -140,7 +141,7 @@ export async function applyTimeline(
     );
     const rows = await db.$queryRawUnsafe<{ id: string }[]>(
       `UPDATE "${table}" SET ${sets}
-       WHERE ${tenantFilter} ("${anchor}" > '${start}'::timestamptz AND "${anchor}" <= '${end}'::timestamptz OR ${inRange})
+       WHERE ${scope} ("${anchor}" > '${start}'::timestamptz AND "${anchor}" <= '${end}'::timestamptz OR ${inRange})
        RETURNING "id"::text AS id`,
     );
     if (table === 'waste_entries') wasteIds = rows.map((row) => row.id);
