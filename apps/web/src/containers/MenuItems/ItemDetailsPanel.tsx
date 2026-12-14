@@ -187,7 +187,9 @@ export default function ItemDetailsPanel({
           <div className="text-sm">
             <b>{!item.isActive ? 'Inactive' : item.isAvailable ? 'Available' : 'Sold out'}</b>
             <p className="text-xs text-muted-foreground">
-              {item.isActive ? 'On POS, captain app and QR menu' : 'Not on any menu'}
+              {item.isActive
+                ? 'On POS, captain app and QR menu'
+                : 'Not on any menu. Activate it to sell it again.'}
             </p>
           </div>
           {canWrite && item.isActive && (
@@ -197,6 +199,17 @@ export default function ItemDetailsPanel({
               aria-label={`${item.name} available`}
               onCheckedChange={(next) => onToggle(item, next)}
             />
+          )}
+          {canWrite && !item.isActive && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="bg-card"
+              onClick={() => showStatus(item, 'activate')}
+            >
+              Activate
+            </Button>
           )}
         </div>
       </div>
@@ -374,18 +387,17 @@ export default function ItemDetailsPanel({
             <Button type="submit" className="min-h-11 w-full" disabled={!isDirty || isSaving}>
               {isSaving ? 'Saving…' : 'Save changes'}
             </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className={cn(
-                'self-center',
-                item.isActive ? 'text-destructive hover:text-destructive' : 'text-primary',
-              )}
-              onClick={() => showStatus(item, item.isActive ? 'deactivate' : 'activate')}
-            >
-              {item.isActive ? 'Deactivate item' : 'Activate item'}
-            </Button>
+            {item.isActive && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="self-center text-destructive hover:text-destructive"
+                onClick={() => showStatus(item, 'deactivate')}
+              >
+                Deactivate item
+              </Button>
+            )}
           </div>
         )}
       </form>
