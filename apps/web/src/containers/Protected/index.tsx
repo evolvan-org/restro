@@ -91,10 +91,7 @@ export default function ProtectedLayout({
   const tableOrder = /^\/orders\/tables\/[^/]+$/.test(pathname);
 
   return (
-    <div
-      data-guest-feedback={pathname === '/guest-feedback' ? '' : undefined}
-      className={cn('flex', tableOrder ? 'h-dvh' : 'min-h-svh', navigationStyles.shell)}
-    >
+    <div className={cn('flex', tableOrder ? 'h-dvh' : 'min-h-svh', navigationStyles.shell)}>
       {variant === 'station' ? (
         <div className={cn('min-w-0 flex-1', navigationStyles.contentWithBottomBar)}>
           {children}
@@ -109,7 +106,8 @@ export default function ProtectedLayout({
             <main
               className={cn(
                 'flex-1',
-                tableOrder && 'min-h-0 overflow-y-auto',
+                tableOrder &&
+                  'min-h-0 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
                 navigationStyles.contentWithBottomBar,
               )}
             >

@@ -21,7 +21,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html
       lang="en"
       suppressHydrationWarning
-      className="has-[[data-guest-feedback]]:[scrollbar-width:none] has-[[data-guest-feedback]]:[&::-webkit-scrollbar]:hidden"
+      className="[scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: initializeStaffPreferences }} />
