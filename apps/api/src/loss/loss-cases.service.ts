@@ -205,6 +205,9 @@ export class LossCasesService {
     } else if (input.action === 'lift-restriction') {
       const restriction = state.restrictions.find((r) => r.id === input.restrictionId);
       if (!restriction) throw new NotFoundException('No active restriction to lift');
+      if (restriction.userId === actor.userId) {
+        throw new BadRequestException('Another manager has to lift your own restriction');
+      }
       change.voidRestrictions = {
         update: {
           where: { id: restriction.id },

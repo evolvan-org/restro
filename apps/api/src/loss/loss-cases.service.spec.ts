@@ -217,6 +217,16 @@ describe('LossCasesService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('refuses lifting your own restriction', async () => {
+    await expect(
+      setup(state({ restrictions: [{ id: 'vr1', userId: actor.userId }] })).service.act(
+        actor,
+        'case1',
+        { action: 'lift-restriction', restrictionId: 'vr1' },
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it('lifts an active restriction', async () => {
     const { service, cases } = setup(state({ restrictions: [{ id: 'vr1', userId: 'u-ravi' }] }));
     await service.act(actor, 'case1', { action: 'lift-restriction', restrictionId: 'vr1' });
