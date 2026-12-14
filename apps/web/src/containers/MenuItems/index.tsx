@@ -6,6 +6,7 @@ import { cn } from 'cn';
 import { AlertTriangle, Camera, PieChart, Plus, Search } from 'lucide-react';
 import Link from 'next/link';
 import { type ReactElement, useEffect, useState } from 'react';
+import { toast } from 'sonner';
 
 import MenuCustomizationsDialog from '@/components/MenuCustomizationsDialog';
 import MenuItemHistoryDialog from '@/components/MenuItemHistoryDialog';
@@ -33,6 +34,7 @@ import {
 } from './menu-items-view';
 
 const SEARCH_DEBOUNCE_MS = 300;
+const UNDO_TOAST_MS = 6000;
 
 export default function MenuItems(): ReactElement | null {
   const isAllowed = usePermissionGuard([Permission.MENU_READ]);
@@ -100,7 +102,25 @@ export default function MenuItems(): ReactElement | null {
       await updateAvailability({ id: item.id, input: { isAvailable } });
     } catch {
       // The mutation hook reports the error; keep the last confirmed availability visible.
+      return;
     }
+    toast(
+      isAvailable
+        ? `${item.name} is back on the menu`
+        : `${item.name} marked sold out on POS and QR menu`,
+      {
+        id: `menu-availability-${item.id}`,
+        duration: UNDO_TOAST_MS,
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            updateAvailability({ id: item.id, input: { isAvailable: !isAvailable } }).catch(() => {
+              // Reported by the mutation hook.
+            });
+          },
+        },
+      },
+    );
   };
 
   const pendingId = isUpdatingAvailability ? (availabilityVariables?.id ?? null) : null;
