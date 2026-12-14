@@ -49,11 +49,11 @@ export default function CaseActionRail({
   return (
     <div className="flex flex-col gap-4">
       <AssigneeCard detail={detail} canManage={canManage} viewerId={viewerId} staff={staff} />
-      {detail.briefing && <NextSteps detail={detail} canManage={canManage && !closed} />}
+      <NextSteps detail={detail} canManage={canManage && !closed} />
       {closed ? (
         <ClosedCard detail={detail} canManage={canManage} />
       ) : (
-        canManage && detail.briefing && <CloseCard detail={detail} />
+        canManage && <CloseCard detail={detail} />
       )}
       <FixItLinks detail={detail} />
     </div>
@@ -117,7 +117,7 @@ function NextSteps({
   detail: LossCaseDetail;
   canManage: boolean;
 }): ReactElement {
-  const steps = detail.briefing?.steps ?? [];
+  const steps = detail.briefing?.steps ?? basicSteps(detail);
   const custom = detail.actions.custom ?? [];
   const total = steps.length + custom.length;
   const done = steps.filter((s) => s.done).length + custom.filter((s) => s.done).length;
@@ -159,6 +159,29 @@ function NextSteps({
       {canManage && <AddStep caseId={detail.id} />}
     </section>
   );
+}
+
+/** Without the explanation (still being written, or failed) only the count checks apply. */
+function basicSteps(detail: LossCaseDetail): LossCaseStep[] {
+  const name = detail.stockItem.name.toLowerCase();
+  return [
+    {
+      key: 'recount',
+      kind: 'RECOUNT',
+      title: 'Rule out a counting mistake',
+      why: `Recount ${name}. If the shelf matches the system, close the case as a count error.`,
+      done: Boolean(detail.actions.recount),
+      people: [],
+    },
+    {
+      key: 'spot-count',
+      kind: 'SPOT_COUNT',
+      title: `Count ${name} daily for a week`,
+      why: 'It shows on every count sheet as “Due today”, so a repeat shows up in days, not weeks.',
+      done: Boolean(detail.actions.spotCount),
+      people: [],
+    },
+  ];
 }
 
 function Tick({
