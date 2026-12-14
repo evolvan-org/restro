@@ -6,13 +6,16 @@ import { servingTypeSchema } from './serving-types';
 import { wasteBufferPctSchema } from './inventory';
 import { stockItemSchema, unitSchema } from './stock-items';
 
-const menuItemNameSchema = z
+export const menuItemNameSchema = z
   .string()
   .trim()
   .min(1, 'Name is required')
   .max(255, 'Name must be 255 characters or fewer');
 
-const descriptionSchema = z.string().trim().max(255, 'Description must be 255 characters or fewer');
+export const menuItemDescriptionSchema = z
+  .string()
+  .trim()
+  .max(255, 'Description must be 255 characters or fewer');
 
 export const MAX_MENU_ITEM_PRICE = '999999.99';
 
@@ -260,7 +263,7 @@ export const createMenuItemRequestSchema = z
   .object({
     categoryId: z.string().uuid('Category is required'),
     name: menuItemNameSchema,
-    description: descriptionSchema.optional(),
+    description: menuItemDescriptionSchema.optional(),
     price: priceSchema,
     itemType: servingTypeSchema,
     isAvailable: z.boolean().optional().default(true),
@@ -282,7 +285,7 @@ export const updateMenuItemRequestSchema = z
   .object({
     categoryId: z.string().uuid().optional(),
     name: menuItemNameSchema.optional(),
-    description: descriptionSchema.nullable().optional(),
+    description: menuItemDescriptionSchema.nullable().optional(),
     price: priceSchema.optional(),
     itemType: servingTypeSchema.optional(),
     isAvailable: z.boolean().optional(),
@@ -305,6 +308,21 @@ export const updateMenuItemRequestSchema = z
     path: ['recipe'],
   })
   .describe('An empty `recipe` is accepted only together with `recipeRequired: false`');
+
+/**
+ * The menu items page's side panel (REST-152): the fields it edits, as the form holds them.
+ * `price` is used when `variants` is empty; the panel sends only the changed fields as an update.
+ */
+export const menuItemDetailsFormSchema = z.object({
+  name: menuItemNameSchema,
+  description: menuItemDescriptionSchema,
+  categoryId: z.string().uuid('Category is required'),
+  dietType: dietTypeSchema.nullable(),
+  price: menuItemPriceSchema,
+  variants: menuItemVariantsInputSchema,
+});
+
+export type MenuItemDetailsForm = z.infer<typeof menuItemDetailsFormSchema>;
 
 export type RecipeRow = z.infer<typeof recipeRowSchema>;
 export type RecipeItem = z.infer<typeof recipeItemSchema>;
@@ -330,7 +348,7 @@ export const bulkImportMenuItemRowSchema = z
     category: z.string().trim().min(1, 'Category is required').max(150),
     itemType: servingTypeSchema,
     name: menuItemNameSchema,
-    description: descriptionSchema.optional(),
+    description: menuItemDescriptionSchema.optional(),
     price: menuItemPriceSchema,
     dietType: dietTypeSchema.nullable().optional(),
     variants: menuItemVariantsInputSchema.optional(),
