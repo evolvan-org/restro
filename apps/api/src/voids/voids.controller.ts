@@ -9,13 +9,17 @@ import {
   Patch,
   Post,
   Query,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
   ApiBody,
   ApiConflictResponse,
+  ApiConsumes,
   ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -35,6 +39,8 @@ import {
   pendingVoidsResponseSchema,
   type ResolveVoidRequest,
   resolveVoidRequestSchema,
+  type SettleKitchenWasteRequest,
+  settleKitchenWasteRequestSchema,
   type UpdateVoidReasonRequest,
   updateVoidReasonRequestSchema,
   type VoidOrderItemRequest,
@@ -48,6 +54,9 @@ import {
   voidReasonListQuerySchema,
   voidReasonListResponseSchema,
   voidReasonSchema,
+  WASTE_PHOTO_MAX_BYTES,
+  wasteOrderItemFieldsSchema,
+  type WasteOrderItemRequest,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 
@@ -58,6 +67,7 @@ import { PermissionsGuard } from '../common/auth/permissions.guard';
 import { RequirePermissions } from '../common/auth/require-permissions.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { apiError, ApiZodQuery, zodOpenApiSchema } from '../common/swagger/zod-openapi';
+import type { UploadedPhoto } from '../waste/waste.service';
 import { VoidsService } from './voids.service';
 
 @ApiTags('orders')
@@ -193,6 +203,62 @@ export class VoidsController {
     @Body(new ZodValidationPipe(voidOrderItemRequestSchema)) input: VoidOrderItemRequest,
   ): Promise<VoidOrderResponse> {
     return this.service.voidItem(actor, orderId, itemId, input);
+  }
+
+  @Post(':orderId/items/:itemId/waste')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.WASTE_LOG)
+  @ApiOperation({
+    summary: 'Send started units of a line to waste (REST-151)',
+    description:
+      'ORDER (order screen): a photo is required and the units come off the bill. STATION (kitchen / bar display, kot:update-status): one ticket line, the photo may follow, and the units stay billed until the captain picks Remake or Take off bill.',
+  })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['entry'],
+      properties: {
+        photo: { type: 'string', format: 'binary', description: 'JPEG, PNG or WebP, ≤ 8 MB' },
+        entry: { type: 'string', description: 'JSON: wasteOrderItemRequestSchema' },
+      },
+    },
+  })
+  @ApiOkResponse({ schema: zodOpenApiSchema(voidOrderResponseSchema) })
+  @ApiBadRequestResponse(apiError('No photo, unknown reason, or more than was started'))
+  @ApiConflictResponse(apiError('Not started yet, order closed, or already paid'))
+  @UseInterceptors(
+    FileInterceptor('photo', { limits: { fileSize: WASTE_PHOTO_MAX_BYTES, files: 1, fields: 1 } }),
+  )
+  wasteItem(
+    @CurrentActor() actor: Actor,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Param('itemId', ParseUUIDPipe) itemId: string,
+    @UploadedFile() photo: UploadedPhoto | undefined,
+    @Body(new ZodValidationPipe(wasteOrderItemFieldsSchema))
+    fields: { entry: WasteOrderItemRequest },
+  ): Promise<VoidOrderResponse> {
+    return this.service.wasteItem(actor, orderId, itemId, fields.entry, photo);
+  }
+
+  @Post(':orderId/kitchen-waste/:voidId')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.ORDER_READ)
+  @ApiOperation({
+    summary: 'Remake a dish the kitchen wasted, or take it off the bill (REST-151)',
+  })
+  @ApiBody({ schema: zodOpenApiSchema(settleKitchenWasteRequestSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(voidOrderResponseSchema) })
+  @ApiConflictResponse(apiError('Already handled, order closed, or already paid'))
+  settleKitchenWaste(
+    @CurrentActor() actor: Actor,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Param('voidId', ParseUUIDPipe) voidId: string,
+    @Body(new ZodValidationPipe(settleKitchenWasteRequestSchema)) input: SettleKitchenWasteRequest,
+  ): Promise<VoidOrderResponse> {
+    return this.service.settleKitchenWaste(actor, orderId, voidId, input);
   }
 }
 

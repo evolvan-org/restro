@@ -67,6 +67,12 @@ const orderSelect = {
       quantity: true,
       voidedQuantity: true,
       chargedVoidQuantity: true,
+      // Dishes the kitchen wasted, waiting for the captain's Remake / Take off bill (REST-151).
+      voids: {
+        where: { stationWaste: 'AWAITING_CAPTAIN' as const },
+        select: { id: true, quantity: true },
+        orderBy: { voidedAt: 'asc' as const },
+      },
       unitPrice: true,
       nameSnapshot: true,
       itemTypeSnapshot: true,

@@ -35,5 +35,6 @@ export function toItemVoid(record: ItemVoidRecord): ItemVoid {
     resolutionNote: record.resolutionNote,
     wasteEntryId: record.wasteEntryId,
     chargedToGuest: record.chargedToGuest,
+    stationWaste: record.stationWaste,
   };
 }

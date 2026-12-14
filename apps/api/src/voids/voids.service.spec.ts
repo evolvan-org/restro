@@ -7,11 +7,16 @@ import type { LossFlagService } from '../loss/loss-flag.service';
 import type { NotificationsService } from '../notifications/notifications.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import type { OrdersRepository } from '../orders/orders.repository';
+import type { OrdersService } from '../orders/orders.service';
 import type { ThermalPrintingService } from '../thermal-printing/thermal-printing.service';
+import type { WasteService } from '../waste/waste.service';
 import type { LockedVoidContext, VoidOrderRecord, VoidsRepository } from './voids.repository';
 import { VoidsService } from './voids.service';
 
 const REASON = { id: '00000000-0000-4000-8000-0000000000aa', name: 'Guest changed mind' };
+const WASTE_REASON = '00000000-0000-4000-8000-0000000000bb';
+/** Smallest valid JPEG header, enough for the type sniffing. */
+const PHOTO = { buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]), size: 6 };
 
 function actor(permissions: Permission[]): Actor {
   return {
@@ -39,6 +44,10 @@ function orderRecord(overrides: Partial<VoidOrderRecord> = {}): VoidOrderRecord 
     items: [
       {
         id: 'oi1',
+        menuItemId: 'm1',
+        nameSnapshot: 'Paneer Tikka',
+        variantName: null,
+        menuItem: { name: 'Paneer Tikka' },
         quantity: 3,
         voidedQuantity: 0,
         chargedVoidQuantity: 0,
@@ -69,6 +78,11 @@ function setup(order: VoidOrderRecord, chargeIfPrepared = false) {
     restrictedUntil: jest.fn().mockResolvedValue(null),
     reason: jest.fn().mockResolvedValue({ ...REASON, requiresNote: false, chargeIfPrepared }),
     maxDiscountPercent: jest.fn().mockResolvedValue(new Prisma.Decimal(20)),
+    wasteReason: jest.fn().mockResolvedValue({ id: WASTE_REASON, name: 'Dropped' }),
+    awaitingStationWaste: jest
+      .fn()
+      .mockResolvedValue({ id: 'v1', quantity: 1, orderItemId: 'oi1' }),
+    settleStationWaste: jest.fn().mockResolvedValue(true),
     updateLine: jest.fn(),
     addKotItemVoided: jest.fn(),
     retireEmptyTickets: jest.fn(),
@@ -97,10 +111,25 @@ function setup(order: VoidOrderRecord, chargeIfPrepared = false) {
   } as unknown as NotificationsService;
   const printing = { printVoidSlips: jest.fn() } as unknown as ThermalPrintingService;
   const flags = { onVoid: jest.fn() } as unknown as LossFlagService;
+  const waste = { create: jest.fn().mockResolvedValue({}) };
+  const ordersService = { fire: jest.fn().mockResolvedValue({}) };
   return {
-    service: new VoidsService(repository, orders, qr, notifications, printing, flags),
+    service: new VoidsService(
+      repository,
+      orders,
+      qr,
+      notifications,
+      printing,
+      flags,
+      waste as unknown as WasteService,
+      ordersService as unknown as OrdersService,
+    ),
     context,
     flags,
+    waste,
+    ordersService,
+    notifications,
+    repository,
   };
 }
 
@@ -342,6 +371,8 @@ describe('VoidsService.resolve', () => {
       {} as NotificationsService,
       {} as ThermalPrintingService,
       {} as LossFlagService,
+      {} as WasteService,
+      {} as OrdersService,
     );
     return { service, context };
   }
@@ -419,6 +450,161 @@ describe('VoidsService.resolve', () => {
     const { service } = resolution('PENDING_RESOLUTION', false);
     await expect(
       service.resolve(actor([Permission.WASTE_LOG]), 'v1', { action: 'SERVED_ELSEWHERE' }),
+    ).rejects.toThrow(ConflictException);
+  });
+});
+
+describe('VoidsService.wasteItem', () => {
+  const openBill = {
+    id: 'b1',
+    status: 'OPEN' as const,
+    gstRate: new Prisma.Decimal(5),
+    discountAmount: new Prisma.Decimal(0),
+  };
+  const captain = actor([Permission.ORDER_READ, Permission.WASTE_LOG]);
+  const cook = { ...actor([Permission.KOT_UPDATE_STATUS, Permission.WASTE_LOG]), userId: 'u-cook' };
+
+  it('lets a captain waste a started dish with a photo and takes it off the bill', async () => {
+    const { service, context, waste } = setup(orderRecord({ bill: openBill }));
+    await service
+      .wasteItem(
+        captain,
+        'o1',
+        'oi1',
+        { source: 'ORDER', quantity: 1, wasteReasonId: WASTE_REASON },
+        PHOTO,
+      )
+      .catch(() => undefined); // response read is mocked out
+    expect(context.createVoids.mock.calls[0]?.[0]).toEqual([
+      expect.objectContaining({
+        kotItemId: 'ki1',
+        quantity: 1,
+        resolutionStatus: 'PENDING_RESOLUTION',
+        chargedToGuest: false,
+      }),
+    ]);
+    expect(context.createVoids.mock.calls[0]?.[1]).toMatchObject({
+      reasonId: null,
+      reasonName: 'Waste · Dropped',
+    });
+    expect(context.updateLine).toHaveBeenCalledWith('oi1', { voidedQuantity: 1, cancel: false });
+    expect(context.updateBill.mock.calls[0]?.[0]?.subtotal?.toString()).toBe('520');
+    expect(waste.create).toHaveBeenCalledWith(
+      captain,
+      expect.objectContaining({ kotItemVoidId: 'v1', reasonId: WASTE_REASON }),
+      PHOTO,
+      { photoLater: false, fromServiceWaste: true },
+    );
+  });
+
+  it('needs a photo from the order screen', async () => {
+    const { service, context } = setup(orderRecord());
+    await expect(
+      service.wasteItem(
+        captain,
+        'o1',
+        'oi1',
+        { source: 'ORDER', quantity: 1, wasteReasonId: WASTE_REASON },
+        undefined,
+      ),
+    ).rejects.toThrow('Take a photo of the waste');
+    expect(context.createVoids).not.toHaveBeenCalled();
+  });
+
+  it('refuses units the kitchen has not started', async () => {
+    const order = orderRecord();
+    const line = order.items[0]!;
+    line.kotItems[0]!.status = 'PENDING';
+    const { service } = setup(order);
+    await expect(
+      service.wasteItem(
+        captain,
+        'o1',
+        'oi1',
+        { source: 'ORDER', quantity: 1, wasteReasonId: WASTE_REASON },
+        PHOTO,
+      ),
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it('keeps a dish wasted at the station on the bill and tells the captain', async () => {
+    const { service, context, waste, notifications } = setup(orderRecord({ bill: openBill }));
+    await service
+      .wasteItem(
+        cook,
+        'o1',
+        'oi1',
+        { source: 'STATION', kotItemId: 'ki1', quantity: 1, wasteReasonId: WASTE_REASON },
+        undefined,
+      )
+      .catch(() => undefined);
+    expect(context.createVoids.mock.calls[0]?.[0]).toEqual([
+      expect.objectContaining({ chargedToGuest: true, stationWaste: 'AWAITING_CAPTAIN' }),
+    ]);
+    expect(context.updateLine).toHaveBeenCalledWith('oi1', {
+      voidedQuantity: 1,
+      chargedVoidQuantity: 1,
+      cancel: false,
+    });
+    expect(context.updateBill).not.toHaveBeenCalled();
+    expect(waste.create).toHaveBeenCalledWith(cook, expect.anything(), undefined, {
+      photoLater: true,
+      fromServiceWaste: true,
+    });
+    expect((notifications.deliver as jest.Mock).mock.calls[0]?.[1]).toEqual(['u-captain']);
+  });
+});
+
+describe('VoidsService.settleKitchenWaste', () => {
+  const openBill = {
+    id: 'b1',
+    status: 'OPEN' as const,
+    gstRate: new Prisma.Decimal(5),
+    discountAmount: new Prisma.Decimal(0),
+  };
+  const captain = actor([Permission.ORDER_WRITE]);
+  function wastedOrder() {
+    const order = orderRecord({ bill: openBill });
+    Object.assign(order.items[0]!, { voidedQuantity: 1, chargedVoidQuantity: 1 });
+    return order;
+  }
+
+  it('remakes: one more unit to send, the wasted one stops being billed, then fires it', async () => {
+    const { service, context, ordersService, repository } = setup(wastedOrder());
+    (repository.findVoids as jest.Mock).mockResolvedValue([{ orderItemId: 'oi1' }]);
+    await service
+      .settleKitchenWaste(captain, 'o1', 'v1', { decision: 'REMAKE' })
+      .catch(() => undefined);
+    expect(context.settleStationWaste).toHaveBeenCalledWith('v1', 'REMADE');
+    expect(context.updateLine).toHaveBeenCalledWith('oi1', {
+      quantity: 4,
+      chargedVoidQuantity: -1,
+      cancel: false,
+    });
+    expect(context.updateBill).not.toHaveBeenCalled();
+    expect(ordersService.fire).toHaveBeenCalledWith(captain, 'o1', { itemIds: ['oi1'] });
+  });
+
+  it('takes the wasted unit off the bill', async () => {
+    const { service, context, ordersService } = setup(wastedOrder());
+    await service
+      .settleKitchenWaste(captain, 'o1', 'v1', { decision: 'TAKE_OFF_BILL' })
+      .catch(() => undefined);
+    expect(context.settleStationWaste).toHaveBeenCalledWith('v1', 'TAKEN_OFF_BILL');
+    expect(context.updateLine).toHaveBeenCalledWith('oi1', {
+      chargedVoidQuantity: -1,
+      cancel: false,
+    });
+    // 3 ordered − 1 voided + 0 still charged = 2 × 260.
+    expect(context.updateBill.mock.calls[0]?.[0]?.subtotal?.toString()).toBe('520');
+    expect(ordersService.fire).not.toHaveBeenCalled();
+  });
+
+  it('tells the second captain it was already handled', async () => {
+    const { service, context } = setup(wastedOrder());
+    context.awaitingStationWaste.mockResolvedValue(null);
+    await expect(
+      service.settleKitchenWaste(captain, 'o1', 'v1', { decision: 'TAKE_OFF_BILL' }),
     ).rejects.toThrow(ConflictException);
   });
 });

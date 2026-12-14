@@ -49,8 +49,17 @@ export function toOrder(record: OrderRecord): Order {
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
     items: record.items.map(
-      ({ menuItem, kotItems, nameSnapshot, itemTypeSnapshot, selectionSnapshot, ...item }) => ({
+      ({
+        menuItem,
+        kotItems,
+        nameSnapshot,
+        itemTypeSnapshot,
+        selectionSnapshot,
+        voids,
+        ...item
+      }) => ({
         ...item,
+        kitchenWaste: voids.map((entry) => ({ voidId: entry.id, quantity: entry.quantity })),
         sentQuantity: sentQuantity(kotItems, item.sentQuantity),
         kitchen: kitchenStages(kotItems, selectionSnapshot),
         stockUsageIssues: [

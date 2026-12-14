@@ -22,6 +22,10 @@ const voidOrderSelect = {
     where: { status: 'ACTIVE' as const },
     select: {
       id: true,
+      menuItemId: true,
+      nameSnapshot: true,
+      variantName: true,
+      menuItem: { select: { name: true } },
       quantity: true,
       voidedQuantity: true,
       chargedVoidQuantity: true,
@@ -64,6 +68,7 @@ export const itemVoidSelect = {
   resolutionNote: true,
   wasteEntryId: true,
   chargedToGuest: true,
+  stationWaste: true,
   voidedBy: { select: { id: true, name: true, role: { select: { name: true } } } },
   resolvedBy: { select: { id: true, name: true } },
   kot: { select: { kotNumber: true, destination: true } },
@@ -92,6 +97,8 @@ export type NewItemVoid = {
   resolutionStatus: VoidResolutionStatus;
   /** "Guest still pays" (REST-151): only on rows for started units. */
   chargedToGuest: boolean;
+  /** Wasted from a kitchen or bar display, waiting for the captain (REST-151). */
+  stationWaste?: 'AWAITING_CAPTAIN';
 };
 
 export type LockedVoidContext = {
@@ -108,6 +115,12 @@ export type LockedVoidContext = {
     chargeIfPrepared: boolean;
   } | null>;
   maxDiscountPercent: () => Promise<Prisma.Decimal>;
+  wasteReason: (id: string) => Promise<{ id: string; name: string } | null>;
+  /** A dish the kitchen wasted on this order, still waiting for the captain (REST-151). */
+  awaitingStationWaste: (
+    voidId: string,
+  ) => Promise<{ id: string; quantity: number; orderItemId: string } | null>;
+  settleStationWaste: (voidId: string, state: 'REMADE' | 'TAKEN_OFF_BILL') => Promise<boolean>;
   /**
    * Lowers an unsent line's quantity, adds sent voided units (and those the guest still pays for)
    * and cancels a line with none left.
@@ -127,7 +140,8 @@ export type LockedVoidContext = {
   createVoids: (
     rows: readonly NewItemVoid[],
     shared: {
-      reasonId: string;
+      /** Null for dishes sent to waste: the waste reason's name is kept in `reasonName`. */
+      reasonId: string | null;
       reasonName: string;
       note: string | null;
       voidedByUserId: string;
@@ -226,6 +240,23 @@ export class VoidsRepository {
               where: { id, restaurantId, scope, isActive: true },
               select: { id: true, name: true, requiresNote: true, chargeIfPrepared: true },
             }),
+          wasteReason: (id) =>
+            tx.wasteReason.findFirst({
+              where: { id, restaurantId, isActive: true },
+              select: { id: true, name: true },
+            }),
+          awaitingStationWaste: (voidId) =>
+            tx.kotItemVoid.findFirst({
+              where: { id: voidId, orderId, restaurantId, stationWaste: 'AWAITING_CAPTAIN' },
+              select: { id: true, quantity: true, orderItemId: true },
+            }),
+          settleStationWaste: async (voidId, state) => {
+            const result = await tx.kotItemVoid.updateMany({
+              where: { id: voidId, orderId, restaurantId, stationWaste: 'AWAITING_CAPTAIN' },
+              data: { stationWaste: state, chargedToGuest: false },
+            });
+            return result.count === 1;
+          },
           maxDiscountPercent: async () =>
             (
               await tx.restaurant.findUniqueOrThrow({
