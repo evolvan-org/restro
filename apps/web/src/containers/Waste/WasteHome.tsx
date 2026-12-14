@@ -330,17 +330,20 @@ function OverviewBody({ data }: { data: WasteOverviewResponse }): ReactElement {
               </span>
             ))}
           </div>
-          <table className="sr-only">
-            <caption>Waste beyond buffer per day</caption>
-            <tbody>
-              {data.trend.map((day) => (
-                <tr key={day.day}>
-                  <th scope="row">{day.day}</th>
-                  <td>{day.percent === null ? 'no sales' : `${day.percent}%`}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          {/* Clip the wrapper so the table's intrinsic height cannot extend the page. */}
+          <div className="sr-only">
+            <table>
+              <caption>Waste beyond buffer per day</caption>
+              <tbody>
+                {data.trend.map((day) => (
+                  <tr key={day.day}>
+                    <th scope="row">{day.day}</th>
+                    <td>{day.percent === null ? 'no sales' : `${day.percent}%`}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
         <div className="space-y-5">
           <Breakdown title="By reason · today" rows={data.byReason} max={maxReason} />
