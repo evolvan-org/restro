@@ -19,6 +19,8 @@ export type VarianceVoid = {
   quantity: number;
   kotStatusAtVoid: KotStatus | null;
   resolutionStatus: VoidResolutionStatus;
+  /** The guest still paid for it (REST-151). */
+  chargedToGuest: boolean;
 };
 
 /** One KOT line's SALE deduction of this ingredient inside the window. */
@@ -87,6 +89,15 @@ export type VarianceResult = {
 
 const q3 = (value: D): D => value.toDecimalPlaces(3, Decimal.ROUND_HALF_UP);
 
+/** A cooked dish the guest paid for and that left the kitchen with no stock movement of its own. */
+export const isPaidAway = (
+  entry: Pick<VarianceVoid, 'resolutionStatus' | 'chargedToGuest'>,
+): boolean =>
+  entry.resolutionStatus === 'GIVEN_TO_GUEST' ||
+  (entry.chargedToGuest &&
+    entry.resolutionStatus !== 'LOGGED_AS_WASTE' &&
+    entry.resolutionStatus !== 'RETURNED_TO_STOCK');
+
 export const isCookedVoid = (entry: Pick<VarianceVoid, 'kotStatusAtVoid'>): boolean =>
   entry.kotStatusAtVoid !== null && COOKED.has(entry.kotStatusAtVoid);
 
@@ -128,8 +139,9 @@ export function splitSales(sales: readonly VarianceSale[]): SalesSplit {
 
     let voidedAfter = 0;
     for (const entry of sale.voids) {
-      // Given to the guest (REST-151): the dish left as a sale, so it counts as served usage.
-      if (!isCookedVoid(entry) || entry.resolutionStatus === 'GIVEN_TO_GUEST') continue;
+      // The guest paid for it (REST-151): the dish left as a sale, so it counts as served usage
+      // unless its stock was put back or logged as waste, which their own movements account for.
+      if (!isCookedVoid(entry) || isPaidAway(entry)) continue;
       const units = Math.min(entry.quantity, cooked - voidedAfter);
       if (units <= 0) continue;
       voidedAfter += units;
