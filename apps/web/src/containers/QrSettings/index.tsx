@@ -18,8 +18,8 @@ import { toast } from 'sonner';
 
 import PhoneOtpVerification from '@/components/PhoneOtpVerification';
 import { Button } from '@/components/ui/button';
-import { PhoneInput } from '@/components/ui/phone-input';
 import { ContextualHelp } from '@/components/ui/contextual-help';
+import { PhoneInput } from '@/components/ui/phone-input';
 import usePermissions from '@/hooks/auth/usePermissions';
 import usePhoneOtp from '@/hooks/usePhoneOtp';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
