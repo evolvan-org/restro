@@ -179,7 +179,13 @@ export function allowedVoidActions(entry: {
 }): ResolveVoidAction[] {
   const status = entry.kotStatusAtVoid;
   if (status === null || status === 'PENDING') return [];
-  if (status === 'PREPARING') return ['RETURN_TO_STOCK', 'SERVED_ELSEWHERE'];
+  if (status === 'PREPARING') {
+    return [
+      'RETURN_TO_STOCK',
+      'SERVED_ELSEWHERE',
+      ...(entry.chargedToGuest ? (['GIVEN_TO_GUEST'] as const) : []),
+    ];
+  }
   return [
     ...(entry.destination === 'BAR' ? (['RETURN_TO_STOCK'] as const) : []),
     'SERVED_ELSEWHERE',
