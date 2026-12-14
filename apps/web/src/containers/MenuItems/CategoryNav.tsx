@@ -34,7 +34,7 @@ export default function CategoryNav({
   return (
     <nav
       aria-label="Categories"
-      className="flex gap-1 overflow-x-auto pb-1 md:sticky md:top-4 md:flex-col md:self-start md:overflow-visible md:pb-0"
+      className="flex gap-1 overflow-x-auto pb-1 md:flex-col md:overflow-visible md:pb-0"
     >
       <CategoryButton
         label="All items"

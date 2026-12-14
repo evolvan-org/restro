@@ -161,11 +161,8 @@ export default function ItemDetailsPanel({
   };
 
   return (
-    <aside
-      aria-label="Item details"
-      className="flex flex-col rounded-xl border bg-card shadow-[0_8px_24px_-12px_rgba(28,20,16,0.18)]"
-    >
-      <div className="flex flex-col gap-2.5 border-b px-5 pt-4 pb-3.5">
+    <aside aria-label="Item details" className="flex min-h-full flex-col bg-card">
+      <div className="flex flex-col gap-2.5 border-b px-5 pt-3 pb-3.5">
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
             <p className="text-xs text-muted-foreground">
@@ -370,7 +367,7 @@ export default function ItemDetailsPanel({
         <IngredientStock itemId={item.id} />
 
         {canWrite && (
-          <div className="mx-5 divide-y overflow-hidden rounded-lg border">
+          <div className="mx-5 mb-4 divide-y overflow-hidden rounded-lg border">
             <EditorRow label="Recipe" onClick={onOpenRecipe}>
               <span className={cn('font-medium', RECIPE_TONE[recipe.tone])}>{recipe.text}</span>
             </EditorRow>
@@ -386,7 +383,7 @@ export default function ItemDetailsPanel({
         )}
 
         {canWrite && (
-          <div className="mt-auto flex flex-col gap-2.5 px-5 pt-4 pb-4.5">
+          <div className="sticky bottom-0 mt-auto flex flex-col gap-1.5 border-t bg-card px-5 pt-3 pb-3">
             <Button type="submit" className="min-h-11 w-full" disabled={!isDirty || isSaving}>
               {isSaving ? 'Saving…' : 'Save changes'}
             </Button>

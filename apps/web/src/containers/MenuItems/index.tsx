@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import { AppHeaderSlot } from '@/components/AppHeader';
 import MenuCustomizationsDialog from '@/components/MenuCustomizationsDialog';
 import MenuItemHistoryDialog from '@/components/MenuItemHistoryDialog';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -38,6 +39,11 @@ const SEARCH_DEBOUNCE_MS = 300;
 const UNDO_TOAST_MS = 6000;
 /** Tailwind `xl`: the panel sits beside the list from here up. */
 const WIDE_LAYOUT_QUERY = '(min-width: 80rem)';
+/** Pinned under the 3.5rem app header at full height, above the bottom nav where it shows (as the floor rail). */
+const RAIL =
+  'md:sticky md:top-14 md:h-[calc(100svh_-_3.5rem_-_var(--mobile-bottom-bar-height,0px))] md:self-start md:overflow-y-auto md:overscroll-contain';
+const WIDE_RAIL =
+  'xl:sticky xl:top-14 xl:h-[calc(100svh_-_3.5rem_-_var(--mobile-bottom-bar-height,0px))] xl:self-start xl:overflow-y-auto xl:overscroll-contain';
 
 export default function MenuItems(): ReactElement | null {
   const isAllowed = usePermissionGuard([Permission.MENU_READ]);
@@ -137,39 +143,45 @@ export default function MenuItems(): ReactElement | null {
   const pendingId = isUpdatingAvailability ? (availabilityVariables?.id ?? null) : null;
 
   return (
-    <main className="mx-auto w-full max-w-[96rem] px-6 py-10">
-      <header className="mb-6 flex flex-wrap items-end gap-3">
-        <div className="min-w-64 flex-1">
-          <p className="text-sm text-muted-foreground">
-            Menu <span aria-hidden>/</span> Items
-          </p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight">Menu items</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {activeItems.length} {activeItems.length === 1 ? 'item' : 'items'} · {soldOut} sold out
-            right now
-          </p>
+    <main className="flex min-h-[calc(100svh-3.5rem)] flex-col md:flex-row">
+      {/* Title, counts and actions live in the sticky app header, as on the live floor. */}
+      <AppHeaderSlot>
+        <h1 className="shrink-0 text-[15px] font-semibold">Menu items</h1>
+        <span className="hidden truncate text-sm text-muted-foreground sm:inline">
+          {activeItems.length} {activeItems.length === 1 ? 'item' : 'items'} · {soldOut} sold out
+        </span>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {canSeeMargins && (
+            <Link href="/margins" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+              <PieChart aria-hidden />
+              <span className="max-lg:sr-only">Margins</span>
+            </Link>
+          )}
+          {canScan && (
+            <Link
+              href="/menu/import"
+              className={buttonVariants({ variant: 'outline', size: 'sm' })}
+            >
+              <Camera aria-hidden />
+              <span className="max-lg:sr-only">Import from photo</span>
+            </Link>
+          )}
+          {canWrite && (
+            <Button type="button" size="sm" onClick={() => showForm()}>
+              <Plus aria-hidden />
+              Add item
+            </Button>
+          )}
         </div>
-        {canSeeMargins && (
-          <Link href="/margins" className={buttonVariants({ variant: 'outline' })}>
-            <PieChart aria-hidden />
-            Margins
-          </Link>
-        )}
-        {canScan && (
-          <Link href="/menu/import" className={buttonVariants({ variant: 'outline' })}>
-            <Camera aria-hidden />
-            Import from photo
-          </Link>
-        )}
-        {canWrite && (
-          <Button type="button" onClick={() => showForm()}>
-            <Plus aria-hidden />
-            Add item
-          </Button>
-        )}
-      </header>
+      </AppHeaderSlot>
 
-      <div className="grid gap-6 md:grid-cols-[13rem_minmax(0,1fr)] xl:grid-cols-[13rem_minmax(0,1fr)_22rem]">
+      {/* Left rail: pinned under the app header, scrolls on its own. */}
+      <div
+        className={cn(
+          'border-b px-4 py-3 md:w-56 md:shrink-0 md:border-r md:border-b-0 md:px-3',
+          RAIL,
+        )}
+      >
         <CategoryNav
           categories={allCategories}
           counts={navCounts.byCategory}
@@ -177,9 +189,15 @@ export default function MenuItems(): ReactElement | null {
           value={categoryId}
           onChange={setCategoryId}
         />
+      </div>
 
-        <section aria-label="Items" className="flex min-w-0 flex-col gap-3.5">
-          <div className="flex flex-wrap items-center gap-2.5">
+      {/* Middle: the only part that scrolls with the page; its toolbar stays pinned. */}
+      <div className="flex min-w-0 flex-1 flex-col xl:flex-row">
+        <section
+          aria-label="Items"
+          className="flex min-w-0 flex-1 flex-col gap-3.5 px-4 pb-6 sm:px-6"
+        >
+          <div className="sticky top-14 z-10 -mx-4 flex flex-wrap items-center gap-2.5 border-b bg-background px-4 py-3 sm:-mx-6 sm:px-6">
             <div className="relative min-w-56 flex-1">
               <Search
                 className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
@@ -283,9 +301,14 @@ export default function MenuItems(): ReactElement | null {
           )}
         </section>
 
+        {/* Right rail from xl up; below it the panel stacks under the list. */}
         <div
           ref={panelRef}
-          className="scroll-mt-4 md:col-span-2 xl:sticky xl:top-4 xl:col-span-1 xl:self-start"
+          className={cn(
+            'scroll-mt-16 border-t bg-card xl:w-[22rem] xl:shrink-0 xl:border-t-0 xl:border-l',
+            WIDE_RAIL,
+            !selected && 'max-xl:hidden',
+          )}
         >
           {selected ? (
             <ItemDetailsPanel
@@ -302,7 +325,7 @@ export default function MenuItems(): ReactElement | null {
               onOpenHistory={() => setHistoryItem(selected)}
             />
           ) : (
-            <p className="hidden rounded-xl border border-dashed px-5 py-10 text-center text-sm text-muted-foreground xl:block">
+            <p className="px-6 py-16 text-center text-sm text-muted-foreground">
               Select an item to see and edit its details.
             </p>
           )}
