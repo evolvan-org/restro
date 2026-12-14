@@ -5,7 +5,7 @@ import { Permission } from '@rms/permissions';
 import { cn } from 'cn';
 import { AlertTriangle, Camera, PieChart, Plus, Search } from 'lucide-react';
 import Link from 'next/link';
-import { type ReactElement, useEffect, useState } from 'react';
+import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import MenuCustomizationsDialog from '@/components/MenuCustomizationsDialog';
@@ -21,6 +21,7 @@ import { useMenuItems, useUpdateMenuItemAvailability } from '@/services/api/requ
 import { useShowMenuItemFormSidePane } from '@/store/hooks/sidepane';
 
 import CategoryNav from './CategoryNav';
+import ItemDetailsPanel from './ItemDetailsPanel';
 import ItemList from './ItemList';
 import {
   categoryCounts,
@@ -35,6 +36,8 @@ import {
 
 const SEARCH_DEBOUNCE_MS = 300;
 const UNDO_TOAST_MS = 6000;
+/** Tailwind `xl`: the panel sits beside the list from here up. */
+const WIDE_LAYOUT_QUERY = '(min-width: 80rem)';
 
 export default function MenuItems(): ReactElement | null {
   const isAllowed = usePermissionGuard([Permission.MENU_READ]);
@@ -71,6 +74,13 @@ export default function MenuItems(): ReactElement | null {
     if (categories.error) showApiError(categories.error);
   }, [categories.error, categories.errorUpdatedAt, showApiError]);
 
+  const panelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Below xl the panel stacks under the list, so bring it into view when an item is picked.
+    if (!selectedId || window.matchMedia(WIDE_LAYOUT_QUERY).matches) return;
+    panelRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, [selectedId]);
+
   if (!isAllowed) return null;
 
   const allItems = items.data ?? [];
@@ -90,6 +100,7 @@ export default function MenuItems(): ReactElement | null {
       matchesSearch(item, search),
   );
   const groups = groupByCategory(visible, allCategories);
+  const selected = allItems.find((item) => item.id === selectedId) ?? null;
 
   const clearFilters = (): void => {
     setCategoryId('');
@@ -271,6 +282,31 @@ export default function MenuItems(): ReactElement | null {
             />
           )}
         </section>
+
+        <div
+          ref={panelRef}
+          className="scroll-mt-4 md:col-span-2 xl:sticky xl:top-4 xl:col-span-1 xl:self-start"
+        >
+          {selected ? (
+            <ItemDetailsPanel
+              // Remount after any save so the form shows what the server stored.
+              key={`${selected.id}-${selected.updatedAt}`}
+              item={selected}
+              categories={allCategories}
+              canWrite={canWrite}
+              pending={pendingId === selected.id}
+              onClose={() => setSelectedId(null)}
+              onToggle={toggleAvailability}
+              onOpenRecipe={() => showForm(selected)}
+              onOpenChoices={() => setCustomizationItem(selected)}
+              onOpenHistory={() => setHistoryItem(selected)}
+            />
+          ) : (
+            <p className="hidden rounded-xl border border-dashed px-5 py-10 text-center text-sm text-muted-foreground xl:block">
+              Select an item to see and edit its details.
+            </p>
+          )}
+        </div>
       </div>
 
       {canWrite && historyItem && (
