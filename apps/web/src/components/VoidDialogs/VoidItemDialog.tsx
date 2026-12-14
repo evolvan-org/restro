@@ -69,7 +69,9 @@ export default function VoidItemDialog({ order, item, canVoidSent, onClose }: Pr
         quantity,
         reasonId,
         ...(note.trim() && { note: note.trim() }),
-        ...(canCharge && { chargeGuest: charge }),
+        // Always explicit: the server's started count can be higher (a combo's later component),
+        // and the bill must match what the dialog showed.
+        chargeGuest: charge,
       });
       onClose();
     } catch {
