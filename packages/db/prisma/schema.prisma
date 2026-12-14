@@ -97,6 +97,7 @@ enum NotificationType {
   LOSS_FLAG            @map("loss.flag")
   STOCK_COUNT_RECOUNT  @map("stock-count.recount-requested")
   TABLE_MOVED          @map("table.moved")
+  KOT_ITEM_WASTED      @map("kot.item-wasted")
 }
 
 enum NotificationEntity {
@@ -2371,7 +2372,8 @@ model WasteEntry {
   status        WasteEntryStatus
   escalation    WasteEscalation?
   note          String?          @db.VarChar(500)
-  photoMimeType String           @map("photo_mime_type") @db.VarChar(20)
+  /// Null while the photo is missing (logged from a display without a camera, REST-151).
+  photoMimeType String?          @map("photo_mime_type") @db.VarChar(20)
   /// Restaurant-local calendar day of the entry (daily threshold and overview).
   localDay      DateTime         @map("local_day") @db.Date
   reviewedById  String?          @map("reviewed_by_id") @db.Uuid
@@ -2507,6 +2509,13 @@ model VoidRestriction {
   @@map("void_restrictions")
 }
 
+/// What the captain did about a dish the kitchen or bar wasted from its display.
+enum StationWasteState {
+  AWAITING_CAPTAIN
+  REMADE
+  TAKEN_OFF_BILL
+}
+
 model KotItemVoid {
   id                 String               @id @default(uuid()) @db.Uuid
   restaurantId       String               @map("restaurant_id") @db.Uuid
@@ -2532,6 +2541,8 @@ model KotItemVoid {
   resolutionNote     String?              @map("resolution_note") @db.VarChar(255)
   /// The units stayed on the bill at full price (REST-151): cancelled for the kitchen only.
   chargedToGuest     Boolean              @default(false) @map("charged_to_guest")
+  /// Wasted from the kitchen or bar display (REST-151): stays billed until the captain decides.
+  stationWaste       StationWasteState?   @map("station_waste")
 
   restaurant   Restaurant  @relation(fields: [restaurantId], references: [id])
   order        Order       @relation(fields: [orderId], references: [id])
