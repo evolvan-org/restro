@@ -130,6 +130,8 @@ export const itemVoidSchema = z
     wasteEntryId: id.nullable(),
     /** The units stayed on the bill at full price (REST-151). */
     chargedToGuest: z.boolean(),
+    /** Set when the kitchen or bar wasted it from its display (REST-151). */
+    stationWaste: z.enum(['AWAITING_CAPTAIN', 'REMADE', 'TAKEN_OFF_BILL']).nullable(),
     /**
      * Detail view only: the ingredients this void's share of the sale holds, i.e. what "put stock
      * back" returns or "log as waste" moves.
@@ -153,6 +155,49 @@ export const voidOrderResponseSchema = z
   .object({ order: orderSchema, voids: z.array(itemVoidSchema) })
   .strict();
 export const voidOrderItemResponseSchema = voidOrderResponseSchema;
+
+/**
+ * Send started units of a line to waste (REST-151). ORDER: from the order screen, the units come
+ * off the bill and a photo is required. STATION: from the kitchen or bar display, one ticket line;
+ * the units stay billed until the captain picks Remake or Take off bill, and the photo may follow.
+ */
+export const wasteOrderItemRequestSchema = z
+  .object({
+    source: z.enum(['ORDER', 'STATION']),
+    /** Required for STATION: the ticket line being wasted. */
+    kotItemId: id.optional(),
+    quantity: z.number().int().positive().max(999),
+    /** A waste reason (not a void reason). */
+    wasteReasonId: id,
+    note: z.string().trim().max(500).optional(),
+  })
+  .strict()
+  .refine((input) => input.source !== 'STATION' || Boolean(input.kotItemId), {
+    message: 'Pick the ticket line to waste',
+    path: ['kotItemId'],
+  });
+
+/** Multipart body: an optional `photo` file plus this JSON in the `entry` field. */
+export const wasteOrderItemFieldsSchema = z
+  .object({
+    entry: z
+      .string({ required_error: 'Waste details are missing' })
+      .transform((value, context) => {
+        try {
+          return JSON.parse(value) as unknown;
+        } catch {
+          context.addIssue({ code: z.ZodIssueCode.custom, message: 'Waste details are not JSON' });
+          return z.NEVER;
+        }
+      })
+      .pipe(wasteOrderItemRequestSchema),
+  })
+  .strict();
+
+/** The captain's answer to a dish the kitchen wasted: cook it again, or take it off the bill. */
+export const settleKitchenWasteRequestSchema = z
+  .object({ decision: z.enum(['REMAKE', 'TAKE_OFF_BILL']) })
+  .strict();
 
 /** Voids after cooking still waiting for a resolution, optionally for one station. */
 export const pendingVoidsQuerySchema = z.object({ destination: kotDestinationSchema.optional() });
@@ -210,6 +255,8 @@ export const myVoidRestrictionResponseSchema = z
   .strict();
 
 export type VoidReason = z.infer<typeof voidReasonSchema>;
+export type WasteOrderItemRequest = z.infer<typeof wasteOrderItemRequestSchema>;
+export type SettleKitchenWasteRequest = z.infer<typeof settleKitchenWasteRequestSchema>;
 export type MyVoidRestrictionResponse = z.infer<typeof myVoidRestrictionResponseSchema>;
 export type VoidReasonListResponse = z.infer<typeof voidReasonListResponseSchema>;
 export type VoidReasonListQuery = z.infer<typeof voidReasonListQuerySchema>;

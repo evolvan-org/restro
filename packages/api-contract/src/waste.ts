@@ -249,6 +249,8 @@ export const wasteEntrySchema = z
     status: wasteEntryStatusSchema,
     escalation: wasteEscalationSchema.nullable(),
     note: z.string().nullable(),
+    /** False while the photo is still to be added (logged from a display without a camera). */
+    hasPhoto: z.boolean(),
     loggedBy: person,
     reviewedBy: person.nullable(),
     reviewedAt: timestamp.nullable(),
@@ -273,6 +275,11 @@ export const wasteEntryListQuerySchema = paginationQuerySchema.extend({
     .default('false')
     .transform((value) => value === 'true')
     .describe('Only my entries (always on without waste:read)'),
+  photoMissing: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true')
+    .describe('Only entries still waiting for their photo, from anyone'),
 });
 export const wasteEntryListResponseSchema = paginatedResponseSchema(wasteEntrySchema);
 

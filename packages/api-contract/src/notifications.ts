@@ -19,6 +19,8 @@ export const notificationTypeSchema = z.enum([
   'loss.flag',
   'stock-count.recount-requested',
   'table.moved',
+  /** The kitchen or bar wasted a dish (REST-151); `entityId` is the table, for its captain. */
+  'kot.item-wasted',
 ]);
 /** Low-key notification types: shown in the bell, but no chime or vibration. */
 export const SILENT_NOTIFICATION_TYPES = ['qr.no-captain'] as const;

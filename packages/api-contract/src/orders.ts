@@ -40,6 +40,15 @@ export const orderItemSchema = z
       .min(0)
       .default(0)
       .describe('Of the voided units, those still billed ("guest still pays", REST-151)'),
+    /**
+     * Units the kitchen or bar wasted from its display, still on the bill until the captain picks
+     * Remake or Take off bill (REST-151).
+     */
+    kitchenWaste: z
+      .array(
+        z.object({ voidId: z.string().uuid(), quantity: z.number().int().positive() }).strict(),
+      )
+      .default([]),
     /** Active sent units per kitchen stage, for the void dialog and the line's status chip. */
     kitchen: z
       .array(z.object({ status: kotStatusSchema, quantity: z.number().int().positive() }).strict())
