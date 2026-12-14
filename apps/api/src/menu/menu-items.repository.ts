@@ -18,6 +18,7 @@ import {
 } from '../common/database/inventory-lock';
 import { PrismaService } from '../common/database/prisma.service';
 import { StockItemsRepository } from '../stock/stock-items.repository';
+import { type MenuItemStockRecord, menuItemStockSelect } from './menu-item-stock';
 import { toMenuItem } from './menu-items.mapper';
 
 const menuItemSelect = {
@@ -208,6 +209,14 @@ export class MenuItemsRepository {
     ]);
 
     return { items, total };
+  }
+
+  /** The item's active recipe lines with each ingredient's stock, scoped to the restaurant. */
+  findStock(restaurantId: string, id: string): Promise<MenuItemStockRecord | null> {
+    return this.prisma.menuItem.findFirst({
+      where: { id, restaurantId },
+      select: menuItemStockSelect,
+    });
   }
 
   findById(restaurantId: string, id: string): Promise<MenuItemRecord | null> {
