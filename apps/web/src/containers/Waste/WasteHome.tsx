@@ -20,6 +20,7 @@ import {
 } from '@/services/api/requests/waste';
 
 import EntrySheet from './EntrySheet';
+import { PhotoMissingList } from './PhotoMissing';
 import { LogWasteButton } from './PhotoSourceMenu';
 import { quantityLabel, rupees, WasteMeter, WastePhoto, WasteStatusBadge } from './waste-ui';
 
@@ -119,6 +120,7 @@ function StaffHome(): ReactElement {
           {profile.data && <p className="text-sm text-muted-foreground">{profile.data.name}</p>}
         </div>
         <PendingVoidsBanner />
+        <PhotoMissingList />
         {today.data && (
           <div className="rounded-xl border bg-card p-4">
             <WasteMeter day={today.data} />
@@ -181,6 +183,7 @@ function ManagerOverview(): ReactElement {
     <div className="mx-auto w-full max-w-7xl space-y-5 px-4 py-6 sm:px-6">
       <WasteHeader subtitle={`${todayLabel()} · Kitchen and Bar`} />
       <WasteTabs />
+      <PhotoMissingList />
       <div className="flex flex-wrap gap-2" role="group" aria-label="Station">
         {STATIONS.map((option) => (
           <button

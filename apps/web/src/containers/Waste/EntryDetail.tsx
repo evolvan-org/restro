@@ -11,6 +11,7 @@ import { Textarea } from '@/components/ui/textarea';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { useReviewWaste } from '@/services/api/requests/waste';
 
+import { AddWastePhotoButton } from './PhotoMissing';
 import {
   baseQuantityLabel,
   DeductionList,
@@ -73,11 +74,22 @@ export default function EntryDetail({
           </div>
         </div>
       )}
-      <WastePhoto
-        entryId={entry.id}
-        alt={`Photo of ${entry.itemName} waste`}
-        className="aspect-[4/3] w-full"
-      />
+      {entry.hasPhoto ? (
+        <WastePhoto
+          entryId={entry.id}
+          alt={`Photo of ${entry.itemName} waste`}
+          className="aspect-[4/3] w-full"
+        />
+      ) : (
+        <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-3 rounded-md border border-dashed bg-muted/40 p-4 text-center">
+          <p className="text-sm font-medium">Photo missing</p>
+          <p className="max-w-64 text-xs text-muted-foreground">
+            Logged on a display without a camera. Without a photo by the end of the day, a manager
+            reviews it.
+          </p>
+          <AddWastePhotoButton entryId={entry.id} className="h-10" />
+        </div>
+      )}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-lg font-semibold">
