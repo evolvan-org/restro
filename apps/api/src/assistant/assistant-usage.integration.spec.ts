@@ -95,7 +95,10 @@ describeWithPostgres('AssistantUsageService in PostgreSQL', () => {
 
   it('lets exactly one of two concurrent reservations at 99 through', async () => {
     await seed(99);
-    const results = await Promise.allSettled([usage.reserve(actor, run), usage.reserve(actor, run)]);
+    const results = await Promise.allSettled([
+      usage.reserve(actor, run),
+      usage.reserve(actor, run),
+    ]);
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     expect(results.filter((r) => r.status === 'rejected')).toHaveLength(1);
   });
