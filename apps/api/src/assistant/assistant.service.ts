@@ -72,6 +72,8 @@ function toUiMessage(message: StoredMessage): UIMessage {
 export class AssistantService {
   private readonly logger = new Logger(AssistantService.name);
   private languageModel: LanguageModel | null | undefined;
+  /** How long one answer may take; overridable in tests. */
+  timeoutMs = TIMEOUT_MS;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -181,18 +183,35 @@ export class AssistantService {
     const { history, modelMessages, tools, system } = prepared;
     const thread = prepared.threadId;
 
+    // One trace line per milestone, so a slow or silent model is visible in the API log.
+    const tag = `Chotu ${reservation.id.slice(0, 8)}`;
+    const since = (): string => `${Date.now() - startedAt}ms`;
+    let stepStartedAt = Date.now();
+    let firstOutput = false;
+    this.logger.log(
+      `${tag} question: thread=${thread} model=${this.model.provider}/${this.model.modelId} ` +
+        `history=${history.length} tools=${Object.keys(tools).length} ` +
+        `quota=${reservation.used}/${reservation.limit}`,
+    );
+
     const abort = new AbortController();
     // A timeout is a failure (free); the user leaving or pressing stop is an abort (counted).
     let errored = false;
+    let timedOut = false;
     let clientGone = false;
     const timer = setTimeout(() => {
-      errored = true;
+      timedOut = true;
+      this.logger.warn(
+        `${tag} timed out after ${this.timeoutMs / 1000}s at step ${totals.steps + 1} ` +
+          `(${firstOutput ? 'model went quiet mid-answer' : 'no output from the model yet'})`,
+      );
       abort.abort();
-    }, TIMEOUT_MS);
+    }, this.timeoutMs);
     let finished = false;
     res.on('close', () => {
       if (finished) return;
       clientGone = true;
+      this.logger.log(`${tag} client disconnected after ${since()}`);
       abort.abort();
     });
 
@@ -207,7 +226,18 @@ export class AssistantService {
       maxRetries: 2,
       abortSignal: abort.signal,
       providerOptions: { google: { thinkingConfig: { thinkingLevel: 'low' } } },
-      onStepFinish: ({ usage, toolCalls }) => {
+      onChunk: () => {
+        if (firstOutput) return;
+        firstOutput = true;
+        this.logger.log(`${tag} first model output after ${since()}`);
+      },
+      onStepFinish: ({ usage, toolCalls, finishReason }) => {
+        this.logger.log(
+          `${tag} step ${totals.steps + 1} done in ${Date.now() - stepStartedAt}ms: ` +
+            `finish=${finishReason} tools=[${toolCalls.map((c) => c.toolName).join(', ')}] ` +
+            `tokens in=${usage.inputTokens ?? 0} out=${usage.outputTokens ?? 0}`,
+        );
+        stepStartedAt = Date.now();
         totals.inputTokens += usage.inputTokens ?? 0;
         totals.outputTokens += usage.outputTokens ?? 0;
         totals.reasoningTokens += usage.outputTokenDetails?.reasoningTokens ?? 0;
@@ -237,12 +267,18 @@ export class AssistantService {
       onFinish: async ({ responseMessage, isAborted, outcome }) => {
         finished = true;
         clearTimeout(timer);
-        const status =
-          clientGone || isAborted || outcome.status === 'aborted'
-            ? 'ABORTED'
-            : errored || outcome.status === 'failed' || abort.signal.aborted
-              ? 'FAILED'
+        // Our own timeout also surfaces as an SDK abort, so it is checked before isAborted.
+        const status = clientGone
+          ? 'ABORTED'
+          : timedOut || errored || outcome.status === 'failed'
+            ? 'FAILED'
+            : isAborted || outcome.status === 'aborted' || abort.signal.aborted
+              ? 'ABORTED'
               : 'COMPLETED';
+        this.logger.log(
+          `${tag} ${status} in ${since()}: steps=${totals.steps} toolCalls=${totals.toolCalls} ` +
+            `tokens in=${totals.inputTokens} out=${totals.outputTokens}`,
+        );
         try {
           await this.threads.addMessage(actor.restaurantId, thread, {
             id: responseMessage.id,

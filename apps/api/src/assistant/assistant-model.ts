@@ -1,4 +1,5 @@
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
+import { Logger } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import type { LanguageModel } from 'ai';
 
@@ -10,6 +11,37 @@ export type AssistantModel = {
   /** null when Chotu is unavailable (gemini without a key). */
   create(): LanguageModel | null;
 };
+
+const logger = new Logger('AssistantModel');
+
+/**
+ * Logs every provider HTTP call: the AI SDK retries 429/5xx silently, so without this a slow or
+ * overloaded model looks like a hang. The API key travels in a header and is never logged.
+ */
+export const loggingFetch =
+  (label: string): typeof fetch =>
+  async (input, init) => {
+    const startedAt = Date.now();
+    try {
+      const response = await fetch(input, init);
+      const ms = Date.now() - startedAt;
+      if (response.ok) {
+        logger.log(`${label} HTTP ${response.status} after ${ms}ms (headers; body streams next)`);
+      } else {
+        const detail = await response
+          .clone()
+          .text()
+          .then((text) => text.replace(/\s+/g, ' ').slice(0, 300))
+          .catch(() => '');
+        logger.warn(`${label} HTTP ${response.status} after ${ms}ms: ${detail}`);
+      }
+      return response;
+    } catch (error) {
+      const reason = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+      logger.warn(`${label} request failed after ${Date.now() - startedAt}ms: ${reason}`);
+      throw error;
+    }
+  };
 
 /** Same rule as the scan features: `AI_PROVIDER` unset means Gemini in production, the fake elsewhere. */
 export function assistantModel(config: ConfigService): AssistantModel {
@@ -23,6 +55,9 @@ export function assistantModel(config: ConfigService): AssistantModel {
   return {
     provider,
     modelId,
-    create: () => (apiKey ? createGoogleGenerativeAI({ apiKey })(modelId) : null),
+    create: () =>
+      apiKey
+        ? createGoogleGenerativeAI({ apiKey, fetch: loggingFetch(`gemini/${modelId}`) })(modelId)
+        : null,
   };
 }

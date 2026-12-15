@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import type { LanguageModelV3StreamPart } from '@ai-sdk/provider';
-import { type ExecutionContext,ForbiddenException } from '@nestjs/common';
+import { type ExecutionContext, ForbiddenException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import type { AssistantChatRequest } from '@rms/api-contract';
@@ -19,7 +19,7 @@ import type { AssistantModel } from './assistant-model';
 import { AssistantThreadsRepository } from './assistant-threads.repository';
 import { AssistantUsageService } from './assistant-usage.service';
 import { abortableStream } from './fake-assistant.model';
-import { type SeededRestaurant,seedRestaurant } from './testing/assistant-seed';
+import { type SeededRestaurant, seedRestaurant } from './testing/assistant-seed';
 import { AssistantToolsRepository } from './tools/assistant-tools.repository';
 
 const databaseUrl = process.env.RESERVATION_TEST_DATABASE_URL;
@@ -222,6 +222,34 @@ describeWithPostgres('AssistantService in PostgreSQL', () => {
     expect(event.status).toBe('ABORTED');
     expect(event.steps).toBe(1);
     expect(event.inputTokens).toBe(1000);
+  });
+
+  it('fails a silent model at the timeout and does not spend the question', async () => {
+    // A model that sends nothing until it is aborted, like an overloaded provider.
+    const silent: AssistantModel = {
+      provider: 'fake',
+      modelId: 'silent',
+      create: () =>
+        new MockLanguageModelV3({
+          doStream: (options) =>
+            Promise.resolve({
+              stream: new ReadableStream<LanguageModelV3StreamPart>({
+                start(controller) {
+                  options.abortSignal?.addEventListener('abort', () =>
+                    controller.error(new DOMException('Aborted', 'AbortError')),
+                  );
+                },
+              }),
+            }),
+        }),
+    };
+    service = build(silent);
+    service.timeoutMs = 200;
+    const text = await (await ask(question('which dish is voided most?'))).text();
+    expect(text).toContain('"type":"abort"');
+    const event = await finishedEvent();
+    expect(event.status).toBe('FAILED');
+    await expect(service.usageSummary(seed.actor)).resolves.toMatchObject({ used: 0 });
   });
 
   it("returns 404 for another user's thread and does not spend a question", async () => {
