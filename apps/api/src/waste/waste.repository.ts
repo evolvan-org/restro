@@ -35,9 +35,12 @@ export const dishSelect = {
     orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
   },
   recipeItems: {
+    where: { isActive: true },
     select: {
       quantity: true,
       unit: true,
+      // REST-151: set on a portion's own recipe line; null on the base recipe.
+      variantId: true,
       stockItem: {
         select: { id: true, name: true, baseUnit: true, averageUnitCost: true, isActive: true },
       },

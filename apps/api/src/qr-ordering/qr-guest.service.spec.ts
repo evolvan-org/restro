@@ -19,7 +19,10 @@ const SET_UP = {
   recipeRequired: true,
   recipeSource: 'MANUAL' as const,
   recipeReviewedAt: null,
-  recipeItems: [{ stockItem: { openedAt: new Date('2026-11-01T00:00:00Z') } }],
+  customizations: null,
+  recipeItems: [{ variantId: null, stockItem: { openedAt: new Date('2026-11-01T00:00:00Z') } }],
+  modifierRecipeItems: [],
+  variants: [],
 };
 
 const TOKEN = 'a'.repeat(64);

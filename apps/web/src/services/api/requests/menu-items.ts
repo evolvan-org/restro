@@ -15,6 +15,7 @@ import {
   menuItemStockSchema,
   type StockItem,
   stockItemListResponseSchema,
+  type UpdateAddOnRecipesRequest,
   type UpdateMenuItemAvailabilityRequest,
   updateMenuItemAvailabilityRequestSchema,
   type UpdateMenuItemClassificationRequest,
@@ -65,6 +66,22 @@ export function useConfigureMenuItem(): UseMutationResult<
   return useMutation<MenuItem, Error, { id: string; input: MenuCustomizations }>({
     mutationFn: async ({ id, input }): Promise<MenuItem> =>
       menuItemSchema.parse((await api.put(`/menu-items/${id}/customizations`, input)).data),
+    onError: showApiError,
+    onSuccess: () => client.invalidateQueries({ queryKey: [MenuItemQueryKey.Items] }),
+  });
+}
+
+/** Ingredients each add-on uses on top of the dish (REST-151). */
+export function useUpdateAddOnRecipes(): UseMutationResult<
+  MenuItem,
+  Error,
+  { id: string; input: UpdateAddOnRecipesRequest }
+> {
+  const client = useQueryClient();
+  const showApiError = useShowApiError('Unable to save the add-on ingredients.');
+  return useMutation<MenuItem, Error, { id: string; input: UpdateAddOnRecipesRequest }>({
+    mutationFn: async ({ id, input }): Promise<MenuItem> =>
+      menuItemSchema.parse((await api.put(`/menu-items/${id}/add-on-recipes`, input)).data),
     onError: showApiError,
     onSuccess: () => client.invalidateQueries({ queryKey: [MenuItemQueryKey.Items] }),
   });

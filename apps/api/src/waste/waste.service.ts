@@ -130,7 +130,7 @@ export class WasteService {
         let known = false;
         let portionCost = ZERO;
         for (const line of dish.recipeItems) {
-          if (!line.stockItem.averageUnitCost) continue;
+          if (line.variantId !== null || !line.stockItem.averageUnitCost) continue;
           known = true;
           portionCost = portionCost.plus(
             toBaseDecimal(line.quantity, line.unit).mul(line.stockItem.averageUnitCost),
@@ -146,7 +146,7 @@ export class WasteService {
             portionFactor: variant.portionFactor.toFixed(3).replace(/\.?0+$/, ''),
           })),
           portionCost: known ? money(portionCost) : null,
-          hasRecipe: dish.recipeRequired && dish.recipeItems.length > 0,
+          hasRecipe: dish.recipeItems.length > 0,
           recentCount: recent.dishes.get(dish.id) ?? 0,
         };
       }),
@@ -491,14 +491,19 @@ export class WasteService {
       } else if (item.variantId) {
         throw new BadRequestException('This dish has no portions');
       }
-      if (!dish.recipeRequired || dish.recipeItems.length === 0) {
+      // REST-151: a portion with its own recipe uses it at one portion, else the base × its factor.
+      const own = variant ? dish.recipeItems.filter((line) => line.variantId === variant.id) : [];
+      const lines = own.length ? own : dish.recipeItems.filter((line) => line.variantId === null);
+      if (lines.length === 0) {
         throw new ConflictException(
           `${dish.name} has no recipe, so its ingredients can't be worked out. Log the ingredients instead.`,
         );
       }
-      const portions = new Decimal(item.quantity).mul(variant?.portionFactor ?? 1);
+      const portions = new Decimal(item.quantity).mul(
+        own.length ? 1 : (variant?.portionFactor ?? 1),
+      );
       const needs: Target['needs'] = [];
-      for (const line of dish.recipeItems) {
+      for (const line of lines) {
         if (!line.stockItem.baseUnit) continue;
         const stockItem = await context.stockItem(line.stockItem.id);
         if (!stockItem) continue;

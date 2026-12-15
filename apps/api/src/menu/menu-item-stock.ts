@@ -6,8 +6,9 @@ import { effectiveBufferPct, toBaseDecimal } from '../stock/stock-consumption.se
 export const menuItemStockSelect = {
   id: true,
   recipeRequired: true,
+  // The base recipe; a portion's own recipe lines (REST-151) aren't shown here.
   recipeItems: {
-    where: { isActive: true },
+    where: { isActive: true, variantId: null },
     select: {
       quantity: true,
       unit: true,

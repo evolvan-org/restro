@@ -119,8 +119,23 @@ export function priceLabel(item: MenuItem): string {
 
 export type RecipeTone = 'default' | 'muted' | 'warning' | 'ai';
 
+/**
+ * Why a sold-out item can't be switched back on (REST-151: a dish without a recipe, or with
+ * ingredients that have no opening stock, can't be sold). Null when it can.
+ */
+export function blockedFromSale(item: MenuItem): string | null {
+  if (item.isAvailable) return null;
+  if (item.setupIssues.includes('RECIPE_MISSING')) return 'Add a recipe to sell it';
+  if (item.setupIssues.includes('RECIPE_UNREVIEWED')) return 'Review the AI recipe to sell it';
+  if (item.setupIssues.includes('INGREDIENT_NOT_STOCKED'))
+    return 'Enter opening stock for its ingredients to sell it';
+  return null;
+}
+
 export function recipeSummary(item: MenuItem): { text: string; tone: RecipeTone } {
-  if (!item.recipeRequired) return { text: 'Not needed (sold as bought)', tone: 'muted' };
+  if ((item.customizations?.components.length ?? 0) > 0) {
+    return { text: "Combo, uses its dishes' recipes", tone: 'muted' };
+  }
   if (item.setupIssues.includes('RECIPE_MISSING')) {
     return { text: 'Missing, add a recipe', tone: 'warning' };
   }

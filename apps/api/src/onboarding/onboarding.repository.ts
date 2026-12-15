@@ -121,7 +121,6 @@ export class OnboardingRepository {
           where: {
             restaurantId,
             isActive: true,
-            recipeRequired: true,
             recipeItems: { none: { isActive: true } },
           },
         }),

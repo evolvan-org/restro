@@ -1,9 +1,18 @@
 import { Injectable } from '@nestjs/common';
+import { orderSelectionSnapshotSchema } from '@rms/api-contract';
 import { Prisma, type Unit } from '@rms/db';
 
 import { lockRestaurantInventory } from '../common/database/inventory-lock';
 import { InventoryWriteContext } from './inventory.repository';
+import { dishRecipeLines, dishRecipeSelect, scaleNeed } from './recipe-lines';
 import { Decimal, removeStock, ZERO } from './stock-ledger';
+
+/** The add-ons chosen on an order line (REST-151). */
+function modifierIdsOf(snapshot: Prisma.JsonValue | null): string[] {
+  if (snapshot == null) return [];
+  const parsed = orderSelectionSnapshotSchema.safeParse(snapshot);
+  return parsed.success ? parsed.data.modifiers.map((modifier) => modifier.id) : [];
+}
 
 const UNIT_FACTOR: Record<Unit, number> = { G: 1, KG: 1000, ML: 1, L: 1000, UNIT: 1 };
 
@@ -20,30 +29,19 @@ export function effectiveBufferPct(
   return new Decimal(line.wasteBufferPct ?? stockItem.wasteBufferPct);
 }
 
-const recipeMenuSelect = {
-  recipeRequired: true,
-  recipeItems: {
-    where: { isActive: true },
-    select: {
-      quantity: true,
-      unit: true,
-      wasteBufferPct: true,
-      stockItem: { select: { id: true, wasteBufferPct: true, baseUnit: true } },
-    },
-  },
-} satisfies Prisma.MenuItemSelect;
-
 const kotItemSelect = {
   id: true,
   quantity: true,
   voidedQuantity: true,
   componentMenuItemId: true,
-  componentMenuItem: { select: recipeMenuSelect },
+  componentMenuItem: { select: dishRecipeSelect },
   orderItem: {
     select: {
       menuItemId: true,
+      variantId: true,
+      selectionSnapshot: true,
       variant: { select: { portionFactor: true } },
-      menuItem: { select: recipeMenuSelect },
+      menuItem: { select: dishRecipeSelect },
     },
   },
 } satisfies Prisma.KotItemSelect;
@@ -77,25 +75,27 @@ export class StockConsumptionService {
     const inventory = new InventoryWriteContext(tx, restaurantId);
     const reason = `Sale · KOT ${kot.kotNumber}`;
     for (const line of lines) {
-      const menuItem = line.componentMenuItem ?? line.orderItem.menuItem;
       const isComboComponent =
         line.componentMenuItemId !== null && line.componentMenuItemId !== line.orderItem.menuItemId;
-      const portionFactor = isComboComponent ? 1 : (line.orderItem.variant?.portionFactor ?? 1);
+      const dish = (isComboComponent && line.componentMenuItem) || line.orderItem.menuItem;
+      // REST-151: a portion's own recipe or base × portion factor, plus the chosen add-ons. A combo
+      // part is its own dish at one portion.
+      const needs = isComboComponent
+        ? dishRecipeLines(dish)
+        : dishRecipeLines(dish, {
+            variantId: line.orderItem.variantId,
+            portionFactor: line.orderItem.variant?.portionFactor,
+            modifierIds: modifierIdsOf(line.orderItem.selectionSnapshot),
+          });
       // Units voided while the ticket was still pending were never cooked (REST-115).
-      const portions = new Decimal(line.quantity - line.voidedQuantity).mul(portionFactor);
-      if (menuItem.recipeRequired && portions.gt(ZERO)) {
-        for (const recipe of menuItem.recipeItems) {
-          if (!recipe.stockItem.baseUnit) continue;
-          const quantity = toBaseDecimal(recipe.quantity, recipe.unit)
-            .mul(portions)
-            .toDecimalPlaces(3, Decimal.ROUND_HALF_UP);
+      const units = line.quantity - line.voidedQuantity;
+      let used = false;
+      if (units > 0) {
+        for (const need of needs) {
+          const { quantity, bufferQuantity } = scaleNeed(need, units);
           if (quantity.lte(ZERO)) continue;
-          const item = await inventory.item(recipe.stockItem.id);
+          const item = await inventory.item(need.stockItemId);
           if (!item) continue;
-          const bufferQuantity = quantity
-            .mul(effectiveBufferPct(recipe, recipe.stockItem))
-            .div(100)
-            .toDecimalPlaces(3, Decimal.ROUND_HALF_UP);
           await removeStock(inventory, actorId, item, {
             quantity,
             reason,
@@ -104,7 +104,14 @@ export class StockConsumptionService {
             kotItemId: line.id,
             ...(bufferQuantity.gt(0) && { bufferQuantity }),
           });
+          used = true;
         }
+      }
+      if (units > 0 && !used) {
+        await tx.kotItem.update({
+          where: { id: line.id },
+          data: { stockUsageIssue: 'No recipe, so no stock was used for this dish.' },
+        });
       }
       await tx.kotItem.update({ where: { id: line.id }, data: { stockDeductedAt: new Date() } });
     }

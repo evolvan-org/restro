@@ -227,6 +227,7 @@ const orderingMenuSelect = {
     select: {
       quantity: true,
       unit: true,
+      variantId: true,
       stockItem: {
         select: {
           id: true,

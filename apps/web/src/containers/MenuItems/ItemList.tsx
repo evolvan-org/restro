@@ -9,7 +9,7 @@ import { DietMarker } from '@/components/AiScan/markers';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
 
-import { type MenuItemGroup, priceLabel } from './menu-items-view';
+import { blockedFromSale, type MenuItemGroup, priceLabel } from './menu-items-view';
 
 type ItemListProps = {
   groups: readonly MenuItemGroup[];
@@ -151,8 +151,12 @@ function ItemRow({
       {canWrite && item.isActive && (
         <Switch
           checked={item.isAvailable}
-          disabled={pending}
-          aria-label={`${item.name} available`}
+          disabled={pending || blockedFromSale(item) !== null}
+          aria-label={
+            blockedFromSale(item)
+              ? `${item.name} available: ${blockedFromSale(item)}`
+              : `${item.name} available`
+          }
           onCheckedChange={(next) => onToggle(item, next)}
         />
       )}

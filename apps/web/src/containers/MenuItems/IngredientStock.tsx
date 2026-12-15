@@ -52,7 +52,7 @@ function StockBody({ data }: { data: MenuItemStock }): ReactElement {
   if (!data.recipeRequired) {
     return (
       <p className="text-sm text-muted-foreground">
-        No recipe needed: stock isn&apos;t tracked for this item.
+        A combo: stock comes off through its dishes&apos; own recipes.
       </p>
     );
   }

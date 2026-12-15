@@ -13,6 +13,7 @@ import {
 } from '@rms/api-contract';
 
 import type { Actor } from '../common/auth/authenticated-request';
+import { isCombo } from '../common/database/menu-setup';
 import { PrismaService } from '../common/database/prisma.service';
 
 /** A real ingredient cost per base unit, or null when there's none yet. */
@@ -91,10 +92,13 @@ export class MarginsService {
             select: { id: true, name: true, price: true, portionFactor: true },
             orderBy: { sortOrder: 'asc' },
           },
+          customizations: true,
           recipeItems: {
+            where: { isActive: true },
             select: {
               quantity: true,
               unit: true,
+              variantId: true,
               stockItem: {
                 select: { id: true, averageUnitCost: true },
               },
@@ -128,14 +132,12 @@ export class MarginsService {
     };
     let missingRecipes = 0;
     const rows: MarginRow[] = [];
-    for (const item of items) {
-      if (!item.recipeItems.length) {
-        if (item.recipeRequired) missingRecipes += 1;
-        continue;
-      }
+    const recipeCost = (
+      lines: (typeof items)[number]['recipeItems'],
+    ): { cost: number; missingPrices: number } => {
       let cost = 0;
       let missingPrices = 0;
-      for (const line of item.recipeItems) {
+      for (const line of lines) {
         const price = costOf(line.stockItem);
         if (price === null) {
           missingPrices += 1;
@@ -143,7 +145,12 @@ export class MarginsService {
         }
         cost += toBaseQuantity(line.quantity.toNumber(), line.unit) * price;
       }
-      const costed = missingPrices === 0;
+      return { cost, missingPrices };
+    };
+    for (const item of items) {
+      // A combo's parts carry the recipes (REST-151).
+      if (isCombo(item.customizations)) continue;
+      const base = item.recipeItems.filter((line) => line.variantId === null);
       const portions = item.variants.length
         ? item.variants.map((variant) => ({
             variantId: variant.id,
@@ -152,8 +159,17 @@ export class MarginsService {
             factor: variant.portionFactor.toNumber(),
           }))
         : [{ variantId: null, name: item.name, price: item.price.toNumber(), factor: 1 }];
+      let costedPortions = 0;
       for (const portion of portions) {
-        const plateCost = cost * portion.factor;
+        // REST-151: a portion with its own recipe costs that at one portion, else base × factor.
+        const own = portion.variantId
+          ? item.recipeItems.filter((line) => line.variantId === portion.variantId)
+          : [];
+        if (!own.length && !base.length) continue;
+        costedPortions += 1;
+        const { cost, missingPrices } = recipeCost(own.length ? own : base);
+        const costed = missingPrices === 0;
+        const plateCost = cost * (own.length ? 1 : portion.factor);
         const pct = costed ? foodCostPercent(plateCost, portion.price) : null;
         rows.push({
           menuItemId: item.id,
@@ -172,6 +188,7 @@ export class MarginsService {
           recipeUnreviewed: item.recipeSource === 'AI_DRAFT' && item.recipeReviewedAt === null,
         });
       }
+      if (costedPortions === 0) missingRecipes += 1;
     }
     return { rows, target, missingRecipes };
   }
