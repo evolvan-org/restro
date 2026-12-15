@@ -54,9 +54,32 @@ const orderSelect = {
   },
   kots: { where: { voidedAt: null }, select: { status: true } },
 } satisfies Prisma.OrderSelect;
+/** COMPLETED payments only: what the bill's balance is worked out from. */
+const appliedPaymentSelect = {
+  amount: true,
+  tipAmount: true,
+} satisfies Prisma.PaymentSelect;
 const billInclude = {
   restaurant: { select: restaurantSelect },
   order: { select: orderSelect },
+  /** The root of a split child; its subtotal is the order's subtotal (REST-132). */
+  parent: { select: { subtotal: true } },
+  payments: {
+    where: { status: 'COMPLETED' as const },
+    select: { ...appliedPaymentSelect, paymentMethod: true, referenceNumber: true, paidAt: true },
+    orderBy: [{ paidAt: 'asc' as const }, { id: 'asc' as const }],
+  },
+  children: {
+    orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
+    select: {
+      id: true,
+      billNumber: true,
+      splitLabel: true,
+      status: true,
+      totalAmount: true,
+      payments: { where: { status: 'COMPLETED' as const }, select: appliedPaymentSelect },
+    },
+  },
 } satisfies Prisma.BillInclude;
 const invoiceInclude = {
   ...billInclude,
@@ -70,13 +93,12 @@ const invoiceInclude = {
       referenceNumber: true,
       paidAt: true,
     },
-    take: 1,
+    orderBy: [{ paidAt: 'asc' as const }, { id: 'asc' as const }],
   },
 } satisfies Prisma.BillInclude;
 
 export type BillRecord = Prisma.BillGetPayload<{ include: typeof billInclude }>;
 type InvoiceRecord = Prisma.BillGetPayload<{ include: typeof invoiceInclude }>;
-type BillListRecord = BillRecord & { payments?: InvoiceRecord['payments'] };
 type OrderRecord = Prisma.OrderGetPayload<{ select: typeof orderSelect }>;
 type RestaurantRecord = Prisma.RestaurantGetPayload<{ select: typeof restaurantSelect }>;
 type BillAmounts = Pick<
@@ -85,6 +107,11 @@ type BillAmounts = Pick<
 >;
 type NewBill = BillAmounts &
   Pick<Prisma.BillUncheckedCreateInput, 'generatedByUserId' | 'generatedAt' | 'billNumber'>;
+/** A split child: a new bill under the root, with its own claim when split by item. */
+export type NewChildBill = NewBill & {
+  splitLabel: string;
+  claimedItems?: Prisma.InputJsonValue;
+};
 type BillChanges = Partial<BillAmounts> &
   Pick<Prisma.BillUpdateInput, 'status' | 'cancellationReason' | 'paidAt'>;
 
@@ -99,6 +126,8 @@ export type NewPayment = Pick<
   | 'recordedByUserId'
   | 'status'
   | 'paidAt'
+  | 'idempotencyKey'
+  | 'failureReason'
 >;
 
 /** An inclusive restaurant-local date range and its half-open UTC bounds. */
@@ -127,10 +156,10 @@ export type TableTotalsRow = {
   cancelledCount: number;
 };
 
-/** Raised when the database rejects a duplicate payment. */
+/** Raised when the database rejects a payment whose idempotency key was already recorded. */
 export class PaymentConflictError extends Error {
   constructor() {
-    super('Bill is already paid');
+    super('This payment was already recorded');
   }
 }
 
@@ -169,7 +198,16 @@ export type LockedBillingContext = {
   restaurant: () => Promise<RestaurantRecord>;
   nextNumber: (year: number) => Promise<string>;
   create: (data: NewBill) => Promise<BillRecord>;
+  /** Updates the locked bill: the root, or the child the request was made for. */
   update: (data: BillChanges) => Promise<BillRecord>;
+  /** Updates the root of the locked order, whichever bill was locked (REST-132). */
+  updateRoot: (data: BillChanges) => Promise<BillRecord>;
+  /** The root's split children, read under the order lock. Empty when the bill is not split. */
+  children: () => Promise<{ id: string; status: BillRecord['status'] }[]>;
+  /** Creates the split children under the root, in order, and returns them. */
+  createChildren: (rows: NewChildBill[]) => Promise<BillRecord[]>;
+  /** Cancels every split child. The caller has already checked that none has a payment. */
+  cancelChildren: (reason: string) => Promise<number>;
   /** Appends to the bill's history (REST-94); `billId` defaults to the locked bill. */
   addEvent: (event: {
     kind: BillEventKind;
@@ -236,9 +274,18 @@ export class BillsRepository {
     const order = orderId
       ? await tx.order.findFirst({ where: { id: orderId, restaurantId }, select: orderSelect })
       : null;
+    // A bill-id target loads that exact bill (a split child or a root); an order target loads the
+    // root. Children share the order, so `findFirst` by order alone would pick any of them.
     const bill = orderId
-      ? await tx.bill.findFirst({ where: { orderId, restaurantId }, include: billInclude })
+      ? await tx.bill.findFirst({
+          where:
+            'billId' in target
+              ? { id: target.billId, orderId, restaurantId }
+              : { orderId, restaurantId, parentBillId: null },
+          include: billInclude,
+        })
       : null;
+    const rootId = bill ? (bill.parentBillId ?? bill.id) : null;
     return run({
       order,
       bill,
@@ -350,6 +397,39 @@ export class BillsRepository {
       },
       update: (data) =>
         tx.bill.update({ where: { id: bill!.id, restaurantId }, data, include: billInclude }),
+      updateRoot: (data) =>
+        tx.bill.update({ where: { id: rootId!, restaurantId }, data, include: billInclude }),
+      children: () =>
+        tx.bill.findMany({
+          where: { parentBillId: rootId!, restaurantId },
+          select: { id: true, status: true },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        }),
+      createChildren: async (rows) => {
+        const created: BillRecord[] = [];
+        for (const row of rows) {
+          created.push(
+            await tx.bill.create({
+              data: {
+                ...row,
+                restaurantId,
+                orderId: orderId!,
+                parentBillId: rootId!,
+                status: 'OPEN',
+              },
+              include: billInclude,
+            }),
+          );
+        }
+        return created;
+      },
+      cancelChildren: async (reason) => {
+        const { count } = await tx.bill.updateMany({
+          where: { parentBillId: rootId!, restaurantId, status: 'OPEN' },
+          data: { status: 'CANCELLED', cancellationReason: reason },
+        });
+        return count;
+      },
       addEvent: async ({ billId, reason, data, ...event }) => {
         await tx.billEvent.create({
           data: {
@@ -381,12 +461,20 @@ export class BillsRepository {
     return failure;
   }
 
+  /** By order, this is the root bill; split children are reached by their own id. */
   find(
     restaurantId: string,
     target: { id: string } | { orderId: string },
   ): Promise<BillRecord | null> {
     return this.prisma.$transaction(
-      (tx) => tx.bill.findFirst({ where: { ...target, restaurantId }, include: billInclude }),
+      (tx) =>
+        tx.bill.findFirst({
+          where:
+            'orderId' in target
+              ? { orderId: target.orderId, restaurantId, parentBillId: null }
+              : { id: target.id, restaurantId },
+          include: billInclude,
+        }),
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
   }
@@ -394,10 +482,14 @@ export class BillsRepository {
   list(
     restaurantId: string,
     query: BillListQuery,
-  ): Promise<{ items: BillListRecord[]; total: number }> {
+  ): Promise<{ items: BillRecord[]; total: number }> {
     return this.prisma.$transaction(
       async (tx) => {
-        const where: Prisma.BillWhereInput = { restaurantId, status: query.status };
+        // A SPLIT root is replaced in lists by its children, which are bills in their own right.
+        const where: Prisma.BillWhereInput = {
+          restaurantId,
+          status: query.status ?? { not: 'SPLIT' },
+        };
         if (query.tableId) where.order = { tableId: query.tableId };
         if (query.from !== undefined && query.to !== undefined) {
           const range = await this.resolveLocalRange(tx, restaurantId, query.from, query.to);
@@ -411,10 +503,7 @@ export class BillsRepository {
         const total = await tx.bill.count({ where });
         const items = await tx.bill.findMany({
           where,
-          include: {
-            ...billInclude,
-            payments: query.includePaymentMethod ? invoiceInclude.payments : undefined,
-          },
+          include: billInclude,
           orderBy: [{ generatedAt: 'desc' }, { id: 'desc' }],
           skip: (query.page - 1) * query.pageSize,
           take: query.pageSize,
@@ -455,11 +544,17 @@ export class BillsRepository {
             SELECT o.table_id,
               COALESCE(SUM(b.total_amount) FILTER (WHERE b.status = 'PAID'), 0) AS paid_total,
               COUNT(*) FILTER (WHERE b.status = 'PAID')::integer AS paid_count,
-              COALESCE(SUM(b.total_amount) FILTER (WHERE b.status = 'OPEN'), 0) AS pending_total,
+              -- Pending is what is still owed: an OPEN bill with partial payments counts its balance.
+              COALESCE(SUM(b.total_amount - applied.amount) FILTER (WHERE b.status = 'OPEN'), 0) AS pending_total,
               COUNT(*) FILTER (WHERE b.status = 'OPEN')::integer AS pending_count,
               COUNT(*) FILTER (WHERE b.status = 'CANCELLED')::integer AS cancelled_count
             FROM bills b
             JOIN orders o ON o.id = b.order_id AND o.restaurant_id = b.restaurant_id
+            CROSS JOIN LATERAL (
+              SELECT COALESCE(SUM(p.amount - p.tip_amount), 0) AS amount
+              FROM payments p
+              WHERE p.bill_id = b.id AND p.status = 'COMPLETED'
+            ) applied
             WHERE b.restaurant_id = ${restaurantId}::uuid
               AND (${tableId}::uuid IS NULL OR o.table_id = ${tableId}::uuid)
               AND (
@@ -592,6 +687,14 @@ export class BillsRepository {
         }),
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
+  }
+
+  /** Every payment on a bill, COMPLETED, PENDING and FAILED, newest first (REST-132). */
+  listPayments(restaurantId: string, billId: string): Promise<PaymentRecord[]> {
+    return this.prisma.payment.findMany({
+      where: { billId, bill: { restaurantId } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
   }
 
   /**

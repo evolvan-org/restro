@@ -43,9 +43,9 @@ function setup(contacts: ReceiptContacts, receiptsEnabled = true) {
     gstNumber: null,
   });
   jest.spyOn(service, 'invoice').mockResolvedValue(invoice);
-  // The settlement itself is covered in bills.service.spec; here it just succeeds.
+  // The settlement itself is covered in bills.service.spec; here it just succeeds and clears the bill.
   const settle = jest.fn().mockResolvedValue({
-    response: { bill: { table: { id: 't1' } } } as unknown as RecordPaymentResponse,
+    response: { bill: { status: 'PAID', table: { id: 't1' } } } as unknown as RecordPaymentResponse,
     closedSessions: [],
   });
   Object.assign(service, { settle });
