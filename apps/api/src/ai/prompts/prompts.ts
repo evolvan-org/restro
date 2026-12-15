@@ -243,7 +243,7 @@ export function recipePrompt(
   dishes: readonly { ref: string; name: string; category: string; diet: string | null }[],
 ): string {
   const data = dishes.map((dish) => ({
-    // The ref is echoed back to match the answer to its dish, so it is only JSON-escaped.
+    // Made by the server (never typed) and echoed back to match the answer to its dish.
     ref: dish.ref,
     name: promptText(dish.name),
     category: promptText(dish.category) || 'Uncategorised',

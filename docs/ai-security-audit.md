@@ -53,8 +53,9 @@ Free-text order notes, case notes and discount reasons are not part of any promp
 
 ## Recipe cache (shared by all restaurants)
 
-A draft is cached only when every dish in that model call has a short, plain name and category, all
-its ingredients are catalog names, and confidence is at least 60. Notes are never cached. Cached
+Dishes with a short, plain name and category are drafted in their own model calls, apart from the
+rest. Only those drafts are cached, when all their ingredients are catalog names (stored with the
+catalog's spelling) and confidence is at least 60. The model sees server-made refs, never typed ones. Notes are never cached. Cached
 rows are validated again when read. The migration for REST-127 empties the old cache.
 
 Remaining risk: a plainly worded dish name could still skew the quantities drafted for other dishes
