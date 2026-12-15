@@ -21,10 +21,11 @@ import { signed } from './CartView';
 import GuestFeedback from './GuestFeedback';
 import { Stepper, TopBar } from './parts';
 
-const METHOD: Record<'UPI' | 'CASH' | 'CARD', string> = {
+const METHOD: Record<'UPI' | 'CASH' | 'CARD' | 'WALLET', string> = {
   UPI: 'UPI',
   CASH: 'Cash at table',
   CARD: 'Card at table',
+  WALLET: 'Wallet',
 };
 
 /** Itemised bill for every round (G6a). */

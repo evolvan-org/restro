@@ -28,8 +28,14 @@ import {
   useUpiQrImage,
 } from '@/services/api/requests/qr-orders';
 
-type Method = 'UPI' | 'CASH' | 'CARD';
-const METHOD_LABEL: Record<Method, string> = { UPI: 'UPI', CASH: 'Cash', CARD: 'Card' };
+// WALLET is recorded by staff and shown on paid shares; the guest-facing choices below stay UPI, cash and card.
+type Method = 'UPI' | 'CASH' | 'CARD' | 'WALLET';
+const METHOD_LABEL: Record<Method, string> = {
+  UPI: 'UPI',
+  CASH: 'Cash',
+  CARD: 'Card',
+  WALLET: 'Wallet',
+};
 
 const SPLIT_TITLE: Record<NonNullable<QrStaffBill['splitMode']>, (n: number) => string> = {
   FULL: () => 'Paying in full',

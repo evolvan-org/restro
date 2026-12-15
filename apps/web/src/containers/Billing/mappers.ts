@@ -46,7 +46,7 @@ export function toCancellationRequest(
 }
 
 export function billStatusLabel(status: Bill['status']): string {
-  return { OPEN: 'Open', PAID: 'Paid', CANCELLED: 'Cancelled' }[status];
+  return { OPEN: 'Open', PAID: 'Paid', CANCELLED: 'Cancelled', SPLIT: 'Split' }[status];
 }
 
 const optionalPaymentAmount = z
