@@ -1,14 +1,14 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { MAX_PARTY_SIZE } from '@rms/api-contract';
+import { MAX_PARTY_SIZE, type Reservation } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 import { MAX_PAGE_SIZE } from '@rms/shared';
-import { Link2 } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Info, Link2, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
-import { toast } from 'sonner';
 
 import TablePicker from '@/components/TablePicker';
 import {
@@ -29,7 +29,10 @@ import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/compon
 import { Textarea } from '@/components/ui/textarea';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useDebouncedValue from '@/hooks/useDebouncedValue';
+import { showUndoToast } from '@/lib/undo-toast';
 import {
+  cancelReservationRequest,
+  refreshReservationQueries,
   useCreateReservation,
   useCreateWalkIn,
   useGuestLookup,
@@ -59,6 +62,12 @@ export type GuestIntakeSidePaneProps = {
   /** Preselects a merged group, primary first (floor board "Merge & seat"). */
   tables?: IntakeTable[];
   onCancel?: () => void;
+  /** Renders inline (the Reservations page's side panel) instead of inside the app's Sheet. */
+  embedded?: boolean;
+  /** Starts the form with a known guest, e.g. "Rebook this guest". */
+  prefill?: Pick<GuestIntakeValues, 'guestName' | 'phoneNumber' | 'partySize'>;
+  /** Embedded only: called with the new reservation instead of closing the Sheet. */
+  onCreated?: (reservation: Reservation) => void;
 };
 
 export default function GuestIntakeSidePane({
@@ -66,6 +75,9 @@ export default function GuestIntakeSidePane({
   table,
   tables: presetTables,
   onCancel,
+  embedded = false,
+  prefill,
+  onCreated,
 }: GuestIntakeSidePaneProps): ReactElement {
   const router = useRouter();
   const { can } = usePermissions();
@@ -85,6 +97,7 @@ export default function GuestIntakeSidePane({
     data: reservation,
   } = useCreateReservation();
   const hideSidePane = useHideSidePane();
+  const queryClient = useQueryClient();
   const existingGuestRef = useRef<{ guestName: string } | null>(null);
   const form = useForm<GuestIntakeValues>({
     resolver: (values, context, options) =>
@@ -93,7 +106,7 @@ export default function GuestIntakeSidePane({
         context,
         options,
       ),
-    defaultValues: guestIntakeDefaults(initialMode, preset),
+    defaultValues: { ...guestIntakeDefaults(initialMode, preset), ...prefill },
   });
   const mode = useWatch({ control: form.control, name: 'mode' });
   const phone = useWatch({ control: form.control, name: 'phoneNumber' });
@@ -122,6 +135,22 @@ export default function GuestIntakeSidePane({
   const combined = selectedIds.length > 1;
   const busy = seating || booking;
   const settings = intakeModeSettings(mode);
+  const availabilityOf = (candidate: PickerTable): { selectable: boolean; note: string } =>
+    mode === 'WALK_IN'
+      ? walkInAvailability(candidate)
+      : slot
+        ? slotAvailability(candidate, slotBookings.data?.data ?? [], slot)
+        : { selectable: true, note: 'Available' };
+  const fittingTables = tableRows.filter(
+    (candidate) => candidate.capacity >= party && availabilityOf(candidate).selectable,
+  ).length;
+  const slotText = slot
+    ? ` at ${slot.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}`
+    : '';
+  const fitHint =
+    fittingTables > 0
+      ? `${fittingTables} ${fittingTables === 1 ? 'table fits' : 'tables fit'} a party of ${party}${slotText}.${mode === 'RESERVATION' ? ' You can assign one later.' : ''}`
+      : `No single table fits a party of ${party}${slotText}. Combine tables to seat them.`;
   const { errors } = form.formState;
   const { clearErrors } = form;
   useEffect(() => {
@@ -136,17 +165,30 @@ export default function GuestIntakeSidePane({
     clearErrors('tableId');
   };
   useEffect(() => {
-    if (seated && walkIn) {
-      toast.success(`${walkIn.guest.guestName} is seated.`);
-      hideSidePane();
-      if (preset.length > 0 && walkIn.tableId) {
-        router.push(`/orders/tables/${walkIn.tableId}?reservationId=${walkIn.id}`);
-      }
-    } else if (booked && reservation) {
-      toast.success(`Reservation booked for ${reservation.guest.guestName}.`);
-      hideSidePane();
+    const created = seated ? walkIn : booked ? reservation : undefined;
+    if (!created) return;
+    // Undo cancels what was just created, which also frees any table it took.
+    showUndoToast(
+      seated
+        ? `${created.guest.guestName} is seated.`
+        : `Reservation booked for ${created.guest.guestName}.`,
+      {
+        undo: async () => {
+          await cancelReservationRequest(created.id, { reason: 'Created by mistake' });
+          await refreshReservationQueries(queryClient);
+        },
+        undoneMessage: seated ? 'Walk-in removed.' : 'Reservation removed.',
+        undoFailedMessage: 'Unable to undo. Cancel it from the reservation instead.',
+      },
+    );
+    if (embedded) onCreated?.(created);
+    else hideSidePane();
+    if (seated && preset.length > 0 && created.tableId) {
+      router.push(`/orders/tables/${created.tableId}?reservationId=${created.id}`);
     }
-  }, [seated, walkIn, booked, reservation, hideSidePane, router, preset]);
+    // Fire once per created reservation; the callbacks are not part of that identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seated, walkIn, booked, reservation]);
 
   const partySizeField = form.register('partySize', {
     setValueAs: (value: string) => (value === '' ? value : Number(value)),
@@ -164,13 +206,32 @@ export default function GuestIntakeSidePane({
 
   return (
     <>
-      <SheetHeader>
-        <SheetTitle>Walk-in / Reservation</SheetTitle>
-        <SheetDescription>{settings.description}</SheetDescription>
-      </SheetHeader>
+      {embedded ? (
+        <div className="flex items-start justify-between gap-3 p-4">
+          <div className="flex flex-col gap-1.5">
+            <h2 className="text-lg font-semibold">{settings.title}</h2>
+            <p className="text-sm text-muted-foreground">{settings.description}</p>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Close form"
+            disabled={busy}
+            onClick={onCancel}
+          >
+            <X aria-hidden />
+          </Button>
+        </div>
+      ) : (
+        <SheetHeader>
+          <SheetTitle>Walk-in / Reservation</SheetTitle>
+          <SheetDescription>{settings.description}</SheetDescription>
+        </SheetHeader>
+      )}
       <form id={FORM_ID} noValidate onSubmit={submit} className="flex-1 overflow-y-auto px-4 pb-4">
         <FieldGroup className="gap-5">
-          <fieldset className="min-w-0" disabled={busy}>
+          <fieldset className={embedded ? 'hidden' : 'min-w-0'} disabled={busy}>
             <legend className="mb-2 text-sm font-medium">
               Visit type{' '}
               <ContextualHelp topic="Visit type" besideLabel>
@@ -200,28 +261,30 @@ export default function GuestIntakeSidePane({
               {tables.isPending ? (
                 <p className="text-sm text-muted-foreground">Loading tables…</p>
               ) : (
-                <TablePicker
-                  tables={tableRows}
-                  value={selection}
-                  onChange={setSelection}
-                  combine={combine}
-                  onCombineChange={setCombine}
-                  partySize={party}
-                  disabled={busy}
-                  availability={(candidate) =>
-                    mode === 'WALK_IN'
-                      ? walkInAvailability(candidate)
-                      : slot
-                        ? slotAvailability(candidate, slotBookings.data?.data ?? [], slot)
-                        : { selectable: true, note: 'Available' }
-                  }
-                  placeholder={
-                    mode === 'RESERVATION' && !slot
-                      ? 'Choose a date and time to see which tables are free.'
-                      : undefined
-                  }
-                  error={errors.tableId?.message}
-                />
+                <>
+                  <p className="flex gap-2 rounded-md bg-accent px-3 py-2 text-sm text-accent-foreground">
+                    <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
+                    {mode === 'RESERVATION' && !slot
+                      ? 'Choose a date and time to see which tables fit.'
+                      : fitHint}
+                  </p>
+                  <TablePicker
+                    tables={tableRows}
+                    value={selection}
+                    onChange={setSelection}
+                    combine={combine}
+                    onCombineChange={setCombine}
+                    partySize={party}
+                    disabled={busy}
+                    availability={availabilityOf}
+                    placeholder={
+                      mode === 'RESERVATION' && !slot
+                        ? 'Choose a date and time to see which tables are free.'
+                        : undefined
+                    }
+                    error={errors.tableId?.message}
+                  />
+                </>
               )}
             </Field>
           ) : (
