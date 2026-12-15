@@ -268,7 +268,7 @@ export class QrStaffService {
       sessionId,
       table: { id: table.table.id, number: table.table.tableNumber },
       orderId: session.order?.id ?? null,
-      billId: session.order?.bill?.id ?? null,
+      billId: session.order?.bills[0]?.id ?? null,
       requestedAt: session.billRequestedAt?.toISOString() ?? null,
       roundCount: session.rounds.filter((round) => round.status === 'APPROVED').length,
       guestCount: session.guests.length,

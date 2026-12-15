@@ -142,7 +142,9 @@ const sessionViewSelect = {
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       },
       kots: { where: { voidedAt: null }, select: { status: true } },
-      bill: {
+      bills: {
+        where: { parentBillId: null },
+        take: 1,
         select: {
           id: true,
           status: true,

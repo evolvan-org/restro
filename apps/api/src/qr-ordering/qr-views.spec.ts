@@ -23,11 +23,15 @@ function session(
           qrRoundItems: [],
         },
       ],
-      bill: bill && {
-        status: bill.status,
-        gstRate: d('5'),
-        discountAmount: d(bill.discountAmount),
-      },
+      bills: bill
+        ? [
+            {
+              status: bill.status,
+              gstRate: d('5'),
+              discountAmount: d(bill.discountAmount),
+            },
+          ]
+        : [],
     },
     shares: paid.map((amount, index) => ({
       id: `sh${index}`,
