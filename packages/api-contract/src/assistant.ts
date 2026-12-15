@@ -32,6 +32,13 @@ export const assistantMessageMetadataSchema = z.object({
 });
 export type AssistantMessageMetadata = z.infer<typeof assistantMessageMetadataSchema>;
 
+/**
+ * Transient `data-status` stream part (never stored): `fallback` = the main model was slow or
+ * failing, so this question moved to the faster backup model.
+ */
+export const assistantStatusDataSchema = z.object({ fallback: z.boolean() });
+export type AssistantStatusData = z.infer<typeof assistantStatusDataSchema>;
+
 const cardBase = {
   /** `${toolName}:${index}` */
   id: z.string(),

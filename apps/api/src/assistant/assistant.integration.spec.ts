@@ -252,6 +252,36 @@ describeWithPostgres('AssistantService in PostgreSQL', () => {
     await expect(service.usageSummary(seed.actor)).resolves.toMatchObject({ used: 0 });
   });
 
+  it('answers from the fallback when the main model is silent, and records that model', async () => {
+    const silentPrimary = new MockLanguageModelV3({
+      modelId: 'slow-main',
+      doStream: (options) =>
+        Promise.resolve({
+          stream: new ReadableStream<LanguageModelV3StreamPart>({
+            start(controller) {
+              options.abortSignal?.addEventListener('abort', () =>
+                controller.error(new DOMException('Aborted', 'AbortError')),
+              );
+            },
+          }),
+        }),
+    });
+    const backup = scriptedModel([textStep(3)]);
+    service = build({
+      provider: 'fake',
+      modelId: 'slow-main',
+      create: () => silentPrimary,
+      fallback: { modelId: 'scripted', firstByteMs: 100, create: backup.create },
+    });
+    const text = await (await ask(question('how much did we waste?'))).text();
+    expect(text).toContain('"type":"data-status"');
+    expect(text).toContain('"type":"text-delta"');
+    const event = await finishedEvent();
+    expect(event.status).toBe('COMPLETED');
+    // The id the answering model reports (the scripted mock keeps the SDK's default).
+    expect(event.model).toBe('mock-model-id');
+  });
+
   it("returns 404 for another user's thread and does not spend a question", async () => {
     service = build(scriptedModel([textStep(1)]));
     await (await ask(question('hello'))).text();

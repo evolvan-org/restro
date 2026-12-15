@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
 
+import type { LanguageModelV3 } from '@ai-sdk/provider';
 import {
   BadRequestException,
   HttpException,
@@ -21,10 +22,13 @@ import {
 } from '@rms/api-contract';
 import {
   convertToModelMessages,
+  createUIMessageStream,
   type LanguageModel,
+  pipeUIMessageStreamToResponse,
   stepCountIs,
   streamText,
   type UIMessage,
+  type UIMessageStreamWriter,
 } from 'ai';
 
 import { usageDay } from '../ai/usage/ai-quota.service';
@@ -35,6 +39,7 @@ import { buildSystemPrompt } from './assistant.prompt';
 import type { AssistantModel } from './assistant-model';
 import { AssistantThreadsRepository, type StoredMessage } from './assistant-threads.repository';
 import { AssistantUsageService } from './assistant-usage.service';
+import { CircuitBreaker, createResilientModel } from './resilient-model';
 import { allowedDomains, buildTools, type ToolContext } from './tools';
 import { AssistantToolsRepository } from './tools/assistant-tools.repository';
 
@@ -72,8 +77,11 @@ function toUiMessage(message: StoredMessage): UIMessage {
 export class AssistantService {
   private readonly logger = new Logger(AssistantService.name);
   private languageModel: LanguageModel | null | undefined;
+  private fallbackModel: LanguageModel | null | undefined;
   /** How long one answer may take; overridable in tests. */
   timeoutMs = TIMEOUT_MS;
+  /** Shared by every question, so one outage is skipped for everyone. */
+  readonly breaker = new CircuitBreaker();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -86,6 +94,12 @@ export class AssistantService {
   private resolveModel(): LanguageModel | null {
     if (this.languageModel === undefined) this.languageModel = this.model.create();
     return this.languageModel;
+  }
+
+  private resolveFallback(): LanguageModel | null {
+    if (this.fallbackModel === undefined)
+      this.fallbackModel = this.model.fallback?.create() ?? null;
+    return this.fallbackModel;
   }
 
   isAvailable(): boolean {
@@ -139,8 +153,8 @@ export class AssistantService {
    * before streaming so those failures are plain JSON errors; after that, errors stay in-stream.
    */
   async chat(actor: Actor, body: AssistantChatRequest, res: ServerResponse): Promise<void> {
-    const model = this.resolveModel();
-    if (!model) {
+    const primary = this.resolveModel();
+    if (!primary) {
       throw new HttpException(
         {
           message: 'Chotu is not available right now.',
@@ -194,6 +208,34 @@ export class AssistantService {
         `quota=${reservation.used}/${reservation.limit}`,
     );
 
+    // The main model must start answering within firstByteMs, else the question moves to the
+    // fallback; the client gets a transient status so it can say "trying a faster backup".
+    let statusWriter: UIMessageStreamWriter | null = null;
+    let fellBack = false;
+    const fallback = this.resolveFallback();
+    const resilient =
+      fallback && this.model.fallback
+        ? createResilientModel({
+            primary: primary as LanguageModelV3,
+            fallback: fallback as LanguageModelV3,
+            firstByteMs: this.model.fallback.firstByteMs,
+            breaker: this.breaker,
+            onFallback: (reason) => {
+              fellBack = true;
+              this.logger.warn(
+                `${tag} switching to ${this.model.fallback?.modelId} after ${since()}: ${reason}`,
+              );
+              statusWriter?.write({
+                type: 'data-status',
+                data: { fallback: true },
+                transient: true,
+              });
+            },
+          })
+        : null;
+    const model = resilient ?? primary;
+    const usedModel = (): string => resilient?.usedModelId ?? this.model.modelId;
+
     const abort = new AbortController();
     // A timeout is a failure (free); the user leaving or pressing stop is an abort (counted).
     let errored = false;
@@ -222,8 +264,10 @@ export class AssistantService {
       tools,
       stopWhen: stepCountIs(6),
       temperature: 0.2,
-      maxOutputTokens: 1024,
-      maxRetries: 2,
+      // Thinking tokens count against this, so leave room for the answer.
+      maxOutputTokens: 2048,
+      // A retry of a stuck request only adds waiting; the fallback handles that.
+      maxRetries: resilient ? 0 : 1,
       abortSignal: abort.signal,
       providerOptions: { google: { thinkingConfig: { thinkingLevel: 'low' } } },
       onChunk: () => {
@@ -255,10 +299,25 @@ export class AssistantService {
       threadId: thread,
       usage: { used: reservation.used, limit: reservation.limit },
     };
-    result.pipeUIMessageStreamToResponse(res, {
+    const stream = createUIMessageStream({
       originalMessages: history,
-      generateMessageId: () => randomUUID(),
-      messageMetadata: ({ part }) => (part.type === 'start' ? metadata : undefined),
+      generateId: () => randomUUID(),
+      execute: ({ writer }) => {
+        statusWriter = writer as UIMessageStreamWriter;
+        if (fellBack)
+          writer.write({ type: 'data-status', data: { fallback: true }, transient: true });
+        writer.merge(
+          result.toUIMessageStream({
+            sendStart: true,
+            messageMetadata: ({ part }) => (part.type === 'start' ? metadata : undefined),
+            onError: (error) => {
+              errored = true;
+              this.logger.warn('Chotu stream failed', errorDiagnostics(error));
+              return CHOTU_UNAVAILABLE;
+            },
+          }),
+        );
+      },
       onError: (error) => {
         errored = true;
         this.logger.warn('Chotu stream failed', errorDiagnostics(error));
@@ -276,8 +335,8 @@ export class AssistantService {
               ? 'ABORTED'
               : 'COMPLETED';
         this.logger.log(
-          `${tag} ${status} in ${since()}: steps=${totals.steps} toolCalls=${totals.toolCalls} ` +
-            `tokens in=${totals.inputTokens} out=${totals.outputTokens}`,
+          `${tag} ${status} in ${since()}: model=${usedModel()} steps=${totals.steps} ` +
+            `toolCalls=${totals.toolCalls} tokens in=${totals.inputTokens} out=${totals.outputTokens}`,
         );
         try {
           await this.threads.addMessage(actor.restaurantId, thread, {
@@ -290,7 +349,7 @@ export class AssistantService {
           await this.usage.finish(reservation.id, {
             ...totals,
             status,
-            model: this.model.modelId,
+            model: usedModel(),
             threadId: thread,
             messageId: responseMessage.id,
             durationMs: Date.now() - startedAt,
@@ -300,6 +359,7 @@ export class AssistantService {
         }
       },
     });
+    void pipeUIMessageStreamToResponse({ response: res, stream });
   }
 
   private async prepare(actor: Actor, body: AssistantChatRequest) {

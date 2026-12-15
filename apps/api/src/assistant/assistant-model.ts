@@ -10,6 +10,8 @@ export type AssistantModel = {
   modelId: string;
   /** null when Chotu is unavailable (gemini without a key). */
   create(): LanguageModel | null;
+  /** The faster model a question switches to when the main one is slow or failing. */
+  fallback?: { modelId: string; firstByteMs: number; create(): LanguageModel | null };
 };
 
 const logger = new Logger('AssistantModel');
@@ -52,12 +54,20 @@ export function assistantModel(config: ConfigService): AssistantModel {
   }
   const apiKey = config.get<string>('GEMINI_API_KEY');
   const modelId = config.get<string>('AI_MODEL_ASSISTANT') ?? 'gemini-3.8-flash';
+  const fallbackId = config.get<string>('AI_MODEL_ASSISTANT_FALLBACK') ?? 'gemini-3.5-flash-lite';
+  const gemini = (id: string) => () =>
+    apiKey ? createGoogleGenerativeAI({ apiKey, fetch: loggingFetch(`gemini/${id}`) })(id) : null;
   return {
     provider,
     modelId,
-    create: () =>
-      apiKey
-        ? createGoogleGenerativeAI({ apiKey, fetch: loggingFetch(`gemini/${modelId}`) })(modelId)
-        : null,
+    create: gemini(modelId),
+    fallback:
+      fallbackId && fallbackId !== modelId
+        ? {
+            modelId: fallbackId,
+            firstByteMs: config.get<number>('AI_ASSISTANT_FIRST_BYTE_MS') ?? 8000,
+            create: gemini(fallbackId),
+          }
+        : undefined,
   };
 }

@@ -76,6 +76,9 @@ export const envSchema = z.object({
   AI_PRICE_JUMP_PERCENT: z.coerce.number().positive().default(15),
   /** Chotu, the read-only data assistant (REST-156). */
   AI_MODEL_ASSISTANT: z.string().min(1).default('gemini-3.8-flash'),
+  // Chotu switches to this model when the main one sends nothing within AI_ASSISTANT_FIRST_BYTE_MS.
+  AI_MODEL_ASSISTANT_FALLBACK: z.string().min(1).default('gemini-3.5-flash-lite'),
+  AI_ASSISTANT_FIRST_BYTE_MS: z.coerce.number().int().min(1000).max(30000).default(8000),
   /** Questions per restaurant per local day; resets at the restaurant's midnight. */
   AI_DAILY_ASSISTANT_QUESTIONS: z.coerce.number().int().nonnegative().default(100),
   /** Fake provider only: force a failure state (`unreadable`, `partial`, `unavailable`). */
