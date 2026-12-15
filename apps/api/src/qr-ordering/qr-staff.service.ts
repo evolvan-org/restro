@@ -47,7 +47,7 @@ import { type QrRoundCardRecord, QrStaffRepository } from './qr-staff.repository
 import { isCaptainAvailable, roundDisplayStatus } from './qr-status';
 import { computeSessionBill, queueCard, shareDtos } from './qr-views';
 
-type QrSettlement = { tableId: string; closedSessions: string[] };
+type QrSettlement = { billId: string; tableId: string; closedSessions: string[] };
 
 /** The human-readable reason of a failed settlement, for the captain's error message. */
 function errorReason(error: unknown): string {
@@ -637,6 +637,8 @@ export class QrStaffService {
         settlement.tableId,
         settlement.closedSessions,
       );
+      // Each guest who paid a share gets the receipt on WhatsApp (best-effort).
+      await this.bills.sendQrSettlementReceipts(actor, settlement.billId);
     }
     return this.bill(actor, sessionId);
   }

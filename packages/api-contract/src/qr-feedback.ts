@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { paginatedResponseSchema, paginationQuerySchema } from './common';
-import { qrJoinRequestSchema } from './qr-ordering';
+import { qrGuestIdentitySchema } from './qr-ordering';
 
 export const QR_FEEDBACK_COMMENT_MAX = 500;
 const qrFeedbackRatingSchema = z.number().int().min(1).max(5);
@@ -13,7 +13,7 @@ const qrFeedbackCriterionScoreSchema = z
 export const qrFeedbackRequestSchema = z
   .object({
     submissionId: z.string().uuid(),
-    identity: qrJoinRequestSchema.optional(),
+    identity: qrGuestIdentitySchema.optional(),
     criteria: z.array(qrFeedbackCriterionScoreSchema).max(20).optional(),
     captainUserId: z.string().uuid().optional(),
     captainRating: qrFeedbackRatingSchema.optional(),

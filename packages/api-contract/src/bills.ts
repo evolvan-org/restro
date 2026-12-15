@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { billStatusSchema } from './bill-summary';
 import { dateOnlySchema, paginatedResponseSchema, paginationQuerySchema } from './common';
+import { billWhatsAppChipSchema, whatsAppMessageSchema } from './whatsapp';
 
 /** Decimal wire values; never transport billing money through binary floats. */
 export const billMoneySchema = z.string().regex(/^\d{1,10}\.\d{2}$/);
@@ -227,7 +228,11 @@ export const billSchema = z
   .strict();
 
 export const billListResponseSchema = paginatedResponseSchema(
-  billSchema.extend({ paymentMethod: paymentMethodSchema.nullable().optional() }),
+  billSchema.extend({
+    paymentMethod: paymentMethodSchema.nullable().optional(),
+    /** Latest WhatsApp message status for this bill, for the list-row chip. */
+    waChip: billWhatsAppChipSchema.optional(),
+  }),
 );
 export const updateBillRequestSchema = z
   .object({
@@ -288,6 +293,12 @@ export const recordPaymentRequestSchema = z
     tipAmount: billMoneySchema.optional(),
     referenceNumber: z.string().trim().max(255).optional(),
     tenders: z.array(paymentTenderInputSchema).min(2).max(3).optional(),
+    // WhatsApp receipt (REST-119)
+    waPhone: z
+      .string()
+      .regex(/^\+91[6-9]\d{9}$/, 'Enter a valid Indian mobile number (+91 followed by 10 digits)')
+      .optional(),
+    waSendReceipt: z.boolean().optional(),
   })
   .strict();
 
@@ -317,6 +328,8 @@ export const recordPaymentResponseSchema = z
         completedAt: z.string().datetime().nullable(),
       })
       .strict(),
+    /** WhatsApp message log entry, present when waSendReceipt=true was requested. */
+    waMessage: whatsAppMessageSchema.nullable().optional(),
   })
   .strict();
 

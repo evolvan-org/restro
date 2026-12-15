@@ -26,6 +26,12 @@ export const API_ERROR_CODES = {
   AI_UNAVAILABLE: 'AI_UNAVAILABLE',
   /** The supplier invoice number was already recorded; resend with `acknowledgeDuplicate` (409). */
   RECEIPT_DUPLICATE_INVOICE: 'RECEIPT_DUPLICATE_INVOICE',
+  /** The form needs a phone verified by a WhatsApp code, and no valid proof came with it (400). */
+  PHONE_VERIFICATION_REQUIRED: 'PHONE_VERIFICATION_REQUIRED',
+  /** The code is wrong, expired or already used (400); request or enter a new one. */
+  PHONE_OTP_INVALID: 'PHONE_OTP_INVALID',
+  /** WhatsApp is not configured, its template isn't approved, or Meta is down (503). */
+  OTP_DELIVERY_UNAVAILABLE: 'OTP_DELIVERY_UNAVAILABLE',
   /** A guest phone opened the old table after its session moved; `movedTo` is attached (409). */
   QR_TABLE_MOVED: 'QR_TABLE_MOVED',
 } as const;
