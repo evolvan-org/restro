@@ -77,8 +77,6 @@ import {
   inventorySupplierQuerySchema,
   inventorySupplierSchema,
   inventorySuppliersSchema,
-  type LogInventoryWaste,
-  logInventoryWasteSchema,
   type OpeningInventoryStock,
   openingStockSchema,
   type ReceiptChecksRequest,
@@ -286,17 +284,6 @@ export class InventoryController {
     @Body(new ZodValidationPipe(adjustInventoryStockSchema)) input: AdjustInventoryStock,
   ): Promise<InventoryItem> {
     return this.inventory.adjust(actor, id, input);
-  }
-
-  @Post('batches/:id/waste')
-  @ApiBody({ schema: zodOpenApiSchema(logInventoryWasteSchema) })
-  @ApiCreatedResponse({ schema: zodOpenApiSchema(inventoryItemSchema) })
-  waste(
-    @CurrentActor() actor: Actor,
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-    @Body(new ZodValidationPipe(logInventoryWasteSchema)) input: LogInventoryWaste,
-  ): Promise<InventoryItem> {
-    return this.inventory.waste(actor, id, input);
   }
 
   @Post('suppliers')

@@ -30,7 +30,6 @@ import type {
   InventoryReceiptQuery,
   InventorySupplier,
   InventorySupplierQuery,
-  LogInventoryWaste,
   OpeningInventoryStock,
   ReceiptChecksRequest,
   ReceiptChecksResponse,
@@ -464,21 +463,6 @@ export class InventoryService {
   ): Promise<StockItem> {
     if (!item.recountFlaggedAt) return item;
     return inventory.updateItem(item.id, { recountFlaggedAt: null });
-  }
-
-  waste(actor: Actor, id: string, input: LogInventoryWaste): Promise<InventoryItem> {
-    return this.repository.withWrite(actor.restaurantId, async (inventory) => {
-      const batch = await inventory.batch(id);
-      if (!batch) throw new NotFoundException('Stock batch not found');
-      const item = await this.requireReadyItem(inventory, batch.stockItemId);
-      const result = await removeStock(inventory, actor.userId, item, {
-        quantity: new Decimal(input.quantity),
-        reason: input.reason,
-        kind: 'WASTE',
-        batch,
-      });
-      return toInventoryItem(result.item);
-    });
   }
 
   createSupplier(actor: Actor, input: CreateInventorySupplier): Promise<InventorySupplier> {

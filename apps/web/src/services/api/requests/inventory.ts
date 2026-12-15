@@ -23,7 +23,6 @@ import {
   type InventorySupplierQuery,
   inventorySupplierSchema,
   inventorySuppliersSchema,
-  type LogInventoryWaste,
   type OpeningInventoryStock,
   supplierPricesSchema,
   type UpdateInventoryItem,
@@ -96,7 +95,6 @@ type InventoryCommand =
   | { type: 'updateItem'; id: string; input: UpdateInventoryItem }
   | { type: 'openStock'; id: string; input: OpeningInventoryStock }
   | { type: 'adjustStock'; id: string; input: AdjustInventoryStock }
-  | { type: 'waste'; id: string; input: LogInventoryWaste }
   | { type: 'createSupplier'; input: CreateInventorySupplier }
   | { type: 'updateSupplier'; id: string; input: UpdateInventorySupplier }
   | { type: 'createPurchase'; input: CreateInventoryPurchase }
@@ -118,10 +116,6 @@ async function sendInventoryCommand(command: InventoryCommand) {
     case 'adjustStock':
       return inventoryItemSchema.parse(
         (await api.post(`/inventory/items/${command.id}/adjustments`, command.input)).data,
-      );
-    case 'waste':
-      return inventoryItemSchema.parse(
-        (await api.post(`/inventory/batches/${command.id}/waste`, command.input)).data,
       );
     case 'createSupplier':
       return inventorySupplierSchema.parse(

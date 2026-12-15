@@ -137,7 +137,6 @@ export const adjustInventoryStockSchema = z
     reason,
   })
   .strict();
-export const logInventoryWasteSchema = z.object({ quantity: positive, reason }).strict();
 
 const stockIdentity = z.object({
   id,
@@ -493,7 +492,6 @@ export type CreateInventoryItem = z.infer<typeof createInventoryItemSchema>;
 export type UpdateInventoryItem = z.infer<typeof updateInventoryItemSchema>;
 export type OpeningInventoryStock = z.infer<typeof openingStockSchema>;
 export type AdjustInventoryStock = z.infer<typeof adjustInventoryStockSchema>;
-export type LogInventoryWaste = z.infer<typeof logInventoryWasteSchema>;
 export type CreateInventorySupplier = z.infer<typeof createInventorySupplierSchema>;
 export type UpdateInventorySupplier = z.infer<typeof updateInventorySupplierSchema>;
 export type CreateInventoryPurchase = z.infer<typeof createInventoryPurchaseSchema>;

@@ -143,6 +143,11 @@ export const wasteItemSchema = z.discriminatedUnion('subject', [
        * other side (units for an ml item, ml / L for a unit item).
        */
       unit: unitSchema,
+      /**
+       * Take it from this batch (REST-151: the batch "Record waste" in Inventory). It can't take
+       * more than the batch has left.
+       */
+      batchId: id.optional(),
     })
     .strict(),
 ]);

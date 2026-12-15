@@ -140,6 +140,10 @@ export class WasteWriteContext {
     return this.inventory.item(id);
   }
 
+  batch(id: string) {
+    return this.inventory.batch(id);
+  }
+
   onHandBatches(stockItemId: string) {
     return this.inventory.onHandBatches(stockItemId);
   }

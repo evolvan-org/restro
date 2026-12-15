@@ -7,8 +7,6 @@ import {
   type InventoryBatch,
   type InventoryItem,
   type InventorySupplier,
-  type LogInventoryWaste,
-  logInventoryWasteSchema,
   type OpeningInventoryStock,
   openingStockSchema,
   type UpdateInventoryItem,
@@ -17,11 +15,18 @@ import {
   updateInventorySupplierSchema,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
-import type { ReactElement } from 'react';
+import { type ReactElement, useState } from 'react';
 import { Controller, type DefaultValues, useForm, useWatch } from 'react-hook-form';
 
+import {
+  useWastePhoto,
+  WastePhotoField,
+  WasteReasonField,
+} from '@/components/VoidDialogs/WasteFields';
 import usePermissions from '@/hooks/auth/usePermissions';
+import { getApiErrorMessage } from '@/lib/api-error';
 import { useInventoryCommand } from '@/services/api/requests/inventory';
+import { useLogWaste } from '@/services/api/requests/waste';
 
 import {
   InventoryDialog,
@@ -368,43 +373,83 @@ export function AdjustmentForm({ item, onClose }: Close & { item: InventoryItem 
   );
 }
 
+/**
+ * Batch waste goes through the waste log (REST-151): a reason and a photo, so it counts on the
+ * waste meter, can need review and shows on the Waste page, like any other waste.
+ */
 export function WasteForm({ batch, onClose }: Close & { batch: InventoryBatch }): ReactElement {
-  const { mutateAsync: recordWaste, isPending, isSuccess } = useInventoryCommand();
-  const form = useForm<LogInventoryWaste>({
-    resolver: zodResolver(logInventoryWasteSchema),
-    defaultValues: { quantity: '', reason: '' },
-  });
-  const { errors } = form.formState;
+  const logWaste = useLogWaste();
+  const photo = useWastePhoto();
+  const [quantity, setQuantity] = useState('');
+  const [reasonId, setReasonId] = useState<string | null>(null);
+  const [note, setNote] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const unit = batch.stockItem.baseUnit;
+  const busy = logWaste.isPending || photo.busy;
+  const ready = Boolean(unit && reasonId && photo.photo && Number(quantity) > 0);
 
   return (
     <InventoryDialog
       title="Record waste"
       description={`${batch.stockItem.name} · Batch ${batch.batchNumber} · ${withUnit(batch.quantityRemaining, batch.stockItem.baseUnit)} remaining`}
-      {...{ onClose, isPending, isSuccess }}
+      onClose={onClose}
+      isPending={logWaste.isPending}
+      isSuccess={logWaste.isSuccess}
     >
       <form
         noValidate
         className="space-y-4"
-        onSubmit={form.handleSubmit(async (input) => {
-          try {
-            await recordWaste({ type: 'waste', id: batch.id, input });
-          } catch {
-            /* Handled by the request hook. */
-          }
-        })}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!ready || !unit || !reasonId || !photo.photo) return;
+          setError(null);
+          logWaste.mutate(
+            {
+              entry: {
+                item: {
+                  subject: 'INGREDIENT',
+                  stockItemId: batch.stockItem.id,
+                  quantity: quantity.trim(),
+                  unit,
+                  batchId: batch.id,
+                },
+                reasonId,
+                ...(note.trim() && { note: note.trim() }),
+              },
+              photo: photo.photo.blob,
+            },
+            {
+              onError: (caught) => setError(getApiErrorMessage(caught, 'Could not log the waste.')),
+            },
+          );
+        }}
       >
         <InventoryInput
-          label="Quantity in base units"
+          label={`Quantity (${unit ? unitLabel[unit] : 'base units'})`}
           inputMode="decimal"
-          error={errors.quantity?.message}
-          {...form.register('quantity')}
+          value={quantity}
+          onChange={(event) => setQuantity(event.target.value)}
+          disabled={busy}
         />
-        <InventoryInput
-          label="Reason"
-          error={errors.reason?.message}
-          {...form.register('reason')}
+        <WasteReasonField
+          reasonId={reasonId}
+          onReason={setReasonId}
+          note={note}
+          onNote={setNote}
+          disabled={busy}
         />
-        <InventorySubmit pending={isPending} label="Record waste" onClose={onClose} />
+        <WastePhotoField state={photo} optional={false} disabled={busy} />
+        {error && (
+          <p role="alert" className="text-sm text-red-700">
+            {error}
+          </p>
+        )}
+        <InventorySubmit
+          pending={logWaste.isPending}
+          disabled={!ready}
+          label="Log waste"
+          onClose={onClose}
+        />
       </form>
     </InventoryDialog>
   );

@@ -21,7 +21,13 @@ import {
   type WasteOverviewQuery,
   type WasteOverviewResponse,
 } from '@rms/api-contract';
-import { NotificationEntity, NotificationType, type Prisma, type StockItem } from '@rms/db';
+import {
+  NotificationEntity,
+  NotificationType,
+  type Prisma,
+  type StockBatch,
+  type StockItem,
+} from '@rms/db';
 import { Permission } from '@rms/permissions';
 import { buildPageMeta, formatRupees } from '@rms/shared';
 
@@ -61,6 +67,8 @@ type Target = {
   unit: WasteEntry['unit'];
   station: 'KITCHEN' | 'BAR';
   needs: { stockItem: StockItem; quantity: Prisma.Decimal }[];
+  /** The batch to take it from (REST-151: batch waste in Inventory); FIFO when absent. */
+  batch?: StockBatch;
 };
 
 type PlannedLine = {
@@ -250,6 +258,7 @@ export class WasteService {
           const removed = plan.voidSource
             ? await this.moveVoidedSale(context, actor, plan.voidSource, line, entryId, plan.reason)
             : await removeStock(context.inventory, actor.userId, line.stockItem, {
+                ...(plan.target.batch && { batch: plan.target.batch }),
                 quantity: line.quantity,
                 reason: `Waste · ${plan.reason.name}`,
                 kind: 'WASTE',
@@ -330,7 +339,7 @@ export class WasteService {
             batchNumbers: [] as string[],
           }
         : previewFifo(
-            await context.onHandBatches(stockItem.id),
+            target.batch ? [target.batch] : await context.onHandBatches(stockItem.id),
             quantity,
             stockItem.averageUnitCost ?? (await context.latestBatchCost(stockItem.id)),
           );
@@ -536,6 +545,18 @@ export class WasteService {
       );
     }
     if (quantity.lte(0)) throw new BadRequestException('Quantity is too small to log');
+    let batch: StockBatch | undefined;
+    if (item.batchId) {
+      const found = await context.batch(item.batchId);
+      if (!found || found.stockItemId !== stockItem.id)
+        throw new NotFoundException('Stock batch not found');
+      if (quantity.gt(found.quantityRemaining)) {
+        throw new BadRequestException(
+          `Batch ${found.batchNumber} has only ${new Decimal(found.quantityRemaining).toFixed()} ${stockItem.baseUnit.toLowerCase()} left`,
+        );
+      }
+      batch = found;
+    }
     const types = await context.ingredientDishTypes(stockItem.id);
     const station =
       types.length === 1
@@ -556,6 +577,7 @@ export class WasteService {
       unit: item.unit,
       station,
       needs: [{ stockItem, quantity }],
+      ...(batch && { batch }),
     };
   }
 
