@@ -224,7 +224,7 @@ export function datasetInputSchema(ds: Dataset): z.ZodObject<z.ZodRawShape> {
   );
   const range = ds.rangeOptional
     ? {
-        from: isoDay.optional().describe('Only for history; omit for now'),
+        from: isoDay.optional().describe('Omit: this data is as of now'),
         to: isoDay.optional(),
       }
     : rangeInput;
