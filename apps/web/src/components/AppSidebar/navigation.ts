@@ -131,7 +131,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         label: 'Guest feedback',
         icon: MessageSquare,
         href: '/guest-feedback',
-        permission: Permission.QR_SETTINGS_WRITE,
+        anyPermission: [Permission.QR_SETTINGS_WRITE, Permission.RESTAURANT_WRITE],
       },
     ],
   },

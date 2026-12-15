@@ -106,7 +106,8 @@ export default function ProtectedLayout({
             <main
               className={cn(
                 'flex-1',
-                tableOrder && 'min-h-0 overflow-y-auto',
+                tableOrder &&
+                  'min-h-0 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
                 navigationStyles.contentWithBottomBar,
               )}
             >

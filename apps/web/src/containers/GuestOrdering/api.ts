@@ -113,6 +113,10 @@ export function clearGuest(token: string): void {
 
 const memory = new Map<string, StoredGuest>();
 
+export function readGuest(token: string): StoredGuest | null {
+  return read(token) ?? memory.get(token) ?? null;
+}
+
 /**
  * Carry this device's guest identity to the table its visit moved to. The old entry stays, so
  * scanning the old card again still points the phone at its group instead of a fresh join.
