@@ -36,6 +36,7 @@ import usePermissions from '@/hooks/auth/usePermissions';
 import useDebouncedValue from '@/hooks/useDebouncedValue';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useReservations } from '@/services/api/requests/reservations';
+import { useFloorBoardThresholds } from '@/services/api/requests/restaurant-settings';
 import { useCaptainOptions, useTableBoard, useTableOptions } from '@/services/api/requests/tables';
 import { useShowWalkInFormSidePane } from '@/store/hooks/sidepane';
 
@@ -132,6 +133,7 @@ export default function FloorBoard(): ReactElement | null {
     return () => observer.disconnect();
   }, []);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const thresholds = useFloorBoardThresholds();
 
   useEffect(() => {
     const timer = setInterval(() => setNowMs(Date.now()), TIMER_TICK_MS);
@@ -239,7 +241,7 @@ export default function FloorBoard(): ReactElement | null {
   // Attention + up-next feeds for the rail.
   const attention: AttentionEntry[] = rows
     .map((table) => {
-      const level = getTableAttention(table, nowMs);
+      const level = getTableAttention(table, nowMs, thresholds);
       return level ? { table, level } : null;
     })
     .filter((entry): entry is AttentionEntry => entry !== null)

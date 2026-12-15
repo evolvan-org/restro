@@ -10,11 +10,6 @@ import {
   updateRestaurantSettingsRequestSchema,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
-import {
-  DEFAULT_RESERVATION_GRACE_MINUTES,
-  MAX_RESERVATION_GRACE_MINUTES,
-  MIN_RESERVATION_GRACE_MINUTES,
-} from '@rms/shared';
 import { Store } from 'lucide-react';
 import { type ReactElement, useEffect, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
@@ -33,8 +28,22 @@ import {
 
 import BillCancellationReasons from './BillCancellationReasons';
 
+/**
+ * The fields this form edits. The floor board timings (late-arrival grace included) are saved on
+ * their own page (REST-150), so they are left out and the stored values are kept.
+ */
 function toFormValues(settings: RestaurantSettingsResponse): UpdateRestaurantSettingsRequest {
-  return { ...settings, gstNumber: settings.gstNumber ?? '', address: settings.address ?? '' };
+  return {
+    name: settings.name,
+    currency: settings.currency,
+    timezone: settings.timezone,
+    gstNumber: settings.gstNumber ?? '',
+    defaultGstRate: settings.defaultGstRate,
+    maxDiscountPercent: settings.maxDiscountPercent,
+    address: settings.address ?? '',
+    targetFoodCostMin: settings.targetFoodCostMin,
+    targetFoodCostMax: settings.targetFoodCostMax,
+  };
 }
 
 import LogoSettings from './LogoSettings';
@@ -85,7 +94,6 @@ export default function RestaurantSettings({
       defaultGstRate: 0,
       address: '',
       maxDiscountPercent: 20,
-      reservationGraceMinutes: DEFAULT_RESERVATION_GRACE_MINUTES,
     },
   });
   const { errors, isDirty } = form.formState;
@@ -261,37 +269,6 @@ export default function RestaurantSettings({
                       {...form.register('address')}
                     />
                     <FieldError>{errors.address?.message}</FieldError>
-                  </Field>
-
-                  <Field data-invalid={Boolean(errors.reservationGraceMinutes)}>
-                    <FieldLabel
-                      htmlFor="restaurant-reservation-grace"
-                      help={{
-                        topic: 'Reservation grace period',
-                        text: 'How long after the booked time a reservation remains within its grace window.',
-                      }}
-                    >
-                      Late arrival grace (minutes)
-                    </FieldLabel>
-                    <Input
-                      id="restaurant-reservation-grace"
-                      type="number"
-                      inputMode="numeric"
-                      min={MIN_RESERVATION_GRACE_MINUTES}
-                      max={MAX_RESERVATION_GRACE_MINUTES}
-                      step="1"
-                      className="w-24"
-                      disabled={!canEdit}
-                      aria-invalid={Boolean(errors.reservationGraceMinutes)}
-                      {...form.register('reservationGraceMinutes', { valueAsNumber: true })}
-                    />
-                    <FieldDescription>
-                      A reserved table stays Reserved this long after the booking time. If the guest
-                      still hasn&apos;t arrived, the booking is marked as a no-show and the table is
-                      freed. Between {MIN_RESERVATION_GRACE_MINUTES} and{' '}
-                      {MAX_RESERVATION_GRACE_MINUTES}.
-                    </FieldDescription>
-                    <FieldError>{errors.reservationGraceMinutes?.message}</FieldError>
                   </Field>
                 </>
               )}
