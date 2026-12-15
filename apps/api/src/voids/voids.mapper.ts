@@ -36,5 +36,10 @@ export function toItemVoid(record: ItemVoidRecord): ItemVoid {
     wasteEntryId: record.wasteEntryId,
     chargedToGuest: record.chargedToGuest,
     stationWaste: record.stationWaste,
+    servedTo: record.servedTo && {
+      kotItemId: record.servedTo.id,
+      tableNumber: record.servedTo.kot.order.table.tableNumber,
+      kotNumber: record.servedTo.kot.kotNumber,
+    },
   };
 }

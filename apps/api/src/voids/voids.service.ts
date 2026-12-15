@@ -13,6 +13,7 @@ import {
   type MyVoidRestrictionResponse,
   orderSelectionSnapshotSchema,
   type ResolveVoidRequest,
+  type ServeTarget,
   type SettleKitchenWasteRequest,
   type UpdateVoidReasonRequest,
   type VoidOrderItemRequest,
@@ -678,6 +679,11 @@ export class VoidsService {
     return { restriction: until ? { until: until.toISOString() } : null };
   }
 
+  /** Other tables' ticket lines this voided dish can be served to (REST-151). */
+  async serveTargets(actor: Actor, voidId: string): Promise<ServeTarget[]> {
+    return this.repository.serveTargets(actor.restaurantId, voidId);
+  }
+
   async pending(actor: Actor, destination?: 'KITCHEN' | 'BAR'): Promise<ItemVoid[]> {
     return (await this.repository.pendingVoids(actor.restaurantId, destination)).map(toItemVoid);
   }
@@ -729,6 +735,21 @@ export class VoidsService {
           `Void put back · ${kotNumber}`.trim(),
         );
       }
+      // REST-151: served to a table that ordered the same dish. That table's ticket deducts it, so
+      // this dish's stock goes back: one dish, one deduction.
+      if (input.servedToKotItemId) {
+        const target = await context.serveTarget(input.servedToKotItemId);
+        if (!target || target.free < record.quantity) {
+          throw new ConflictException(
+            "That ticket line can't take this dish: it's another dish, already served, or already covered.",
+          );
+        }
+        await context.returnToStock(
+          await context.shares(),
+          actor.userId,
+          `Served to ${target.tableNumber} · ${target.kotNumber}`,
+        );
+      }
       // Given to guest: the sale stands and its stock stays deducted.
       const won = await context.resolve({
         status:
@@ -739,6 +760,7 @@ export class VoidsService {
               : 'SERVED_ELSEWHERE',
         resolvedByUserId: actor.userId,
         resolutionNote: input.note || null,
+        ...(input.servedToKotItemId && { servedToKotItemId: input.servedToKotItemId }),
       });
       if (!won) throw this.alreadyResolved();
     });

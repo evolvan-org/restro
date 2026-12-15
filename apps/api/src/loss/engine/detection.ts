@@ -37,6 +37,8 @@ export type EvidenceVoid = {
   wasteEntryId: string | null;
   /** The guest still paid for the voided units (REST-151): the revenue was collected. */
   chargedToGuest: boolean;
+  /** Served to another table's ticket line (REST-151): the link is the proof. */
+  servedToKotItemId?: string | null;
 };
 
 /** A KOT line's served usage of this ingredient (theoretical share), when it was deducted. */
@@ -176,7 +178,8 @@ export function isSuspicious(entry: EvidenceVoid): boolean {
   return (
     !entry.innocent &&
     !entry.chargedToGuest &&
-    (entry.resolution === 'PENDING_RESOLUTION' || entry.resolution === 'SERVED_ELSEWHERE')
+    (entry.resolution === 'PENDING_RESOLUTION' ||
+      (entry.resolution === 'SERVED_ELSEWHERE' && !entry.servedToKotItemId))
   );
 }
 

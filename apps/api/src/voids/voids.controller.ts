@@ -39,6 +39,8 @@ import {
   pendingVoidsResponseSchema,
   type ResolveVoidRequest,
   resolveVoidRequestSchema,
+  type ServeTarget,
+  serveTargetsResponseSchema,
   type SettleKitchenWasteRequest,
   settleKitchenWasteRequestSchema,
   type UpdateVoidReasonRequest,
@@ -142,6 +144,22 @@ export class VoidsController {
     @Query(new ZodValidationPipe(pendingVoidsQuerySchema)) query: PendingVoidsQuery,
   ): Promise<ItemVoid[]> {
     return this.service.pending(actor, query.destination);
+  }
+
+  @Get('voids/:voidId/serve-targets')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.WASTE_LOG)
+  @ApiOperation({
+    summary: "Other tables' ticket lines a voided dish can be served to (REST-151)",
+    description:
+      'Same dish and portion, on another open order, not yet served, with units no other voided dish covers.',
+  })
+  @ApiOkResponse({ schema: zodOpenApiSchema(serveTargetsResponseSchema) })
+  serveTargets(
+    @CurrentActor() actor: Actor,
+    @Param('voidId', ParseUUIDPipe) voidId: string,
+  ): Promise<ServeTarget[]> {
+    return this.service.serveTargets(actor, voidId);
   }
 
   @Get('voids/:voidId')

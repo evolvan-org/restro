@@ -21,7 +21,17 @@ export type VarianceVoid = {
   resolutionStatus: VoidResolutionStatus;
   /** The guest still paid for it (REST-151). */
   chargedToGuest: boolean;
+  /**
+   * Served to another table's ticket line (REST-151): its stock was put back, since that ticket
+   * deducts the dish itself.
+   */
+  servedToKotItemId?: string | null;
 };
+
+/** Its stock came back: put back, or served to a table whose own ticket deducts it. */
+const stockReturned = (
+  entry: Pick<VarianceVoid, 'resolutionStatus' | 'servedToKotItemId'>,
+): boolean => entry.resolutionStatus === 'RETURNED_TO_STOCK' || Boolean(entry.servedToKotItemId);
 
 /** One KOT line's SALE deduction of this ingredient inside the window. */
 export type VarianceSale = {
@@ -91,12 +101,10 @@ const q3 = (value: D): D => value.toDecimalPlaces(3, Decimal.ROUND_HALF_UP);
 
 /** A cooked dish the guest paid for and that left the kitchen with no stock movement of its own. */
 export const isPaidAway = (
-  entry: Pick<VarianceVoid, 'resolutionStatus' | 'chargedToGuest'>,
+  entry: Pick<VarianceVoid, 'resolutionStatus' | 'chargedToGuest' | 'servedToKotItemId'>,
 ): boolean =>
   entry.resolutionStatus === 'GIVEN_TO_GUEST' ||
-  (entry.chargedToGuest &&
-    entry.resolutionStatus !== 'LOGGED_AS_WASTE' &&
-    entry.resolutionStatus !== 'RETURNED_TO_STOCK');
+  (entry.chargedToGuest && entry.resolutionStatus !== 'LOGGED_AS_WASTE' && !stockReturned(entry));
 
 export const isCookedVoid = (entry: Pick<VarianceVoid, 'kotStatusAtVoid'>): boolean =>
   entry.kotStatusAtVoid !== null && COOKED.has(entry.kotStatusAtVoid);
@@ -149,7 +157,7 @@ export function splitSales(sales: readonly VarianceSale[]): SalesSplit {
       const bucket: keyof VoidOutcomes =
         entry.resolutionStatus === 'LOGGED_AS_WASTE'
           ? 'loggedAsWaste'
-          : entry.resolutionStatus === 'RETURNED_TO_STOCK'
+          : stockReturned(entry)
             ? 'returned'
             : entry.resolutionStatus === 'SERVED_ELSEWHERE'
               ? 'servedElsewhere'

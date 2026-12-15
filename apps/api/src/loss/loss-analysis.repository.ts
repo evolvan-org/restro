@@ -227,6 +227,7 @@ export class LossAnalysisContext {
                 kotStatusAtVoid: true,
                 resolutionStatus: true,
                 chargedToGuest: true,
+                servedToKotItemId: true,
               },
               orderBy: { voidedAt: 'asc' },
             },

@@ -9,6 +9,7 @@ import {
   Check,
   CheckCheck,
   CircleAlert,
+  CircleCheck,
   Flame,
   LoaderCircle,
   MapPin,
@@ -200,6 +201,21 @@ function TicketCard({
                   </p>
                 )}
               </div>
+            )}
+            {(item.coveredBy ?? []).length > 0 && (
+              // REST-151: a voided dish from another table was served in its place.
+              <p className="mt-1.5 ml-[46px] flex items-start gap-2 rounded-lg bg-emerald-100 px-2.5 py-[7px] text-[15px] leading-5 font-semibold text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
+                <CircleCheck className="mt-0.5 size-4 shrink-0" strokeWidth={2.4} aria-hidden />
+                <span>
+                  {(item.coveredBy ?? [])
+                    .map(
+                      (cover) =>
+                        `${cover.quantity}× covered by table ${cover.tableNumber}'s voided dish`,
+                    )
+                    .join(' · ')}
+                  . Don&apos;t cook {(item.coveredBy ?? []).length > 1 ? 'those' : 'it'} again.
+                </span>
+              </p>
             )}
             {Boolean(item.specialInstructions) && (
               <p className="mt-1.5 ml-[46px] flex items-start gap-2 rounded-lg bg-[var(--note-bg)] px-2.5 py-[7px] text-[15px] leading-5 font-semibold text-[var(--note-fg)]">

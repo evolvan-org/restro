@@ -180,6 +180,27 @@ describe('splitSales', () => {
     expect(split.outcomes.loggedAsWaste.toFixed()).toBe('200');
   });
 
+  it('counts a linked "served elsewhere" as returned, since its stock came back (REST-151)', () => {
+    const split = splitSales([
+      sale({
+        kotQuantity: 2,
+        quantity: D(400),
+        voids: [
+          {
+            quantity: 1,
+            kotStatusAtVoid: 'READY',
+            resolutionStatus: 'SERVED_ELSEWHERE',
+            chargedToGuest: true,
+            servedToKotItemId: 'ki-t9',
+          },
+        ],
+      }),
+    ]);
+    expect(split.theoretical.toFixed()).toBe('200');
+    expect(split.outcomes.returned.toFixed()).toBe('200');
+    expect(split.outcomes.servedElsewhere.toFixed()).toBe('0');
+  });
+
   it('counts the unresolved and served-elsewhere share as voided cooked', () => {
     const result = computeVariance(
       input({

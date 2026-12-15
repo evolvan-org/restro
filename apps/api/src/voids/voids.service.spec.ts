@@ -339,9 +339,11 @@ describe('VoidsService.resolve', () => {
       kotStatusAtVoid?: 'PREPARING' | 'READY' | 'COMPLETED';
       destination?: 'KITCHEN' | 'BAR';
       chargedToGuest?: boolean;
+      target?: { tableNumber: string; kotNumber: string; free: number } | null;
     } = {},
   ) {
     const context = {
+      serveTarget: jest.fn().mockResolvedValue(at.target ?? null),
       record: {
         id: 'v1',
         resolutionStatus: status,
@@ -436,6 +438,55 @@ describe('VoidsService.resolve', () => {
       service.resolve(actor([Permission.WASTE_LOG]), 'v1', { action: 'GIVEN_TO_GUEST' }),
     ).rejects.toThrow(ConflictException);
     expect(context.resolve).not.toHaveBeenCalled();
+  });
+
+  it('links a dish served to another table, puts its stock back and saves the link', async () => {
+    const { service, context } = resolution('PENDING_RESOLUTION', true, {
+      kotStatusAtVoid: 'READY',
+      target: { tableNumber: 'T9', kotNumber: 'KOT-000120', free: 2 },
+    });
+    await service
+      .resolve(actor([Permission.WASTE_LOG]), 'v1', {
+        action: 'SERVED_ELSEWHERE',
+        servedToKotItemId: 'ki-t9',
+      })
+      .catch(() => undefined);
+    expect(context.serveTarget).toHaveBeenCalledWith('ki-t9');
+    // That table's ticket deducts the dish, so this one's stock comes back: one dish, one deduction.
+    expect(context.returnToStock).toHaveBeenCalledWith(
+      [{ stockItemId: 'paneer' }],
+      'u-captain',
+      'Served to T9 · KOT-000120',
+    );
+    expect(context.resolve).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'SERVED_ELSEWHERE', servedToKotItemId: 'ki-t9' }),
+    );
+  });
+
+  it('refuses a ticket line that is another dish, served, or already covered', async () => {
+    const { service, context } = resolution('PENDING_RESOLUTION', true, {
+      kotStatusAtVoid: 'READY',
+      target: null,
+    });
+    await expect(
+      service.resolve(actor([Permission.WASTE_LOG]), 'v1', {
+        action: 'SERVED_ELSEWHERE',
+        servedToKotItemId: 'ki-other',
+      }),
+    ).rejects.toThrow(ConflictException);
+    expect(context.returnToStock).not.toHaveBeenCalled();
+    expect(context.resolve).not.toHaveBeenCalled();
+  });
+
+  it('keeps stock deducted for an unlinked "served elsewhere"', async () => {
+    const { service, context } = resolution('PENDING_RESOLUTION', true, {
+      kotStatusAtVoid: 'READY',
+    });
+    await service
+      .resolve(actor([Permission.WASTE_LOG]), 'v1', { action: 'SERVED_ELSEWHERE', note: 'T9' })
+      .catch(() => undefined);
+    expect(context.serveTarget).not.toHaveBeenCalled();
+    expect(context.returnToStock).not.toHaveBeenCalled();
   });
 
   it('tells the second teammate it was already resolved', async () => {
@@ -553,30 +604,28 @@ describe('VoidsService.wasteItem', () => {
     });
     expect((notifications.deliver as jest.Mock).mock.calls[0]?.[1]).toEqual(['u-captain']);
   });
-});
 
-describe('VoidsService.wasteVoid', () => {
-  const captain = actor([Permission.ORDER_READ, Permission.WASTE_LOG]);
-
-  it('needs a photo from the void dialog', async () => {
-    const { service, waste } = setup(orderRecord());
-    await expect(
-      service.wasteVoid(captain, 'v1', { source: 'ORDER', wasteReasonId: WASTE_REASON }, undefined),
-    ).rejects.toThrow('Take a photo of the waste');
-    expect(waste.create).not.toHaveBeenCalled();
-  });
-
-  it('only lets a display skip the photo', async () => {
-    const { service, waste } = setup(orderRecord());
-    await expect(
-      service.wasteVoid(
+  it('keeps a dish on the bill when the guest still pays, and tells no one', async () => {
+    const { service, context, notifications } = setup(orderRecord({ bill: openBill }));
+    await service
+      .wasteItem(
         captain,
-        'v1',
-        { source: 'STATION', wasteReasonId: WASTE_REASON },
-        undefined,
-      ),
-    ).rejects.toThrow(ForbiddenException);
-    expect(waste.create).not.toHaveBeenCalled();
+        'o1',
+        'oi1',
+        { source: 'ORDER', quantity: 1, wasteReasonId: WASTE_REASON, chargeGuest: true },
+        PHOTO,
+      )
+      .catch(() => undefined);
+    const rows = context.createVoids.mock.calls[0]?.[0] as Record<string, unknown>[];
+    expect(rows[0]).toMatchObject({ chargedToGuest: true });
+    expect(rows[0]).not.toHaveProperty('stationWaste');
+    expect(context.updateLine).toHaveBeenCalledWith('oi1', {
+      voidedQuantity: 1,
+      chargedVoidQuantity: 1,
+      cancel: false,
+    });
+    expect(context.updateBill).not.toHaveBeenCalled();
+    expect(notifications.deliver).not.toHaveBeenCalled();
   });
 });
 
@@ -632,27 +681,29 @@ describe('VoidsService.settleKitchenWaste', () => {
       service.settleKitchenWaste(captain, 'o1', 'v1', { decision: 'TAKE_OFF_BILL' }),
     ).rejects.toThrow(ConflictException);
   });
+});
 
-  it('keeps a dish on the bill when the guest still pays, and tells no one', async () => {
-    const { service, context, notifications } = setup(orderRecord({ bill: openBill }));
-    await service
-      .wasteItem(
+describe('VoidsService.wasteVoid', () => {
+  const captain = actor([Permission.ORDER_READ, Permission.WASTE_LOG]);
+
+  it('needs a photo from the void dialog', async () => {
+    const { service, waste } = setup(orderRecord());
+    await expect(
+      service.wasteVoid(captain, 'v1', { source: 'ORDER', wasteReasonId: WASTE_REASON }, undefined),
+    ).rejects.toThrow('Take a photo of the waste');
+    expect(waste.create).not.toHaveBeenCalled();
+  });
+
+  it('only lets a display skip the photo', async () => {
+    const { service, waste } = setup(orderRecord());
+    await expect(
+      service.wasteVoid(
         captain,
-        'o1',
-        'oi1',
-        { source: 'ORDER', quantity: 1, wasteReasonId: WASTE_REASON, chargeGuest: true },
-        PHOTO,
-      )
-      .catch(() => undefined);
-    const rows = context.createVoids.mock.calls[0]?.[0] as Record<string, unknown>[];
-    expect(rows[0]).toMatchObject({ chargedToGuest: true });
-    expect(rows[0]).not.toHaveProperty('stationWaste');
-    expect(context.updateLine).toHaveBeenCalledWith('oi1', {
-      voidedQuantity: 1,
-      chargedVoidQuantity: 1,
-      cancel: false,
-    });
-    expect(context.updateBill).not.toHaveBeenCalled();
-    expect(notifications.deliver).not.toHaveBeenCalled();
+        'v1',
+        { source: 'STATION', wasteReasonId: WASTE_REASON },
+        undefined,
+      ),
+    ).rejects.toThrow(ForbiddenException);
+    expect(waste.create).not.toHaveBeenCalled();
   });
 });

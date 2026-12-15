@@ -9,6 +9,8 @@ import {
   pendingVoidsResponseSchema,
   type ResolveVoidRequest,
   resolveVoidRequestSchema,
+  type ServeTarget,
+  serveTargetsResponseSchema,
   type SettleKitchenWasteRequest,
   settleKitchenWasteRequestSchema,
   type UpdateVoidReasonRequest,
@@ -249,6 +251,21 @@ export function usePendingVoids(
 }
 
 /** Errors stay inline: a 409 means a teammate resolved it first, which the sheet shows. */
+/** Other tables' ticket lines a voided dish can be served to (REST-151). */
+export function useServeTargets(
+  voidId: string | null,
+  enabled: boolean,
+): UseQueryResult<ServeTarget[]> {
+  return useQuery({
+    queryKey: [VOID_QUERY_KEY, 'serve-targets', voidId],
+    queryFn: async ({ signal }) =>
+      serveTargetsResponseSchema.parse(
+        (await api.get(`/orders/voids/${voidId}/serve-targets`, { signal })).data,
+      ),
+    enabled: enabled && Boolean(voidId),
+  });
+}
+
 export function useResolveVoid(): UseMutationResult<
   ItemVoid,
   Error,
@@ -268,8 +285,11 @@ export function useResolveVoid(): UseMutationResult<
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: [VOID_QUERY_KEY, 'void', id] }),
         queryClient.invalidateQueries({ queryKey: [VOID_QUERY_KEY, 'pending'] }),
+        queryClient.invalidateQueries({ queryKey: [VOID_QUERY_KEY, 'serve-targets'] }),
         queryClient.invalidateQueries({ queryKey: ['inventory'] }),
         queryClient.invalidateQueries({ queryKey: [WASTE_QUERY_KEY] }),
+        // The covered ticket line shows "Covered by T12" on the displays.
+        queryClient.invalidateQueries({ queryKey: [KotQueryKey.Queue] }),
       ]);
     },
   });

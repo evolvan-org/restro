@@ -210,6 +210,12 @@ describe('isSuspicious', () => {
     );
   });
 
+  it('trusts "served elsewhere" linked to the other table\'s ticket (REST-151)', () => {
+    expect(
+      isSuspicious(voidOf(1, { resolution: 'SERVED_ELSEWHERE', servedToKotItemId: 'ki-t9' })),
+    ).toBe(false);
+  });
+
   it('treats "given to guest" as accounted for, like waste', () => {
     expect(isSuspicious(voidOf(1, { resolution: 'GIVEN_TO_GUEST', chargedToGuest: true }))).toBe(
       false,

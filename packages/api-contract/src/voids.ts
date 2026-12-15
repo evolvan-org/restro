@@ -133,6 +133,15 @@ export const itemVoidSchema = z
     /** Set when the kitchen or bar wasted it from its display (REST-151). */
     stationWaste: z.enum(['AWAITING_CAPTAIN', 'REMADE', 'TAKEN_OFF_BILL']).nullable(),
     /**
+     * "Served to another table" linked to that table's ticket line (REST-151): the dish's stock
+     * was put back, since that ticket deducts it.
+     */
+    servedTo: z
+      .object({ kotItemId: id, tableNumber: z.string(), kotNumber: z.string() })
+      .strict()
+      .nullable()
+      .default(null),
+    /**
      * Detail view only: the ingredients this void's share of the sale holds, i.e. what "put stock
      * back" returns or "log as waste" moves.
      */
@@ -278,8 +287,32 @@ export const resolveVoidRequestSchema = z
   .object({
     action: resolveVoidActionSchema,
     note: note.optional(),
+    /**
+     * SERVED_ELSEWHERE only (REST-151): the other table's ticket line the dish went to. Its stock
+     * goes back, since that ticket deducts the dish itself.
+     */
+    servedToKotItemId: id.optional(),
+  })
+  .strict()
+  .refine((input) => !input.servedToKotItemId || input.action === 'SERVED_ELSEWHERE', {
+    message: 'Only "Served to another table" takes a ticket line',
+    path: ['servedToKotItemId'],
+  });
+
+/** Other tables' ticket lines a voided dish can be served to (REST-151). */
+export const serveTargetSchema = z
+  .object({
+    kotItemId: id,
+    tableNumber: z.string(),
+    kotNumber: z.string(),
+    itemName: z.string(),
+    status: kotStatusSchema,
+    /** Units on the line not yet covered by another voided dish. */
+    free: z.number().int().positive(),
   })
   .strict();
+export const serveTargetsResponseSchema = z.array(serveTargetSchema);
+export type ServeTarget = z.infer<typeof serveTargetSchema>;
 
 /**
  * The signed-in user's active void restriction (from a Loss Detective case): until then, their

@@ -96,9 +96,21 @@ export function toKot(record: KotRecord): Kot {
     printStatus: ticketPrintStatus(record),
     createdAt: record.createdAt.toISOString(),
     items: record.items.map(
-      ({ orderItem, componentMenuItemId, nameSnapshot, instructionsSnapshot, voids, ...item }) => ({
+      ({
+        orderItem,
+        componentMenuItemId,
+        nameSnapshot,
+        instructionsSnapshot,
+        voids,
+        coveredBy,
+        ...item
+      }) => ({
         ...item,
         voidReason: voids[0] ? voidReasonText(voids[0]) : null,
+        coveredBy: coveredBy.map((entry) => ({
+          tableNumber: entry.order.table.tableNumber,
+          quantity: entry.quantity,
+        })),
         menuItemId: componentMenuItemId ?? orderItem.menuItemId,
         name: nameSnapshot ?? lineName(orderItem.menuItem.name, orderItem.variantName),
         specialInstructions: instructionsSnapshot ?? orderItem.specialInstructions,

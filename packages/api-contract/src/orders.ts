@@ -191,6 +191,13 @@ export const kotItemSchema = z
     voidedQuantity: z.number().int().min(0).default(0),
     /** Reason of the latest void on this line, for the station screen. */
     voidReason: z.string().nullable().default(null),
+    /**
+     * REST-151: voided dishes from other tables served in its place, so the kitchen doesn't cook
+     * those units again.
+     */
+    coveredBy: z
+      .array(z.object({ tableNumber: z.string(), quantity: z.number().int().positive() }).strict())
+      .default([]),
   })
   .strict();
 

@@ -83,7 +83,28 @@ export const itemVoidSelect = {
       menuItem: { select: { name: true } },
     },
   },
+  servedTo: {
+    select: {
+      id: true,
+      kot: {
+        select: {
+          kotNumber: true,
+          order: { select: { table: { select: { tableNumber: true } } } },
+        },
+      },
+    },
+  },
 } satisfies Prisma.KotItemVoidSelect;
+
+/** Where a voided dish can go instead of being cooked again (REST-151): same dish, same portion. */
+export type ServeTargetRecord = {
+  kotItemId: string;
+  tableNumber: string;
+  kotNumber: string;
+  itemName: string;
+  status: 'PENDING' | 'PREPARING' | 'READY' | 'COMPLETED';
+  free: number;
+};
 
 export type VoidOrderRecord = Prisma.OrderGetPayload<{ select: typeof voidOrderSelect }>;
 export type ItemVoidRecord = Prisma.KotItemVoidGetPayload<{ select: typeof itemVoidSelect }>;
@@ -184,11 +205,14 @@ export type ResolutionContext = {
     kotItemId: string | null;
     kotStatusAtVoid: VoidOrderRecord['kots'][number]['status'] | null;
     chargedToGuest: boolean;
+    orderId: string;
     kotItem: {
       quantity: number;
       kot: { kotNumber: string; destination: 'KITCHEN' | 'BAR' };
     } | null;
   } | null;
+  /** The other table's ticket line a dish can be served to, locked; null when it doesn't fit. */
+  serveTarget: (kotItemId: string) => Promise<ServeTargetRecord | null>;
   shares: () => Promise<SaleShare[]>;
   returnToStock: (shares: readonly SaleShare[], actorId: string, reason: string) => Promise<void>;
   /** First to confirm wins: false when someone resolved it meanwhile. */
@@ -199,6 +223,7 @@ export type ResolutionContext = {
     >;
     resolvedByUserId: string;
     resolutionNote: string | null;
+    servedToKotItemId?: string;
   }) => Promise<boolean>;
 };
 
@@ -383,6 +408,7 @@ export class VoidsRepository {
             kotItemId: true,
             kotStatusAtVoid: true,
             chargedToGuest: true,
+            orderId: true,
             kotItem: {
               select: {
                 quantity: true,
@@ -393,6 +419,11 @@ export class VoidsRepository {
         });
         return run({
           record,
+          serveTarget: async (kotItemId) => {
+            await tx.$queryRaw`SELECT id FROM kot_items WHERE id = ${kotItemId}::uuid FOR UPDATE`;
+            const targets = await serveTargets(tx, restaurantId, voidId, kotItemId);
+            return targets[0] ?? null;
+          },
           shares: () =>
             record?.kotItemId && record.kotItem
               ? saleShares(
@@ -419,6 +450,7 @@ export class VoidsRepository {
                 resolvedByUserId: data.resolvedByUserId,
                 resolutionNote: data.resolutionNote,
                 resolvedAt: new Date(),
+                ...(data.servedToKotItemId && { servedToKotItemId: data.servedToKotItemId }),
               },
             });
             return count > 0;
@@ -427,6 +459,10 @@ export class VoidsRepository {
       },
       { timeout: 15_000 },
     );
+  }
+
+  serveTargets(restaurantId: string, voidId: string): Promise<ServeTargetRecord[]> {
+    return serveTargets(this.prisma, restaurantId, voidId);
   }
 
   pendingVoids(restaurantId: string, destination?: 'KITCHEN' | 'BAR'): Promise<ItemVoidRecord[]> {
@@ -588,4 +624,79 @@ async function activeRestrictionUntil(
     select: { until: true },
   });
   return row?.until ?? null;
+}
+
+/**
+ * Other open tables' ticket lines for the same dish and portion as a void, with units no other
+ * voided dish covers yet (REST-151). Optionally just one line.
+ */
+async function serveTargets(
+  db: Prisma.TransactionClient,
+  restaurantId: string,
+  voidId: string,
+  kotItemId?: string,
+): Promise<ServeTargetRecord[]> {
+  const entry = await db.kotItemVoid.findFirst({
+    where: { id: voidId, restaurantId },
+    select: {
+      orderId: true,
+      kotItem: { select: { componentMenuItemId: true, kot: { select: { destination: true } } } },
+      orderItem: { select: { menuItemId: true, variantId: true } },
+    },
+  });
+  if (!entry?.kotItem) return [];
+  const component = entry.kotItem.componentMenuItemId;
+  const isPart = component !== null && component !== entry.orderItem.menuItemId;
+  const lines = await db.kotItem.findMany({
+    where: {
+      ...(kotItemId && { id: kotItemId }),
+      status: { not: 'COMPLETED' },
+      orderItem: {
+        status: 'ACTIVE',
+        ...(isPart
+          ? {}
+          : { menuItemId: entry.orderItem.menuItemId, variantId: entry.orderItem.variantId }),
+      },
+      ...(isPart && { componentMenuItemId: component }),
+      kot: {
+        restaurantId,
+        destination: entry.kotItem.kot.destination,
+        voidedAt: null,
+        orderId: { not: entry.orderId },
+        order: { status: { in: ['OPEN', 'SUBMITTED'] }, deletedAt: null },
+      },
+    },
+    select: {
+      id: true,
+      quantity: true,
+      voidedQuantity: true,
+      status: true,
+      nameSnapshot: true,
+      orderItem: { select: { nameSnapshot: true } },
+      kot: {
+        select: {
+          kotNumber: true,
+          order: { select: { table: { select: { tableNumber: true } } } },
+        },
+      },
+      coveredBy: { where: { resolutionStatus: 'SERVED_ELSEWHERE' }, select: { quantity: true } },
+    },
+    orderBy: { createdAt: 'asc' },
+    take: 30,
+  });
+  return lines.flatMap((line) => {
+    const covered = line.coveredBy.reduce((total, row) => total + row.quantity, 0);
+    const free = line.quantity - line.voidedQuantity - covered;
+    if (free <= 0) return [];
+    return [
+      {
+        kotItemId: line.id,
+        tableNumber: line.kot.order.table.tableNumber,
+        kotNumber: line.kot.kotNumber,
+        itemName: line.nameSnapshot ?? line.orderItem.nameSnapshot ?? '',
+        status: line.status,
+        free,
+      },
+    ];
+  });
 }

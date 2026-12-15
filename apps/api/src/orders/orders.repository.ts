@@ -120,6 +120,11 @@ const kotSelect = {
         orderBy: [{ voidedAt: 'desc' }, { id: 'desc' }],
         take: 1,
       },
+      // REST-151: voided dishes from other tables served in its place.
+      coveredBy: {
+        where: { resolutionStatus: 'SERVED_ELSEWHERE' as const },
+        select: { quantity: true, order: { select: { table: { select: { tableNumber: true } } } } },
+      },
       orderItem: {
         select: {
           menuItemId: true,

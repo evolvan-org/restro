@@ -7,11 +7,11 @@ import { type ReactElement, type ReactNode, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useResolveVoid, useWasteVoid } from '@/services/api/requests/voids';
 
 import { InfoBanner, VoidSurface } from './parts';
+import ServeTargetPicker, { NOT_LISTED } from './ServeTargetPicker';
 import { useWastePhoto, WastePhotoField, WasteReasonField } from './WasteFields';
 
 type Choice = ResolveVoidAction | 'WASTE';
@@ -48,6 +48,7 @@ export default function VoidOutcomeDialog({
   const photo = useWastePhoto();
   const [choice, setChoice] = useState<Choice | null>(null);
   const [note, setNote] = useState('');
+  const [servedTo, setServedTo] = useState<string | null>(null);
   const [wasteReasonId, setWasteReasonId] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const busy = resolve.isPending || wasteVoid.isPending || photo.busy;
@@ -63,6 +64,7 @@ export default function VoidOutcomeDialog({
   function pick(next: Choice): void {
     setChoice(next);
     setNote('');
+    setServedTo(null);
     setProblem(null);
   }
 
@@ -81,16 +83,21 @@ export default function VoidOutcomeDialog({
           photo: photo.photo?.blob ?? null,
         });
       } else {
+        if (choice === 'SERVED_ELSEWHERE' && !servedTo)
+          return setProblem('Pick which table got it');
+        const linked = choice === 'SERVED_ELSEWHERE' && servedTo !== NOT_LISTED ? servedTo : null;
         await resolve.mutateAsync({
           id: entry.id,
           action: choice,
           ...(note.trim() && { note: note.trim() }),
+          ...(linked && { servedToKotItemId: linked }),
         });
       }
       toast.success(DONE[choice]);
       setDone((ids) => [...ids, entry.id]);
       setChoice(null);
       setNote('');
+      setServedTo(null);
       setWasteReasonId(null);
       photo.clear();
     } catch (error) {
@@ -137,17 +144,17 @@ export default function VoidOutcomeDialog({
           <OutcomeOption
             icon={<Utensils className="size-5" aria-hidden />}
             title="Served to another table"
-            body="Sale stays, stock stays deducted"
+            body="Pick the table's ticket so the dish is counted once"
             selected={choice === 'SERVED_ELSEWHERE'}
             onSelect={() => pick('SERVED_ELSEWHERE')}
           >
-            <Input
-              aria-label="Which table"
-              className="h-11 text-[15px]"
-              maxLength={255}
-              placeholder="Which table, e.g. T9 (optional)"
-              value={note}
-              onChange={(event) => setNote(event.target.value)}
+            <ServeTargetPicker
+              voidId={entry.id}
+              value={servedTo}
+              onChange={setServedTo}
+              note={note}
+              onNote={setNote}
+              disabled={busy}
             />
           </OutcomeOption>
         )}

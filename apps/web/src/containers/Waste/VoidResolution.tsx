@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Input } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
+import ServeTargetPicker, { NOT_LISTED } from '@/components/VoidDialogs/ServeTargetPicker';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatRoleLabel } from '@/lib/utils';
@@ -125,6 +126,7 @@ export default function VoidResolution({ id }: { id: string }): ReactElement | n
   const resolve = useResolveVoid();
   const [choice, setChoice] = useState<'served' | 'putback' | 'given' | null>(null);
   const [note, setNote] = useState('');
+  const [servedTo, setServedTo] = useState<string | null>(null);
   const [lostRace, setLostRace] = useState(false);
   if (!allowed) return null;
 
@@ -133,7 +135,13 @@ export default function VoidResolution({ id }: { id: string }): ReactElement | n
 
   async function confirm(action: ResolveVoidAction): Promise<void> {
     try {
-      await resolve.mutateAsync({ id, action, ...(note.trim() && { note: note.trim() }) });
+      const linked = action === 'SERVED_ELSEWHERE' && servedTo !== NOT_LISTED ? servedTo : null;
+      await resolve.mutateAsync({
+        id,
+        action,
+        ...(note.trim() && { note: note.trim() }),
+        ...(linked && { servedToKotItemId: linked }),
+      });
       toast.success(CONFIRMED[action]);
       close();
     } catch (error) {
@@ -205,23 +213,26 @@ export default function VoidResolution({ id }: { id: string }): ReactElement | n
                       <Option
                         icon={<Utensils className="size-5" aria-hidden />}
                         title="Served to another table"
-                        body="Sale stays, stock stays deducted"
+                        body="Pick the table's ticket so the dish is counted once"
                         selected={choice === 'served'}
                         onClick={() => setChoice('served')}
                       >
-                        <Input
-                          aria-label="Short note"
-                          className="h-11 text-[15px]"
-                          maxLength={255}
-                          placeholder="Short note, e.g. Table T9 (optional)"
-                          value={note}
-                          onChange={(event) => setNote(event.target.value)}
+                        <ServeTargetPicker
+                          voidId={data.id}
+                          value={servedTo}
+                          onChange={setServedTo}
+                          note={note}
+                          onNote={setNote}
+                          disabled={resolve.isPending}
                         />
                         <p className="text-[13px] text-muted-foreground">
-                          Stock stays deducted — no stock change.
+                          {servedTo && servedTo !== NOT_LISTED
+                            ? "This dish's stock goes back; that table's ticket uses it."
+                            : 'Stock stays deducted — no stock change.'}
                         </p>
                         <ConfirmButton
                           busy={resolve.isPending}
+                          disabled={!servedTo}
                           onClick={() => void confirm('SERVED_ELSEWHERE')}
                         >
                           Confirm · Served to another table
@@ -356,10 +367,12 @@ function Option({
 
 function ConfirmButton({
   busy,
+  disabled,
   onClick,
   children,
 }: {
   busy: boolean;
+  disabled?: boolean;
   onClick: () => void;
   children: ReactNode;
 }): ReactElement {
@@ -367,7 +380,7 @@ function ConfirmButton({
     <Button
       type="button"
       className="h-12 w-full gap-2 text-[15px]"
-      disabled={busy}
+      disabled={busy || disabled}
       onClick={onClick}
     >
       <Check className="size-4" aria-hidden />
@@ -391,7 +404,9 @@ function Resolved({
     entry.resolutionStatus === 'RETURNED_TO_STOCK' && stockLine(entry)
       ? `${stockLine(entry)} returned`
       : entry.resolutionStatus === 'SERVED_ELSEWHERE'
-        ? (entry.resolutionNote ?? 'Sale stays, stock stays deducted')
+        ? entry.servedTo
+          ? `Served to table ${entry.servedTo.tableNumber} · ${entry.servedTo.kotNumber}, stock put back`
+          : (entry.resolutionNote ?? 'Sale stays, stock stays deducted')
         : entry.resolutionStatus === 'LOGGED_AS_WASTE'
           ? 'Moved from sales to waste'
           : entry.resolutionStatus === 'GIVEN_TO_GUEST'
