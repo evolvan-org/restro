@@ -105,6 +105,7 @@ export default function RouteOnboardingForm({ saving, onSubmit, onCancel }: Prop
             </label>
             <TomSelect
               id="route-business-type"
+              className="w-full"
               value={businessType}
               onChange={(event) => setBusinessType(event.target.value as RazorpayRouteBusinessType)}
             >

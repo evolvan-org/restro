@@ -24,25 +24,10 @@ import { api } from '@/lib/api';
 import { getApiErrorMessage } from '@/lib/api-error';
 
 import styles from './payments.module.css';
+import { routeStatusLabel } from './razorpay-settings';
 import RouteOnboardingForm from './route-onboarding-form';
 
 const ENDPOINT = '/restaurant/settings/razorpay/route';
-
-const ACTIVATION_LABELS: Record<string, string> = {
-  requested: 'Submitted',
-  needs_clarification: 'Needs details',
-  under_review: 'Under review',
-  activated: 'Activated',
-  suspended: 'Suspended',
-};
-
-export function routeStatusLabel(settings: RestaurantRazorpaySettings): string {
-  const account = settings.route.account;
-  if (!account) return 'Not configured';
-  if (account.enabled && account.ready) return 'Enabled';
-  if (account.ready) return 'Paused';
-  return ACTIVATION_LABELS[account.activationStatus ?? ''] ?? 'Pending';
-}
 
 type Props = {
   settings: RestaurantRazorpaySettings;
