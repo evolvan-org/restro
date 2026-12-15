@@ -16,14 +16,18 @@ import {
   menuItemRevisionSchema,
   type MenuItemSearchQuery,
   type MenuItemSearchResponse,
+  type MenuItemStock,
   type UpdateMenuItemAvailabilityRequest,
   type UpdateMenuItemClassificationRequest,
   type UpdateMenuItemPriceRequest,
   type UpdateMenuItemRequest,
 } from '@rms/api-contract';
+import { Permission } from '@rms/permissions';
 import { buildPageMeta } from '@rms/shared';
 
+import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
+import { toMenuItemStock } from './menu-item-stock';
 import { toMenuItem } from './menu-items.mapper';
 import {
   InactiveRecipeIngredientError,
@@ -164,6 +168,13 @@ export class MenuItemsService {
     );
     if (!updated) throw new NotFoundException('Menu item not found');
     return toMenuItem(updated);
+  }
+
+  /** Ingredients and the stock behind them; stock numbers only for callers with `stock:read`. */
+  async stock(actor: Actor, id: string): Promise<MenuItemStock> {
+    const record = await this.repository.findStock(actor.restaurantId, id);
+    if (!record) throw new NotFoundException('Menu item not found');
+    return toMenuItemStock(record, actorCan(actor, Permission.STOCK_READ));
   }
 
   async history(
