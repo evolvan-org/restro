@@ -9,7 +9,7 @@ import {
 } from '../../../loss/engine/void-buckets';
 import { type Dataset, defineDataset, type Fact } from '../dataset';
 import { csvName, kpi, links, localDateTime, rangeLabel, type ToolResult } from '../shared';
-import { dayInRange, inRange } from '../sql';
+import { dayInRange, inList as inNames, inRange, NAMES, namesFrom as names } from '../sql';
 
 const BUCKET = voidLossBucketSql('v');
 /** Rows in list mode; the model sees the newest 10. */
@@ -112,11 +112,6 @@ const flags: Fact = {
     },
   },
 };
-
-const names = (sql: Prisma.Sql) => (rid: string) =>
-  Prisma.sql`SELECT DISTINCT name FROM (${sql}) n WHERE n.rid = ${rid}::uuid AND name IS NOT NULL`;
-const inNames = (column: Prisma.Sql) => (values: string[]) =>
-  Prisma.sql`${column} IN (${Prisma.join(values)})`;
 
 async function list(
   ctx: Parameters<NonNullable<Dataset['list']>>[0],
@@ -302,20 +297,20 @@ export const voidsAndLoss = defineDataset({
     dish: {
       kind: 'name',
       describe: 'Dish name',
-      candidates: names(Prisma.sql`SELECT restaurant_id AS rid, name FROM menu_items`),
+      candidates: NAMES.dishes,
       // Base dish names: the grouping adds variant names, the filter matches the dish itself.
       condition: inNames(Prisma.sql`COALESCE(cm.name, mi.name, oi.name_snapshot)`),
     },
     category: {
       kind: 'name',
       describe: 'Menu category name',
-      candidates: names(Prisma.sql`SELECT restaurant_id AS rid, name FROM menu_categories`),
+      candidates: NAMES.categories,
       condition: inNames(Prisma.sql`mc.name`),
     },
     staff: {
       kind: 'name',
       describe: 'Staff member who voided, or the table’s captain',
-      candidates: names(Prisma.sql`SELECT restaurant_id AS rid, name FROM users`),
+      candidates: NAMES.staff,
       condition: (values) =>
         Prisma.sql`(vb.name IN (${Prisma.join(values)}) OR cap.name IN (${Prisma.join(values)}))`,
     },
@@ -342,15 +337,13 @@ export const voidsAndLoss = defineDataset({
     table: {
       kind: 'name',
       describe: 'Table number',
-      candidates: names(
-        Prisma.sql`SELECT restaurant_id AS rid, table_number AS name FROM restaurant_tables`,
-      ),
+      candidates: NAMES.tables,
       condition: inNames(Prisma.sql`t.table_number`),
     },
     section: {
       kind: 'name',
       describe: 'Dining section',
-      candidates: names(Prisma.sql`SELECT restaurant_id AS rid, name FROM dining_sections`),
+      candidates: NAMES.sections,
       condition: inNames(Prisma.sql`s.name`),
     },
     flagKind: {

@@ -51,3 +51,29 @@ export const ORDER_JOINS = Prisma.sql`
   LEFT JOIN restaurant_tables t ON t.id = o.table_id
   LEFT JOIN dining_sections s ON s.id = t.section_id
   LEFT JOIN users ou ON ou.id = o.created_by_user_id`;
+
+/**
+ * Candidate names for a name filter: `sql` selects `rid` (restaurant id) and `name` from one
+ * table; the result is the restaurant's distinct names.
+ */
+export const namesFrom =
+  (sql: Prisma.Sql) =>
+  (rid: string): Prisma.Sql =>
+    Prisma.sql`SELECT DISTINCT name FROM (${sql}) n WHERE n.rid = ${rid}::uuid AND name IS NOT NULL`;
+
+/** `column IN (values)` for a matched name filter. */
+export const inList =
+  (column: Prisma.Sql) =>
+  (values: string[]): Prisma.Sql =>
+    Prisma.sql`${column} IN (${Prisma.join(values)})`;
+
+/** Name candidates shared by several data sets. */
+export const NAMES = {
+  dishes: namesFrom(Prisma.sql`SELECT restaurant_id AS rid, name FROM menu_items`),
+  categories: namesFrom(Prisma.sql`SELECT restaurant_id AS rid, name FROM menu_categories`),
+  staff: namesFrom(Prisma.sql`SELECT restaurant_id AS rid, name FROM users`),
+  tables: namesFrom(
+    Prisma.sql`SELECT restaurant_id AS rid, table_number AS name FROM restaurant_tables`,
+  ),
+  sections: namesFrom(Prisma.sql`SELECT restaurant_id AS rid, name FROM dining_sections`),
+};
