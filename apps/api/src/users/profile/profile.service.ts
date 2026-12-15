@@ -58,6 +58,7 @@ export class ProfileService {
     this.assertActive(profile);
 
     return profileResponseSchema.parse({
+      id: profile.id,
       name: profile.name,
       email: profile.email,
       phone: profile.phone,

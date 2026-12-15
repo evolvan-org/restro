@@ -1,5 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import { API_ERROR_CODES, type CreateWalkInRequest } from '@rms/api-contract';
+import type { Prisma } from '@rms/db';
 
 import type { Actor } from '../../common/auth/authenticated-request';
 import type { NotificationsService } from '../../notifications/notifications.service';
@@ -10,6 +11,7 @@ import type {
   WalkInAttachment,
   WalkInTableContext,
 } from '../reservations.repository';
+import type { ReservationsService } from '../reservations.service';
 import { WalkInsService } from './walk-ins.service';
 
 const TABLE = 'ae7eb0c0-433f-4ea1-9f8d-75c383f3e905';
@@ -31,6 +33,9 @@ const input: CreateWalkInRequest = {
   tableId: TABLE,
   secondaryTableIds: [],
 };
+const bookings = {
+  guestPhoneProof: jest.fn().mockResolvedValue(null),
+} as unknown as ReservationsService;
 
 type Decision = { captainUserId: string | null; attach: WalkInAttachment | null };
 
@@ -45,6 +50,8 @@ async function validate(
   const repository = {
     createWalkIn: jest.fn(async (_r, _u, _d, check: (c: WalkInTableContext) => Promise<never>) => {
       decision = await check({
+        tx: {} as Prisma.TransactionClient,
+        findGuestByPhone: jest.fn().mockResolvedValue(null),
         findTable: async (id) => ({
           id,
           sectionId: 'section',
@@ -62,7 +69,7 @@ async function validate(
     }),
   } as unknown as ReservationsRepository;
   const notifications = { reservationCreated: jest.fn() } as unknown as NotificationsService;
-  await new WalkInsService(repository, notifications)
+  await new WalkInsService(repository, notifications, bookings)
     .create(actor, {
       ...input,
       ...(attachToOpenOrder !== undefined && { attachToOpenOrder }),
@@ -99,6 +106,7 @@ it('notifies staff once the walk-in reservation has been saved', async () => {
       id: 'guest',
       guestName: input.guestName,
       phoneNumber: input.phoneNumber,
+      phoneVerifiedAt: null,
       createdAt: now,
       updatedAt: now,
     },
@@ -109,9 +117,11 @@ it('notifies staff once the walk-in reservation has been saved', async () => {
     createWalkIn: jest.fn().mockResolvedValue(record),
   } as unknown as ReservationsRepository;
   const reservationCreated = jest.fn().mockResolvedValue(undefined);
-  const service = new WalkInsService(repository, {
-    reservationCreated,
-  } as unknown as NotificationsService);
+  const service = new WalkInsService(
+    repository,
+    { reservationCreated } as unknown as NotificationsService,
+    bookings,
+  );
 
   const reservation = await service.create(actor, input);
 
@@ -147,6 +157,7 @@ describe('WalkInsService · guests already ordering at the table by QR', () => {
     await expect(validate('AVAILABLE', partyAWaiting, confirmPartyA)).resolves.toEqual({
       captainUserId: 'captain',
       attach: { orderId: null, qrSessionId: 'qr-a' },
+      phoneVerifiedAt: null,
     });
   });
 
@@ -155,6 +166,7 @@ describe('WalkInsService · guests already ordering at the table by QR', () => {
     await expect(validate('OCCUPIED', visit, confirmPartyA)).resolves.toEqual({
       captainUserId: 'captain',
       attach: { orderId: 'qr-order', qrSessionId: 'qr-a' },
+      phoneVerifiedAt: null,
     });
   });
 
@@ -165,6 +177,7 @@ describe('WalkInsService · guests already ordering at the table by QR', () => {
     ).resolves.toEqual({
       captainUserId: 'captain',
       attach: { orderId: 'qr-order', qrSessionId: 'qr-a' },
+      phoneVerifiedAt: null,
     });
   });
 
@@ -201,6 +214,7 @@ describe('WalkInsService · guests already ordering at the table by QR', () => {
     await expect(validate('AVAILABLE', visit)).resolves.toEqual({
       captainUserId: 'captain',
       attach: null,
+      phoneVerifiedAt: null,
     });
   });
 
@@ -224,6 +238,7 @@ describe('WalkInsService · guests already ordering at the table by QR', () => {
     await expect(validate('AVAILABLE', empty)).resolves.toEqual({
       captainUserId: 'captain',
       attach: null,
+      phoneVerifiedAt: null,
     });
   });
 });

@@ -8,6 +8,8 @@ export * from './pagination';
 export * from './strings';
 export * from './reservation-overlap';
 export * from './reservation-hold';
+export * from './floor-board-thresholds';
 export * from './color-contrast';
 export * from './money';
 export * from './date-range';
+export * from './phone';

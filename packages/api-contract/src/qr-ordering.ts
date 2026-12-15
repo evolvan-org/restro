@@ -3,6 +3,11 @@ import { z } from 'zod';
 import { billMoneySchema, paymentMethodSchema, settledPaymentMethodSchema } from './bills';
 import { errorResponseSchema } from './common';
 import { kotDestinationSchema } from './orders';
+import {
+  e164PhoneSchema,
+  optionalE164PhoneSchema,
+  phoneVerificationTokenSchema,
+} from './phone-verification';
 
 /**
  * QR table ordering (REST-88). Guests scan a table's QR code, order from their phone, and every
@@ -204,10 +209,9 @@ export const qrJoinRequestSchema = z
       .trim()
       .min(1, 'Enter your name')
       .max(80, 'Name must be 80 characters or fewer'),
-    phone: z
-      .string({ required_error: 'Enter your phone number' })
-      .trim()
-      .regex(/^\+?[0-9][0-9 -]{6,18}[0-9]$/, 'Enter a valid phone number'),
+    phone: e164PhoneSchema,
+    /** From `POST /qr/{token}/phone-otp/verify`: every join needs a freshly verified phone. */
+    verificationToken: phoneVerificationTokenSchema,
   })
   .strict();
 export const qrJoinResponseSchema = z
@@ -219,6 +223,9 @@ export const qrJoinResponseSchema = z
   })
   .strict();
 export type QrJoinRequest = z.infer<typeof qrJoinRequestSchema>;
+/** Who the guest says they are, before any phone check (the join adds the verification token). */
+export const qrGuestIdentitySchema = qrJoinRequestSchema.omit({ verificationToken: true });
+export type QrGuestIdentity = z.infer<typeof qrGuestIdentitySchema>;
 export type QrJoinResponse = z.infer<typeof qrJoinResponseSchema>;
 
 export const qrGuestSchema = z
@@ -758,6 +765,8 @@ export const qrSettingsSchema = z
     splitBillsEnabled: z.boolean(),
     escalationMinutes: z.number().int(),
     guestPhone: z.string().nullable(),
+    /** False for a number saved before phone verification existed. */
+    guestPhoneVerified: z.boolean(),
     brandColor: z.string().nullable(),
     hasUpiQr: z.boolean(),
     upiQrUpdatedAt: z.string().datetime().nullable(),
@@ -772,15 +781,12 @@ export const updateQrSettingsRequestSchema = z
       .int()
       .min(QR_ESCALATION_MIN_MINUTES, `At least ${QR_ESCALATION_MIN_MINUTES} minute`)
       .max(QR_ESCALATION_MAX_MINUTES, `At most ${QR_ESCALATION_MAX_MINUTES} minutes`),
-    guestPhone: z
-      .string()
-      .trim()
-      .max(30, 'Keep the phone number to 30 characters or fewer.')
-      .refine((value) => value === '' || /^\+?[0-9][0-9 -]{5,27}[0-9]$/.test(value), {
-        message: 'Enter a phone number like +91 80 4123 4567, or leave it blank.',
-      })
-      .nullable()
-      .transform((value) => value || null),
+    guestPhone: optionalE164PhoneSchema,
+    /**
+     * From `POST /qr-orders/settings/phone-otp/verify`. Needed only when `guestPhone` is set to a
+     * number other than the saved one; ignored when the number is unchanged or cleared.
+     */
+    guestPhoneVerificationToken: phoneVerificationTokenSchema.optional(),
     brandColor: z
       .union([hexColorSchema, z.literal('')])
       .nullable()

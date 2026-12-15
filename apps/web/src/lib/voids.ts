@@ -38,6 +38,73 @@ export function voidPlan(
   return { unsent, pending, started: quantity - unsent - pending };
 }
 
+export type LineStageTone = 'unsent' | 'pending' | 'preparing' | 'ready' | 'served';
+
+/**
+ * The order line's status line (REST-151 redesign): one entry per stage its active units are in.
+ * A line wholly in one stage reads as words ("Preparing"); a split line counts ("1 preparing").
+ */
+export function lineStages(item: OrderItem): { tone: LineStageTone; text: string }[] {
+  const unsent = Math.max(0, item.quantity - item.sentQuantity);
+  const parts: { tone: LineStageTone; quantity: number }[] = [
+    ...(unsent > 0 ? [{ tone: 'unsent' as const, quantity: unsent }] : []),
+    ...(item.kitchen ?? []).map((stage) => ({
+      tone: STAGE_TONES[stage.status],
+      quantity: stage.quantity,
+    })),
+  ].filter((part) => part.quantity > 0);
+  const whole: Record<LineStageTone, string> = {
+    unsent: 'Not sent yet',
+    pending: 'Waiting in kitchen',
+    preparing: 'Preparing',
+    ready: 'Ready to serve',
+    served: 'Served',
+  };
+  const counted: Record<LineStageTone, string> = {
+    unsent: 'not sent',
+    pending: 'waiting',
+    preparing: 'preparing',
+    ready: 'ready',
+    served: 'served',
+  };
+  if (parts.length === 1) return [{ tone: parts[0]!.tone, text: whole[parts[0]!.tone] }];
+  return parts.map((part) => ({ tone: part.tone, text: `${part.quantity} ${counted[part.tone]}` }));
+}
+
+const STAGE_TONES: Record<KotStatus, LineStageTone> = {
+  PENDING: 'pending',
+  PREPARING: 'preparing',
+  READY: 'ready',
+  COMPLETED: 'served',
+};
+
+/**
+ * What the line's voids mean for the bill, as one line ("1 voided · off the bill"). Dishes the
+ * kitchen wasted and the captain hasn't decided on are left out: they get their own banner.
+ */
+export function voidSummary(item: OrderItem): string | null {
+  const voided = item.voidedQuantity ?? 0;
+  if (voided === 0) return null;
+  const awaiting = (item.kitchenWaste ?? []).reduce((total, entry) => total + entry.quantity, 0);
+  const charged = Math.max(0, (item.chargedVoidQuantity ?? 0) - awaiting);
+  const offBill = Math.max(0, voided - (item.chargedVoidQuantity ?? 0));
+  return (
+    [
+      offBill > 0 && `${offBill} voided · off the bill`,
+      charged > 0 && `${charged} voided · guest still pays`,
+    ]
+      .filter(Boolean)
+      .join(' · ') || null
+  );
+}
+
+/** Units the kitchen has started and not voided: what can be sent to waste (REST-151). */
+export function startedUnits(item: OrderItem): number {
+  return (item.kitchen ?? [])
+    .filter((stage) => stage.status !== 'PENDING')
+    .reduce((total, stage) => total + stage.quantity, 0);
+}
+
 /** Units of a line that can still be voided by someone without `order:void-sent`. */
 export function unstartedUnits(item: OrderItem): number {
   const pending = (item.kitchen ?? []).find((stage) => stage.status === 'PENDING')?.quantity ?? 0;

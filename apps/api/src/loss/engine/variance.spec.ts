@@ -87,7 +87,14 @@ describe('splitSales', () => {
       sale({
         kotQuantity: 3,
         quantity: D(400),
-        voids: [{ quantity: 1, kotStatusAtVoid: 'PENDING', resolutionStatus: 'NOT_REQUIRED' }],
+        voids: [
+          {
+            quantity: 1,
+            kotStatusAtVoid: 'PENDING',
+            resolutionStatus: 'NOT_REQUIRED',
+            chargedToGuest: false,
+          },
+        ],
       }),
     ]);
     expect(split.theoretical.toFixed()).toBe('400');
@@ -100,9 +107,24 @@ describe('splitSales', () => {
         kotQuantity: 4,
         quantity: D(800),
         voids: [
-          { quantity: 1, kotStatusAtVoid: 'PREPARING', resolutionStatus: 'PENDING_RESOLUTION' },
-          { quantity: 1, kotStatusAtVoid: 'READY', resolutionStatus: 'SERVED_ELSEWHERE' },
-          { quantity: 1, kotStatusAtVoid: 'COMPLETED', resolutionStatus: 'LOGGED_AS_WASTE' },
+          {
+            quantity: 1,
+            kotStatusAtVoid: 'PREPARING',
+            resolutionStatus: 'PENDING_RESOLUTION',
+            chargedToGuest: false,
+          },
+          {
+            quantity: 1,
+            kotStatusAtVoid: 'READY',
+            resolutionStatus: 'SERVED_ELSEWHERE',
+            chargedToGuest: false,
+          },
+          {
+            quantity: 1,
+            kotStatusAtVoid: 'COMPLETED',
+            resolutionStatus: 'LOGGED_AS_WASTE',
+            chargedToGuest: false,
+          },
         ],
       }),
     ]);
@@ -110,6 +132,73 @@ describe('splitSales', () => {
     expect(
       Object.fromEntries(Object.entries(split.outcomes).map(([k, v]) => [k, v.toFixed()])),
     ).toEqual({ unresolved: '200', servedElsewhere: '200', loggedAsWaste: '200', returned: '0' });
+  });
+
+  it('counts a void given to the guest as served usage (REST-151)', () => {
+    const split = splitSales([
+      sale({
+        kotQuantity: 2,
+        quantity: D(400),
+        voids: [
+          {
+            quantity: 1,
+            kotStatusAtVoid: 'READY',
+            resolutionStatus: 'GIVEN_TO_GUEST',
+            chargedToGuest: false,
+          },
+        ],
+      }),
+    ]);
+    expect(split.theoretical.toFixed()).toBe('400');
+    expect(split.dishes[0]?.portions).toBe(2);
+    expect(Object.values(split.outcomes).every((value) => value.isZero())).toBe(true);
+  });
+
+  it('counts a charged void as served usage unless its stock was put back or wasted', () => {
+    const split = splitSales([
+      sale({
+        kotQuantity: 3,
+        quantity: D(600),
+        voids: [
+          {
+            quantity: 1,
+            kotStatusAtVoid: 'COMPLETED',
+            resolutionStatus: 'PENDING_RESOLUTION',
+            chargedToGuest: true,
+          },
+          {
+            quantity: 1,
+            kotStatusAtVoid: 'READY',
+            resolutionStatus: 'LOGGED_AS_WASTE',
+            chargedToGuest: true,
+          },
+        ],
+      }),
+    ]);
+    expect(split.theoretical.toFixed()).toBe('400');
+    expect(split.outcomes.unresolved.toFixed()).toBe('0');
+    expect(split.outcomes.loggedAsWaste.toFixed()).toBe('200');
+  });
+
+  it('counts a linked "served elsewhere" as returned, since its stock came back (REST-151)', () => {
+    const split = splitSales([
+      sale({
+        kotQuantity: 2,
+        quantity: D(400),
+        voids: [
+          {
+            quantity: 1,
+            kotStatusAtVoid: 'READY',
+            resolutionStatus: 'SERVED_ELSEWHERE',
+            chargedToGuest: true,
+            servedToKotItemId: 'ki-t9',
+          },
+        ],
+      }),
+    ]);
+    expect(split.theoretical.toFixed()).toBe('200');
+    expect(split.outcomes.returned.toFixed()).toBe('200');
+    expect(split.outcomes.servedElsewhere.toFixed()).toBe('0');
   });
 
   it('counts the unresolved and served-elsewhere share as voided cooked', () => {
@@ -120,7 +209,12 @@ describe('splitSales', () => {
             kotQuantity: 2,
             quantity: D(400),
             voids: [
-              { quantity: 1, kotStatusAtVoid: 'READY', resolutionStatus: 'PENDING_RESOLUTION' },
+              {
+                quantity: 1,
+                kotStatusAtVoid: 'READY',
+                resolutionStatus: 'PENDING_RESOLUTION',
+                chargedToGuest: false,
+              },
             ],
           }),
         ],

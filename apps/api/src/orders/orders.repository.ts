@@ -91,6 +91,13 @@ const orderSelect = {
       menuItem: { select: { name: true, itemType: true } },
       quantity: true,
       voidedQuantity: true,
+      chargedVoidQuantity: true,
+      // Dishes the kitchen wasted, waiting for the captain's Remake / Take off bill (REST-151).
+      voids: {
+        where: { stationWaste: 'AWAITING_CAPTAIN' as const },
+        select: { id: true, quantity: true },
+        orderBy: { voidedAt: 'asc' as const },
+      },
       unitPrice: true,
       nameSnapshot: true,
       itemTypeSnapshot: true,
@@ -137,6 +144,11 @@ const kotSelect = {
         select: { reasonName: true, note: true },
         orderBy: [{ voidedAt: 'desc' }, { id: 'desc' }],
         take: 1,
+      },
+      // REST-151: voided dishes from other tables served in its place.
+      coveredBy: {
+        where: { resolutionStatus: 'SERVED_ELSEWHERE' as const },
+        select: { quantity: true, order: { select: { table: { select: { tableNumber: true } } } } },
       },
       orderItem: {
         select: {
@@ -209,6 +221,7 @@ const captainOrderSelect = {
     select: {
       quantity: true,
       voidedQuantity: true,
+      chargedVoidQuantity: true,
       unitPrice: true,
       status: true,
       nameSnapshot: true,
@@ -263,6 +276,7 @@ const orderingMenuSelect = {
     select: {
       quantity: true,
       unit: true,
+      variantId: true,
       stockItem: {
         select: {
           id: true,

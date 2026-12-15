@@ -154,8 +154,11 @@ function setup(
   };
   const bills = {
     ensureOpenBill: jest.fn().mockResolvedValue({ id: 'b1', status: 'OPEN', billNumber: 'INV-1' }),
-    settleQrSession: jest.fn().mockResolvedValue({ tableId: 't1', closedSessions: ['s1'] }),
+    settleQrSession: jest
+      .fn()
+      .mockResolvedValue({ billId: 'b1', tableId: 't1', closedSessions: ['s1'] }),
     announceClosedSessions: jest.fn(),
+    sendQrSettlementReceipts: jest.fn(),
     recordPayment: jest.fn().mockResolvedValue({}),
   };
   const realtime = { publish: jest.fn() };
@@ -515,6 +518,7 @@ describe('RazorpayPaymentsService', () => {
         's1',
       );
       expect(bills.announceClosedSessions).toHaveBeenCalledWith('r1', 't1', ['s1']);
+      expect(bills.sendQrSettlementReceipts).toHaveBeenCalledWith({ restaurantId: 'r1' }, 'b1');
     });
 
     it('requires capture of the same payment on the real gateway', async () => {

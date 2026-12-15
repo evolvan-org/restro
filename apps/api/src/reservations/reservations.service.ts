@@ -23,8 +23,10 @@ import { buildPageMeta } from '@rms/shared';
 
 import type { Actor } from '../common/auth/authenticated-request';
 import { NotificationsService } from '../notifications/notifications.service';
+import { PhoneVerificationService } from '../phone-verification/phone-verification.service';
+import { guestIntakeOtpScope, isPhoneChange } from './guests/guest-phone';
 import { toReservation } from './reservations.mapper';
-import { ReservationsRepository } from './reservations.repository';
+import { ReservationsRepository, type ReservationTableContext } from './reservations.repository';
 import { assertTablesAvailable } from './table-allocation';
 
 @Injectable()
@@ -32,7 +34,29 @@ export class ReservationsService {
   constructor(
     private readonly repository: ReservationsRepository,
     private readonly notifications: NotificationsService,
+    private readonly phoneVerification: PhoneVerificationService,
   ) {}
+
+  /**
+   * REST-116: a new or unverified guest's phone needs a fresh WhatsApp code proof; a guest of this
+   * restaurant whose number is already verified skips it. Runs inside the intake transaction.
+   * Returns when the proof was verified, or null when none was needed.
+   */
+  async guestPhoneProof(
+    context: ReservationTableContext,
+    restaurantId: string,
+    phoneNumber: string,
+    token: string | undefined,
+  ): Promise<Date | null> {
+    const existing = await context.findGuestByPhone(phoneNumber);
+    if (existing?.phoneVerifiedAt) return null;
+    return this.phoneVerification.consumeIn(
+      context.tx,
+      guestIntakeOtpScope(restaurantId),
+      phoneNumber,
+      token,
+    );
+  }
 
   async assignTable(
     actor: Actor,
@@ -126,13 +150,25 @@ export class ReservationsService {
             });
           }
 
+          // A changed number must be verified again (REST-116); an unchanged one never asks.
+          const newPhone = input.guest?.phoneNumber;
+          const phoneVerifiedAt =
+            newPhone !== undefined && isPhoneChange(reservation.guest.phoneNumber, newPhone)
+              ? await this.phoneVerification.consumeIn(
+                  context.tx,
+                  guestIntakeOtpScope(actor.restaurantId),
+                  newPhone,
+                  input.phoneVerificationToken,
+                )
+              : undefined;
+
           return context.update(
             {
               ...(input.reservationAt !== undefined && { reservationAt }),
               ...(input.partySize !== undefined && { partySize }),
               ...(input.notes !== undefined && { notes: input.notes || null }),
             },
-            input.guest,
+            input.guest && { ...input.guest, ...(phoneVerifiedAt && { phoneVerifiedAt }) },
           );
         },
       );
@@ -224,20 +260,28 @@ export class ReservationsService {
         secondaryTableIds: input.secondaryTableIds,
       },
       async (context) => {
+        let captainUserId: string | null = null;
         if (!input.tableId) {
           if (input.secondaryTableIds.length > 0) {
             throw new BadRequestException({
               message: ['secondaryTableIds: Choose a primary table before merging tables'],
             });
           }
-          return { captainUserId: null };
+        } else {
+          ({ captainUserId } = await assertTablesAvailable(context, {
+            tableId: input.tableId,
+            secondaryTableIds: input.secondaryTableIds,
+            partySize: input.partySize,
+            reservationAt: new Date(input.reservationAt),
+          }));
         }
-        return assertTablesAvailable(context, {
-          tableId: input.tableId,
-          secondaryTableIds: input.secondaryTableIds,
-          partySize: input.partySize,
-          reservationAt: new Date(input.reservationAt),
-        });
+        const phoneVerifiedAt = await this.guestPhoneProof(
+          context,
+          actor.restaurantId,
+          input.phoneNumber,
+          input.phoneVerificationToken,
+        );
+        return { captainUserId, phoneVerifiedAt };
       },
     );
 

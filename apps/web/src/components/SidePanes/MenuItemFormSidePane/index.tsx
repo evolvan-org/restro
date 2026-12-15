@@ -13,7 +13,13 @@ import {
 } from '@rms/api-contract';
 import { Plus, Sparkles, Trash2 } from 'lucide-react';
 import { type ReactElement, useEffect } from 'react';
-import { Controller, useFieldArray, useForm } from 'react-hook-form';
+import {
+  type Control,
+  Controller,
+  useFieldArray,
+  useForm,
+  type UseFormRegister,
+} from 'react-hook-form';
 
 import { Button } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
@@ -71,6 +77,7 @@ export default function MenuItemFormSidePane({
   const categories = useMenuCategories(true);
   const stockItems = useStockItems(true);
 
+  const isCombo = (item?.customizations?.components.length ?? 0) > 0;
   const form = useForm<CreateMenuItemRequest>({
     resolver: zodResolver(createMenuItemRequestSchema),
     defaultValues: item
@@ -81,18 +88,28 @@ export default function MenuItemFormSidePane({
           price: Number(item.price),
           itemType: item.itemType,
           isAvailable: item.isAvailable,
-          recipeRequired: item.recipeRequired,
           dietType: item.dietType ?? (item.isVeg === null ? null : item.isVeg ? 'VEG' : 'NON_VEG'),
           variants: item.variants.map((variant) => ({
             id: variant.id,
             name: variant.name,
             price: variant.price,
             portionFactor: variant.portionFactor,
+            // REST-151: [] means "same recipe × factor"; rows mean the portion's own recipe.
+            recipe: variant.recipe.map((row) => ({
+              stockItemId: row.stockItem.id,
+              quantity: row.quantity,
+              unit: row.unit,
+              wasteBufferPct: row.wasteBufferPct,
+            })),
           })),
           isVeg: item.isVeg,
-          // Items imported during setup have no recipe yet; start one so the owner can add it.
+          // A combo's parts carry the recipes. Any other dish needs one (REST-151), so an item
+          // imported without a recipe starts with an empty line to fill in.
+          recipeRequired: !isCombo,
           recipe:
-            item.recipe.length || !item.recipeRequired
+            item.recipe.length ||
+            isCombo ||
+            (item.variants.length > 0 && item.variants.every((variant) => variant.recipe.length))
               ? item.recipe.map((row) => ({
                   stockItemId: row.stockItem.id,
                   quantity: row.quantity,
@@ -158,7 +175,9 @@ export default function MenuItemFormSidePane({
   );
   const rows = form.watch('recipe');
   const pickedIds = new Set(rows.map((row) => row.stockItemId));
-  const recipeRequired = form.watch('recipeRequired');
+  const portionRows = form.watch('variants') ?? [];
+  // Every portion has its own recipe: the shared recipe isn't used, so it may stay empty.
+  const allOwn = portionRows.length > 0 && portionRows.every((variant) => variant.recipe?.length);
   const recipeError = errors.recipe?.root?.message ?? errors.recipe?.message;
 
   return (
@@ -330,6 +349,17 @@ export default function MenuItemFormSidePane({
                 >
                   <Trash2 aria-hidden />
                 </Button>
+                {!isCombo && (
+                  <div className="col-span-4">
+                    <PortionRecipe
+                      control={form.control}
+                      register={form.register}
+                      index={index}
+                      name={portionRows[index]?.name ?? ''}
+                      stockOptions={stockOptions}
+                    />
+                  </div>
+                )}
               </div>
             ))}
             <FieldError>{errors.variants?.root?.message ?? errors.variants?.message}</FieldError>
@@ -369,36 +399,22 @@ export default function MenuItemFormSidePane({
             Available for ordering
           </label>
 
-          <Controller
-            control={form.control}
-            name="recipeRequired"
-            render={({ field }) => (
-              <label className="flex items-start gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  className="mt-0.5"
-                  checked={!field.value}
-                  onChange={(event) => {
-                    const notNeeded = event.target.checked;
-                    field.onChange(!notNeeded);
-                    // "No recipe needed" means nothing is deducted, so the recipe goes with it.
-                    recipe.replace(notNeeded ? [] : [{ ...EMPTY_ROW }]);
-                  }}
-                />
-                <span>
-                  No recipe needed
-                  <span className="block text-muted-foreground">
-                    For items sold as bought, like bottled drinks. Stock isn&apos;t tracked for
-                    them.
-                  </span>
-                </span>
-              </label>
-            )}
-          />
+          {isCombo ? (
+            <p className="rounded-md border bg-muted/30 p-3 text-sm text-muted-foreground">
+              This is a combo: stock comes off through its dishes&apos; own recipes.
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              Every dish needs a recipe before it can be ordered, so stock goes down as it sells.
+              For something sold as bought, like a bottle of water, use 1 unit of that item.
+            </p>
+          )}
 
-          <fieldset className="space-y-3" hidden={!recipeRequired}>
+          <fieldset className="space-y-3" hidden={isCombo}>
             <div className="flex items-center justify-between">
-              <legend className="text-sm font-medium">Recipe</legend>
+              <legend className="text-sm font-medium">
+                {portionRows.length ? 'Recipe (portions using the factor)' : 'Recipe'}
+              </legend>
               <Button
                 type="button"
                 variant="outline"
@@ -481,7 +497,7 @@ export default function MenuItemFormSidePane({
                       variant="ghost"
                       size="icon-sm"
                       aria-label={`Remove ingredient ${index + 1}`}
-                      disabled={recipe.fields.length === 1}
+                      disabled={recipe.fields.length === 1 && !allOwn}
                       onClick={() => recipe.remove(index)}
                     >
                       <Trash2 aria-hidden />
@@ -552,5 +568,97 @@ function BufferHint({
         </span>
       )}
     </p>
+  );
+}
+
+/**
+ * A portion's recipe (REST-151): by default the shared recipe × its factor; "Own recipe" gives it
+ * its own lines instead (e.g. Paneer vs Chicken), used at one portion.
+ */
+function PortionRecipe({
+  control,
+  register,
+  index,
+  name,
+  stockOptions,
+}: {
+  control: Control<CreateMenuItemRequest>;
+  register: UseFormRegister<CreateMenuItemRequest>;
+  index: number;
+  name: string;
+  stockOptions: { value: string; label: string }[];
+}): ReactElement {
+  const rows = useFieldArray({ control, name: `variants.${index}.recipe` as const });
+  const own = rows.fields.length > 0;
+  const label = name.trim() || `portion ${index + 1}`;
+  return (
+    <div className="space-y-2 pb-1">
+      <label className="flex items-center gap-2 text-xs text-muted-foreground">
+        <input
+          type="checkbox"
+          checked={own}
+          onChange={(event) =>
+            rows.replace(event.target.checked ? [{ ...EMPTY_ROW, wasteBufferPct: null }] : [])
+          }
+        />
+        {own ? `${label} has its own recipe` : `${label} uses the recipe below × its factor`}
+      </label>
+      {own && (
+        <div className="space-y-2 rounded-md border bg-muted/30 p-2">
+          {rows.fields.map((field, row) => (
+            <div key={field.id} className="grid grid-cols-[1fr_5rem_5rem_auto] items-start gap-2">
+              <Controller
+                control={control}
+                name={`variants.${index}.recipe.${row}.stockItemId`}
+                render={({ field: stockField }) => (
+                  <SearchableSelect
+                    aria-label={`${label} ingredient ${row + 1}`}
+                    placeholder="Ingredient…"
+                    value={stockField.value ?? ''}
+                    onChange={stockField.onChange}
+                    options={stockOptions}
+                  />
+                )}
+              />
+              <Input
+                aria-label={`${label} quantity ${row + 1}`}
+                inputMode="decimal"
+                placeholder="Qty"
+                autoComplete="off"
+                {...register(`variants.${index}.recipe.${row}.quantity`)}
+              />
+              <TomSelect
+                aria-label={`${label} unit ${row + 1}`}
+                {...register(`variants.${index}.recipe.${row}.unit`)}
+              >
+                {UNIT_OPTIONS.map(({ value, label: unitName }) => (
+                  <option key={value} value={value}>
+                    {unitName}
+                  </option>
+                ))}
+              </TomSelect>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Remove ${label} ingredient ${row + 1}`}
+                onClick={() => rows.remove(row)}
+              >
+                <Trash2 aria-hidden />
+              </Button>
+            </div>
+          ))}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => rows.append({ ...EMPTY_ROW, wasteBufferPct: null })}
+          >
+            <Plus aria-hidden />
+            Add ingredient
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }

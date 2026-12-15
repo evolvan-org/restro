@@ -33,6 +33,10 @@ import {
   type QrSubmitRoundRequest,
   type QrUpdateCartItemRequest,
   type RazorpayLink,
+  type SendPhoneOtpRequest,
+  type SendPhoneOtpResponse,
+  type VerifyPhoneOtpRequest,
+  type VerifyPhoneOtpResponse,
 } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 import { formatRupees, readableBrandColor } from '@rms/shared';
@@ -46,6 +50,10 @@ import {
   type GuestPaymentContext,
   RazorpayPaymentsService,
 } from '../payments/razorpay-payments.service';
+import {
+  type OtpScope,
+  PhoneVerificationService,
+} from '../phone-verification/phone-verification.service';
 import {
   claimedUnits,
   computeTotals,
@@ -77,6 +85,10 @@ export function hashGuestSecret(secret: string): string {
   return createHash('sha256').update(secret).digest('hex');
 }
 
+function joinOtpScope(table: QrTableContext): OtpScope {
+  return { purpose: 'QR_GUEST_JOIN', restaurantId: table.restaurantId };
+}
+
 /** Generic "not working" for unknown or rotated tokens: never reveals whether a tenant exists. */
 function invalidQr(): NotFoundException {
   return new NotFoundException('This QR code isn’t working');
@@ -91,6 +103,7 @@ export class QrGuestService {
     private readonly rateLimit: RateLimitService,
     private readonly escalation: QrEscalationService,
     private readonly payments: RazorpayPaymentsService,
+    private readonly phoneVerification: PhoneVerificationService,
   ) {}
 
   static state(table: QrTableContext): QrOrderingState {
@@ -156,6 +169,26 @@ export class QrGuestService {
     };
   }
 
+  /** Sends (on WhatsApp) the code a guest must enter before joining (REST-116: required on every join). */
+  async sendJoinOtp(
+    token: string,
+    input: SendPhoneOtpRequest,
+    ip: string,
+  ): Promise<SendPhoneOtpResponse> {
+    const table = await this.findTable(token);
+    this.requireOpen(table);
+    return this.phoneVerification.send(joinOtpScope(table), input.phone, { ip });
+  }
+
+  async verifyJoinOtp(
+    token: string,
+    input: VerifyPhoneOtpRequest,
+    ip: string,
+  ): Promise<VerifyPhoneOtpResponse> {
+    const table = await this.findTable(token);
+    return this.phoneVerification.verify(joinOtpScope(table), input, ip);
+  }
+
   async join(token: string, input: QrJoinRequest, ip: string): Promise<QrJoinResponse> {
     await this.rateLimit.consume('QR_JOIN_WINDOW', `ip:${ip}:${token}`, 10, 10 * 60_000);
     const table = await this.findTable(token);
@@ -165,8 +198,17 @@ export class QrGuestService {
       restaurantId: table.restaurantId,
       tableId: table.id,
       name: input.name,
-      phone: input.phone.replace(/[\s-]/g, ''),
+      phone: input.phone,
       secretHash: hashGuestSecret(guestSecret),
+      // Every join spends a fresh proof, even for a returning guest or a prefilled profile.
+      verifyPhone: (tx) =>
+        this.phoneVerification.consumeIn(
+          tx,
+          joinOtpScope(table),
+          input.phone,
+          input.verificationToken,
+          'verificationToken',
+        ),
     });
     await this.notifier.live(table.restaurantId, [sessionId], { kind: 'cart.changed' });
     return { guestSecret, guestId, sessionId };

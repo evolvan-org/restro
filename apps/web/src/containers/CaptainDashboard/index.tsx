@@ -18,6 +18,7 @@ import {
   getCaptainDashboardTab,
 } from '@/lib/captain-navigation';
 import { useCaptainOrders } from '@/services/api/requests/orders';
+import { useFloorBoardThresholds } from '@/services/api/requests/restaurant-settings';
 import { useTableBoard, useTableOptions } from '@/services/api/requests/tables';
 
 import type { TilePermissions } from '../FloorBoard/FloorSection';
@@ -87,7 +88,8 @@ export default function CaptainDashboard(): ReactElement {
 
   const rows = tables.data?.data ?? [];
   const statuses = options.data?.statuses ?? [];
-  const events = buildCaptainEvents(rows, nowMs);
+  const thresholds = useFloorBoardThresholds();
+  const events = buildCaptainEvents(rows, nowMs, thresholds);
   const latestCounts =
     orderView === 'closed' && closedOrders.data ? closedOrders.data : openOrders.data;
   const openCount = latestCounts?.openCount;

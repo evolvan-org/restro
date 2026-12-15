@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import {
   type CreateRecipeDraftRequest,
   dishKey,
+  normalizeName,
   type PortionStyle,
   type RecipeDraft,
   type RecipeDraftLine,
@@ -10,6 +11,7 @@ import {
   recipeDraftSchema,
 } from '@rms/api-contract';
 
+import { errorDiagnostics } from '../../common/logging/error-diagnostics';
 import {
   IngredientCatalogService,
   RecipeTemplateRepository,
@@ -35,8 +37,46 @@ const CACHE_MIN_CONFIDENCE = 60;
 type Dish = CreateRecipeDraftRequest['dishes'][number];
 export type RecipeJobInput = Pick<CreateRecipeDraftRequest, 'portionStyle' | 'dishes'>;
 
+/** Letters, spaces and `' & -` only, and short: too little room to carry instructions. */
+function isPlainText(value: string): boolean {
+  return /^[\p{L}\p{M}' &-]*$/u.test(value) && value.length <= 60 && value.split(/ +/).length <= 8;
+}
+
+/**
+ * Whether a dish may use the cache shared by all restaurants. The key is a normalised name, so
+ * anything it would drop (brackets, numbers) must not reach the model for a cached draft.
+ */
+function isShareable(dish: Dish): boolean {
+  return isPlainText(dish.name) && isPlainText(dish.category) && dishKey(dish.name) !== '';
+}
+
 function cacheKey(dish: Dish): string {
   return `${dishKey(dish.name)}${dish.dietType ? `|${dish.dietType}` : ''}`;
+}
+
+/** Calls of up to 10 dishes. Shareable dishes never share a call with the others. */
+function toBatches(dishes: readonly Dish[]): Dish[][] {
+  const groups = [dishes.filter(isShareable), dishes.filter((dish) => !isShareable(dish))];
+  return groups.flatMap((group) =>
+    Array.from({ length: Math.ceil(group.length / BATCH_SIZE) }, (_, index) =>
+      group.slice(index * BATCH_SIZE, (index + 1) * BATCH_SIZE),
+    ),
+  );
+}
+
+/** The lines with the catalog's own spelling, or null if any ingredient is not in the catalog. */
+function catalogLines(
+  lines: readonly RecipeDraftLine[],
+  names: readonly string[],
+): RecipeDraftLine[] | null {
+  const byKey = new Map(names.map((name) => [normalizeName(name), name]));
+  const mapped = lines.flatMap((line) => {
+    const name = names.includes(line.ingredient)
+      ? line.ingredient
+      : byKey.get(normalizeName(line.ingredient));
+    return name ? [{ ...line, ingredient: name }] : [];
+  });
+  return mapped.length === lines.length ? mapped : null;
 }
 
 function mapLines(raw: unknown): RecipeDraftLine[] {
@@ -99,13 +139,15 @@ export class RecipeDraftHandler implements AiJobHandler {
     for (const dish of input.dishes) {
       if (done.has(dish.ref)) continue;
       if (context.signal.aborted) return { status: 'FAILED', errorCode: 'CANCELLED' };
-      const cached = await this.templates.find(cacheKey(dish), input.portionStyle);
+      const cached = isShareable(dish)
+        ? await this.templates.find(cacheKey(dish), input.portionStyle)
+        : null;
       if (cached) {
         await emit({
           dishRef: dish.ref,
           dishName: dish.name,
-          lines: cached.lines.slice(0, 30),
-          note: cached.note,
+          lines: cached.lines,
+          note: null,
           noRecipeNeeded: cached.noRecipeNeeded,
           fromCache: true,
           confidence: 85,
@@ -117,9 +159,8 @@ export class RecipeDraftHandler implements AiJobHandler {
 
     let unavailable = false;
     const ingredientNames = pending.length ? await this.catalog.canonicalNames() : [];
-    for (let index = 0; index < pending.length && !unavailable; index += BATCH_SIZE) {
-      if (context.signal.aborted) break;
-      const batch = pending.slice(index, index + BATCH_SIZE);
+    for (const batch of toBatches(pending)) {
+      if (context.signal.aborted || unavailable) break;
       for (let attempt = 1; ; attempt += 1) {
         // A resumed batch only asks for the dishes the interrupted stream didn't reach.
         const remaining = batch.filter((dish) => !done.has(dish.ref));
@@ -144,6 +185,7 @@ export class RecipeDraftHandler implements AiJobHandler {
             await resumeDelay(attempt);
             continue;
           }
+          this.logger.warn(`job=${context.job.id} recipe batch failed`, errorDiagnostics(error));
           if (error instanceof AiUnavailableError) unavailable = true;
           break;
         }
@@ -178,7 +220,10 @@ export class RecipeDraftHandler implements AiJobHandler {
     emit: (draft: RecipeDraft) => Promise<void>,
     done: ReadonlySet<string>,
   ): Promise<void> {
-    const byRef = new Map(batch.map((dish) => [dish.ref, dish]));
+    // The caller's refs are typed text, so the model only sees (and echoes) numbers made here.
+    const byRef = new Map(batch.map((dish, index) => [String(index + 1), dish]));
+    // One unusual dish can steer the whole answer, so then nothing from this call is shared.
+    const shareable = batch.every(isShareable);
     const stream = new JsonArrayStream('recipes');
     for await (const chunk of this.provider.stream({
       task: 'recipes',
@@ -186,8 +231,8 @@ export class RecipeDraftHandler implements AiJobHandler {
       fallbackModel: this.fallbackModel,
       system: recipeSystem(portionStyle, ingredientNames),
       prompt: recipePrompt(
-        batch.map((dish) => ({
-          ref: dish.ref,
+        [...byRef].map(([ref, dish]) => ({
+          ref,
           name: dish.name,
           category: dish.category,
           diet: dish.dietType,
@@ -220,14 +265,16 @@ export class RecipeDraftHandler implements AiJobHandler {
         });
         if (!parsed.success) continue;
         await emit(parsed.data);
-        if (parsed.data.confidence >= CACHE_MIN_CONFIDENCE && (noRecipeNeeded || lines.length)) {
-          await this.templates.save(
-            cacheKey(dish),
-            portionStyle,
-            lines,
-            parsed.data.note,
-            this.model,
-          );
+        // Only catalog ingredient names are shared, never the model's free text.
+        if (
+          shareable &&
+          parsed.data.confidence >= CACHE_MIN_CONFIDENCE &&
+          (noRecipeNeeded || parsed.data.lines.length)
+        ) {
+          const shared = catalogLines(parsed.data.lines, ingredientNames);
+          if (shared) {
+            await this.templates.save(cacheKey(dish), portionStyle, shared, this.model);
+          }
         }
       }
     }

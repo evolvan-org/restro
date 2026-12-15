@@ -605,10 +605,7 @@ function lossNarrative(prompt: string): Record<string, unknown> {
 }
 
 function recipes(prompt: string): Record<string, unknown> {
-  const dishes = [...prompt.matchAll(/- ref (\S+): ([^(\n]+)/g)].map((match) => ({
-    ref: match[1]!,
-    name: match[2]!.trim(),
-  }));
+  const dishes = JSON.parse(prompt.slice(prompt.indexOf('['))) as { ref: string; name: string }[];
   return {
     recipes: dishes.map(({ ref, name }) => {
       if (/bottled|water|soft drink|cola/i.test(name)) {

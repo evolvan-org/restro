@@ -918,7 +918,7 @@ export function PaidView({
           <Check size={52} strokeWidth={3} />
         </div>
         <h1 className="fr" style={{ fontSize: 30, lineHeight: 1.1 }}>
-          All paid. Thank you!
+          Payment received
         </h1>
         <p className="gm" style={{ fontSize: 16 }}>
           Table {tableNumber} is settled. We hope you enjoyed your meal at {restaurantName}.
@@ -965,6 +965,7 @@ export function PaidView({
         </div>
       )}
       <div className="col" style={{ padding: '20px 16px', gap: 10 }}>
+        <GuestFeedback token={token} variant="inline" />
         <button type="button" className="gb o" onClick={downloadReceipt}>
           <Download size={20} aria-hidden /> Download receipt
         </button>
@@ -973,7 +974,6 @@ export function PaidView({
             Start new order
           </button>
         )}
-        <GuestFeedback token={token} />
       </div>
       <p
         className="gm row"

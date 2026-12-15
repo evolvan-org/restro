@@ -2,25 +2,32 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
+  API_ERROR_CODES,
   MAX_PARTY_SIZE,
   type Reservation,
   updateReservationRequestSchema,
 } from '@rms/api-contract';
-import { type ReactElement, useEffect } from 'react';
-import { useForm } from 'react-hook-form';
+import { type ReactElement, useEffect, useMemo } from 'react';
+import { useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
 
+import PhoneOtpVerification from '@/components/PhoneOtpVerification';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { PhoneInput } from '@/components/ui/phone-input';
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
+import usePhoneOtp from '@/hooks/usePhoneOtp';
+import { getApiErrorCode } from '@/lib/api-error';
+import { GUEST_PHONE_OTP_PATH, phoneOtpApi } from '@/services/api/requests/phone-otp';
 import { useUpdateReservation } from '@/services/api/requests/reservations';
 import { useHideSidePane } from '@/store/hooks/sidepane';
 
 import {
   getReservationEditFormSchema,
   getReservationEditFormSettings,
+  isGuestPhoneChange,
   type ReservationEditFormValues,
   toReservationEditFormDefaults,
   toReservationEditRequest,
@@ -45,6 +52,11 @@ export default function ReservationEditSidePane({
   });
   const { reset } = form;
   const { errors } = form.formState;
+  const phone = useWatch({ control: form.control, name: 'guest.phoneNumber' });
+  const otpApi = useMemo(() => phoneOtpApi(GUEST_PHONE_OTP_PATH), []);
+  const otp = usePhoneOtp(phone, otpApi);
+  // REST-116: a different number must be confirmed by the guest; an unchanged one never asks.
+  const phoneChanged = isGuestPhoneChange(reservation.guest.phoneNumber, phone);
   const settings = getReservationEditFormSettings();
   const partySizeField = form.register('partySize', {
     setValueAs: (value: string) => (value === '' ? value : Number(value)),
@@ -62,8 +74,14 @@ export default function ReservationEditSidePane({
   }, [isSuccess, data, hideSidePane]);
 
   const onSubmit = form.handleSubmit(async (values) => {
+    if (phoneChanged && !otp.token) {
+      form.setError('guest.phoneNumber', {
+        message: "Verify the guest's new phone with the code we send them on WhatsApp.",
+      });
+      return;
+    }
     const parsed = updateReservationRequestSchema.safeParse(
-      toReservationEditRequest(values, reservation),
+      toReservationEditRequest(values, reservation, otp.token ?? undefined),
     );
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
@@ -82,8 +100,9 @@ export default function ReservationEditSidePane({
 
     try {
       await updateReservation({ id: reservation.id, input: parsed.data });
-    } catch {
+    } catch (error) {
       // The mutation hook reports the error through useShowApiError; retain the form for retry.
+      if (getApiErrorCode(error) === API_ERROR_CODES.PHONE_VERIFICATION_REQUIRED) otp.reset();
     }
   });
 
@@ -112,15 +131,27 @@ export default function ReservationEditSidePane({
 
           <Field data-invalid={Boolean(errors.guest?.phoneNumber)}>
             <FieldLabel htmlFor="reservation-edit-phone">{settings.labels.phoneNumber}</FieldLabel>
-            <Input
+            <PhoneInput
               id="reservation-edit-phone"
-              type="tel"
               autoComplete="tel"
               maxLength={30}
               disabled={isPending}
               aria-invalid={Boolean(errors.guest?.phoneNumber)}
-              {...form.register('guest.phoneNumber')}
+              value={phone}
+              onChange={(value) => {
+                form.setValue('guest.phoneNumber', value, { shouldDirty: true });
+                form.clearErrors('guest.phoneNumber');
+              }}
             />
+            {phoneChanged && (
+              <PhoneOtpVerification
+                otp={otp}
+                idPrefix="reservation-edit-phone"
+                disabled={isPending}
+                sendLabel="Send WhatsApp code"
+                hint="Ask the guest to read the code out to you."
+              />
+            )}
             <FieldError>{errors.guest?.phoneNumber?.message}</FieldError>
           </Field>
 

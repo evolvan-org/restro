@@ -380,7 +380,8 @@ export class OnboardingCompletionWriter {
       if (!menuItemId) continue; // The dish's menu row was left out of the import.
 
       if (dish.status === 'no-recipe') {
-        await tx.menuItem.update({ where: { id: menuItemId }, data: { recipeRequired: false } });
+        // REST-151: a dish that can't deduct stock can't be sold; it stays off until it has one.
+        await tx.menuItem.update({ where: { id: menuItemId }, data: { isAvailable: false } });
         continue;
       }
       if (!dish.lines.length) continue;

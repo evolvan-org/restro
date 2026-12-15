@@ -199,28 +199,23 @@ export class LossCaseHandler implements AiJobHandler {
           return { ok: true, narrative: checked.narrative };
         }
         lastErrorCode = 'INVALID_OUTPUT';
-        lastReason = checked.reasons.slice(0, 3).join('; ');
+        // The validator's reasons quote the model's words: count them, never log or store them.
+        lastReason = 'Narrative validation failed';
         this.logger.warn(
-          `Loss narrative attempt ${attempt}/${MAX_NARRATIVE_ATTEMPTS} rejected: ${lastReason}`,
+          `Loss narrative attempt ${attempt}/${MAX_NARRATIVE_ATTEMPTS} rejected (${checked.reasons.length} reason(s))`,
         );
       } catch (error) {
         if (signal.aborted) {
           return { ok: false, errorCode: 'CANCELLED', reason: 'Job cancelled' };
         }
-        if (error instanceof AiUnavailableError) {
-          lastErrorCode = 'AI_UNAVAILABLE';
-          lastReason = error.message;
-          this.logger.warn(
-            `Loss narrative attempt ${attempt}/${MAX_NARRATIVE_ATTEMPTS} unavailable: ${error.message}`,
-          );
-          if (!this.provider.isAvailable()) break;
-        } else {
-          lastErrorCode = 'INVALID_OUTPUT';
-          lastReason = error instanceof Error ? error.message : 'Narrative generation error';
-          this.logger.warn(
-            `Loss narrative attempt ${attempt}/${MAX_NARRATIVE_ATTEMPTS} failed: ${lastReason}`,
-          );
-        }
+        const unavailable = error instanceof AiUnavailableError;
+        lastErrorCode = unavailable ? 'AI_UNAVAILABLE' : 'INVALID_OUTPUT';
+        lastReason = unavailable ? 'AI provider unavailable' : 'Narrative generation error';
+        this.logger.warn(
+          `Loss narrative attempt ${attempt}/${MAX_NARRATIVE_ATTEMPTS} failed`,
+          errorDiagnostics(error),
+        );
+        if (unavailable && !this.provider.isAvailable()) break;
       }
     }
 

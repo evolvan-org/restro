@@ -64,6 +64,8 @@ export class LossFlagsRepository {
         restaurantId,
         id: { in: [...voidIds] },
         kotStatusAtVoid: { in: COOKED_STATUSES },
+        // The guest still paid for it (REST-151): not a loss signal.
+        chargedToGuest: false,
       },
       select: {
         id: true,
@@ -89,6 +91,7 @@ export class LossFlagsRepository {
       where: {
         restaurantId,
         kotStatusAtVoid: { in: COOKED_STATUSES },
+        chargedToGuest: false,
         voidedAt: {
           gte: new Date(center.getTime() - windowMs),
           lte: new Date(center.getTime() + windowMs),

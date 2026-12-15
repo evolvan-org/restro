@@ -143,6 +143,7 @@ const sessionViewSelect = {
           id: true,
           quantity: true,
           voidedQuantity: true,
+          chargedVoidQuantity: true,
           unitPrice: true,
           menuItem: { select: { name: true } },
           qrRoundItems: { select: { addedBy: { select: { displayName: true } } }, take: 1 },
@@ -274,9 +275,12 @@ export class QrGuestRepository {
     name: string;
     phone: string;
     secretHash: string;
+    /** Spends the phone proof inside the join transaction; returns when it was verified. */
+    verifyPhone: (tx: Prisma.TransactionClient) => Promise<Date>;
   }): Promise<{ guestId: string; sessionId: string }> {
     const { restaurantId, tableId } = input;
     return this.prisma.$transaction(async (tx) => {
+      const phoneVerifiedAt = await input.verifyPhone(tx);
       await tx.$queryRaw`SELECT id FROM restaurant_tables WHERE id = ${tableId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
       // A new visit starts unclaimed even when staff have seated a party here: scanning the table
       // doesn't prove these guests are that party. Staff confirm it (walk-in "same party", or the
@@ -292,8 +296,8 @@ export class QrGuestRepository {
         }));
       const guest = await tx.guest.upsert({
         where: { restaurantId_phoneNumber: { restaurantId, phoneNumber: input.phone } },
-        create: { restaurantId, phoneNumber: input.phone, guestName: input.name },
-        update: { guestName: input.name },
+        create: { restaurantId, phoneNumber: input.phone, guestName: input.name, phoneVerifiedAt },
+        update: { guestName: input.name, phoneVerifiedAt },
         select: { id: true },
       });
       const qrGuest = await tx.qrGuest.create({

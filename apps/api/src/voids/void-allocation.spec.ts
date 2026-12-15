@@ -29,7 +29,7 @@ describe('allocateVoid', () => {
       [kotItem('ready', 'READY', 2, { createdAt: at(1) }), kotItem('pending', 'PENDING', 3)],
       { quantity: 5 },
     );
-    expect(allocation).toMatchObject({ units: 5, unsentUnits: 1, sentUnits: 4 });
+    expect(allocation).toMatchObject({ units: 5, unsentUnits: 1, sentUnits: 4, startedUnits: 1 });
     expect(allocation.parts).toEqual([
       { kotItemId: 'pending', kotId: 'kot-pending', status: 'PENDING', quantity: 3 },
       { kotItemId: 'ready', kotId: 'kot-ready', status: 'READY', quantity: 1 },
@@ -43,7 +43,12 @@ describe('allocateVoid', () => {
       [kotItem('a', 'PENDING', 2)],
       {},
     );
-    expect(allocation).toMatchObject({ units: 2, sentUnits: 2, touchesStartedTicket: false });
+    expect(allocation).toMatchObject({
+      units: 2,
+      sentUnits: 2,
+      touchesStartedTicket: false,
+      startedUnits: 0,
+    });
   });
 
   it('defaults to every active unit and skips what was voided before', () => {
@@ -90,6 +95,8 @@ describe('allocateVoid', () => {
       { kotItemId: 'naan', kotId: 'kot-naan', status: 'PREPARING', quantity: 2 },
       { kotItemId: 'curry', kotId: 'kot-curry', status: 'PENDING', quantity: 1 },
     ]);
+    // One combo unit voided; its naan was started, so the unit counts as started.
+    expect(allocation.startedUnits).toBe(1);
   });
 
   it.each([

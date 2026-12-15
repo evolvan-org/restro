@@ -99,6 +99,7 @@ const settingsSelect = {
   qrSplitBillsEnabled: true,
   qrEscalationMinutes: true,
   guestPhone: true,
+  guestPhoneVerifiedAt: true,
   brandColor: true,
   upiQr: { select: { updatedAt: true } },
 } satisfies Prisma.RestaurantSelect;
@@ -923,6 +924,10 @@ export class QrStaffRepository {
     });
   }
 
+  /**
+   * `verifyPhone` runs first inside the same transaction (it spends a phone proof); what it
+   * returns is merged into the update, so a failed save leaves the proof usable.
+   */
   updateSettings(
     restaurantId: string,
     data: {
@@ -932,11 +937,15 @@ export class QrStaffRepository {
       guestPhone: string | null;
       brandColor: string | null;
     },
+    verifyPhone: (tx: Tx) => Promise<{ guestPhoneVerifiedAt?: Date | null }>,
   ): Promise<QrSettingsRecord> {
-    return this.prisma.restaurant.update({
-      where: { id: restaurantId },
-      data,
-      select: settingsSelect,
+    return this.prisma.$transaction(async (tx) => {
+      const phoneState = await verifyPhone(tx);
+      return tx.restaurant.update({
+        where: { id: restaurantId },
+        data: { ...data, ...phoneState },
+        select: settingsSelect,
+      });
     });
   }
 

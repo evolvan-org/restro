@@ -10,6 +10,7 @@ import {
   ReservationsRepository,
   type WalkInAttachment,
 } from '../reservations.repository';
+import { ReservationsService } from '../reservations.service';
 import { assertTablesAvailable } from '../table-allocation';
 
 @Injectable()
@@ -17,6 +18,7 @@ export class WalkInsService {
   constructor(
     private readonly reservations: ReservationsRepository,
     private readonly notifications: NotificationsService,
+    private readonly bookings: ReservationsService,
   ) {}
 
   async create(actor: Actor, input: CreateWalkInRequest): Promise<Reservation> {
@@ -82,7 +84,13 @@ export class WalkInsService {
               );
             }
           }
-          return { captainUserId, attach };
+          const phoneVerifiedAt = await this.bookings.guestPhoneProof(
+            context,
+            actor.restaurantId,
+            input.phoneNumber,
+            input.phoneVerificationToken,
+          );
+          return { captainUserId, attach, phoneVerifiedAt };
         },
       );
       const reservation = toReservation(created, actor);

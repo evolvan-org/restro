@@ -71,6 +71,13 @@ export const paymentFormSchema = z
     upiAmount: z.string(),
     cardReference: optionalPaymentReference,
     upiReference: optionalPaymentReference,
+    /** '' = send to the guest's number on file (if any); a number = send there instead. */
+    waPhone: z.union([
+      z.literal(''),
+      z.string().regex(/^\+91[6-9]\d{9}$/, 'Enter a 10-digit mobile number starting with 6–9'),
+    ]),
+    /** false = "Don't send" for this payment. */
+    waSendReceipt: z.boolean(),
   })
   .superRefine((values, context) => {
     if (values.paymentMethod !== 'MIXED') return;
@@ -96,6 +103,8 @@ export function paymentDefaults(): PaymentFormValues {
     upiAmount: '',
     cardReference: '',
     upiReference: '',
+    waPhone: '',
+    waSendReceipt: true,
   };
 }
 export function paymentNeedsReference(method: PaymentFormValues['paymentMethod']): boolean {
@@ -146,5 +155,9 @@ export function toPaymentRequest(values: PaymentFormValues, total: string): Reco
     ...(values.tip && { tipAmount: paymentTotalWithTip('0.00', values.tip) }),
     ...(paymentNeedsReference(values.paymentMethod) &&
       values.referenceNumber && { referenceNumber: values.referenceNumber }),
+    // The receipt goes automatically to the guest's number on file; a typed number overrides it.
+    ...(values.waSendReceipt
+      ? values.waPhone && { waPhone: values.waPhone }
+      : { waSendReceipt: false }),
   });
 }

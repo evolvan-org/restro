@@ -10,7 +10,7 @@ import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 
 async function bootstrap() {
-  // rawBody: Razorpay webhook signatures are computed over the exact bytes received (REST-121).
+  // Preserve the exact request bytes for Razorpay and WhatsApp webhook signature checks.
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
   const config = app.get(ConfigService);
   // Express's 100 KB default is too small for the base64 UPI QR image (≤ 1 MB, REST-88) and for an

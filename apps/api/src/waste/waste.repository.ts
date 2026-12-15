@@ -35,9 +35,12 @@ export const dishSelect = {
     orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
   },
   recipeItems: {
+    where: { isActive: true },
     select: {
       quantity: true,
       unit: true,
+      // REST-151: set on a portion's own recipe line; null on the base recipe.
+      variantId: true,
       stockItem: {
         select: { id: true, name: true, baseUnit: true, averageUnitCost: true, isActive: true },
       },
@@ -135,6 +138,10 @@ export class WasteWriteContext {
 
   stockItem(id: string) {
     return this.inventory.item(id);
+  }
+
+  batch(id: string) {
+    return this.inventory.batch(id);
   }
 
   onHandBatches(stockItemId: string) {
@@ -404,6 +411,53 @@ export class WasteRepository {
     });
   }
 
+  /** Sets the photo of an entry that had none; false when someone added it first. */
+  async setPhoto(restaurantId: string, id: string, type: string): Promise<boolean> {
+    const result = await this.prisma.wasteEntry.updateMany({
+      where: { id, restaurantId, photoMimeType: null },
+      data: { photoMimeType: type },
+    });
+    return result.count === 1;
+  }
+
+  /**
+   * Entries from a restaurant-local day that has ended and still without a photo, not yet in or past
+   * review: moves them to NEEDS_REVIEW and returns them (REST-151).
+   */
+  async moveOverdueWithoutPhotoToReview(): Promise<
+    {
+      id: string;
+      restaurantId: string;
+      itemName: string;
+      reasonName: string;
+      loggedBy: { name: string };
+    }[]
+  > {
+    const ids = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT w."id"::text AS "id"
+      FROM "waste_entries" w
+      JOIN "restaurants" r ON r."id" = w."restaurant_id"
+      WHERE w."photo_mime_type" IS NULL
+        AND w."status" IN ('LOGGED', 'IN_BUFFER')
+        AND w."local_day" < (CURRENT_TIMESTAMP AT TIME ZONE r."timezone")::date`;
+    if (!ids.length) return [];
+    const list = ids.map((row) => row.id);
+    await this.prisma.wasteEntry.updateMany({
+      where: { id: { in: list }, photoMimeType: null, status: { in: ['LOGGED', 'IN_BUFFER'] } },
+      data: { status: 'NEEDS_REVIEW' },
+    });
+    return this.prisma.wasteEntry.findMany({
+      where: { id: { in: list }, status: 'NEEDS_REVIEW' },
+      select: {
+        id: true,
+        restaurantId: true,
+        itemName: true,
+        reasonName: true,
+        loggedBy: { select: { name: true } },
+      },
+    });
+  }
+
   async entries(
     restaurantId: string,
     query: WasteEntryListQuery,
@@ -412,6 +466,7 @@ export class WasteRepository {
     const where: Prisma.WasteEntryWhereInput = {
       restaurantId,
       ...(loggedById && { loggedById }),
+      ...(query.photoMissing && { photoMimeType: null }),
       ...(query.status && { status: query.status }),
       ...(query.reasonId && { reasonId: query.reasonId }),
       ...(query.station && { station: query.station }),

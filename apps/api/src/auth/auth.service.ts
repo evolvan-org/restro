@@ -19,8 +19,12 @@ import {
   type ResendVerificationResponse,
   type ResetPasswordRequest,
   type ResetPasswordResponse,
+  type SendPhoneOtpRequest,
+  type SendPhoneOtpResponse,
   type VerifyEmailRequest,
   type VerifyEmailResponse,
+  type VerifyPhoneOtpRequest,
+  type VerifyPhoneOtpResponse,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 import { isRegistrationOpen, parseIpWhitelist, type RegistrationAccess } from '@rms/shared/server';
@@ -33,10 +37,13 @@ import { errorDiagnostics } from '../common/logging/error-diagnostics';
 import { RateLimitService } from '../common/rate-limit/rate-limit.service';
 import { EmailService } from '../email/email.service';
 import { deliverBestEffort } from '../email/email-delivery';
+import { PhoneVerificationService } from '../phone-verification/phone-verification.service';
 import { ProvisioningService } from '../provisioning/provisioning.service';
 import { signAccessToken } from './access-token';
 import { AuthRepository, type AuthUserRecord } from './auth.repository';
 import { AuthenticatorService } from './authenticator.service';
+
+const SIGNUP_OTP_SCOPE = { purpose: 'OWNER_SIGNUP', restaurantId: null } as const;
 
 const FORGOT_PASSWORD_MESSAGE =
   'If an active account exists for that email, a password reset link has been sent.';
@@ -53,6 +60,7 @@ export class AuthService {
     private readonly email: EmailService,
     private readonly rateLimit: RateLimitService,
     private readonly authenticator: AuthenticatorService,
+    private readonly phoneVerification: PhoneVerificationService,
   ) {}
 
   private registrationSettings(): Pick<RegistrationAccess, 'accessKey' | 'whitelist'> {
@@ -66,10 +74,7 @@ export class AuthService {
     input: RegisterRequest,
     access: Omit<RegistrationAccess, 'accessKey' | 'whitelist'>,
   ): Promise<RegisterResponse> {
-    // Closed sign-up looks like a missing route, so outsiders cannot tell it exists.
-    if (!isRegistrationOpen({ ...access, ...this.registrationSettings() })) {
-      throw new NotFoundException();
-    }
+    this.assertRegistrationOpen(access);
     const { userId, restaurantId, roleId } = await this.provisioning.provisionOwner(input);
     // The account is committed at this point, so a provider outage must not turn registration into
     // an error: a retry would only hit "Email is already registered". The user can resend later.
@@ -98,6 +103,32 @@ export class AuthService {
       onboarding: 'PENDING',
       emailSent,
     };
+  }
+
+  /** Sends a sign-up code to the owner's phone on WhatsApp. Behind the same gate as registration itself. */
+  async sendSignupPhoneOtp(
+    input: SendPhoneOtpRequest,
+    access: Omit<RegistrationAccess, 'accessKey' | 'whitelist'>,
+  ): Promise<SendPhoneOtpResponse> {
+    this.assertRegistrationOpen(access);
+    return this.phoneVerification.send(SIGNUP_OTP_SCOPE, input.phone, { ip: access.ip });
+  }
+
+  async verifySignupPhoneOtp(
+    input: VerifyPhoneOtpRequest,
+    access: Omit<RegistrationAccess, 'accessKey' | 'whitelist'>,
+  ): Promise<VerifyPhoneOtpResponse> {
+    this.assertRegistrationOpen(access);
+    return this.phoneVerification.verify(SIGNUP_OTP_SCOPE, input, access.ip);
+  }
+
+  private assertRegistrationOpen(
+    access: Omit<RegistrationAccess, 'accessKey' | 'whitelist'>,
+  ): void {
+    // Closed sign-up looks like a missing route, so outsiders cannot tell it exists.
+    if (!isRegistrationOpen({ ...access, ...this.registrationSettings() })) {
+      throw new NotFoundException();
+    }
   }
 
   async login(input: LoginRequest): Promise<LoginResponse> {

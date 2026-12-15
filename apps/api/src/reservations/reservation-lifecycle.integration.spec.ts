@@ -12,6 +12,7 @@ import type { NotificationsService } from '../notifications/notifications.servic
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import { toOrder } from '../orders/orders.mapper';
 import { OrdersRepository } from '../orders/orders.repository';
+import type { PhoneVerificationService } from '../phone-verification/phone-verification.service';
 import { TablesRepository } from '../table/tables.repository';
 import { TablesService } from '../table/tables.service';
 import { TableMovesRepository } from '../table-moves/table-moves.repository';
@@ -37,9 +38,20 @@ describeWithPostgres('Reservation lifecycle in PostgreSQL', () => {
   const board = new TablesService(tables, {} as QrRealtimePublisher);
   const repository = new ReservationsRepository(prisma, new GuestsRepository(prisma));
   const notify = jest.fn();
-  const reservations = new ReservationsService(repository, {
-    reservationCreated: notify,
-  } as unknown as NotificationsService);
+  // REST-116 phone proofs are covered by guest-phone-verification.spec; accept any number here.
+  const phoneVerification = {
+    consumeIn: () => Promise.resolve(new Date()),
+  } as unknown as PhoneVerificationService;
+  const reservations = new ReservationsService(
+    repository,
+    { reservationCreated: notify } as unknown as NotificationsService,
+    phoneVerification,
+  );
+  const walkIns = new WalkInsService(
+    repository,
+    { reservationCreated: notify } as unknown as NotificationsService,
+    reservations,
+  );
 
   let actor: Actor;
   let sectionId: string;
@@ -345,9 +357,6 @@ describeWithPostgres('Reservation lifecycle in PostgreSQL', () => {
 
   it('checks the hold for walk-in intake and seats the guest after the booking is released', async () => {
     const booking = await reservations.create(actor, newBooking(30, tableA));
-    const walkIns = new WalkInsService(repository, {
-      reservationCreated: notify,
-    } as unknown as NotificationsService);
     const { guestName, phoneNumber, partySize } = newBooking(0, tableA, 'Walk-in guest');
     const intake = { tableId: tableA, secondaryTableIds: [], guestName, phoneNumber, partySize };
 
@@ -370,9 +379,6 @@ describeWithPostgres('Reservation lifecycle in PostgreSQL', () => {
       data: { restaurantId, tableId: tableA, orderId: order.id },
     });
     await manual(tableA, 'AVAILABLE', 'OCCUPIED');
-    const walkIns = new WalkInsService(repository, {
-      reservationCreated: notify,
-    } as unknown as NotificationsService);
     const { guestName, phoneNumber } = newBooking(0);
     const intake = {
       tableId: tableA,

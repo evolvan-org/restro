@@ -11,4 +11,16 @@ describe('billingSubtotal', () => {
     ]);
     expect(subtotal.toFixed(2)).toBe('1180.00');
   });
+
+  it('still charges voided units the guest pays for (REST-151)', () => {
+    const subtotal = billingSubtotal([
+      {
+        quantity: 2,
+        voidedQuantity: 2,
+        chargedVoidQuantity: 1,
+        unitPrice: new Prisma.Decimal('260'),
+      },
+    ]);
+    expect(subtotal.toFixed(2)).toBe('260.00');
+  });
 });

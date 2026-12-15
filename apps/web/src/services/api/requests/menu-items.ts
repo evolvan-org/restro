@@ -11,8 +11,11 @@ import {
   type MenuItemSearchQuery,
   type MenuItemSearchResponse,
   menuItemSearchResponseSchema,
+  type MenuItemStock,
+  menuItemStockSchema,
   type StockItem,
   stockItemListResponseSchema,
+  type UpdateAddOnRecipesRequest,
   type UpdateMenuItemAvailabilityRequest,
   updateMenuItemAvailabilityRequestSchema,
   type UpdateMenuItemClassificationRequest,
@@ -68,6 +71,22 @@ export function useConfigureMenuItem(): UseMutationResult<
   });
 }
 
+/** Ingredients each add-on uses on top of the dish (REST-151). */
+export function useUpdateAddOnRecipes(): UseMutationResult<
+  MenuItem,
+  Error,
+  { id: string; input: UpdateAddOnRecipesRequest }
+> {
+  const client = useQueryClient();
+  const showApiError = useShowApiError('Unable to save the add-on ingredients.');
+  return useMutation<MenuItem, Error, { id: string; input: UpdateAddOnRecipesRequest }>({
+    mutationFn: async ({ id, input }): Promise<MenuItem> =>
+      menuItemSchema.parse((await api.put(`/menu-items/${id}/add-on-recipes`, input)).data),
+    onError: showApiError,
+    onSuccess: () => client.invalidateQueries({ queryKey: [MenuItemQueryKey.Items] }),
+  });
+}
+
 export function useMenuItemHistory(
   id: string,
   query: MenuItemHistoryQuery,
@@ -83,19 +102,37 @@ export function useMenuItemHistory(
   });
 }
 
+/** A dish's ingredients with the stock behind them; stock fields are null without `stock:read`. */
+export function useMenuItemStock(id: string, enabled: boolean): UseQueryResult<MenuItemStock> {
+  return useQuery({
+    // Under the items key, so saving an item or its recipe refreshes it too.
+    queryKey: [MenuItemQueryKey.Items, 'stock', id],
+    queryFn: async ({ signal }): Promise<MenuItemStock> =>
+      menuItemStockSchema.parse((await api.get(`/menu-items/${id}/stock`, { signal })).data),
+    enabled,
+    staleTime: 0,
+  });
+}
+
 /** Lists items (active and inactive unless `activeOnly`) with their recipes. */
 export function useMenuItems(
   query: Partial<MenuItemListQuery>,
   enabled: boolean,
 ): UseQueryResult<MenuItem[]> {
   return useQuery({
-    queryKey: [MenuItemQueryKey.Items, query.categoryId ?? 'all', query.itemType ?? 'all'],
+    queryKey: [
+      MenuItemQueryKey.Items,
+      query.categoryId ?? 'all',
+      query.itemType ?? 'all',
+      query.activeOnly ?? false,
+    ],
     queryFn: async ({ signal }): Promise<MenuItem[]> => {
       const response = await api.get('/menu-items', { params: query, signal });
       return menuItemListResponseSchema.parse(response.data);
     },
     enabled,
     staleTime: 0,
+    placeholderData: keepPreviousData,
   });
 }
 

@@ -43,6 +43,10 @@ import {
   menuItemSearchQuerySchema,
   type MenuItemSearchResponse,
   menuItemSearchResponseSchema,
+  type MenuItemStock,
+  menuItemStockSchema,
+  type UpdateAddOnRecipesRequest,
+  updateAddOnRecipesRequestSchema,
   type UpdateMenuItemAvailabilityRequest,
   updateMenuItemAvailabilityRequestSchema,
   type UpdateMenuItemClassificationRequest,
@@ -118,6 +122,42 @@ export class MenuItemsController {
     @Body(new ZodValidationPipe(menuCustomizationsSchema)) config: MenuCustomizations,
   ): Promise<MenuItem> {
     return this.service.configure(actor, id, config);
+  }
+
+  @Put(':id/add-on-recipes')
+  @RequirePermissions(Permission.MENU_WRITE)
+  @ApiOperation({
+    summary: 'Set the ingredients each add-on uses on top of the dish (REST-151)',
+    description:
+      'Replaces every add-on recipe of the dish. Each add-on is a modifier id from its customizations; one left out uses no ingredients.',
+  })
+  @ApiBody({ schema: zodOpenApiSchema(updateAddOnRecipesRequestSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(menuItemSchema) })
+  @ApiBadRequestResponse(apiError('Archived ingredient or a unit that does not fit it'))
+  @ApiNotFoundResponse(apiError('Item not found in the caller restaurant'))
+  updateAddOnRecipes(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(updateAddOnRecipesRequestSchema)) input: UpdateAddOnRecipesRequest,
+  ): Promise<MenuItem> {
+    return this.service.updateAddOnRecipes(actor, id, input);
+  }
+
+  @Get(':id/stock')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.MENU_READ)
+  @ApiOperation({
+    summary:
+      'Recipe ingredients with stock on hand and the portions it can make; stock needs stock:read',
+  })
+  @ApiOkResponse({ schema: zodOpenApiSchema(menuItemStockSchema) })
+  @ApiNotFoundResponse(apiError('Menu item not found in the caller restaurant'))
+  @ApiBadRequestResponse(apiError('Invalid item id'))
+  stock(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<MenuItemStock> {
+    return this.service.stock(actor, id);
   }
 
   @Get(':id/history')

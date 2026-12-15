@@ -653,6 +653,7 @@ export class RazorpayPaymentsService {
         settlement.tableId,
         settlement.closedSessions,
       );
+      await this.bills.sendQrSettlementReceipts({ restaurantId }, settlement.billId);
     } catch (error) {
       const latest = await this.qrGuests.findSessionView(restaurantId, sessionId);
       if (latest && computeSessionBill(latest, restaurant.defaultGstRate).settled) return;

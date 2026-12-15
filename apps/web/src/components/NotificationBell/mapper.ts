@@ -17,6 +17,7 @@ const CATEGORIES: Record<Notification['type'], string> = {
   'loss.flag': 'Loss flag',
   'stock-count.recount-requested': 'Recount',
   'table.moved': 'Table moved',
+  'kot.item-wasted': 'Kitchen waste',
 };
 
 /**
@@ -28,7 +29,9 @@ export function qrNotificationHref(
   permissions: { canReadQrOrders: boolean; canManageQrOrders: boolean },
 ): string | null {
   // Table moves only reach captains of the party (who hold order:read); open the new table's order.
-  if (notification.type === 'table.moved') return `/orders/tables/${notification.entityId}`;
+  if (notification.type === 'table.moved' || notification.type === 'kot.item-wasted') {
+    return `/orders/tables/${notification.entityId}`;
+  }
   if (notification.entity === 'waste-entry') return `/waste/entries/${notification.entityId}`;
   if (notification.entity === 'kot-item-void') return `/waste/voids/${notification.entityId}`;
   // Loss Detective notices only go to loss:manage / stock-count:write holders.
@@ -64,7 +67,7 @@ export function notificationView(
     canManageQrOrders: permissions.canManageQrOrders ?? false,
   });
   const action =
-    notification.type === 'table.moved'
+    notification.type === 'table.moved' || notification.type === 'kot.item-wasted'
       ? 'View order'
       : notification.type.startsWith('waste.')
         ? notification.type === 'waste.needs-review'

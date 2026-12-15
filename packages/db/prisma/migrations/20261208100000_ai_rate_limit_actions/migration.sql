@@ -1,0 +1,4 @@
+-- AlterEnum
+ALTER TYPE "AuthRateLimitAction" ADD VALUE 'AI_USER_MINUTE';
+ALTER TYPE "AuthRateLimitAction" ADD VALUE 'AI_RESTAURANT_MINUTE';
+ALTER TYPE "AuthRateLimitAction" ADD VALUE 'AI_RETAKE_DAY';

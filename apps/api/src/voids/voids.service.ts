@@ -7,20 +7,27 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  allowedVoidActions,
   type CreateVoidReasonRequest,
   type ItemVoid,
+  type MyVoidRestrictionResponse,
   orderSelectionSnapshotSchema,
   type ResolveVoidRequest,
+  type ServeTarget,
+  type SettleKitchenWasteRequest,
   type UpdateVoidReasonRequest,
   type VoidOrderItemRequest,
   type VoidOrderRequest,
   type VoidOrderResponse,
   type VoidReason,
   type VoidReasonListQuery,
+  type WasteOrderItemRequest,
+  type WasteVoidRequest,
 } from '@rms/api-contract';
 import { NotificationEntity, NotificationType, Prisma, type VoidReasonScope } from '@rms/db';
 import { Permission } from '@rms/permissions';
 
+import { detectImageType } from '../ai/storage/scan-image.store';
 import { billingSubtotal, calculateBill } from '../bills/billing-calc';
 import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
@@ -28,9 +35,11 @@ import { errorDiagnostics } from '../common/logging/error-diagnostics';
 import { LossFlagService } from '../loss/loss-flag.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
-import { sentQuantity, toOrder, voidReasonText } from '../orders/orders.mapper';
+import { lineName, sentQuantity, toOrder, voidReasonText } from '../orders/orders.mapper';
 import { OrdersRepository } from '../orders/orders.repository';
+import { OrdersService } from '../orders/orders.service';
 import { ThermalPrintingService } from '../thermal-printing/thermal-printing.service';
+import { type UploadedPhoto, WasteService } from '../waste/waste.service';
 import { allocateVoid, VoidAllocationError } from './void-allocation';
 import { toItemVoid } from './voids.mapper';
 import {
@@ -67,6 +76,8 @@ export class VoidsService {
     private readonly notifications: NotificationsService,
     private readonly printing: ThermalPrintingService,
     private readonly flags: LossFlagService,
+    private readonly waste: WasteService,
+    private readonly ordersService: OrdersService,
   ) {}
 
   // --- Reasons -------------------------------------------------------------------------------
@@ -131,6 +142,7 @@ export class VoidsService {
               quantity: left,
               kotStatusAtVoid: kotItem.status,
               resolutionStatus: 'NOT_REQUIRED',
+              chargedToGuest: false,
             });
           }
           const unsent = item.quantity - sent;
@@ -233,8 +245,26 @@ export class VoidsService {
         ) {
           throw new ForbiddenException('Missing void permission');
         }
+        // A Loss Detective case can tighten one person's voids: started items need someone else.
+        if (allocation.touchesStartedTicket) {
+          const until = await context.restrictedUntil(actor.userId);
+          if (until) {
+            throw new ForbiddenException(
+              `Until ${until.toISOString().slice(0, 10)}, another manager has to void items the kitchen has started.`,
+            );
+          }
+        }
+
+        // "Guest still pays" (REST-151): only units the kitchen had started can stay on the bill,
+        // preset from the reason. Started units already need `order:void-sent`, which is also
+        // what lets the user override the preset.
+        const charge =
+          allocation.startedUnits > 0 && (input.chargeGuest ?? reason.chargeIfPrepared);
+        const chargedUnits = charge ? allocation.startedUnits : 0;
 
         const activeAfter = item.quantity - item.voidedQuantity - allocation.units;
+        // A line with units the guest still pays for stays on the bill, so it is never cancelled.
+        const keepLine = activeAfter > 0 || item.chargedVoidQuantity + chargedUnits > 0;
         const rows: NewItemVoid[] = [];
         if (allocation.unsentUnits > 0) rows.push(this.unsentRow(item.id, allocation.unsentUnits));
         for (const part of allocation.parts) {
@@ -246,17 +276,19 @@ export class VoidsService {
             quantity: part.quantity,
             kotStatusAtVoid: part.status,
             resolutionStatus: part.status === 'PENDING' ? 'NOT_REQUIRED' : 'PENDING_RESOLUTION',
+            chargedToGuest: charge && part.status !== 'PENDING',
           });
         }
         // Unsent units simply come off the line; sent ones are counted as voided.
         const newQuantity =
-          allocation.unsentUnits > 0 && activeAfter > 0
+          allocation.unsentUnits > 0 && keepLine
             ? item.quantity - allocation.unsentUnits
             : item.quantity;
         await context.updateLine(item.id, {
           ...(newQuantity !== item.quantity && { quantity: newQuantity }),
           voidedQuantity: allocation.sentUnits,
-          cancel: activeAfter === 0,
+          ...(chargedUnits > 0 && { chargedVoidQuantity: chargedUnits }),
+          cancel: !keepLine,
         });
         await context.retireEmptyTickets(
           allocation.parts.filter((part) => part.status === 'PENDING').map((part) => part.kotId),
@@ -270,13 +302,14 @@ export class VoidsService {
           const lines = order.items.flatMap((line) =>
             line.id !== item.id
               ? [line]
-              : activeAfter === 0
+              : !keepLine
                 ? []
                 : [
                     {
                       ...line,
                       quantity: newQuantity,
                       voidedQuantity: line.voidedQuantity + allocation.sentUnits,
+                      chargedVoidQuantity: line.chargedVoidQuantity + chargedUnits,
                     },
                   ],
           );
@@ -292,6 +325,7 @@ export class VoidsService {
             data: {
               totalAmount: totals.totalAmount.toFixed(2),
               discountAmount: totals.discountAmount.toFixed(2),
+              charged: charge,
             },
           });
         }
@@ -313,7 +347,342 @@ export class VoidsService {
     return response;
   }
 
+  // --- Send a started dish to waste (REST-151) ----------------------------------------------
+
+  /**
+   * Voids started units and logs them as waste. ORDER (order screen): photo required, the units come
+   * off the bill, and no manager is needed: the photo is the proof. STATION (kitchen / bar display):
+   * one ticket line, the photo may follow, and the units stay billed until the captain picks Remake
+   * or Take off bill. The void is committed first; each waste entry is then logged against it, and
+   * one that fails stays in the station's "voided, what happened?" list instead of being lost.
+   */
+  async wasteItem(
+    actor: Actor,
+    orderId: string,
+    itemId: string,
+    input: WasteOrderItemRequest,
+    photo: UploadedPhoto | undefined,
+  ): Promise<VoidOrderResponse> {
+    const station = input.source === 'STATION';
+    // From a display the guest pays until the captain decides; from the order screen, on request.
+    const charge = station || input.chargeGuest === true;
+    if (station && !actorCan(actor, Permission.KOT_UPDATE_STATUS)) {
+      throw new ForbiddenException('Only the kitchen or bar display can send a ticket to waste');
+    }
+    if (!station && !actorCan(actor, Permission.ORDER_READ)) {
+      throw new ForbiddenException('Missing order permission');
+    }
+    const hasPhoto = Boolean(photo && photo.size > 0);
+    if (!station && !hasPhoto) throw new BadRequestException('Take a photo of the waste');
+    if (hasPhoto && photo && !detectImageType(photo.buffer)) {
+      throw new BadRequestException('The photo must be a JPEG, PNG or WebP image');
+    }
+
+    const committed = await this.repository.withLockedOrder(
+      actor.restaurantId,
+      orderId,
+      async (context) => {
+        const order = this.requireVoidable(context.order);
+        const item = order.items.find((line) => line.id === itemId);
+        if (!item) throw new NotFoundException('Order item not found or already voided');
+        if (item.selectionSnapshot != null) {
+          const selection = orderSelectionSnapshotSchema.parse(item.selectionSnapshot);
+          if (selection.components.length) {
+            throw new BadRequestException("A combo can't be sent to waste. Void it instead.");
+          }
+        }
+        const reason = await context.wasteReason(input.wasteReasonId);
+        if (!reason) throw new BadRequestException('Pick a waste reason');
+
+        const parts = this.startedParts(item.kotItems, input.quantity, input.kotItemId);
+        const restricted = await context.restrictedUntil(actor.userId);
+        if (restricted && !station) {
+          throw new ForbiddenException(
+            `Until ${restricted.toISOString().slice(0, 10)}, another manager has to take started items off the bill.`,
+          );
+        }
+
+        const rows: NewItemVoid[] = [];
+        for (const part of parts) {
+          await context.addKotItemVoided(part.kotItemId, part.quantity);
+          rows.push({
+            orderItemId: item.id,
+            kotId: part.kotId,
+            kotItemId: part.kotItemId,
+            quantity: part.quantity,
+            kotStatusAtVoid: part.status,
+            // Pending until the waste entry below claims it.
+            resolutionStatus: 'PENDING_RESOLUTION',
+            chargedToGuest: charge,
+            ...(station && { stationWaste: 'AWAITING_CAPTAIN' as const }),
+          });
+        }
+        const activeAfter = item.quantity - item.voidedQuantity - input.quantity;
+        const chargedAfter = item.chargedVoidQuantity + (charge ? input.quantity : 0);
+        await context.updateLine(item.id, {
+          voidedQuantity: input.quantity,
+          ...(charge && { chargedVoidQuantity: input.quantity }),
+          cancel: activeAfter <= 0 && chargedAfter <= 0,
+        });
+        const reasonName = `Waste · ${reason.name}`;
+        const voidIds = await context.createVoids(rows, {
+          reasonId: null,
+          reasonName,
+          note: input.note || null,
+          voidedByUserId: actor.userId,
+          orderCaptainUserId: order.table.captainUserId,
+          voidedAt: new Date(),
+        });
+
+        // A charged dish stays on the bill at full price; nothing to retotal.
+        let changedSessionIds: string[] = [];
+        if (!charge) {
+          await this.rebill(context, actor, order, item.id, { voided: input.quantity }, reasonName);
+          changedSessionIds = order.qrSessions.map((session) => session.id);
+          await context.clearUnpaidShares(
+            order.qrSessions
+              .filter((session) => session.shares.length)
+              .map((session) => session.id),
+          );
+        }
+        return {
+          committed: { voidIds, tableId: order.tableId, closedSessionIds: [], changedSessionIds },
+          parts: parts.map((part, index) => ({ ...part, voidId: voidIds[index] ?? '' })),
+          menuItemId: item.menuItemId,
+          itemName: item.nameSnapshot ?? lineName(item.menuItem.name, item.variantName),
+          tableNumber: order.table.tableNumber,
+          captainUserId: order.table.captainUserId,
+        };
+      },
+    );
+    await this.afterCommit(actor.restaurantId, committed.committed);
+
+    for (const part of committed.parts) {
+      try {
+        await this.waste.create(
+          actor,
+          {
+            item: {
+              subject: 'DISH',
+              menuItemId: committed.menuItemId,
+              quantity: String(part.quantity),
+            },
+            reasonId: input.wasteReasonId,
+            kotItemVoidId: part.voidId,
+            ...(input.note && { note: input.note }),
+          },
+          photo,
+          { photoLater: station, fromServiceWaste: true },
+        );
+      } catch (error) {
+        // The void stands; the station resolves it from its pending list instead.
+        this.logger.warn('Waste entry for a wasted dish failed', errorDiagnostics(error));
+      }
+    }
+
+    if (station && committed.captainUserId && committed.captainUserId !== actor.userId) {
+      try {
+        await this.notifications.deliver(
+          actor.restaurantId,
+          [committed.captainUserId],
+          {
+            type: NotificationType.KOT_ITEM_WASTED,
+            title: `${input.quantity} × ${committed.itemName} wasted by the kitchen`,
+            body: `Table ${committed.tableNumber}: remake it, or take it off the bill.`,
+            entity: NotificationEntity.TABLE,
+            entityId: committed.committed.tableId,
+            tableId: committed.committed.tableId,
+          },
+          {
+            url: `/orders/tables/${committed.committed.tableId}`,
+            tag: `kitchen-waste-${committed.parts[0]?.voidId ?? orderId}`,
+          },
+        );
+      } catch (error) {
+        this.logger.warn('Kitchen waste notice failed', errorDiagnostics(error));
+      }
+    }
+    return this.response(actor, orderId, committed.committed.voidIds);
+  }
+
+  /**
+   * The captain's answer to a dish the kitchen wasted: REMAKE sends the units to the kitchen again
+   * (the bill doesn't change), TAKE_OFF_BILL drops them from the bill.
+   */
+  async settleKitchenWaste(
+    actor: Actor,
+    orderId: string,
+    voidId: string,
+    input: SettleKitchenWasteRequest,
+  ): Promise<VoidOrderResponse> {
+    const remake = input.decision === 'REMAKE';
+    const committed = await this.repository.withLockedOrder(
+      actor.restaurantId,
+      orderId,
+      async (context) => {
+        const order = this.requireVoidable(context.order);
+        const wasted = await context.awaitingStationWaste(voidId);
+        if (!wasted) throw new ConflictException('This was already handled. Refresh the order.');
+        const item = order.items.find((line) => line.id === wasted.orderItemId);
+        if (!item) throw new ConflictException('This line is no longer on the order');
+        if (!(await context.settleStationWaste(voidId, remake ? 'REMADE' : 'TAKEN_OFF_BILL'))) {
+          throw new ConflictException('This was already handled. Refresh the order.');
+        }
+        if (remake) {
+          // One more unit to send; the wasted one stops being billed, so the bill stays the same.
+          await context.updateLine(item.id, {
+            quantity: item.quantity + wasted.quantity,
+            chargedVoidQuantity: -wasted.quantity,
+            cancel: false,
+          });
+          return {
+            voidIds: [voidId],
+            tableId: order.tableId,
+            closedSessionIds: [],
+            changedSessionIds: [],
+          };
+        }
+        const activeAfter = item.quantity - item.voidedQuantity;
+        await context.updateLine(item.id, {
+          chargedVoidQuantity: -wasted.quantity,
+          cancel: activeAfter <= 0 && item.chargedVoidQuantity - wasted.quantity <= 0,
+        });
+        await this.rebill(
+          context,
+          actor,
+          order,
+          item.id,
+          { uncharged: wasted.quantity },
+          'Wasted by the kitchen · taken off the bill',
+        );
+        await context.clearUnpaidShares(
+          order.qrSessions.filter((session) => session.shares.length).map((session) => session.id),
+        );
+        return {
+          voidIds: [voidId],
+          tableId: order.tableId,
+          closedSessionIds: [],
+          changedSessionIds: order.qrSessions.map((session) => session.id),
+        };
+      },
+    );
+    await this.afterCommit(actor.restaurantId, committed);
+    if (remake) {
+      const item = (await this.repository.findVoids(actor.restaurantId, [voidId]))[0];
+      if (item) await this.ordersService.fire(actor, orderId, { itemIds: [item.orderItemId] });
+    }
+    return this.response(actor, orderId, committed.voidIds);
+  }
+
+  /**
+   * Started ticket lines to waste, latest stage first (a dropped plate is usually ready); one named
+   * line when `kotItemId` is given (the display).
+   */
+  private startedParts(
+    kotItems: VoidOrderRecord['items'][number]['kotItems'],
+    quantity: number,
+    kotItemId: string | undefined,
+  ): {
+    kotItemId: string;
+    kotId: string;
+    status: VoidOrderRecord['items'][number]['kotItems'][number]['status'];
+    quantity: number;
+  }[] {
+    const rank = { COMPLETED: 0, READY: 1, PREPARING: 2, PENDING: 3 } as const;
+    const started = kotItems
+      .filter(
+        (kotItem) => kotItem.status !== 'PENDING' && kotItem.quantity > kotItem.voidedQuantity,
+      )
+      .filter((kotItem) => !kotItemId || kotItem.id === kotItemId)
+      .sort(
+        (a, b) =>
+          rank[a.status] - rank[b.status] ||
+          a.createdAt.getTime() - b.createdAt.getTime() ||
+          a.id.localeCompare(b.id),
+      );
+    if (kotItemId && !started.length) {
+      const named = kotItems.find((kotItem) => kotItem.id === kotItemId);
+      throw named && named.status === 'PENDING'
+        ? new ConflictException('Start this ticket before sending it to waste')
+        : new ConflictException('Nothing left on this ticket line to waste');
+    }
+    const available = started.reduce(
+      (sum, kotItem) => sum + kotItem.quantity - kotItem.voidedQuantity,
+      0,
+    );
+    if (available === 0) {
+      throw new ConflictException(
+        'The kitchen has not started this item yet. Void it instead of sending it to waste.',
+      );
+    }
+    if (quantity > available) {
+      throw new BadRequestException(
+        `Only ${available} of this item ${available === 1 ? 'has' : 'have'} been started. Void the rest instead.`,
+      );
+    }
+    const parts = [];
+    let need = quantity;
+    for (const kotItem of started) {
+      if (need === 0) break;
+      const take = Math.min(need, kotItem.quantity - kotItem.voidedQuantity);
+      parts.push({
+        kotItemId: kotItem.id,
+        kotId: kotItem.kotId,
+        status: kotItem.status,
+        quantity: take,
+      });
+      need -= take;
+    }
+    return parts;
+  }
+
+  /** Retotals an open bill after one line's billed units change. */
+  private async rebill(
+    context: LockedVoidContext,
+    actor: Actor,
+    order: VoidOrderRecord,
+    itemId: string,
+    change: { voided?: number; uncharged?: number },
+    reason: string,
+  ): Promise<void> {
+    if (order.bill?.status !== 'OPEN') return;
+    const lines = order.items.map((line) =>
+      line.id !== itemId
+        ? line
+        : {
+            ...line,
+            voidedQuantity: line.voidedQuantity + (change.voided ?? 0),
+            chargedVoidQuantity: line.chargedVoidQuantity - (change.uncharged ?? 0),
+          },
+    );
+    const totals = this.retotal(
+      billingSubtotal(lines),
+      order.bill,
+      await context.maxDiscountPercent(),
+    );
+    await context.updateBill(totals, {
+      kind: 'ITEM_VOIDED',
+      actorId: actor.userId,
+      reason,
+      data: {
+        totalAmount: totals.totalAmount.toFixed(2),
+        discountAmount: totals.discountAmount.toFixed(2),
+      },
+    });
+  }
+
   // --- Resolve a void after cooking (Flow C) -------------------------------------------------
+
+  /** The signed-in user's active void restriction, so the void dialog can warn before they try. */
+  async myRestriction(actor: Actor): Promise<MyVoidRestrictionResponse> {
+    const until = await this.repository.restrictedUntil(actor.restaurantId, actor.userId);
+    return { restriction: until ? { until: until.toISOString() } : null };
+  }
+
+  /** Other tables' ticket lines this voided dish can be served to (REST-151). */
+  async serveTargets(actor: Actor, voidId: string): Promise<ServeTarget[]> {
+    return this.repository.serveTargets(actor.restaurantId, voidId);
+  }
 
   async pending(actor: Actor, destination?: 'KITCHEN' | 'BAR'): Promise<ItemVoid[]> {
     return (await this.repository.pendingVoids(actor.restaurantId, destination)).map(toItemVoid);
@@ -334,26 +703,100 @@ export class VoidsService {
     return { ...toItemVoid(record), stock };
   }
 
-  /** "Served to another table" or "Not cooked, put stock back". The first teammate wins. */
+  /**
+   * "Served to another table", "Put stock back" or "Given to guest". The first teammate wins. What
+   * is allowed depends on the station and how far the dish got (REST-151): a cooked kitchen dish
+   * can't go back into stock, and only a void the guest paid for can be given to the guest.
+   */
   async resolve(actor: Actor, voidId: string, input: ResolveVoidRequest): Promise<ItemVoid> {
     await this.repository.withResolution(actor.restaurantId, voidId, async (context) => {
-      if (!context.record) throw new NotFoundException('Void not found');
-      if (context.record.resolutionStatus !== 'PENDING_RESOLUTION') throw this.alreadyResolved();
+      const record = context.record;
+      if (!record) throw new NotFoundException('Void not found');
+      if (record.resolutionStatus !== 'PENDING_RESOLUTION') throw this.alreadyResolved();
+      const allowed = allowedVoidActions({
+        destination: record.kotItem?.kot.destination ?? null,
+        kotStatusAtVoid: record.kotStatusAtVoid,
+        chargedToGuest: record.chargedToGuest,
+      });
+      if (!allowed.includes(input.action)) {
+        throw new ConflictException(
+          input.action === 'RETURN_TO_STOCK'
+            ? 'This dish was already cooked, so it can’t go back into stock. Log it as waste or say where it went.'
+            : input.action === 'GIVEN_TO_GUEST'
+              ? 'Only a void the guest still paid for can be given to the guest.'
+              : 'That outcome doesn’t fit this void.',
+        );
+      }
       if (input.action === 'RETURN_TO_STOCK') {
-        const kotNumber = context.record.kotItem?.kot.kotNumber ?? '';
+        const kotNumber = record.kotItem?.kot.kotNumber ?? '';
         await context.returnToStock(
           await context.shares(),
           actor.userId,
           `Void put back · ${kotNumber}`.trim(),
         );
       }
+      // REST-151: served to a table that ordered the same dish. That table's ticket deducts it, so
+      // this dish's stock goes back: one dish, one deduction.
+      if (input.servedToKotItemId) {
+        const target = await context.serveTarget(input.servedToKotItemId);
+        if (!target || target.free < record.quantity) {
+          throw new ConflictException(
+            "That ticket line can't take this dish: it's another dish, already served, or already covered.",
+          );
+        }
+        await context.returnToStock(
+          await context.shares(),
+          actor.userId,
+          `Served to ${target.tableNumber} · ${target.kotNumber}`,
+        );
+      }
+      // Given to guest: the sale stands and its stock stays deducted.
       const won = await context.resolve({
-        status: input.action === 'RETURN_TO_STOCK' ? 'RETURNED_TO_STOCK' : 'SERVED_ELSEWHERE',
+        status:
+          input.action === 'RETURN_TO_STOCK'
+            ? 'RETURNED_TO_STOCK'
+            : input.action === 'GIVEN_TO_GUEST'
+              ? 'GIVEN_TO_GUEST'
+              : 'SERVED_ELSEWHERE',
         resolvedByUserId: actor.userId,
         resolutionNote: input.note || null,
+        ...(input.servedToKotItemId && { servedToKotItemId: input.servedToKotItemId }),
       });
       if (!won) throw this.alreadyResolved();
     });
+    return this.detail(actor, voidId);
+  }
+
+  /**
+   * Logs a dish already voided after cooking as waste (REST-151): the void dialog's "Waste it"
+   * (photo required) or a kitchen / bar display's prompt (the photo may follow). The waste entry
+   * claims the void, so it leaves the pending list.
+   */
+  async wasteVoid(
+    actor: Actor,
+    voidId: string,
+    input: WasteVoidRequest,
+    photo: UploadedPhoto | undefined,
+  ): Promise<ItemVoid> {
+    const station = input.source === 'STATION';
+    if (station && !actorCan(actor, Permission.KOT_UPDATE_STATUS)) {
+      throw new ForbiddenException('Only the kitchen or bar display can skip the photo');
+    }
+    const hasPhoto = Boolean(photo && photo.size > 0);
+    if (!station && !hasPhoto) throw new BadRequestException('Take a photo of the waste');
+    const entry = await this.detail(actor, voidId);
+    if (entry.resolutionStatus !== 'PENDING_RESOLUTION') throw this.alreadyResolved();
+    await this.waste.create(
+      actor,
+      {
+        item: { subject: 'DISH', menuItemId: entry.menuItemId, quantity: String(entry.quantity) },
+        reasonId: input.wasteReasonId,
+        kotItemVoidId: voidId,
+        ...(input.note && { note: input.note }),
+      },
+      hasPhoto ? photo : undefined,
+      { photoLater: station, fromServiceWaste: true },
+    );
     return this.detail(actor, voidId);
   }
 
@@ -380,7 +823,7 @@ export class VoidsService {
     reasonId: string,
     scope: VoidReasonScope,
     note: string | undefined,
-  ): Promise<{ id: string; name: string }> {
+  ): Promise<{ id: string; name: string; chargeIfPrepared: boolean }> {
     const reason = await context.reason(reasonId, scope);
     if (!reason) throw new BadRequestException('Pick a reason from the list');
     if (reason.requiresNote && !note) throw new BadRequestException('Add a few words for "Other"');
@@ -395,6 +838,7 @@ export class VoidsService {
       quantity,
       kotStatusAtVoid: null,
       resolutionStatus: 'NOT_REQUIRED',
+      chargedToGuest: false,
     };
   }
 

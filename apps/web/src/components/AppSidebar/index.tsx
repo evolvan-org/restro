@@ -154,7 +154,7 @@ function SidebarNav({
   return (
     <nav
       aria-label={t('Primary')}
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-2"
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {visibleGroups.map((group, groupIdx) => {
         const groupKey = group.label ?? `group-${groupIdx}`;
@@ -171,7 +171,6 @@ function SidebarNav({
             ) : null}
             <div className="flex flex-col gap-1">
               {group.items.map(({ label, icon: Icon, href, activePaths, badge }) => {
-                const isNew = badge === 'new';
                 const count =
                   badge === 'missing-recipes'
                     ? missingRecipes
@@ -223,11 +222,6 @@ function SidebarNav({
                         </span>
                       )}
                     </span>
-                    {isNew && !collapsed && (
-                      <span className="ml-auto rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase dark:bg-indigo-500">
-                        NEW
-                      </span>
-                    )}
                     {count > 0 && !collapsed && (
                       <span
                         className="ml-auto flex h-[22px] min-w-[22px] items-center justify-center rounded-full px-2 text-[11px] font-semibold text-white"
