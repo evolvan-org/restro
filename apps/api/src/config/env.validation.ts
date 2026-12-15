@@ -74,6 +74,10 @@ export const envSchema = z.object({
   AI_DAILY_RECIPE_DRAFTS: z.coerce.number().int().nonnegative().default(10),
   AI_MAX_CONCURRENT_JOBS: z.coerce.number().int().positive().max(20).default(3),
   AI_PRICE_JUMP_PERCENT: z.coerce.number().positive().default(15),
+  /** Chotu, the read-only data assistant (REST-156). */
+  AI_MODEL_ASSISTANT: z.string().min(1).default('gemini-3.8-flash'),
+  /** Questions per restaurant per local day; resets at the restaurant's midnight. */
+  AI_DAILY_ASSISTANT_QUESTIONS: z.coerce.number().int().nonnegative().default(100),
   /** Fake provider only: force a failure state (`unreadable`, `partial`, `unavailable`). */
   AI_FAKE_SCENARIO: z.enum(['ok', 'unreadable', 'partial', 'unavailable', 'flaky']).default('ok'),
 
