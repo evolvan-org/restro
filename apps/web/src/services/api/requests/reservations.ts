@@ -18,6 +18,7 @@ import {
 } from '@rms/api-contract';
 import {
   keepPreviousData,
+  type QueryClient,
   useMutation,
   type UseMutationResult,
   useQuery,
@@ -38,6 +39,41 @@ type AssignReservationTableVariables = { id: string; input: AssignReservationTab
 export async function getReservation(id: string): Promise<Reservation> {
   const response = await api.get(`/reservations/${id}`);
   return reservationSchema.parse(response.data);
+}
+
+/** Refetch every reservation list and the floor's table states after a change. */
+export async function refreshReservationQueries(queryClient: QueryClient): Promise<void> {
+  await queryClient.cancelQueries({ queryKey: [ReservationQueryKey.Reservations] });
+  await Promise.all([
+    queryClient.invalidateQueries({
+      queryKey: [ReservationQueryKey.Reservations],
+      refetchType: 'all',
+    }),
+    refreshTableStatusQueries(queryClient),
+  ]);
+}
+
+/**
+ * Plain requests for toast "Undo" actions: the toast outlives the pane or dialog that made the
+ * change, so these must not depend on a mounted mutation hook.
+ */
+export async function cancelReservationRequest(
+  id: string,
+  input: CancelReservationRequest,
+): Promise<Reservation> {
+  const response = await api.patch(
+    `/reservations/${id}/cancel`,
+    cancelReservationRequestSchema.parse(input),
+  );
+  return reservationSchema.parse(response.data);
+}
+
+export async function assignReservationTableRequest(
+  id: string,
+  input: AssignReservationTableRequest,
+): Promise<Reservation> {
+  const response = await api.patch(`/reservations/${id}/table`, input);
+  return assignReservationTableResponseSchema.parse(response.data);
 }
 
 export function useAssignReservationTable(): UseMutationResult<

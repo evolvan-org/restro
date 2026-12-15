@@ -73,8 +73,6 @@
   flex: 1;
   overflow-y: auto;
   padding-right: 0.25rem;
-  scrollbar-color: var(--muted-foreground) transparent;
-  scrollbar-width: thin;
 }
 
 .cartFooter {

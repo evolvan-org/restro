@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Header,
   HttpCode,
@@ -50,6 +51,8 @@ import {
   qrChannelAuthResponseSchema,
   type QrCollectAtTableRequest,
   qrCollectAtTableRequestSchema,
+  type QrFeedbackForm,
+  qrFeedbackFormSchema,
   type QrFeedbackListQuery,
   qrFeedbackListQuerySchema,
   type QrFeedbackListResponse,
@@ -94,6 +97,7 @@ import {
 import { Permission } from '@rms/permissions';
 import type { Request, Response } from 'express';
 
+import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
 import { CurrentActor } from '../common/auth/current-actor.decorator';
 import { JwtAuthGuard } from '../common/auth/jwt-auth.guard';
@@ -125,16 +129,41 @@ export class QrOrdersController {
     private readonly feedback: QrFeedbackService,
   ) {}
 
+  @Get('feedback/form')
+  @Header('Cache-Control', 'no-store')
+  getFeedbackForm(@CurrentActor() actor: Actor): Promise<QrFeedbackForm> {
+    this.assertFeedbackAccess(actor);
+    return this.feedback.getStaffForm(actor.restaurantId);
+  }
+
+  @Put('feedback/form')
+  saveFeedbackForm(
+    @CurrentActor() actor: Actor,
+    @Body(new ZodValidationPipe(qrFeedbackFormSchema)) form: QrFeedbackForm,
+  ): Promise<QrFeedbackForm> {
+    this.assertFeedbackAccess(actor);
+    return this.feedback.saveForm(actor.restaurantId, form);
+  }
+
+  private assertFeedbackAccess(actor: Actor): void {
+    if (
+      !actorCan(actor, Permission.QR_SETTINGS_WRITE) &&
+      !actorCan(actor, Permission.RESTAURANT_WRITE)
+    ) {
+      throw new ForbiddenException('You do not have access to guest feedback');
+    }
+  }
+
   @Get('feedback')
   @Header('Cache-Control', 'no-store')
-  @RequirePermissions(Permission.QR_SETTINGS_WRITE)
   @ApiOperation({ summary: 'List guest feedback for the caller’s restaurant' })
-  @ApiZodQuery(qrFeedbackListQuerySchema)
+  @ApiZodQuery(qrFeedbackListQuerySchema.innerType())
   @ApiOkResponse({ schema: zodOpenApiSchema(qrFeedbackListResponseSchema) })
   listFeedback(
     @CurrentActor() actor: Actor,
     @Query(new ZodValidationPipe(qrFeedbackListQuerySchema)) query: QrFeedbackListQuery,
   ): Promise<QrFeedbackListResponse> {
+    this.assertFeedbackAccess(actor);
     return this.feedback.list(actor.restaurantId, query);
   }
 

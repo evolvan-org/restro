@@ -211,6 +211,9 @@ export const qrJoinResponseSchema = z
   })
   .strict();
 export type QrJoinRequest = z.infer<typeof qrJoinRequestSchema>;
+/** Who the guest says they are, before any phone check (the join adds the verification token). */
+export const qrGuestIdentitySchema = qrJoinRequestSchema.omit({ verificationToken: true });
+export type QrGuestIdentity = z.infer<typeof qrGuestIdentitySchema>;
 export type QrJoinResponse = z.infer<typeof qrJoinResponseSchema>;
 
 export const qrGuestSchema = z
