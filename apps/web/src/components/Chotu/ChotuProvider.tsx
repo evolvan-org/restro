@@ -4,6 +4,7 @@ import { useChat, type UseChatHelpers } from '@ai-sdk/react';
 import {
   type AssistantBoard,
   assistantMessageMetadataSchema,
+  assistantStatusDataSchema,
   type AssistantUsage,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
@@ -35,10 +36,12 @@ import { useLogout } from '@/store/hooks/auth';
 
 import ChotuLauncher from './ChotuLauncher';
 import ChotuPanel from './ChotuPanel';
-import { type ChotuMessage, messageCards } from './messages';
+import { type ChotuMessage, messageCards, messageText } from './messages';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000';
 const THREAD_KEY = 'chotu-thread';
+/** After this long without an answer the chat says it's taking longer than usual. */
+const SLOW_MS = 5000;
 const MODES = ['float', 'canvas'] as const;
 export type ChotuMode = (typeof MODES)[number];
 
@@ -62,6 +65,14 @@ export type ChotuSession = {
   loadingThread: boolean;
   send: (text: string) => void;
   retry: () => void;
+  /** Re-asks a question that got no answer: the latest one in place, an older one as a new question. */
+  askAgain: (messageId: string) => void;
+  /** Stops the answer in progress (the question stays, marked unanswered). */
+  stopAnswer: () => void;
+  /** No answer after 5 s: the chat says it's taking longer than usual. */
+  slow: boolean;
+  /** The API moved this question to the faster backup model. */
+  fallback: boolean;
   newChat: () => void;
   openThread: (id: string) => void;
   board: AssistantBoard;
@@ -124,6 +135,8 @@ function ChotuSessionProvider({ usage }: { usage: AssistantUsage }): ReactElemen
   const [boardDirty, setBoardDirty] = useState(false);
   const [landingId, setLandingId] = useState<string | null>(null);
   const [highlight, setHighlight] = useState<ChotuSession['highlight']>(null);
+  const [slow, setSlow] = useState(false);
+  const [fallback, setFallback] = useState(false);
 
   const threadRef = useRef<string | null>(null);
   const modeRef = useRef<ChotuMode>(mode);
@@ -193,6 +206,11 @@ function ChotuSessionProvider({ usage }: { usage: AssistantUsage }): ReactElemen
     transport,
     generateId: () => crypto.randomUUID(),
     messageMetadataSchema: assistantMessageMetadataSchema,
+    onData: (part) => {
+      if (part.type !== 'data-status') return;
+      const parsed = assistantStatusDataSchema.safeParse(part.data);
+      if (parsed.success && parsed.data.fallback) setFallback(true);
+    },
     onError: () => {
       if (lastStatus.current === 401) {
         logout();
@@ -297,6 +315,18 @@ function ChotuSessionProvider({ usage }: { usage: AssistantUsage }): ReactElemen
 
   const limited = failure === 'limit' || usage.used >= usage.limit;
 
+  // "Taking longer than usual" after SLOW_MS without the answer finishing.
+  const busy = status === 'submitted' || status === 'streaming';
+  useEffect(() => {
+    if (!busy) {
+      setSlow(false);
+      setFallback(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSlow(true), SLOW_MS);
+    return () => window.clearTimeout(timer);
+  }, [busy]);
+
   const send = useCallback(
     (text: string) => {
       const question = text.trim();
@@ -313,6 +343,30 @@ function ChotuSessionProvider({ usage }: { usage: AssistantUsage }): ReactElemen
     clearError();
     void regenerate();
   }, [clearError, regenerate]);
+
+  const askAgain = useCallback(
+    (messageId: string) => {
+      if (limited || status !== 'ready') return;
+      const index = messages.findIndex((m) => m.id === messageId);
+      const question = messages[index];
+      if (!question) return;
+      setFailure(null);
+      clearError();
+      const later = messages.slice(index + 1);
+      if (later.every((m) => m.role !== 'user')) {
+        // The latest question: drop its empty answer and send the same message again.
+        void regenerate({ messageId });
+      } else {
+        void sendMessage({ text: messageText(question) });
+      }
+    },
+    [clearError, limited, messages, regenerate, sendMessage, status],
+  );
+
+  const stopAnswer = useCallback(() => {
+    stopping.current = true;
+    void stop();
+  }, [stop]);
 
   const newChat = useCallback(() => {
     if (status !== 'ready' && status !== 'error') stopping.current = true;
@@ -376,6 +430,10 @@ function ChotuSessionProvider({ usage }: { usage: AssistantUsage }): ReactElemen
     loadingThread: threadToLoad !== null,
     send,
     retry,
+    askAgain,
+    stopAnswer,
+    slow,
+    fallback,
     newChat,
     openThread,
     board,

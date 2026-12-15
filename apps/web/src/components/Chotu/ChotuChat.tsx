@@ -14,11 +14,13 @@ import ChotuHistory from './ChotuHistory';
 import { useChotu } from './ChotuProvider';
 import {
   type ChotuMessage,
+  hasContent,
   messageCards,
   messageSteps,
   messageText,
   type Step,
   toolOutputs,
+  unansweredQuestions,
 } from './messages';
 
 const EXAMPLES: { question: string; permission: Permission }[] = [
@@ -163,6 +165,34 @@ function AssistantMessage({
   );
 }
 
+/** Shown while an answer is late: "taking longer" after 5 s, "trying a backup" after a switch. */
+function Waiting({ fallback, onStop }: { fallback: boolean; onStop: () => void }): ReactElement {
+  return (
+    <div
+      role="status"
+      className="mt-2 flex items-center justify-between gap-3 rounded-xl border border-[rgba(28,20,16,.11)] bg-[#FFF7E8] px-3.5 py-2.5"
+    >
+      <div className="min-w-0">
+        <div className="text-[13px] font-semibold text-[#1C1410]">
+          {fallback ? 'Trying a faster backup…' : 'Taking longer than usual…'}
+        </div>
+        <div className="text-xs text-[#6B5D52]">
+          {fallback
+            ? 'My usual brain is busy, so a quicker one is on it.'
+            : 'Still working on it. You can stop and ask again.'}
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={onStop}
+        className="h-8 flex-none rounded-[7px] border border-[rgba(28,20,16,.16)] bg-white px-3 text-xs font-semibold text-[#1C1410] hover:bg-[#F4F0EC] max-lg:h-11"
+      >
+        Stop
+      </button>
+    </div>
+  );
+}
+
 export default function ChotuChat({
   input,
   setInput,
@@ -174,7 +204,21 @@ export default function ChotuChat({
   showHistory: boolean;
   setShowHistory: (value: boolean) => void;
 }): ReactElement {
-  const { chat, failure, limited, send, retry, highlight, loadingThread, open, usage } = useChotu();
+  const {
+    chat,
+    failure,
+    limited,
+    send,
+    retry,
+    askAgain,
+    stopAnswer,
+    slow,
+    fallback,
+    highlight,
+    loadingThread,
+    open,
+    usage,
+  } = useChotu();
   const { messages, status } = chat;
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -221,6 +265,11 @@ export default function ChotuChat({
         null)
       : null;
   const pending = status === 'submitted' && last?.role === 'user';
+  // Late answers: nothing written yet after 5 s, or moved to the backup model.
+  const waitingForText = busy && !(last?.role === 'assistant' && messageText(last).length > 0);
+  const showWaiting = waitingForText && (slow || fallback);
+  const unanswered = unansweredQuestions(messages, busy);
+  const lastUserId = [...messages].reverse().find((m) => m.role === 'user')?.id;
 
   return (
     <>
@@ -234,31 +283,50 @@ export default function ChotuChat({
           <>
             {loadingThread && <p className="pt-6 text-[13px] text-[#6B5D52]">Opening chat…</p>}
             {!loadingThread && !messages.length && <EmptyState onAsk={submit} />}
-            {messages.map((message, i) => (
-              <div
-                key={message.id}
-                id={`chotu-msg-${message.id}`}
-                className={cn(
-                  styles.msg,
-                  'mt-3 p-1',
-                  highlight?.messageId === message.id && highlight.target === 'chat' && styles.hl,
-                )}
-              >
-                {message.role === 'user' ? (
-                  <div className="flex justify-end">
-                    <div className="max-w-[85%] rounded-[14px_14px_4px_14px] bg-[#1C1410] px-3.5 py-2.5 text-sm whitespace-pre-wrap text-[#FFFBF5]">
-                      {messageText(message)}
+            {messages.map((message, i) =>
+              message.role === 'assistant' &&
+              !hasContent(message) &&
+              !(busy && i === messages.length - 1) ? null : (
+                <div
+                  key={message.id}
+                  id={`chotu-msg-${message.id}`}
+                  className={cn(
+                    styles.msg,
+                    'mt-3 p-1',
+                    highlight?.messageId === message.id && highlight.target === 'chat' && styles.hl,
+                  )}
+                >
+                  {message.role === 'user' ? (
+                    <div className="flex flex-col items-end">
+                      <div className="max-w-[85%] rounded-[14px_14px_4px_14px] bg-[#1C1410] px-3.5 py-2.5 text-sm whitespace-pre-wrap text-[#FFFBF5]">
+                        {messageText(message)}
+                      </div>
+                      {/* The error bubble below covers the latest question after a failure. */}
+                      {unanswered.has(message.id) &&
+                        !(failure === 'error' && message.id === lastUserId) && (
+                          <div className="mt-1 flex items-center gap-1.5 text-xs text-[#6B5D52]">
+                            No answer ·
+                            <button
+                              type="button"
+                              onClick={() => askAgain(message.id)}
+                              disabled={busy || limited}
+                              className="font-semibold text-[#B45309] hover:underline disabled:opacity-40 max-lg:min-h-11"
+                            >
+                              Ask again
+                            </button>
+                          </div>
+                        )}
                     </div>
-                  </div>
-                ) : (
-                  <AssistantMessage
-                    message={message}
-                    streaming={busy && i === messages.length - 1}
-                    followUp={message === lastAssistant ? followUp : null}
-                  />
-                )}
-              </div>
-            ))}
+                  ) : (
+                    <AssistantMessage
+                      message={message}
+                      streaming={busy && i === messages.length - 1}
+                      followUp={message === lastAssistant ? followUp : null}
+                    />
+                  )}
+                </div>
+              ),
+            )}
             {pending && (
               <div className="mt-3 p-1">
                 <Steps
@@ -266,6 +334,7 @@ export default function ChotuChat({
                 />
               </div>
             )}
+            {showWaiting && <Waiting fallback={fallback} onStop={stopAnswer} />}
             {failure === 'error' && (
               <div
                 role="alert"

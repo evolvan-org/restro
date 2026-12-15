@@ -30,6 +30,29 @@ export function messageText(message: ChotuMessage): string {
     .join('');
 }
 
+/** An answer with something to show: text or a tool call. Empty ones (failed, stopped) are hidden. */
+export function hasContent(message: ChotuMessage): boolean {
+  return message.parts.some(
+    (part) => (isTextUIPart(part) && part.text.length > 0) || isToolUIPart(part),
+  );
+}
+
+/**
+ * User questions that never got an answer with content, by message id. While Chotu is still
+ * answering, the latest question is not counted.
+ */
+export function unansweredQuestions(messages: ChotuMessage[], busy: boolean): Set<string> {
+  const ids = new Set<string>();
+  messages.forEach((message, i) => {
+    if (message.role !== 'user') return;
+    const next = messages[i + 1];
+    const isLatest = messages.slice(i + 1).every((m) => m.role !== 'user');
+    if (busy && isLatest) return;
+    if (!next || next.role !== 'assistant' || !hasContent(next)) ids.add(message.id);
+  });
+  return ids;
+}
+
 export type Step = { key: string; label: string; state: 'active' | 'done' };
 
 /**
