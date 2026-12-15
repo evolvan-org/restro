@@ -1,8 +1,26 @@
-import { Body, Controller, Get, Header, Put, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Header,
+  HttpCode,
+  Post,
+  Put,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import {
+  type LinkRazorpayRouteAccount,
+  linkRazorpayRouteAccountSchema,
+  type OnboardRazorpayRouteAccount,
+  onboardRazorpayRouteAccountSchema,
   type RestaurantRazorpaySettings,
   restaurantRazorpaySettingsSchema,
+  type UpdateRazorpayPaymentMode,
+  updateRazorpayPaymentModeSchema,
+  type UpdateRazorpayRoute,
+  updateRazorpayRouteSchema,
   type UpdateRestaurantRazorpaySettings,
   updateRestaurantRazorpaySettingsSchema,
 } from '@rms/api-contract';
@@ -42,5 +60,70 @@ export class RazorpaySettingsController {
     input: UpdateRestaurantRazorpaySettings,
   ): Promise<RestaurantRazorpaySettings> {
     return this.settings.update(actor, input);
+  }
+
+  /** Own Razorpay keys or Restro's Route. Account Owner only. */
+  @Put('mode')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiBody({ schema: zodOpenApiSchema(updateRazorpayPaymentModeSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(restaurantRazorpaySettingsSchema) })
+  setMode(
+    @CurrentActor() actor: Actor,
+    @Body(new ZodValidationPipe(updateRazorpayPaymentModeSchema)) input: UpdateRazorpayPaymentMode,
+  ): Promise<RestaurantRazorpaySettings> {
+    return this.settings.setMode(actor, input.mode);
+  }
+
+  /** Route: use a linked account created in the Razorpay Dashboard. */
+  @Post('route/link')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiBody({ schema: zodOpenApiSchema(linkRazorpayRouteAccountSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(restaurantRazorpaySettingsSchema) })
+  linkRoute(
+    @CurrentActor() actor: Actor,
+    @Body(new ZodValidationPipe(linkRazorpayRouteAccountSchema)) input: LinkRazorpayRouteAccount,
+  ): Promise<RestaurantRazorpaySettings> {
+    return this.settings.linkRouteAccount(actor, input.accountId);
+  }
+
+  /** Route: create the linked account in-app (business, stakeholder, bank). */
+  @Post('route/onboard')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiBody({ schema: zodOpenApiSchema(onboardRazorpayRouteAccountSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(restaurantRazorpaySettingsSchema) })
+  onboardRoute(
+    @CurrentActor() actor: Actor,
+    @Body(new ZodValidationPipe(onboardRazorpayRouteAccountSchema))
+    input: OnboardRazorpayRouteAccount,
+  ): Promise<RestaurantRazorpaySettings> {
+    return this.settings.onboardRouteAccount(actor, input);
+  }
+
+  @Post('route/refresh')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ schema: zodOpenApiSchema(restaurantRazorpaySettingsSchema) })
+  refreshRoute(@CurrentActor() actor: Actor): Promise<RestaurantRazorpaySettings> {
+    return this.settings.refreshRoute(actor);
+  }
+
+  @Put('route')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiBody({ schema: zodOpenApiSchema(updateRazorpayRouteSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(restaurantRazorpaySettingsSchema) })
+  setRoute(
+    @CurrentActor() actor: Actor,
+    @Body(new ZodValidationPipe(updateRazorpayRouteSchema)) input: UpdateRazorpayRoute,
+  ): Promise<RestaurantRazorpaySettings> {
+    return this.settings.setRouteEnabled(actor, input.enabled);
+  }
+
+  @Delete('route')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ schema: zodOpenApiSchema(restaurantRazorpaySettingsSchema) })
+  disconnectRoute(@CurrentActor() actor: Actor): Promise<RestaurantRazorpaySettings> {
+    return this.settings.disconnectRoute(actor);
   }
 }

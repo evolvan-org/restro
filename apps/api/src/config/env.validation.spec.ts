@@ -39,4 +39,28 @@ describe('validateEnv (Razorpay)', () => {
       validateEnv({ ...base, RAZORPAY_ENCRYPTION_KEY: 'ab'.repeat(32) }).RAZORPAY_ENCRYPTION_KEY,
     ).toBe('ab'.repeat(32));
   });
+
+  it('needs all of the Route platform credentials or none', () => {
+    expect(() => validateEnv({ ...base, RAZORPAY_ROUTE_KEY_ID: 'rzp_test_abc' })).toThrow(
+      /RAZORPAY_ROUTE_KEY_ID/,
+    );
+    const env = validateEnv({
+      ...base,
+      RAZORPAY_ROUTE_KEY_ID: 'rzp_test_abc',
+      RAZORPAY_ROUTE_KEY_SECRET: 'secret',
+      RAZORPAY_ROUTE_WEBHOOK_SECRET: 'hook',
+    });
+    expect(env.RAZORPAY_ROUTE_KEY_ID).toBe('rzp_test_abc');
+  });
+
+  it('defaults the Route platform fee to 0% and rejects 100% or more', () => {
+    expect(validateEnv(base).RAZORPAY_ROUTE_PLATFORM_FEE_PERCENT).toBe('0');
+    expect(
+      validateEnv({ ...base, RAZORPAY_ROUTE_PLATFORM_FEE_PERCENT: '2.5' })
+        .RAZORPAY_ROUTE_PLATFORM_FEE_PERCENT,
+    ).toBe('2.5');
+    expect(() => validateEnv({ ...base, RAZORPAY_ROUTE_PLATFORM_FEE_PERCENT: '100' })).toThrow(
+      /RAZORPAY_ROUTE_PLATFORM_FEE_PERCENT/,
+    );
+  });
 });
