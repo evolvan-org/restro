@@ -53,6 +53,20 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@ai-sdk/react@npm:^3.0.349":
+  version: 3.0.350
+  resolution: "@ai-sdk/react@npm:3.0.350"
+  dependencies:
+    "@ai-sdk/provider-utils": "npm:4.0.69"
+    ai: "npm:6.0.347"
+    swr: "npm:^2.2.5"
+    throttleit: "npm:2.1.0"
+  peerDependencies:
+    react: ^18 || ~19.0.1 || ~19.1.2 || ^19.2.1
+  checksum: 10c0/68ab38b266be599d69783b74c61c28621d48fe5f687474f91c100fb25019b214e7ee2d2b7d6a933f1b6b5308d84572cab3db9228cacb690411da7cf88da9f589
+  languageName: node
+  linkType: hard
+
 "@alloc/quick-lru@npm:^5.2.0":
   version: 5.3.0
   resolution: "@alloc/quick-lru@npm:5.3.0"
@@ -736,6 +750,19 @@ __metadata:
     "@dnd-kit/core": ^6.3.0
     react: ">=16.8.0"
   checksum: 10c0/ca8cc9da8296df10774d779c1611074dc327ccc3c49041c102111c98c7f2b2b73b6af5209c0eef6b2fe978ac63dc2a985efa87c85a8d786577304bd2e64cee1d
+  languageName: node
+  linkType: hard
+
+"@dnd-kit/sortable@npm:^10.0.0":
+  version: 10.0.0
+  resolution: "@dnd-kit/sortable@npm:10.0.0"
+  dependencies:
+    "@dnd-kit/utilities": "npm:^3.2.2"
+    tslib: "npm:^2.0.0"
+  peerDependencies:
+    "@dnd-kit/core": ^6.3.0
+    react: ">=16.8.0"
+  checksum: 10c0/37ee48bc6789fb512dc0e4c374a96d19abe5b2b76dc34856a5883aaa96c3297891b94cc77bbc409e074dcce70967ebcb9feb40cd9abadb8716fc280b4c7f99af
   languageName: node
   linkType: hard
 
@@ -2617,9 +2644,12 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@rms/web@workspace:apps/web"
   dependencies:
+    "@ai-sdk/react": "npm:^3.0.349"
     "@base-ui/react": "npm:^1.8.0"
     "@dnd-kit/core": "npm:^6.3.1"
     "@dnd-kit/modifiers": "npm:^9.0.0"
+    "@dnd-kit/sortable": "npm:^10.0.0"
+    "@dnd-kit/utilities": "npm:^3.2.2"
     "@fontsource/dm-sans": "npm:5.1.0"
     "@fontsource/fraunces": "npm:5.1.0"
     "@fontsource/inter": "npm:5.1.0"
@@ -2638,6 +2668,7 @@ __metadata:
     "@types/react": "npm:^19.0.0"
     "@types/react-dom": "npm:^19.0.0"
     "@types/three": "npm:^0.187.0"
+    ai: "npm:^6.0.346"
     axios: "npm:^1.7.9"
     class-variance-authority: "npm:^0.7.1"
     cn: "npm:^0.3.0"
@@ -2668,6 +2699,7 @@ __metadata:
     ts-jest: "npm:^29.4.12"
     tw-animate-css: "npm:^1.4.0"
     typescript: "npm:^5.6.2"
+    zod: "npm:^3.25.0"
   languageName: unknown
   linkType: soft
 
@@ -4016,7 +4048,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"ai@npm:^6.0.346":
+"ai@npm:6.0.347, ai@npm:^6.0.346":
   version: 6.0.347
   resolution: "ai@npm:6.0.347"
   dependencies:
@@ -5678,6 +5710,13 @@ __metadata:
   version: 2.0.0
   resolution: "depd@npm:2.0.0"
   checksum: 10c0/58bd06ec20e19529b06f7ad07ddab60e504d9e0faca4bd23079fac2d279c3594334d736508dc350e06e510aba5e22e4594483b3a6562ce7c17dd797f4cc4ad2c
+  languageName: node
+  linkType: hard
+
+"dequal@npm:^2.0.3":
+  version: 2.0.3
+  resolution: "dequal@npm:2.0.3"
+  checksum: 10c0/f98860cdf58b64991ae10205137c0e97d384c3a4edc7f807603887b7c4b850af1224a33d88012009f150861cbee4fa2d322c4cc04b9313bee312e47f6ecaa888
   languageName: node
   linkType: hard
 
@@ -12173,6 +12212,18 @@ __metadata:
   languageName: node
   linkType: hard
 
+"swr@npm:^2.2.5":
+  version: 2.5.1
+  resolution: "swr@npm:2.5.1"
+  dependencies:
+    dequal: "npm:^2.0.3"
+    use-sync-external-store: "npm:^1.6.0"
+  peerDependencies:
+    react: ^16.11.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
+  checksum: 10c0/46a815a8abaf38378c6febc3beacedf4d7e1fafce0656ff6ed23561cfa9e380de3831d708b36d516f70bd3d0decac824108bce96d0826f258c33cf56e1e837b6
+  languageName: node
+  linkType: hard
+
 "symbol-observable@npm:4.0.0":
   version: 4.0.0
   resolution: "symbol-observable@npm:4.0.0"
@@ -12310,6 +12361,13 @@ __metadata:
   version: 0.187.0
   resolution: "three@npm:0.187.0"
   checksum: 10c0/5c2cfeacbbf7203c3b34305d439cc5c7e9b1a3c2844528c708b2afa36788d25665fabc562212e09cc3981d5d591a31cb20ed3aa506d7cbf6c1720d21e3ea4f3f
+  languageName: node
+  linkType: hard
+
+"throttleit@npm:2.1.0":
+  version: 2.1.0
+  resolution: "throttleit@npm:2.1.0"
+  checksum: 10c0/1696ae849522cea6ba4f4f3beac1f6655d335e51b42d99215e196a718adced0069e48deaaf77f7e89f526ab31de5b5c91016027da182438e6f9280be2f3d5265
   languageName: node
   linkType: hard
 
