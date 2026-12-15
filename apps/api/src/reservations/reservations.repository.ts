@@ -89,6 +89,13 @@ export type BookingDetails = Omit<WalkInDetails, 'tableId'> & {
   tableId: string | null;
 };
 
+/** What the service decided inside a walk-in/booking transaction. */
+export type IntakeDecision = {
+  captainUserId: string | null;
+  /** Set when a phone proof was spent for this intake; null for an already verified guest. */
+  phoneVerifiedAt: Date | null;
+};
+
 export type ReservationUpdateDetails = {
   captainUserId?: string | null;
   tableId?: string | null;
@@ -111,6 +118,9 @@ export type ReservationOverlapFilters = {
 };
 
 export type ReservationTableContext = {
+  /** The open transaction, for collaborators that must write inside it (phone proofs). */
+  tx: Prisma.TransactionClient;
+  findGuestByPhone: (phoneNumber: string) => Promise<{ phoneVerifiedAt: Date | null } | null>;
   findTable: (tableId: string) => Promise<{
     id: string;
     sectionId: string;
@@ -292,6 +302,8 @@ export class ReservationsRepository {
     restaurantId: string,
   ): ReservationTableContext {
     return {
+      tx,
+      findGuestByPhone: (phoneNumber) => this.guests.findByPhoneInTx(tx, restaurantId, phoneNumber),
       findTable: (tableId) =>
         tx.restaurantTable.findFirst({
           where: { id: tableId, restaurantId },
@@ -437,17 +449,20 @@ export class ReservationsRepository {
     restaurantId: string,
     createdByUserId: string,
     details: WalkInDetails,
-    validate: (context: ReservationTableContext) => Promise<{ captainUserId: string | null }>,
+    validate: (context: ReservationTableContext) => Promise<IntakeDecision>,
   ): Promise<ReservationRecord> {
     return this.prisma.$transaction(async (tx) => {
       await lockTables(tx, restaurantId, [details.tableId, ...details.secondaryTableIds]);
-      const { captainUserId } = await validate(this.tableContext(tx, restaurantId));
+      const { captainUserId, phoneVerifiedAt } = await validate(
+        this.tableContext(tx, restaurantId),
+      );
 
       const guest = await this.guests.findOrCreate(
         tx,
         restaurantId,
         details.guestName,
         details.phoneNumber,
+        phoneVerifiedAt,
       );
 
       // Seating a merged party links every table to the primary and occupies them together,
@@ -490,20 +505,23 @@ export class ReservationsRepository {
     restaurantId: string,
     createdByUserId: string,
     details: BookingDetails,
-    validate: (context: ReservationTableContext) => Promise<{ captainUserId: string | null }>,
+    validate: (context: ReservationTableContext) => Promise<IntakeDecision>,
   ): Promise<ReservationRecord> {
     return this.prisma.$transaction(async (tx) => {
       if (details.tableId) {
         await lockTables(tx, restaurantId, [details.tableId, ...details.secondaryTableIds]);
       }
 
-      const { captainUserId } = await validate(this.tableContext(tx, restaurantId));
+      const { captainUserId, phoneVerifiedAt } = await validate(
+        this.tableContext(tx, restaurantId),
+      );
 
       const guest = await this.guests.findOrCreate(
         tx,
         restaurantId,
         details.guestName,
         details.phoneNumber,
+        phoneVerifiedAt,
       );
 
       const reservation = await tx.reservation.create({

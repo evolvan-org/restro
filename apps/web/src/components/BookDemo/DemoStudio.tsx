@@ -6,9 +6,10 @@ import { AnimatePresence, useReducedMotion } from 'motion/react';
 import * as motion from 'motion/react-client';
 import Link from 'next/link';
 import { type ReactElement, type ReactNode, useState } from 'react';
-import { type FieldPath, useForm } from 'react-hook-form';
+import { Controller, type FieldPath, useForm } from 'react-hook-form';
 
 import BrandMark from '@/components/auth/BrandMark';
+import { PhoneInput } from '@/components/ui/phone-input';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useCreateDemoRequest } from '@/services/api/requests/demo-requests';
 
@@ -324,11 +325,25 @@ export default function DemoStudio(): ReactElement {
                           />
                         </Labeled>
                         <Labeled id="demo-phone" label="Phone" error={errors.phone?.message}>
-                          <input
-                            type="tel"
-                            autoComplete="tel"
-                            className={INPUT}
-                            {...bind('phone')}
+                          <Controller
+                            name="phone"
+                            control={form.control}
+                            render={({ field }) => (
+                              <PhoneInput
+                                id="demo-phone"
+                                autoComplete="tel-national"
+                                inputClassName={INPUT}
+                                countryClassName="h-12 rounded-xl border-white/16 bg-white/10 px-4 text-[15px] text-[#fffbf5]/80"
+                                aria-invalid={Boolean(errors.phone)}
+                                value={field.value ?? ''}
+                                onChange={field.onChange}
+                                onFocus={() => setActive('phone')}
+                                onBlur={() => {
+                                  field.onBlur();
+                                  setActive((a) => (a === 'phone' ? null : a));
+                                }}
+                              />
+                            )}
                           />
                         </Labeled>
                       </>

@@ -38,11 +38,18 @@ import useMediaQuery from '@/hooks/useMediaQuery';
 import useTableStatusTransition from '@/hooks/useTableStatusTransition';
 import { firstNameOf, initialsOf } from '@/lib/qr';
 import { getReservation } from '@/services/api/requests/reservations';
+import { useFloorBoardThresholds } from '@/services/api/requests/restaurant-settings';
 import { useShowChangeTableModal, useShowReservationNoShowModal } from '@/store/hooks/modal';
 import { useShowSidePane } from '@/store/hooks/sidepane';
 import { SidePaneType } from '@/store/types/sidepane';
 
-import { elapsedMinutes, getTableAttention, minutesLate, minutesUntil } from './attention';
+import {
+  elapsedMinutes,
+  type FloorBoardThresholds,
+  getTableAttention,
+  minutesLate,
+  minutesUntil,
+} from './attention';
 import {
   groupLabel,
   groupSeats,
@@ -212,7 +219,8 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
   const statusTransition = useTableStatusTransition();
   const isPhone = useMediaQuery('(max-width: 767px)');
 
-  const attention = getTableAttention(table, nowMs);
+  const thresholds = useFloorBoardThresholds();
+  const attention = getTableAttention(table, nowMs, thresholds);
   const hasReadyTickets = table.readyKotCount > 0;
   const elapsed = elapsedMinutes(table.statusChangedAt, nowMs);
   // Base UI flips a popup to the other side when it would cross this padding.
@@ -405,7 +413,10 @@ export default function FloorTile(props: FloorTileProps): ReactElement {
     <TablePopoverBody
       {...props}
       table={popoverTable}
-      attention={popoverTable === table ? attention : getTableAttention(popoverTable, nowMs)}
+      attention={
+        popoverTable === table ? attention : getTableAttention(popoverTable, nowMs, thresholds)
+      }
+      thresholds={thresholds}
       elapsed={
         popoverTable === table ? elapsed : elapsedMinutes(popoverTable.statusChangedAt, nowMs)
       }
@@ -567,6 +578,8 @@ function TileTooltip({
 
 type TablePopoverBodyProps = FloorTileProps & {
   attention: ReturnType<typeof getTableAttention>;
+  /** The same thresholds that raised `attention`, so the callout names the saved targets. */
+  thresholds: FloorBoardThresholds;
   elapsed: number;
   onClose: () => void;
   onVoidOrder: () => void;
@@ -576,7 +589,7 @@ type TablePopoverBodyProps = FloorTileProps & {
 };
 
 function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
-  const { table, colorClasses, nowMs, attention, elapsed, statuses } = props;
+  const { table, colorClasses, nowMs, attention, thresholds, elapsed, statuses } = props;
   const showSidePane = useShowSidePane();
   const [mergingAnother, setMergingAnother] = useState(false);
   const group = table.mergeGroup;
@@ -848,7 +861,12 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
       {/* Attention callout */}
       {attention && (
         <div className="py-3">
-          <AttentionCallout attention={attention} reservation={reservation} nowMs={nowMs} />
+          <AttentionCallout
+            attention={attention}
+            reservation={reservation}
+            nowMs={nowMs}
+            thresholds={thresholds}
+          />
         </div>
       )}
 
@@ -1024,17 +1042,19 @@ function AttentionCallout({
   attention,
   reservation,
   nowMs,
+  thresholds,
 }: {
   attention: NonNullable<ReturnType<typeof getTableAttention>>;
   reservation: RestaurantTable['activeReservation'];
   nowMs: number;
+  thresholds: FloorBoardThresholds;
 }): ReactElement {
   const blue = attention === 'arriving-soon';
   let message: string;
   if (attention === 'long-seated') {
-    message = `Seated past the 90 min turn target`;
+    message = `Seated past the ${formatElapsed(thresholds.turnTargetMinutes)} turn target`;
   } else if (attention === 'cleaning-overdue') {
-    message = `Cleaning overdue past the 10 min target`;
+    message = `Cleaning overdue past the ${thresholds.cleaningTargetMinutes} min target`;
   } else if (attention === 'arriving-late') {
     const late = reservation ? minutesLate(reservation.reservationAt, nowMs) : 0;
     const until = reservation?.holdUntil

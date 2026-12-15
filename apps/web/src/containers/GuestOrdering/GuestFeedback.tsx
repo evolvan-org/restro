@@ -7,8 +7,8 @@ import {
   type QrFeedbackFormResponse,
   qrFeedbackFormResponseSchema,
   type QrFeedbackRequest,
-  type QrJoinRequest,
-  qrJoinRequestSchema,
+  type QrGuestIdentity,
+  qrGuestIdentitySchema,
 } from '@rms/api-contract';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Check, MessageSquare, Star } from 'lucide-react';
@@ -196,13 +196,13 @@ export default function GuestFeedback({
   variant = 'button',
 }: {
   token: string;
-  identity?: QrJoinRequest;
+  identity?: QrGuestIdentity;
   variant?: 'button' | 'intent' | 'inline';
 }): ReactElement {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
-  const [guest, setGuest] = useState<QrJoinRequest>();
+  const [guest, setGuest] = useState<QrGuestIdentity>();
   const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
   const [initialRating, setInitialRating] = useState(0);
@@ -268,7 +268,7 @@ export default function GuestFeedback({
 
   function identify(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
-    const parsed = qrJoinRequestSchema.safeParse({ name, phone });
+    const parsed = qrGuestIdentitySchema.safeParse({ name, phone });
     if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? 'Check your details.');
     setError('');
     setGuest(parsed.data);

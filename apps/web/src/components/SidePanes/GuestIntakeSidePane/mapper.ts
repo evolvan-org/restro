@@ -3,6 +3,7 @@ import {
   createReservationRequestSchema,
   type CreateWalkInRequest,
   createWalkInRequestSchema,
+  phoneDigitsError,
   type RestaurantTable,
 } from '@rms/api-contract';
 import { z } from 'zod';
@@ -16,7 +17,12 @@ function reservationIso(value: string): string {
 }
 
 export const guestIntakeFormSchema = createReservationRequestSchema
-  .omit({ reservationAt: true, tableId: true, secondaryTableIds: true })
+  .omit({
+    reservationAt: true,
+    tableId: true,
+    secondaryTableIds: true,
+    phoneVerificationToken: true,
+  })
   .extend({
     mode: z.enum(['WALK_IN', 'RESERVATION']),
     tableId: z.string(),
@@ -25,6 +31,11 @@ export const guestIntakeFormSchema = createReservationRequestSchema
     reservationAt: z.string(),
   })
   .superRefine((values, context) => {
+    // REST-148: a 10-digit mobile number, with or without +91.
+    const phoneError = phoneDigitsError(values.phoneNumber.trim());
+    if (phoneError) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ['phoneNumber'], message: phoneError });
+    }
     const field = values.mode === 'WALK_IN' ? 'tableId' : 'reservationAt';
     const result =
       values.mode === 'WALK_IN'
@@ -59,12 +70,14 @@ export function guestIntakeDefaults(
 
 export function toGuestIntakeRequest(
   values: GuestIntakeValues,
+  phoneVerificationToken?: string,
 ):
   | { mode: 'WALK_IN'; input: CreateWalkInRequest }
   | { mode: 'RESERVATION'; input: CreateReservationRequest } {
   const common = {
     guestName: values.guestName,
     phoneNumber: values.phoneNumber,
+    ...(phoneVerificationToken && { phoneVerificationToken }),
     partySize: values.partySize,
     notes: values.notes,
   };
@@ -90,17 +103,20 @@ export function toGuestIntakeRequest(
 }
 
 export function intakeModeSettings(mode: IntakeMode): {
+  title: string;
   description: string;
   submit: string;
   pending: string;
 } {
   return mode === 'WALK_IN'
     ? {
+        title: 'Seat a walk-in',
         description: 'Seat an arriving guest at an available table.',
         submit: 'Register walk-in',
         pending: 'Registering…',
       }
     : {
+        title: 'New reservation',
         description: 'Book a future visit. Tables can be picked now or assigned later.',
         submit: 'Book reservation',
         pending: 'Booking…',

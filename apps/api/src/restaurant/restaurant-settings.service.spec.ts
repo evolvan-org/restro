@@ -17,11 +17,25 @@ const record = {
   targetFoodCostMin: new Prisma.Decimal(30),
   targetFoodCostMax: new Prisma.Decimal(35),
   reservationGraceMinutes: 15,
+  turnTargetMinutes: 90,
+  cleaningTargetMinutes: 10,
+  arrivingSoonMinutes: 15,
+};
+
+const floorBoardRecord = {
+  turnTargetMinutes: 90,
+  cleaningTargetMinutes: 10,
+  arrivingSoonMinutes: 15,
+  reservationGraceMinutes: 15,
 };
 
 function setup() {
   const repository = {
     findById: jest.fn().mockResolvedValue(record),
+    findFloorBoardSettings: jest.fn().mockResolvedValue(floorBoardRecord),
+    updateFloorBoardSettings: jest.fn((_id: string, settings: typeof floorBoardRecord) =>
+      Promise.resolve(settings),
+    ),
     // Like the database: the stored row comes back, with the new grace when one was sent.
     update: jest.fn((_id: string, details: { reservationGraceMinutes?: number }) =>
       Promise.resolve({
@@ -67,5 +81,40 @@ describe('RestaurantSettingsService late-arrival grace (REST-143)', () => {
     const result = await service.update(actor, input);
     expect(repository.update.mock.calls[0]?.[1]).not.toHaveProperty('reservationGraceMinutes');
     expect(result.reservationGraceMinutes).toBe(15);
+  });
+});
+
+describe('RestaurantSettingsService floor board thresholds (REST-150)', () => {
+  it('returns the thresholds with the settings', async () => {
+    const { service } = setup();
+    await expect(service.get(actor)).resolves.toMatchObject({
+      turnTargetMinutes: 90,
+      cleaningTargetMinutes: 10,
+      arrivingSoonMinutes: 15,
+    });
+  });
+
+  it('returns the floor board thresholds on their own', async () => {
+    const { service, repository } = setup();
+    await expect(service.floorBoard(actor)).resolves.toEqual(floorBoardRecord);
+    expect(repository.findFloorBoardSettings).toHaveBeenCalledWith('r1');
+  });
+
+  it('saves every threshold, the grace included, for the caller’s restaurant', async () => {
+    const { service, repository } = setup();
+    const next = {
+      turnTargetMinutes: 120,
+      cleaningTargetMinutes: 5,
+      arrivingSoonMinutes: 30,
+      reservationGraceMinutes: 20,
+    };
+    await expect(service.updateFloorBoard(actor, next)).resolves.toEqual(next);
+    expect(repository.updateFloorBoardSettings).toHaveBeenCalledWith('r1', next);
+  });
+
+  it('reports a missing restaurant as not found', async () => {
+    const { service, repository } = setup();
+    repository.findFloorBoardSettings.mockResolvedValueOnce(null);
+    await expect(service.floorBoard(actor)).rejects.toThrow('Restaurant not found');
   });
 });
