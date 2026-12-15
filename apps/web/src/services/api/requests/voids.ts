@@ -25,6 +25,8 @@ import {
   type VoidReasonScope,
   type WasteOrderItemRequest,
   wasteOrderItemRequestSchema,
+  type WasteVoidRequest,
+  wasteVoidRequestSchema,
 } from '@rms/api-contract';
 import {
   type QueryClient,
@@ -327,6 +329,36 @@ export function useUpdateVoidReason(): UseMutationResult<
     onError: showApiError,
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: [VOID_QUERY_KEY] });
+    },
+  });
+}
+
+/**
+ * Log a dish voided after cooking as waste (REST-151): from the void dialog (photo required) or a
+ * kitchen / bar display (the photo may follow). Errors stay inline, like resolving.
+ */
+export function useWasteVoid(): UseMutationResult<
+  ItemVoid,
+  Error,
+  WasteVoidRequest & { id: string; photo: Blob | null }
+> {
+  const queryClient = useQueryClient();
+  return useMutation<ItemVoid, Error, WasteVoidRequest & { id: string; photo: Blob | null }>({
+    mutationFn: async ({ id, photo, ...input }) => {
+      const form = new FormData();
+      if (photo) form.append('photo', photo, 'waste.jpg');
+      form.append('entry', JSON.stringify(wasteVoidRequestSchema.parse(input)));
+      return itemVoidSchema.parse(
+        (await api.post(`/orders/voids/${id}/waste`, form, { errorDisplay: 'inline' })).data,
+      );
+    },
+    onSettled: async (_data, _error, { id }) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: [VOID_QUERY_KEY, 'void', id] }),
+        queryClient.invalidateQueries({ queryKey: [VOID_QUERY_KEY, 'pending'] }),
+        queryClient.invalidateQueries({ queryKey: ['inventory'] }),
+        queryClient.invalidateQueries({ queryKey: [WASTE_QUERY_KEY] }),
+      ]);
     },
   });
 }

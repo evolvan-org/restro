@@ -21,6 +21,7 @@ import {
   type VoidReason,
   type VoidReasonListQuery,
   type WasteOrderItemRequest,
+  type WasteVoidRequest,
 } from '@rms/api-contract';
 import { NotificationEntity, NotificationType, Prisma, type VoidReasonScope } from '@rms/db';
 import { Permission } from '@rms/permissions';
@@ -362,6 +363,8 @@ export class VoidsService {
     photo: UploadedPhoto | undefined,
   ): Promise<VoidOrderResponse> {
     const station = input.source === 'STATION';
+    // From a display the guest pays until the captain decides; from the order screen, on request.
+    const charge = station || input.chargeGuest === true;
     if (station && !actorCan(actor, Permission.KOT_UPDATE_STATUS)) {
       throw new ForbiddenException('Only the kitchen or bar display can send a ticket to waste');
     }
@@ -409,15 +412,15 @@ export class VoidsService {
             kotStatusAtVoid: part.status,
             // Pending until the waste entry below claims it.
             resolutionStatus: 'PENDING_RESOLUTION',
-            chargedToGuest: station,
+            chargedToGuest: charge,
             ...(station && { stationWaste: 'AWAITING_CAPTAIN' as const }),
           });
         }
         const activeAfter = item.quantity - item.voidedQuantity - input.quantity;
-        const chargedAfter = item.chargedVoidQuantity + (station ? input.quantity : 0);
+        const chargedAfter = item.chargedVoidQuantity + (charge ? input.quantity : 0);
         await context.updateLine(item.id, {
           voidedQuantity: input.quantity,
-          ...(station && { chargedVoidQuantity: input.quantity }),
+          ...(charge && { chargedVoidQuantity: input.quantity }),
           cancel: activeAfter <= 0 && chargedAfter <= 0,
         });
         const reasonName = `Waste · ${reason.name}`;
@@ -430,9 +433,9 @@ export class VoidsService {
           voidedAt: new Date(),
         });
 
-        // From the display the guest still pays until the captain decides; nothing to retotal.
+        // A charged dish stays on the bill at full price; nothing to retotal.
         let changedSessionIds: string[] = [];
-        if (!station) {
+        if (!charge) {
           await this.rebill(context, actor, order, item.id, { voided: input.quantity }, reasonName);
           changedSessionIds = order.qrSessions.map((session) => session.id);
           await context.clearUnpaidShares(
@@ -739,6 +742,39 @@ export class VoidsService {
       });
       if (!won) throw this.alreadyResolved();
     });
+    return this.detail(actor, voidId);
+  }
+
+  /**
+   * Logs a dish already voided after cooking as waste (REST-151): the void dialog's "Waste it"
+   * (photo required) or a kitchen / bar display's prompt (the photo may follow). The waste entry
+   * claims the void, so it leaves the pending list.
+   */
+  async wasteVoid(
+    actor: Actor,
+    voidId: string,
+    input: WasteVoidRequest,
+    photo: UploadedPhoto | undefined,
+  ): Promise<ItemVoid> {
+    const station = input.source === 'STATION';
+    if (station && !actorCan(actor, Permission.KOT_UPDATE_STATUS)) {
+      throw new ForbiddenException('Only the kitchen or bar display can skip the photo');
+    }
+    const hasPhoto = Boolean(photo && photo.size > 0);
+    if (!station && !hasPhoto) throw new BadRequestException('Take a photo of the waste');
+    const entry = await this.detail(actor, voidId);
+    if (entry.resolutionStatus !== 'PENDING_RESOLUTION') throw this.alreadyResolved();
+    await this.waste.create(
+      actor,
+      {
+        item: { subject: 'DISH', menuItemId: entry.menuItemId, quantity: String(entry.quantity) },
+        reasonId: input.wasteReasonId,
+        kotItemVoidId: voidId,
+        ...(input.note && { note: input.note }),
+      },
+      hasPhoto ? photo : undefined,
+      { photoLater: station, fromServiceWaste: true },
+    );
     return this.detail(actor, voidId);
   }
 

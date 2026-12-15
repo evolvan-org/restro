@@ -57,6 +57,8 @@ import {
   WASTE_PHOTO_MAX_BYTES,
   wasteOrderItemFieldsSchema,
   type WasteOrderItemRequest,
+  wasteVoidFieldsSchema,
+  type WasteVoidRequest,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 
@@ -176,6 +178,42 @@ export class VoidsController {
     @Body(new ZodValidationPipe(resolveVoidRequestSchema)) input: ResolveVoidRequest,
   ): Promise<ItemVoid> {
     return this.service.resolve(actor, voidId, input);
+  }
+
+  @Post('voids/:voidId/waste')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.WASTE_LOG)
+  @ApiOperation({
+    summary: 'Log a dish voided after cooking as waste (REST-151)',
+    description:
+      'ORDER (the void dialog, right after voiding): a photo is required. STATION (kitchen / bar display, kot:update-status): the photo may follow from a phone. The waste entry resolves the void.',
+  })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['entry'],
+      properties: {
+        photo: { type: 'string', format: 'binary', description: 'JPEG, PNG or WebP, ≤ 8 MB' },
+        entry: { type: 'string', description: 'JSON: wasteVoidRequestSchema' },
+      },
+    },
+  })
+  @ApiOkResponse({ schema: zodOpenApiSchema(itemVoidSchema) })
+  @ApiBadRequestResponse(apiError('No photo or unknown reason'))
+  @ApiNotFoundResponse(apiError('Void not found'))
+  @ApiConflictResponse(apiError('A teammate already resolved this void'))
+  @UseInterceptors(
+    FileInterceptor('photo', { limits: { fileSize: WASTE_PHOTO_MAX_BYTES, files: 1, fields: 1 } }),
+  )
+  wasteVoid(
+    @CurrentActor() actor: Actor,
+    @Param('voidId', ParseUUIDPipe) voidId: string,
+    @UploadedFile() photo: UploadedPhoto | undefined,
+    @Body(new ZodValidationPipe(wasteVoidFieldsSchema)) fields: { entry: WasteVoidRequest },
+  ): Promise<ItemVoid> {
+    return this.service.wasteVoid(actor, voidId, fields.entry, photo);
   }
 
   /**

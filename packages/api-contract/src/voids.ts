@@ -170,6 +170,11 @@ export const wasteOrderItemRequestSchema = z
     /** A waste reason (not a void reason). */
     wasteReasonId: id,
     note: z.string().trim().max(500).optional(),
+    /**
+     * ORDER only: "Guest still pays" (e.g. they changed their mind but accept the charge). The dish
+     * is logged as waste and stays on the bill at full price. Ignored from a display.
+     */
+    chargeGuest: z.boolean().optional(),
   })
   .strict()
   .refine((input) => input.source !== 'STATION' || Boolean(input.kotItemId), {
@@ -191,6 +196,36 @@ export const wasteOrderItemFieldsSchema = z
         }
       })
       .pipe(wasteOrderItemRequestSchema),
+  })
+  .strict();
+
+/**
+ * Log an already-voided dish as waste (REST-151), from the void dialog right after the void
+ * (ORDER: photo required) or from a kitchen / bar display (STATION: the photo may follow).
+ */
+export const wasteVoidRequestSchema = z
+  .object({
+    source: z.enum(['ORDER', 'STATION']),
+    wasteReasonId: id,
+    note: z.string().trim().max(500).optional(),
+  })
+  .strict();
+export type WasteVoidRequest = z.infer<typeof wasteVoidRequestSchema>;
+
+/** Multipart body: an optional `photo` file plus this JSON in the `entry` field. */
+export const wasteVoidFieldsSchema = z
+  .object({
+    entry: z
+      .string({ required_error: 'Waste details are missing' })
+      .transform((value, context) => {
+        try {
+          return JSON.parse(value) as unknown;
+        } catch {
+          context.addIssue({ code: z.ZodIssueCode.custom, message: 'Waste details are not JSON' });
+          return z.NEVER;
+        }
+      })
+      .pipe(wasteVoidRequestSchema),
   })
   .strict();
 

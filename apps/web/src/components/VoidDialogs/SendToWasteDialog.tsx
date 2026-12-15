@@ -1,23 +1,22 @@
 'use client';
 
 import { formatRupees } from '@rms/shared';
-import { cn } from 'cn';
-import { Camera, Check, Minus, Plus, X } from 'lucide-react';
-import { type ReactElement, useEffect, useState } from 'react';
+import { Minus, Plus } from 'lucide-react';
+import { type ReactElement, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import PhotoSourceMenu, { useCanTakePicture } from '@/containers/Waste/PhotoSourceMenu';
-import { prepareWastePhoto } from '@/lib/waste-photo';
+import { Switch } from '@/containers/Waste/WasteSettings';
 import { useWasteOrderItem } from '@/services/api/requests/voids';
 import { useWasteOptions } from '@/services/api/requests/waste';
 
 import { DestructiveButton, InfoBanner, VoidSurface } from './parts';
+import { useWastePhoto, WastePhotoField, WasteReasonField } from './WasteFields';
 
 type Props = {
   /**
-   * ORDER: the captain's order screen; a photo is required and the units come off the bill.
-   * STATION: a kitchen or bar display; the photo may follow and the captain decides about the bill.
+   * ORDER: the captain's order screen; a photo is required and the units come off the bill unless
+   * the guest still pays. STATION: a kitchen or bar display; the photo may follow and the captain
+   * decides about the bill.
    */
   source: 'ORDER' | 'STATION';
   orderId: string;
@@ -47,36 +46,21 @@ export default function SendToWasteDialog({
 }: Props): ReactElement {
   const options = useWasteOptions();
   const send = useWasteOrderItem();
-  const canTakePicture = useCanTakePicture();
+  const photo = useWastePhoto();
   const station = source === 'STATION';
   const [quantity, setQuantity] = useState(Math.min(1, max));
   const [reasonId, setReasonId] = useState<string | null>(null);
   const [note, setNote] = useState('');
-  const [photo, setPhoto] = useState<{ blob: Blob; url: string } | null>(null);
-  const [photoBusy, setPhotoBusy] = useState(false);
-  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [chargeGuest, setChargeGuest] = useState(false);
   const [touched, setTouched] = useState(false);
-  useEffect(() => () => (photo ? URL.revokeObjectURL(photo.url) : undefined), [photo]);
 
-  const reasons = (options.data?.reasons ?? []).filter((reason) => reason.isActive);
   const missing = !reasonId
     ? 'Pick what happened'
-    : !station && !photo
+    : !station && !photo.photo
       ? 'Take a photo of the waste'
       : null;
-  const busy = send.isPending || photoBusy;
-
-  async function picked(file: File): Promise<void> {
-    setPhotoBusy(true);
-    setPhotoError(null);
-    try {
-      setPhoto(await prepareWastePhoto(file));
-    } catch (error) {
-      setPhotoError(error instanceof Error ? error.message : 'Could not read the photo.');
-    } finally {
-      setPhotoBusy(false);
-    }
-  }
+  const busy = send.isPending || photo.busy;
+  const amount = unitPrice ? formatRupees(Number(unitPrice) * quantity) : null;
 
   async function submit(): Promise<void> {
     setTouched(true);
@@ -90,7 +74,8 @@ export default function SendToWasteDialog({
         quantity,
         wasteReasonId: reasonId,
         ...(note.trim() && { note: note.trim() }),
-        photo: photo?.blob ?? null,
+        ...(!station && { chargeGuest }),
+        photo: photo.photo?.blob ?? null,
       });
       onClose();
     } catch {
@@ -125,9 +110,9 @@ export default function SendToWasteDialog({
       <InfoBanner tone="warning">
         {station
           ? 'It comes off this ticket and the captain is told, to remake it or take it off the bill.'
-          : unitPrice
-            ? `It comes off the bill (${formatRupees(Number(unitPrice) * quantity)} plus tax) and is logged as waste under your name.`
-            : 'It comes off the bill and is logged as waste under your name.'}
+          : chargeGuest
+            ? `It stays on the bill${amount ? ` (${amount} plus tax)` : ''} and is logged as waste under your name.`
+            : `It comes off the bill${amount ? ` (${amount} plus tax)` : ''} and is logged as waste under your name.`}
       </InfoBanner>
 
       {max > 1 && (
@@ -168,88 +153,34 @@ export default function SendToWasteDialog({
         </div>
       )}
 
-      <fieldset className="flex flex-col gap-2" disabled={busy}>
-        <legend className="mb-2 text-sm font-semibold">
-          What happened <span className="text-red-700">*</span>
-        </legend>
-        <div className="flex flex-wrap gap-2">
-          {reasons.map((reason) => {
-            const pressed = reason.id === reasonId;
-            return (
-              <button
-                key={reason.id}
-                type="button"
-                aria-pressed={pressed}
-                onClick={() => setReasonId(reason.id)}
-                className={cn(
-                  'inline-flex h-11 items-center gap-1.5 rounded-full border px-4 text-[15px] font-medium whitespace-nowrap',
-                  pressed
-                    ? 'border-neutral-900 bg-neutral-900 text-neutral-50 dark:border-neutral-100 dark:bg-neutral-100 dark:text-neutral-900'
-                    : 'border-neutral-300 bg-background hover:bg-muted dark:border-neutral-700',
-                )}
-              >
-                {pressed && <Check className="size-3.5" strokeWidth={2.5} aria-hidden />}
-                {reason.name}
-              </button>
-            );
-          })}
-        </div>
-        <Input
-          aria-label="Details"
-          className="h-11 text-[15px]"
-          maxLength={500}
-          placeholder="Add details (optional)"
-          value={note}
-          onChange={(event) => setNote(event.target.value)}
-        />
-      </fieldset>
+      <WasteReasonField
+        reasonId={reasonId}
+        onReason={setReasonId}
+        note={note}
+        onNote={setNote}
+        disabled={busy}
+      />
 
-      <div className="flex flex-col gap-2">
-        <p className="text-sm font-semibold">
-          Photo {!station && <span className="text-red-700">*</span>}
-        </p>
-        {photo ? (
-          <div className="flex items-center gap-3">
-            {/* eslint-disable-next-line @next/next/no-img-element -- local object URL */}
-            <img src={photo.url} alt="Waste photo" className="size-16 rounded-md object-cover" />
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11"
-              disabled={busy}
-              onClick={() => setPhoto(null)}
-            >
-              <X aria-hidden /> Remove
-            </Button>
+      {!station && (
+        <div className="flex items-start justify-between gap-4 rounded-[10px] border p-3.5">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold">Guest still pays</p>
+            <p className="text-[13px] text-muted-foreground">
+              {chargeGuest
+                ? 'The dish stays on the bill at full price, e.g. the guest changed their mind'
+                : 'The dish comes off the bill'}
+            </p>
           </div>
-        ) : (
-          <PhotoSourceMenu
-            align="start"
-            onFile={(file) => void picked(file)}
-            trigger={
-              <Button type="button" variant="outline" className="h-11 w-fit" disabled={busy}>
-                <Camera aria-hidden />
-                {photoBusy
-                  ? 'Preparing photo…'
-                  : canTakePicture
-                    ? 'Take a photo'
-                    : 'Upload a photo'}
-              </Button>
-            }
+          <Switch
+            checked={chargeGuest}
+            label="Guest still pays"
+            disabled={busy}
+            onChange={setChargeGuest}
           />
-        )}
-        {station && !photo && (
-          <p className="text-[13px] text-muted-foreground">
-            No camera here? Save it now and add the photo from a phone under Waste → Photo missing
-            before the end of the day, or a manager reviews it.
-          </p>
-        )}
-        {photoError && (
-          <p role="alert" className="text-sm text-destructive">
-            {photoError}
-          </p>
-        )}
-      </div>
+        </div>
+      )}
+
+      <WastePhotoField state={photo} optional={station} disabled={busy} />
 
       {touched && missing && (
         <p role="alert" className="text-sm text-destructive">

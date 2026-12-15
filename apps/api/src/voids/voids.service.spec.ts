@@ -555,6 +555,31 @@ describe('VoidsService.wasteItem', () => {
   });
 });
 
+describe('VoidsService.wasteVoid', () => {
+  const captain = actor([Permission.ORDER_READ, Permission.WASTE_LOG]);
+
+  it('needs a photo from the void dialog', async () => {
+    const { service, waste } = setup(orderRecord());
+    await expect(
+      service.wasteVoid(captain, 'v1', { source: 'ORDER', wasteReasonId: WASTE_REASON }, undefined),
+    ).rejects.toThrow('Take a photo of the waste');
+    expect(waste.create).not.toHaveBeenCalled();
+  });
+
+  it('only lets a display skip the photo', async () => {
+    const { service, waste } = setup(orderRecord());
+    await expect(
+      service.wasteVoid(
+        captain,
+        'v1',
+        { source: 'STATION', wasteReasonId: WASTE_REASON },
+        undefined,
+      ),
+    ).rejects.toThrow(ForbiddenException);
+    expect(waste.create).not.toHaveBeenCalled();
+  });
+});
+
 describe('VoidsService.settleKitchenWaste', () => {
   const openBill = {
     id: 'b1',
@@ -606,5 +631,28 @@ describe('VoidsService.settleKitchenWaste', () => {
     await expect(
       service.settleKitchenWaste(captain, 'o1', 'v1', { decision: 'TAKE_OFF_BILL' }),
     ).rejects.toThrow(ConflictException);
+  });
+
+  it('keeps a dish on the bill when the guest still pays, and tells no one', async () => {
+    const { service, context, notifications } = setup(orderRecord({ bill: openBill }));
+    await service
+      .wasteItem(
+        captain,
+        'o1',
+        'oi1',
+        { source: 'ORDER', quantity: 1, wasteReasonId: WASTE_REASON, chargeGuest: true },
+        PHOTO,
+      )
+      .catch(() => undefined);
+    const rows = context.createVoids.mock.calls[0]?.[0] as Record<string, unknown>[];
+    expect(rows[0]).toMatchObject({ chargedToGuest: true });
+    expect(rows[0]).not.toHaveProperty('stationWaste');
+    expect(context.updateLine).toHaveBeenCalledWith('oi1', {
+      voidedQuantity: 1,
+      chargedVoidQuantity: 1,
+      cancel: false,
+    });
+    expect(context.updateBill).not.toHaveBeenCalled();
+    expect(notifications.deliver).not.toHaveBeenCalled();
   });
 });

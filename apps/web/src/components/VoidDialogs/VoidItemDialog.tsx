@@ -1,6 +1,6 @@
 'use client';
 
-import type { Order, OrderItem } from '@rms/api-contract';
+import type { ItemVoid, Order, OrderItem } from '@rms/api-contract';
 import { formatRupees, formatTableLabel } from '@rms/shared';
 import { cn } from 'cn';
 import { Minus, Plus } from 'lucide-react';
@@ -17,6 +17,7 @@ import {
 
 import { KitchenChip } from './KitchenChip';
 import { DestructiveButton, InfoBanner, ReasonPicker, reasonProblem, VoidSurface } from './parts';
+import VoidOutcomeDialog from './VoidOutcomeDialog';
 
 type Props = {
   order: Order;
@@ -37,6 +38,8 @@ export default function VoidItemDialog({ order, item, canVoidSent, onClose }: Pr
   const [touched, setTouched] = useState(false);
   /** The user's own "Guest still pays" choice; null follows the reason's preset. */
   const [chargeChoice, setChargeChoice] = useState<boolean | null>(null);
+  /** REST-151: cooked dishes just voided, asked about before the dialog closes. */
+  const [unresolved, setUnresolved] = useState<ItemVoid[] | null>(null);
   const plan = voidPlan(item, quantity);
   // A Loss Detective case can tighten this user's voids: started items need another manager.
   const restriction = useMyVoidRestriction(canVoidSent).data?.restriction ?? null;
@@ -63,7 +66,7 @@ export default function VoidItemDialog({ order, item, canVoidSent, onClose }: Pr
     setTouched(true);
     if (problem || !reasonId || blocked) return;
     try {
-      await voidItem.mutateAsync({
+      const response = await voidItem.mutateAsync({
         orderId: order.id,
         itemId: item.id,
         quantity,
@@ -73,10 +76,26 @@ export default function VoidItemDialog({ order, item, canVoidSent, onClose }: Pr
         // and the bill must match what the dialog showed.
         chargeGuest: charge,
       });
-      onClose();
+      const pending = response.voids.filter(
+        (entry) => entry.resolutionStatus === 'PENDING_RESOLUTION',
+      );
+      if (pending.length) setUnresolved(pending);
+      else onClose();
     } catch {
       // The request hook reports the error and refreshes the order.
     }
+  }
+
+  if (unresolved) {
+    return (
+      <VoidOutcomeDialog
+        voids={unresolved}
+        source="ORDER"
+        laterLabel="Decide later"
+        laterHint="If you decide later, the kitchen display keeps asking until someone answers."
+        onClose={onClose}
+      />
+    );
   }
 
   return (
@@ -122,7 +141,7 @@ export default function VoidItemDialog({ order, item, canVoidSent, onClose }: Pr
           {restricted
             ? `Until ${new Date(restriction.until).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}, another manager has to void items the kitchen has started.`
             : canVoidSent
-              ? 'Already preparing — kitchen will be asked about stock'
+              ? 'Already preparing. Next, you say what happens to the dish.'
               : 'The kitchen has already started this. Ask a manager to void it.'}
         </InfoBanner>
       ) : (
@@ -256,7 +275,7 @@ export default function VoidItemDialog({ order, item, canVoidSent, onClose }: Pr
         </Note>
         <Note>
           {plan.started > 0
-            ? 'Kitchen will be asked what happened to the dish'
+            ? 'Next, you say what happens to the dish'
             : 'Kitchen display updates right away'}
         </Note>
       </section>
