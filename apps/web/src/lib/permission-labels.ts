@@ -128,6 +128,10 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
     ],
   },
   {
+    label: 'Chotu (AI assistant)',
+    items: [{ permission: Permission.ASSISTANT_USE, label: 'Ask Chotu about restaurant data' }],
+  },
+  {
     label: 'Team & roles',
     items: [
       { permission: Permission.USER_READ, label: 'View team' },
