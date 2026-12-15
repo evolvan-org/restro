@@ -21,12 +21,18 @@ import {
   type QrJoinResponse,
   type QrMenuResponse,
   type QrOrderingState,
+  type QrPaymentOptionsResponse,
+  type QrRazorpayOrderRequest,
+  type QrRazorpayOrderResponse,
+  type QrRazorpayShareLinkRequest,
+  type QrRazorpayVerifyRequest,
   type QrRequestPaymentRequest,
   type QrResolveResponse,
   type QrSessionResponse,
   type QrSplitRequest,
   type QrSubmitRoundRequest,
   type QrUpdateCartItemRequest,
+  type RazorpayLink,
   type SendPhoneOtpRequest,
   type SendPhoneOtpResponse,
   type VerifyPhoneOtpRequest,
@@ -40,6 +46,10 @@ import { isOrderable } from '../common/database/menu-setup';
 import { RateLimitService } from '../common/rate-limit/rate-limit.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import { activeQuantity } from '../orders/orders.mapper';
+import {
+  type GuestPaymentContext,
+  RazorpayPaymentsService,
+} from '../payments/razorpay-payments.service';
 import {
   type OtpScope,
   PhoneVerificationService,
@@ -91,6 +101,7 @@ export class QrGuestService {
     private readonly realtime: QrRealtimePublisher,
     private readonly rateLimit: RateLimitService,
     private readonly escalation: QrEscalationService,
+    private readonly payments: RazorpayPaymentsService,
     private readonly phoneVerification: PhoneVerificationService,
   ) {}
 
@@ -639,6 +650,87 @@ export class QrGuestService {
     });
     await this.notifier.live(restaurantId, [sessionId], { kind: 'bill.changed' });
     return this.buildSession(context);
+  }
+
+  // ----- Online payment (REST-121) -----
+
+  async paymentOptions(
+    token: string,
+    secret: string | undefined,
+  ): Promise<QrPaymentOptionsResponse> {
+    const context = await this.authenticate(token, secret);
+    return this.payments.guestOptions(this.paymentContext(context));
+  }
+
+  async createRazorpayOrder(
+    token: string,
+    secret: string | undefined,
+    input: QrRazorpayOrderRequest,
+  ): Promise<QrRazorpayOrderResponse> {
+    const context = await this.authenticate(token, secret);
+    await this.rateLimit.consume(
+      'QR_GUEST_WRITE_MINUTE',
+      `pay:${context.guest.guestId}`,
+      10,
+      60_000,
+    );
+    return this.payments.createGuestOrder(this.paymentContext(context), input);
+  }
+
+  /** A Razorpay QR for an unpaid share at the table, for a tablemate to scan and pay. */
+  async createRazorpayShareLink(
+    token: string,
+    secret: string | undefined,
+    input: QrRazorpayShareLinkRequest,
+  ): Promise<RazorpayLink> {
+    const context = await this.authenticate(token, secret);
+    await this.rateLimit.consume(
+      'QR_GUEST_WRITE_MINUTE',
+      `pay:${context.guest.guestId}`,
+      10,
+      60_000,
+    );
+    return this.payments.createGuestShareLink(this.paymentContext(context), input.shareId);
+  }
+
+  /** Fake mode only: pretend someone scanned the share's QR and paid. */
+  async simulateRazorpayShareLink(
+    token: string,
+    secret: string | undefined,
+    input: QrRazorpayShareLinkRequest,
+  ): Promise<QrSessionResponse> {
+    const context = await this.authenticate(token, secret);
+    await this.consumeWrite(context.guest.guestId);
+    await this.payments.simulateGuestShareLinkPaid(this.paymentContext(context), input.shareId);
+    return this.buildSession(context);
+  }
+
+  /** Checkout success on the phone: verify the signature, mark the share paid, maybe settle. */
+  async verifyRazorpayPayment(
+    token: string,
+    secret: string | undefined,
+    input: QrRazorpayVerifyRequest,
+  ): Promise<QrSessionResponse> {
+    // A closed visit is fine here: the payment may be what just settled it.
+    const context = await this.authenticate(token, secret, { allowClosed: true });
+    await this.consumeWrite(context.guest.guestId);
+    await this.payments.verifyGuestPayment(this.paymentContext(context), input);
+    return this.buildSession(context);
+  }
+
+  private paymentContext({ table, guest }: GuestContext): GuestPaymentContext {
+    return {
+      restaurantId: guest.restaurantId,
+      sessionId: guest.sessionId,
+      guestId: guest.guestId,
+      guestName: guest.displayName,
+      tableId: table.id,
+      tableNumber: table.tableNumber,
+      captainUserId: table.captain?.status === 'ACTIVE' ? table.captain.id : null,
+      restaurantName: table.restaurant.name,
+      currency: table.restaurant.currency,
+      defaultGstRate: table.restaurant.defaultGstRate,
+    };
   }
 
   // -------------------------------------------------------------------------

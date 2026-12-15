@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { billMoneySchema, paymentMethodSchema } from './bills';
+import { billMoneySchema, paymentMethodSchema, settledPaymentMethodSchema } from './bills';
 import { kotDestinationSchema } from './orders';
 import {
   e164PhoneSchema,
@@ -306,8 +306,13 @@ export const qrShareSchema = z
     amount: billMoneySchema,
     status: qrShareStatusSchema,
     requestedMethod: paymentMethodSchema.nullable(),
-    paymentMethod: paymentMethodSchema.nullable(),
+    paymentMethod: settledPaymentMethodSchema.nullable(),
+    /** The share's part of the bill that was paid; never includes the tip. */
     paidAmount: billMoneySchema.nullable(),
+    tipAmount: billMoneySchema,
+    tipRecipientName: z.string().nullable(),
+    /** Set only for shares paid online. */
+    razorpayPaymentId: z.string().nullable(),
     paidAt: z.string().datetime().nullable(),
     claimedItems: z
       .array(z.object({ orderItemId: z.string().uuid(), quantity: z.number().int().positive() }))

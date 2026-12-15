@@ -62,6 +62,9 @@ services:
       PUSHER_KEY: ${PUSHER_KEY}
       PUSHER_SECRET: ${PUSHER_SECRET}
       PUSHER_CLUSTER: ${PUSHER_CLUSTER}
+      # Razorpay online payments (REST-121). `razorpay` needs all three secrets at boot.
+      RAZORPAY_PROVIDER: ${RAZORPAY_PROVIDER:-fake}
+      RAZORPAY_ENCRYPTION_KEY: ${RAZORPAY_ENCRYPTION_KEY:-}
       # AI scans (REST-89). Photos live on the ai-uploads volume until the scan is used.
       AI_PROVIDER: ${AI_PROVIDER:-fake}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}

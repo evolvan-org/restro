@@ -77,6 +77,16 @@ export const envSchema = z.object({
   /** Fake provider only: force a failure state (`unreadable`, `partial`, `unavailable`). */
   AI_FAKE_SCENARIO: z.enum(['ok', 'unreadable', 'partial', 'unavailable', 'flaky']).default('ok'),
 
+  // ----- Razorpay online payments (REST-121) -----
+  /** `fake` is only a non-production fallback for unconfigured restaurants. */
+  RAZORPAY_PROVIDER: z.enum(['razorpay', 'fake']).default('fake'),
+  RAZORPAY_ENCRYPTION_KEY: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .regex(/^[a-fA-F0-9]{64}$/, 'Enter a 32-byte hexadecimal key')
+      .optional(),
+  ),
   // ----- WhatsApp (REST-119) -----
   /** `fake` logs sends without HTTP calls; `meta` uses Meta Cloud API. */
   WA_PROVIDER: z.enum(['meta', 'fake']).default('fake'),
