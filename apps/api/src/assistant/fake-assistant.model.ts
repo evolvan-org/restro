@@ -75,24 +75,34 @@ function mondayOf(today: string): string {
 export function routeQuestion(prompt: LanguageModelV3Prompt): ToolCall | null {
   const text = lastUserText(prompt).toLowerCase();
   const today = todayFrom(prompt);
+  const thisMonth = { from: `${today.slice(0, 7)}-01`, to: today };
   if (/reserv|booking/.test(text)) {
     const day = lastChristmas(today);
-    return { toolName: 'searchReservations', input: { dateField: 'created', from: day, to: day } };
+    return {
+      toolName: 'reservations',
+      input: { dateField: 'created', from: day, to: day, mode: 'list' },
+    };
+  }
+  if (/void/.test(text)) {
+    return {
+      toolName: 'voidsAndLoss',
+      input: { ...previousMonth(today), groupBy: 'dish', measures: ['voids', 'lossValue'] },
+    };
   }
   if (/table|revenue/.test(text)) {
-    return {
-      toolName: 'revenueByTable',
-      input: { from: `${today.slice(0, 7)}-01`, to: today, groupBy: 'table' },
-    };
+    return { toolName: 'sales', input: { ...thisMonth, groupBy: 'table', measures: ['netSales'] } };
   }
   if (/dish|re-?order/.test(text)) {
     return {
-      toolName: 'reorderInsights',
-      input: { from: addDays(today, -29), to: today, limit: 8 },
+      toolName: 'dishes',
+      input: { from: addDays(today, -29), to: today, groupBy: 'dish', limit: 8 },
     };
   }
   if (/wast/.test(text)) {
-    return { toolName: 'wasteSummary', input: { from: mondayOf(today), to: today } };
+    return { toolName: 'waste', input: { from: mondayOf(today), to: today } };
+  }
+  if (/stock/.test(text)) {
+    return { toolName: 'stock', input: { filters: { lowOnly: true } } };
   }
   if (/last month/.test(text)) {
     const previous = previousToolCall(prompt);
@@ -104,25 +114,36 @@ export function routeQuestion(prompt: LanguageModelV3Prompt): ToolCall | null {
 const rupees = (value: unknown): string =>
   `₹${Number(value ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
+type Summary = Record<string, unknown> & {
+  totals?: Record<string, number | null>;
+  groups?: (Record<string, unknown> & { label: string })[];
+};
+
 /** The fixed answer after a tool result, from the summary the model was given. */
-export function answerFromSummary(toolName: string, summary: Record<string, unknown>): string {
+export function answerFromSummary(toolName: string, summary: Summary): string {
   if (summary.error === 'RANGE_TOO_LONG') return 'I can look at up to 366 days at a time.';
+  if (summary.error === 'FILTER_NO_MATCH') {
+    return `I couldn't find "${String(summary.value)}". Did you mean ${String((summary.suggestions as string[] | undefined)?.[0] ?? 'something else')}?`;
+  }
   if (summary.error) return "That date range doesn't look right. Could you say it another way?";
+  const top = summary.groups?.[0];
   switch (toolName) {
-    case 'searchReservations':
-      return `Ji, ${String(summary.bookings)} bookings match, for ${String(summary.covers)} covers.`;
-    case 'revenueByTable':
+    case 'reservations':
+      return `Ji, ${String(summary.bookings)} bookings match.`;
+    case 'sales':
       return typeof summary.insight === 'string'
-        ? `${summary.insight}. Net sales were ${rupees(summary.totalNetSales)} in all.`
+        ? `${summary.insight}. Net sales were ${rupees(summary.totals?.netSales)} in all.`
         : 'No paid bills in that range yet.';
-    case 'reorderInsights': {
-      const top = (summary.topSellers as { label: string }[] | undefined)?.[0];
+    case 'dishes':
+      return top ? `${top.label} is your top seller.` : 'No paid orders in that range yet.';
+    case 'voidsAndLoss':
       return top
-        ? `${top.label} is your top seller. The tabs show what gets ordered again.`
-        : 'No paid orders in that range yet.';
-    }
-    case 'wasteSummary':
-      return `You wasted ${rupees(summary.wasted)} across ${String(summary.entries)} entries.`;
+        ? `${top.label} was voided most (${String(top.voids)} times). Real loss from voids was ${rupees(summary.totals?.lossValue)}.`
+        : 'No voids in that range.';
+    case 'waste':
+      return `You wasted ${rupees(summary.totals?.cost)} across ${String(summary.totals?.entries)} entries.`;
+    case 'stock':
+      return `${String(summary.lowItems)} items are low on stock.`;
     default:
       return "Here's what I found.";
   }

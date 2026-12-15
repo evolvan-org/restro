@@ -9,15 +9,24 @@ const user = (text: string) => ({
 });
 
 describe('fake Chotu routing', () => {
-  it('maps the four example questions to their tools', () => {
+  it('maps the example questions to their data sets', () => {
     const route = (text: string) => routeQuestion([system, user(text)]);
     expect(route('Which reservations were created on 25th December?')).toEqual({
-      toolName: 'searchReservations',
-      input: { dateField: 'created', from: '2025-12-25', to: '2025-12-25' },
+      toolName: 'reservations',
+      input: { dateField: 'created', from: '2025-12-25', to: '2025-12-25', mode: 'list' },
     });
     expect(route('Which table contributed the most revenue this month?')).toEqual({
-      toolName: 'revenueByTable',
-      input: { from: '2026-12-01', to: '2026-12-11', groupBy: 'table' },
+      toolName: 'sales',
+      input: { from: '2026-12-01', to: '2026-12-11', groupBy: 'table', measures: ['netSales'] },
+    });
+    expect(route('which dish is mostly voided in past month')).toEqual({
+      toolName: 'voidsAndLoss',
+      input: {
+        from: '2026-11-01',
+        to: '2026-11-30',
+        groupBy: 'dish',
+        measures: ['voids', 'lossValue'],
+      },
     });
     expect(route('Which dishes are highly re-ordered?')?.input).toMatchObject({
       from: '2026-11-12',
@@ -40,7 +49,7 @@ describe('fake Chotu routing', () => {
           {
             type: 'tool-call',
             toolCallId: 'c1',
-            toolName: 'revenueByTable',
+            toolName: 'sales',
             input: { from: '2026-12-01', to: '2026-12-11', groupBy: 'table' },
           },
         ],
@@ -48,15 +57,22 @@ describe('fake Chotu routing', () => {
       user('and last month?'),
     ];
     expect(routeQuestion(prompt)).toEqual({
-      toolName: 'revenueByTable',
+      toolName: 'sales',
       input: { from: '2026-11-01', to: '2026-11-30', groupBy: 'table' },
     });
   });
 
   it('answers from the summary', () => {
-    expect(answerFromSummary('wasteSummary', { wasted: 1240.5, entries: 3 })).toBe(
+    expect(answerFromSummary('waste', { totals: { cost: 1240.5, entries: 3 } })).toBe(
       'You wasted ₹1,240.5 across 3 entries.',
     );
-    expect(answerFromSummary('salesSummary', { error: 'RANGE_TOO_LONG' })).toMatch(/366/);
+    expect(answerFromSummary('sales', { error: 'RANGE_TOO_LONG' })).toMatch(/366/);
+    expect(
+      answerFromSummary('dishes', {
+        error: 'FILTER_NO_MATCH',
+        value: 'biryni',
+        suggestions: ['Chicken Biryani'],
+      }),
+    ).toBe('I couldn\'t find "biryni". Did you mean Chicken Biryani?');
   });
 });

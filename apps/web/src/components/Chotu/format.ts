@@ -50,6 +50,22 @@ export function stepLabel(toolName: string, input: StepInput): string {
   const withDetail = (label: string, detail: string | null): string =>
     detail ? `${label} · ${detail}` : label;
   switch (toolName) {
+    case 'reservations':
+      return withDetail(
+        'Reading reservations',
+        range && `${input?.dateField === 'created' ? 'created' : 'visiting'} ${range}`,
+      );
+    case 'sales':
+      return withDetail('Reading bills', range);
+    case 'dishes':
+      return withDetail('Reading orders', span === 30 && endsToday ? 'last 30 days' : range);
+    case 'voidsAndLoss':
+      return withDetail('Reading voids', range);
+    case 'waste':
+      return withDetail('Reading waste', from && to ? rangeLabel(from, to, true) : null);
+    case 'stock':
+      return 'Reading stock';
+    // Tools from before the data sets, still in older chats.
     case 'searchReservations':
       return withDetail(
         'Reading reservations',

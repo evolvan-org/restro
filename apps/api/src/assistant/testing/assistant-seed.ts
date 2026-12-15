@@ -37,6 +37,25 @@ export type SeededRestaurant = {
     localDay: string;
     status?: 'LOGGED' | 'DISPUTED';
   }): Promise<void>;
+  /** A void of one order line, as the KOT screen records it. */
+  voidItem(options: {
+    orderId: string;
+    orderItemId: string;
+    voidedAt: Date;
+    quantity?: number;
+    reason?: string;
+    kotStatus?: 'PENDING' | 'PREPARING' | 'READY' | 'COMPLETED' | null;
+    resolution?:
+      | 'NOT_REQUIRED'
+      | 'PENDING_RESOLUTION'
+      | 'LOGGED_AS_WASTE'
+      | 'SERVED_ELSEWHERE'
+      | 'RETURNED_TO_STOCK'
+      | 'GIVEN_TO_GUEST';
+    chargedToGuest?: boolean;
+    /** The combo component the voided KOT line made (its dish name). */
+    componentDish?: string;
+  }): Promise<void>;
   cleanup(): Promise<void>;
 };
 
@@ -214,11 +233,54 @@ export async function seedRestaurant(
         },
       });
     },
+    async voidItem(o) {
+      let kotItemId: string | undefined;
+      let kotId: string | undefined;
+      if (o.componentDish) {
+        const kot = await prisma.kot.create({
+          data: {
+            restaurantId,
+            orderId: o.orderId,
+            createdByUserId: user.id,
+            kotNumber: `K${++counter}`,
+            destination: 'KITCHEN',
+          },
+        });
+        const kotItem = await prisma.kotItem.create({
+          data: {
+            kotId: kot.id,
+            orderItemId: o.orderItemId,
+            quantity: o.quantity ?? 1,
+            componentMenuItemId: dishIds[o.componentDish]!,
+          },
+        });
+        kotId = kot.id;
+        kotItemId = kotItem.id;
+      }
+      await prisma.kotItemVoid.create({
+        data: {
+          restaurantId,
+          orderId: o.orderId,
+          orderItemId: o.orderItemId,
+          kotId,
+          kotItemId,
+          quantity: o.quantity ?? 1,
+          kotStatusAtVoid: o.kotStatus === undefined ? 'COMPLETED' : o.kotStatus,
+          reasonName: o.reason ?? 'Guest changed mind',
+          voidedByUserId: user.id,
+          voidedAt: o.voidedAt,
+          resolutionStatus: o.resolution ?? 'PENDING_RESOLUTION',
+          chargedToGuest: o.chargedToGuest ?? false,
+        },
+      });
+    },
     async cleanup() {
       const id = restaurantId;
       await prisma.$transaction([
         prisma.$executeRaw`DELETE FROM qr_guests WHERE restaurant_id = ${id}::uuid`,
         prisma.$executeRaw`DELETE FROM qr_sessions WHERE restaurant_id = ${id}::uuid`,
+        prisma.$executeRaw`DELETE FROM kot_item_voids WHERE restaurant_id = ${id}::uuid`,
+        prisma.$executeRaw`DELETE FROM loss_flags WHERE restaurant_id = ${id}::uuid`,
         prisma.$executeRaw`DELETE FROM kot_items WHERE kot_id IN (SELECT id FROM kots WHERE restaurant_id = ${id}::uuid)`,
         prisma.$executeRaw`DELETE FROM kots WHERE restaurant_id = ${id}::uuid`,
         prisma.$executeRaw`DELETE FROM bills WHERE restaurant_id = ${id}::uuid`,

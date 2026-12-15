@@ -32,6 +32,7 @@ const EXAMPLES: { question: string; permission: Permission }[] = [
   },
   { question: 'Which dishes are highly re-ordered?', permission: Permission.REPORT_READ },
   { question: 'How much did we waste this week?', permission: Permission.WASTE_READ },
+  { question: 'Which dish was voided most last month?', permission: Permission.LOSS_READ },
 ];
 
 function Steps({ steps }: { steps: Step[] }): ReactElement | null {

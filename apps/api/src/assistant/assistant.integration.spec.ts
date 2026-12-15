@@ -36,8 +36,8 @@ function toolStep(): LanguageModelV3StreamPart[] {
     {
       type: 'tool-call',
       toolCallId: 'call-1',
-      toolName: 'stockLevels',
-      input: JSON.stringify({ filter: 'all' }),
+      toolName: 'stock',
+      input: JSON.stringify({}),
     },
     { type: 'finish', usage: STEP_USAGE, finishReason: { unified: 'tool-calls', raw: undefined } },
   ];
