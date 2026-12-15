@@ -3,6 +3,8 @@
 import { cn } from 'cn';
 import type { InputHTMLAttributes, ReactElement, ReactNode } from 'react';
 
+import { TomSelect } from '@/components/ui/tom-select';
+
 /*
  * The onboarding design's primitives (prototype "Photo to Restaurant" / canvas boards), mapped to
  * the app's theme tokens: background / muted / border / foreground / primary, plus indigo (AI),
@@ -343,17 +345,11 @@ export function CellSelect({
   className,
   children,
   ...props
-}: React.SelectHTMLAttributes<HTMLSelectElement>): ReactElement {
+}: React.ComponentProps<typeof TomSelect>): ReactElement {
   return (
-    <select
-      {...props}
-      className={cn(
-        'h-9 rounded-md border border-input bg-background px-2 text-sm outline-none focus:border-foreground focus:shadow-[0_0_0_3px_var(--border)]',
-        className,
-      )}
-    >
+    <TomSelect {...props} className={cn('[&_.ts-control]:px-2', className)}>
       {children}
-    </select>
+    </TomSelect>
   );
 }
 

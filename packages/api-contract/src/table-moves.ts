@@ -42,7 +42,7 @@ export const tableMoveUnavailableReasonSchema = z.enum([
   'OCCUPIED',
   /** Must be cleaned first (seated moves only). */
   'NEEDS_CLEANING',
-  /** Any other non-available status, e.g. a custom one (seated moves only). */
+  /** Any other non-available status (seated moves only). */
   'NOT_AVAILABLE',
   /** Another booking or seated party within the reservation window. */
   'BOOKING_CLASH',

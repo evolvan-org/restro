@@ -2,7 +2,6 @@ import { z } from 'zod';
 
 import { billSummarySchema } from './bill-summary';
 import { paginatedResponseSchema, paginationQuerySchema } from './common';
-import { tableStatusCodeSchema } from './table-statuses';
 
 const tableNumberSchema = z
   .string()
@@ -80,8 +79,15 @@ export const tableActiveReservationSchema = z
   })
   .strict();
 
-// Includes every restaurant-defined status code, not only the seeded defaults.
-export const tableLifecycleStatusCodeSchema = tableStatusCodeSchema;
+const tableLifecycleStatusCodes = ['AVAILABLE', 'RESERVED', 'OCCUPIED', 'NEEDS_CLEANING'] as const;
+
+export const tableLifecycleStatusCodeSchema = z
+  .string()
+  .trim()
+  .transform((code) => code.toUpperCase())
+  .refine((code) => tableLifecycleStatusCodes.some((status) => status === code), {
+    message: 'Choose a built-in table status',
+  });
 
 export const tableLifecycleStatusSchema = z
   .object({

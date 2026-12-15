@@ -10,6 +10,7 @@
     "lint": "next lint",
     "lint:fix": "next lint --fix",
     "typecheck": "tsc --noEmit",
+    "test": "jest --passWithNoTests",
     "clean": "rm -rf .next"
   },
   "dependencies": {
@@ -52,6 +53,7 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.1.0",
+    "@types/jest": "^30.0.0",
     "@types/node": "^20.16.10",
     "@types/qrcode": "1.5.5",
     "@types/react": "^19.0.0",
@@ -60,8 +62,10 @@
     "eslint": "^8.57.1",
     "eslint-config-next": "^15.1.0",
     "eslint-plugin-simple-import-sort": "^12.1.1",
+    "jest": "^30.5.2",
     "postcss": "^8.4.47",
     "tailwindcss": "^4.1.0",
+    "ts-jest": "^29.4.12",
     "typescript": "^5.6.2"
   }
 }

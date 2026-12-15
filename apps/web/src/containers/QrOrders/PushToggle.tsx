@@ -5,6 +5,7 @@ import { type ReactElement, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { savePushSubscription, usePushConfig } from '@/services/api/requests/qr-orders';
 
 function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
@@ -72,8 +73,13 @@ export function PushToggle(): ReactElement | null {
 
   if (!config.data?.publicKey || state !== 'default') return null;
   return (
-    <Button variant="outline" className="min-h-11" onClick={() => void enable()}>
-      <BellRing aria-hidden /> Turn on lock-screen alerts
-    </Button>
+    <div className="flex flex-wrap items-center gap-1">
+      <Button variant="outline" className="min-h-11" onClick={() => void enable()}>
+        <BellRing aria-hidden /> Turn on lock-screen alerts
+      </Button>
+      <ContextualHelp topic="Lock-screen alerts">
+        {'Allow browser notifications on this device to receive alerts for new QR orders.'}
+      </ContextualHelp>
+    </div>
   );
 }

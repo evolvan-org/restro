@@ -34,6 +34,7 @@ import { toast } from 'sonner';
 
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import {
   Dialog,
   DialogContent,
@@ -43,8 +44,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
+import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -229,7 +230,7 @@ export default function CaseFile({ caseId }: { caseId: string }): ReactElement |
               Assignee
             </label>
             {canManage ? (
-              <NativeSelect
+              <TomSelect
                 id="case-assignee"
                 value={c.assignee?.id ?? ''}
                 disabled={assignCase.isPending}
@@ -241,13 +242,13 @@ export default function CaseFile({ caseId }: { caseId: string }): ReactElement |
                 }
                 className="h-9 text-sm"
               >
-                <NativeSelectOption value="">Unassigned</NativeSelectOption>
+                <TomSelectOption value="">Unassigned</TomSelectOption>
                 {[...assigneeOptions.entries()].map(([id, name]) => (
-                  <NativeSelectOption key={id} value={id}>
+                  <TomSelectOption key={id} value={id}>
                     {name}
-                  </NativeSelectOption>
+                  </TomSelectOption>
                 ))}
-              </NativeSelect>
+              </TomSelect>
             ) : (
               <p className="text-sm font-medium">{c.assignee?.name ?? 'Unassigned'}</p>
             )}
@@ -448,6 +449,11 @@ function EvidenceChainSection({
     <section aria-label="Evidence chain" className="space-y-3 rounded-xl border bg-card p-4 sm:p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-sm font-semibold">Evidence chain (12 checks)</h2>
+        <ContextualHelp topic="Evidence checks">
+          {
+            'Use these checks to see which explanations the case investigated and what still needs review.'
+          }
+        </ContextualHelp>
         <span className="text-xs text-muted-foreground">
           Click any record chip to inspect its full lifecycle
         </span>

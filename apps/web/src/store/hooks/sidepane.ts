@@ -4,7 +4,6 @@ import type {
   MenuItem,
   RestaurantTable,
   StaffAccount,
-  TableStatus,
 } from '@rms/api-contract';
 import { useDispatch } from 'react-redux';
 
@@ -62,14 +61,6 @@ export function useShowMenuItemFormSidePane(): (item?: MenuItem) => void {
   const showSidePane = useShowSidePane();
   return (item) => {
     showSidePane(SidePaneType.MenuItemForm, item ? { item } : {});
-  };
-}
-
-/** Open the table-status form: pass a status to edit it, or nothing to create one. */
-export function useShowTableStatusFormSidePane(): (status?: TableStatus) => void {
-  const showSidePane = useShowSidePane();
-  return (status) => {
-    showSidePane(SidePaneType.TableStatusForm, status ? { status } : {});
   };
 }
 

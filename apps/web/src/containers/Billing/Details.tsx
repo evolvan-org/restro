@@ -20,9 +20,10 @@ import { useForm, useWatch } from 'react-hook-form';
 
 import { useStaffLanguage } from '@/components/StaffPreferences';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { FieldError } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import {
@@ -291,20 +292,25 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
                 <Banknote className="size-4 text-muted-foreground" aria-hidden />{' '}
                 {t('Record payment')}
               </h2>
+              <ContextualHelp topic="Split payment">
+                {
+                  'Choose Split payment to record more than one method. The amounts must add up to the bill total.'
+                }
+              </ContextualHelp>
               <div className={styles.formFields}>
                 <label>
                   Method
-                  <NativeSelect
+                  <TomSelect
                     {...payment.register('paymentMethod', {
                       onChange: () => setPaymentConfirmation(null),
                     })}
                     disabled={busy}
                   >
-                    <NativeSelectOption value="CASH">Cash</NativeSelectOption>
-                    <NativeSelectOption value="CARD">Card</NativeSelectOption>
-                    <NativeSelectOption value="UPI">UPI</NativeSelectOption>
-                    <NativeSelectOption value="MIXED">Split payment</NativeSelectOption>
-                  </NativeSelect>
+                    <TomSelectOption value="CASH">Cash</TomSelectOption>
+                    <TomSelectOption value="CARD">Card</TomSelectOption>
+                    <TomSelectOption value="UPI">UPI</TomSelectOption>
+                    <TomSelectOption value="MIXED">Split payment</TomSelectOption>
+                  </TomSelect>
                 </label>
                 <label>
                   {t('Amount to collect')}
@@ -429,6 +435,11 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
               <h2 className={styles.sectionTitle}>
                 <Tag className="size-4 text-muted-foreground" aria-hidden /> Discount
               </h2>
+              <ContextualHelp topic="Bill discount">
+                {
+                  'The restaurant discount limit applies to the subtotal. GST is calculated after the discount.'
+                }
+              </ContextualHelp>
               <p className="text-xs leading-relaxed text-muted-foreground">
                 Up to {bill.maxDiscountPercent}% of subtotal. GST applies after discount. Enter zero
                 to remove it.
@@ -436,10 +447,10 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
               <div className={styles.formFields}>
                 <label>
                   Type
-                  <NativeSelect {...discount.register('type')} disabled={busy}>
-                    <NativeSelectOption value="PERCENT">Percentage</NativeSelectOption>
-                    <NativeSelectOption value="AMOUNT">Amount</NativeSelectOption>
-                  </NativeSelect>
+                  <TomSelect {...discount.register('type')} disabled={busy}>
+                    <TomSelectOption value="PERCENT">Percentage</TomSelectOption>
+                    <TomSelectOption value="AMOUNT">Amount</TomSelectOption>
+                  </TomSelect>
                 </label>
                 <label>
                   Value
@@ -502,24 +513,29 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
               <h2 className={styles.sectionTitle}>
                 <X className="size-4 text-muted-foreground" aria-hidden /> Cancel bill
               </h2>
+              <ContextualHelp topic="Bill cancellation">
+                {
+                  'Cancelling records a reason. If the bill can be reissued, its original invoice number, date and rate are retained.'
+                }
+              </ContextualHelp>
               <label>
                 Reason (optional)
-                <NativeSelect
+                <TomSelect
                   {...cancellation.register('reason')}
                   disabled={busy}
                   aria-invalid={Boolean(cancellation.formState.errors.reason)}
                   aria-describedby="bill-cancellation-error"
                 >
-                  <NativeSelectOption value="">No reason selected</NativeSelectOption>
+                  <TomSelectOption value="">No reason selected</TomSelectOption>
                   {reasons.data?.map((reason) => (
-                    <NativeSelectOption key={reason.id} value={reason.id}>
+                    <TomSelectOption key={reason.id} value={reason.id}>
                       {reason.name}
-                    </NativeSelectOption>
+                    </TomSelectOption>
                   ))}
-                  <NativeSelectOption value={CUSTOM_CANCELLATION_REASON}>
+                  <TomSelectOption value={CUSTOM_CANCELLATION_REASON}>
                     Custom reason…
-                  </NativeSelectOption>
-                </NativeSelect>
+                  </TomSelectOption>
+                </TomSelect>
               </label>
               {selectedReason === CUSTOM_CANCELLATION_REASON && (
                 <label>

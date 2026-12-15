@@ -22,6 +22,7 @@ import {
 import { FieldError } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { TomSelect } from '@/components/ui/tom-select';
 
 import {
   getAddOrderItemDefaults,
@@ -97,8 +98,8 @@ export default function AddOrderItemDialog({
           {item.variants.length > 0 && (
             <label className="block space-y-2 text-sm font-medium">
               Portion
-              <select
-                className="w-full rounded border p-2"
+              <TomSelect
+                className="w-full"
                 disabled={isSaving}
                 aria-invalid={Boolean(errors.variantId)}
                 {...register('variantId', { setValueAs: (value: string) => value || undefined })}
@@ -108,7 +109,7 @@ export default function AddOrderItemDialog({
                     {variant.name} · {variant.price}
                   </option>
                 ))}
-              </select>
+              </TomSelect>
               <FieldError>{errors.variantId?.message}</FieldError>
             </label>
           )}

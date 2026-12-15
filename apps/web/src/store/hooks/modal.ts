@@ -5,7 +5,6 @@ import type {
   Reservation,
   RestaurantTable,
   StaffAccount,
-  TableStatus,
 } from '@rms/api-contract';
 import { useDispatch } from 'react-redux';
 
@@ -89,17 +88,6 @@ export function useShowMenuItemStatusModal(): (
   const showModal = useShowModal();
   return (item, action) => {
     showModal(ModalType.MenuItemStatus, { item, action });
-  };
-}
-
-/** Ask to activate, deactivate, or archive a table status. */
-export function useShowTableStatusActionModal(): (
-  status: TableStatus,
-  action: 'status' | 'archive',
-) => void {
-  const showModal = useShowModal();
-  return (status, action) => {
-    showModal(ModalType.TableStatusAction, { status, action });
   };
 }
 

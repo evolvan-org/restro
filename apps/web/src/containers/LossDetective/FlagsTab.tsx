@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { type ReactElement, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useLossFlags, useUpdateLossFlagStatus } from '@/services/api/requests/loss';
@@ -40,6 +41,11 @@ export default function FlagsTab(): ReactElement {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
+        <ContextualHelp topic={'Loss flags'}>
+          {
+            'Flags mark activity or stock differences that met a configured rule and may need review.'
+          }
+        </ContextualHelp>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter flags">
           {FILTERS.map((filter) => (
             <Button

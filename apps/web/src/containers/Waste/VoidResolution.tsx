@@ -10,6 +10,7 @@ import { type ReactElement, type ReactNode, useState } from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Input } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
@@ -58,6 +59,11 @@ function PendingList({ activeId }: { activeId?: string }): ReactElement {
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-3 p-4">
       <h1 className="text-base font-semibold">Voided dishes</h1>
+      <ContextualHelp topic="Resolving voided dishes">
+        {
+          'Log cooked food as waste if discarded, choose another table if it was served there, or return stock if it was never cooked.'
+        }
+      </ContextualHelp>
       <p className="-mt-2 text-xs text-muted-foreground">
         Say what happened to dishes the kitchen had already started.
       </p>

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { requiresTableWithoutActiveService } from '@rms/api-contract';
-import { Prisma, UserStatus } from '@rms/db';
+import { Prisma, SYSTEM_TABLE_STATUSES, UserStatus } from '@rms/db';
 import {
   getLiveReservationFloor,
   getReservationHoldWindow,
@@ -23,6 +23,13 @@ import {
   setTableLifecycleStatus,
   updateTableStatusIfCurrent,
 } from '../common/database/table-lifecycle';
+
+const builtInStatusCodes = SYSTEM_TABLE_STATUSES.map(({ code }) => code);
+const selectableStatus = {
+  isActive: true,
+  isSystem: true,
+  code: { in: builtInStatusCodes },
+} satisfies Prisma.TableStatusWhereInput;
 
 const mergeMemberSelect = { id: true, tableNumber: true, capacity: true } as const;
 const mergeMembersOrder = [{ tableNumber: 'asc' as const }, { id: 'asc' as const }];
@@ -456,16 +463,15 @@ export class TablesRepository {
 
   findStatus(restaurantId: string, statusId: string): Promise<TableStatusRecord | null> {
     return this.prisma.tableStatus.findFirst({
-      where: { id: statusId, restaurantId },
+      where: { id: statusId, restaurantId, ...selectableStatus },
       select: statusSelect,
     });
   }
 
   findDefaultStatus(restaurantId: string): Promise<TableStatusRecord | null> {
     return this.prisma.tableStatus.findFirst({
-      where: { restaurantId, isActive: true },
+      where: { restaurantId, isSystem: true, isActive: true, code: 'AVAILABLE' },
       select: statusSelect,
-      orderBy: [{ isSystem: 'desc' }, { sortOrder: 'asc' }, { name: 'asc' }, { id: 'asc' }],
     });
   }
 
@@ -479,7 +485,7 @@ export class TablesRepository {
 
   findStatuses(restaurantId: string): Promise<TableStatusRecord[]> {
     return this.prisma.tableStatus.findMany({
-      where: { restaurantId, isActive: true },
+      where: { restaurantId, ...selectableStatus },
       select: statusSelect,
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }, { id: 'asc' }],
     });
@@ -487,10 +493,7 @@ export class TablesRepository {
 
   async findLifecycleStatuses(restaurantId: string): Promise<LifecycleStatusRecord[]> {
     return this.prisma.tableStatus.findMany({
-      where: {
-        restaurantId,
-        isActive: true,
-      },
+      where: { restaurantId, ...selectableStatus },
       select: lifecycleStatusSelect,
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }, { code: 'asc' }],
     });
@@ -501,7 +504,7 @@ export class TablesRepository {
     code: string,
   ): Promise<LifecycleStatusRecord | null> {
     return this.prisma.tableStatus.findFirst({
-      where: { restaurantId, code, isActive: true },
+      where: { restaurantId, ...selectableStatus, AND: { code } },
       select: lifecycleStatusSelect,
     });
   }

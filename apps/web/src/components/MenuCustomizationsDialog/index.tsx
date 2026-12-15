@@ -16,6 +16,7 @@ import {
 } from 'react-hook-form';
 
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import {
   Dialog,
   DialogContent,
@@ -25,6 +26,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { TomSelect } from '@/components/ui/tom-select';
 import useShowApiError from '@/hooks/api/useShowApiError';
 import {
   useConfigureMenuItem,
@@ -175,7 +177,14 @@ export default function MenuCustomizationsDialog({ item, onClose }: Props): Reac
         </DialogHeader>
         <form onSubmit={submit} noValidate className="space-y-6">
           <fieldset className="space-y-3" disabled={isPending}>
-            <legend className="font-semibold">Extras and substitutions</legend>
+            <legend className="font-semibold">
+              Extras and substitutions{' '}
+              <ContextualHelp topic="Extras and substitutions" besideLabel>
+                {
+                  'Use the selection limits to control how many options can be chosen in this group.'
+                }
+              </ContextualHelp>
+            </legend>
             {groups.fields.map((field, index) => (
               <div key={field.id} className="space-y-3 rounded border p-3">
                 <ModifierGroupFields
@@ -220,8 +229,8 @@ export default function MenuCustomizationsDialog({ item, onClose }: Props): Reac
               <div key={field.id} className="space-y-2 rounded border p-3">
                 <label className="block text-sm">
                   Menu item
-                  <select
-                    className="w-full rounded border p-2"
+                  <TomSelect
+                    className="w-full"
                     {...form.register(`components.${index}.menuItemId`)}
                     value={selectedComponents[index]?.menuItemId ?? ''}
                   >
@@ -233,7 +242,7 @@ export default function MenuCustomizationsDialog({ item, onClose }: Props): Reac
                           {candidate.name}
                         </option>
                       ))}
-                  </select>
+                  </TomSelect>
                 </label>
                 <label className="block text-sm">
                   Quantity included

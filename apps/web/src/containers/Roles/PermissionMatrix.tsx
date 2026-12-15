@@ -2,6 +2,7 @@ import { ChevronDown, ChevronRight, Lock, Plus } from 'lucide-react';
 import { Fragment, type ReactElement } from 'react';
 
 import { Badge } from '@/components/ui/badge';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { PERMISSION_GROUPS } from '@/lib/permission-labels';
 import { formatRoleLabel } from '@/lib/utils';
 
@@ -81,6 +82,9 @@ export default function PermissionMatrix(props: Props): ReactElement {
           <tr className="border-b border-border">
             <th className="w-72 px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
               Permission
+              <ContextualHelp topic="Role permissions">
+                {'Each row is one permission. The columns show which roles have access to it.'}
+              </ContextualHelp>
             </th>
             {owner && (
               <th className="w-24 bg-muted/60 px-2 py-3 text-center">

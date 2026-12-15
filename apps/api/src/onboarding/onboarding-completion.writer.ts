@@ -11,7 +11,6 @@ import {
   type OnboardingStage,
   portionFactorForVariant,
   summarizeMenuCategories,
-  tableStatusCodeFromName,
   type Unit,
 } from '@rms/api-contract';
 import {
@@ -52,7 +51,6 @@ export type CompletionResult = {
   counts: {
     sections: number;
     tables: number;
-    customStatuses: number;
     menuCategories: number;
     menuItems: number;
     stockItems: number;
@@ -96,7 +94,6 @@ export class OnboardingCompletionWriter {
           const counts: CompletionResult['counts'] = {
             sections: 0,
             tables: 0,
-            customStatuses: 0,
             menuCategories: 0,
             menuItems: 0,
             stockItems: 0,
@@ -120,9 +117,8 @@ export class OnboardingCompletionWriter {
           if (input.floor) {
             stage = 'floor';
             Object.assign(counts, await this.writeFloor(tx, input, availableStatusId));
-            stage = 'statuses';
-            counts.customStatuses = await this.writeCustomStatuses(tx, input);
           }
+          stage = 'statuses';
           await this.writeCancellationReasons(tx, input);
 
           if (input.menu && input.menu.mode !== 'later' && input.menu.rows.length) {
@@ -254,23 +250,6 @@ export class OnboardingCompletionWriter {
       tables += result.count;
     }
     return { sections: sections.length, tables };
-  }
-
-  private async writeCustomStatuses(
-    tx: Prisma.TransactionClient,
-    input: CompletionInput,
-  ): Promise<number> {
-    const statuses = input.floor?.customStatuses ?? [];
-    if (!statuses.length) return 0;
-    const result = await tx.tableStatus.createMany({
-      data: statuses.map((status, index) => ({
-        restaurantId: input.restaurantId,
-        code: tableStatusCodeFromName(status.name),
-        name: status.name,
-        sortOrder: SYSTEM_TABLE_STATUSES.length + index,
-      })),
-    });
-    return result.count;
   }
 
   /**

@@ -5,6 +5,7 @@ import { type ReactElement, useState } from 'react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { firstNameOf, initialsOf } from '@/lib/qr';
 import { useAssignQrCaptain, useQrCaptains } from '@/services/api/requests/qr-orders';
@@ -68,6 +69,9 @@ export function AssignCaptainSheet({
             ? `Reassign Table ${table?.number ?? ''}`
             : `Assign captain · Table ${table?.number ?? ''}`}
         </SheetTitle>
+        <ContextualHelp topic="Captain assignment">
+          {'The selected captain looks after future orders for this table.'}
+        </ContextualHelp>
         <SheetDescription>
           {reassign
             ? `Currently ${firstNameOf(currentCaptain ?? '')}${waitingText ? ` · ${waitingText}` : ''}`

@@ -13,7 +13,6 @@ import { type ReactElement, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import {
   Table,
   TableBody,
@@ -22,6 +21,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useDebouncedValue from '@/hooks/useDebouncedValue';
@@ -133,7 +133,7 @@ export default function WasteLog(): ReactElement | null {
             className="pl-9"
           />
         </label>
-        <NativeSelect
+        <TomSelect
           aria-label="Status"
           value={status}
           onChange={(event) => {
@@ -141,14 +141,14 @@ export default function WasteLog(): ReactElement | null {
             reset();
           }}
         >
-          <NativeSelectOption value="">All status</NativeSelectOption>
+          <TomSelectOption value="">All status</TomSelectOption>
           {WASTE_ENTRY_STATUSES.map((value) => (
-            <NativeSelectOption key={value} value={value}>
+            <TomSelectOption key={value} value={value}>
               {WASTE_STATUS_LABELS[value]}
-            </NativeSelectOption>
+            </TomSelectOption>
           ))}
-        </NativeSelect>
-        <NativeSelect
+        </TomSelect>
+        <TomSelect
           aria-label="Reason"
           value={reasonId}
           onChange={(event) => {
@@ -156,14 +156,14 @@ export default function WasteLog(): ReactElement | null {
             reset();
           }}
         >
-          <NativeSelectOption value="">All reasons</NativeSelectOption>
+          <TomSelectOption value="">All reasons</TomSelectOption>
           {reasonOptions.map((reason) => (
-            <NativeSelectOption key={reason.id} value={reason.id}>
+            <TomSelectOption key={reason.id} value={reason.id}>
               {reason.name}
-            </NativeSelectOption>
+            </TomSelectOption>
           ))}
-        </NativeSelect>
-        <NativeSelect
+        </TomSelect>
+        <TomSelect
           aria-label="Date"
           value={range}
           onChange={(event) => {
@@ -172,11 +172,11 @@ export default function WasteLog(): ReactElement | null {
           }}
         >
           {RANGES.map((option) => (
-            <NativeSelectOption key={option.value} value={option.value}>
+            <TomSelectOption key={option.value} value={option.value}>
               {option.label}
-            </NativeSelectOption>
+            </TomSelectOption>
           ))}
-        </NativeSelect>
+        </TomSelect>
         <div className="flex gap-1" role="group" aria-label="Layout">
           <Button
             variant={layout === 'table' ? 'secondary' : 'ghost'}

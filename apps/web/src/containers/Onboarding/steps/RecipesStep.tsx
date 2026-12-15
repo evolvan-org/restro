@@ -24,6 +24,7 @@ import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
 
 import { AiFailureState, FloatingAiProgress } from '@/components/AiScan/AiStates';
 import { AiSuggestedChip } from '@/components/AiScan/markers';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { isActiveJob, useAiJob } from '@/hooks/useAiJob';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import { createRecipeDraft, useAiUsage } from '@/services/api/requests/ai';
@@ -434,7 +435,15 @@ export default function RecipesStep(): ReactElement {
       step="recipes"
       title="Review recipes"
       description="These are drafts. Check the ingredients and quantities, then approve."
-      headerRight={<AiSuggestedChip label="All AI-suggested" />}
+      headerRight={
+        <>
+          <AiSuggestedChip label="All AI-suggested" />
+          <ContextualHelp topic="Reviewing recipe quantities">
+            Check the ingredient and unit on every line. Approved quantities are used to estimate
+            ingredient usage and food cost.
+          </ContextualHelp>
+        </>
+      }
       width="wide"
       floating={floating}
       complete={!blocked}

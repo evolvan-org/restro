@@ -4,6 +4,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from 'cn';
 import { useMemo } from 'react';
 
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 
@@ -92,8 +93,12 @@ function FieldContent({ className, ...props }: React.ComponentProps<'div'>) {
   );
 }
 
-function FieldLabel({ className, ...props }: React.ComponentProps<typeof Label>) {
-  return (
+function FieldLabel({
+  className,
+  help,
+  ...props
+}: React.ComponentProps<typeof Label> & { help?: { topic: string; text: string } }) {
+  const label = (
     <Label
       data-slot="field-label"
       className={cn(
@@ -103,6 +108,16 @@ function FieldLabel({ className, ...props }: React.ComponentProps<typeof Label>)
       )}
       {...props}
     />
+  );
+  if (!help) return label;
+
+  return (
+    <div className="flex min-w-0 items-center gap-1">
+      {label}
+      <ContextualHelp topic={help.topic} besideLabel>
+        {help.text}
+      </ContextualHelp>
+    </div>
   );
 }
 

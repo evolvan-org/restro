@@ -10,11 +10,6 @@ import {
   updateRestaurantSettingsRequestSchema,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
-import {
-  DEFAULT_RESERVATION_GRACE_MINUTES,
-  MAX_RESERVATION_GRACE_MINUTES,
-  MIN_RESERVATION_GRACE_MINUTES,
-} from '@rms/shared';
 import { Store } from 'lucide-react';
 import { type ReactElement, useEffect, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
@@ -23,7 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { getApiErrorMessage } from '@/lib/api-error';
 import {
@@ -33,8 +28,22 @@ import {
 
 import BillCancellationReasons from './BillCancellationReasons';
 
+/**
+ * The fields this form edits. The floor board timings (late-arrival grace included) are saved on
+ * their own page (REST-150), so they are left out and the stored values are kept.
+ */
 function toFormValues(settings: RestaurantSettingsResponse): UpdateRestaurantSettingsRequest {
-  return { ...settings, gstNumber: settings.gstNumber ?? '', address: settings.address ?? '' };
+  return {
+    name: settings.name,
+    currency: settings.currency,
+    timezone: settings.timezone,
+    gstNumber: settings.gstNumber ?? '',
+    defaultGstRate: settings.defaultGstRate,
+    maxDiscountPercent: settings.maxDiscountPercent,
+    address: settings.address ?? '',
+    targetFoodCostMin: settings.targetFoodCostMin,
+    targetFoodCostMax: settings.targetFoodCostMax,
+  };
 }
 
 import LogoSettings from './LogoSettings';
@@ -85,7 +94,6 @@ export default function RestaurantSettings({
       defaultGstRate: 0,
       address: '',
       maxDiscountPercent: 20,
-      reservationGraceMinutes: DEFAULT_RESERVATION_GRACE_MINUTES,
     },
   });
   const { errors, isDirty } = form.formState;
@@ -198,8 +206,16 @@ export default function RestaurantSettings({
                   </Field>
 
                   <Field data-invalid={Boolean(errors.currency)}>
-                    <FieldLabel htmlFor="restaurant-currency">Currency</FieldLabel>
-                    <NativeSelect
+                    <FieldLabel
+                      htmlFor="restaurant-currency"
+                      help={{
+                        topic: 'Currency',
+                        text: 'Sets the currency used for restaurant billing.',
+                      }}
+                    >
+                      Currency
+                    </FieldLabel>
+                    <TomSelect
                       id="restaurant-currency"
                       className="w-full"
                       disabled={!canEdit}
@@ -207,17 +223,25 @@ export default function RestaurantSettings({
                       {...form.register('currency')}
                     >
                       {currencyOptions.map(({ code, label }) => (
-                        <NativeSelectOption key={code} value={code}>
+                        <TomSelectOption key={code} value={code}>
                           {label}
-                        </NativeSelectOption>
+                        </TomSelectOption>
                       ))}
-                    </NativeSelect>
+                    </TomSelect>
                     <FieldError>{errors.currency?.message}</FieldError>
                   </Field>
 
                   <Field data-invalid={Boolean(errors.timezone)}>
-                    <FieldLabel htmlFor="restaurant-timezone">Timezone</FieldLabel>
-                    <NativeSelect
+                    <FieldLabel
+                      htmlFor="restaurant-timezone"
+                      help={{
+                        topic: 'Timezone',
+                        text: 'Sets the restaurant\u2019s local time zone for service times and date-based views.',
+                      }}
+                    >
+                      Timezone
+                    </FieldLabel>
+                    <TomSelect
                       id="restaurant-timezone"
                       className="w-full"
                       disabled={!canEdit}
@@ -225,11 +249,11 @@ export default function RestaurantSettings({
                       {...form.register('timezone')}
                     >
                       {timezoneOptions.map((timezone) => (
-                        <NativeSelectOption key={timezone} value={timezone}>
+                        <TomSelectOption key={timezone} value={timezone}>
                           {timezone}
-                        </NativeSelectOption>
+                        </TomSelectOption>
                       ))}
-                    </NativeSelect>
+                    </TomSelect>
                     <FieldError>{errors.timezone?.message}</FieldError>
                   </Field>
 
@@ -245,31 +269,6 @@ export default function RestaurantSettings({
                       {...form.register('address')}
                     />
                     <FieldError>{errors.address?.message}</FieldError>
-                  </Field>
-
-                  <Field data-invalid={Boolean(errors.reservationGraceMinutes)}>
-                    <FieldLabel htmlFor="restaurant-reservation-grace">
-                      Late arrival grace (minutes)
-                    </FieldLabel>
-                    <Input
-                      id="restaurant-reservation-grace"
-                      type="number"
-                      inputMode="numeric"
-                      min={MIN_RESERVATION_GRACE_MINUTES}
-                      max={MAX_RESERVATION_GRACE_MINUTES}
-                      step="1"
-                      className="w-24"
-                      disabled={!canEdit}
-                      aria-invalid={Boolean(errors.reservationGraceMinutes)}
-                      {...form.register('reservationGraceMinutes', { valueAsNumber: true })}
-                    />
-                    <FieldDescription>
-                      A reserved table stays Reserved this long after the booking time. If the guest
-                      still hasn&apos;t arrived, the booking is marked as a no-show and the table is
-                      freed. Between {MIN_RESERVATION_GRACE_MINUTES} and{' '}
-                      {MAX_RESERVATION_GRACE_MINUTES}.
-                    </FieldDescription>
-                    <FieldError>{errors.reservationGraceMinutes?.message}</FieldError>
                   </Field>
                 </>
               )}
@@ -290,7 +289,15 @@ export default function RestaurantSettings({
                   </Field>
 
                   <Field data-invalid={Boolean(errors.defaultGstRate)}>
-                    <FieldLabel htmlFor="restaurant-gst-rate">Default GST rate (%)</FieldLabel>
+                    <FieldLabel
+                      htmlFor="restaurant-gst-rate"
+                      help={{
+                        topic: 'Default GST rate',
+                        text: 'This rate applies by default when you generate a bill.',
+                      }}
+                    >
+                      Default GST rate (%)
+                    </FieldLabel>
                     <Input
                       id="restaurant-gst-rate"
                       type="number"
@@ -303,14 +310,19 @@ export default function RestaurantSettings({
                       {...form.register('defaultGstRate', { valueAsNumber: true })}
                     />
                     <FieldDescription>
-                      Applied to bills by default. Between {GST_RATE_MIN} and {GST_RATE_MAX}, up to
-                      2 decimal places.
+                      Enter {GST_RATE_MIN}–{GST_RATE_MAX}, up to 2 decimal places.
                     </FieldDescription>
                     <FieldError>{errors.defaultGstRate?.message}</FieldError>
                   </Field>
 
                   <Field data-invalid={Boolean(errors.maxDiscountPercent)}>
-                    <FieldLabel htmlFor="restaurant-discount-cap">
+                    <FieldLabel
+                      htmlFor="restaurant-discount-cap"
+                      help={{
+                        topic: 'Maximum bill discount',
+                        text: 'This cap applies to fixed-amount and percentage discounts. It is calculated from the bill subtotal before GST.',
+                      }}
+                    >
                       Maximum bill discount (%)
                     </FieldLabel>
                     <Input
@@ -324,17 +336,22 @@ export default function RestaurantSettings({
                       aria-invalid={Boolean(errors.maxDiscountPercent)}
                       {...form.register('maxDiscountPercent', { valueAsNumber: true })}
                     />
-                    <FieldDescription>
-                      Maximum discount as a percentage of subtotal. Applies to amount and percentage
-                      discounts.
-                    </FieldDescription>
+                    <FieldDescription>Enter 0–100, up to 2 decimal places.</FieldDescription>
                     <FieldError>{errors.maxDiscountPercent?.message}</FieldError>
                   </Field>
 
                   <Field
                     data-invalid={Boolean(errors.targetFoodCostMin || errors.targetFoodCostMax)}
                   >
-                    <FieldLabel htmlFor="restaurant-food-cost-min">Target food cost (%)</FieldLabel>
+                    <FieldLabel
+                      htmlFor="restaurant-food-cost-min"
+                      help={{
+                        topic: 'Target food cost',
+                        text: 'The percentage range used as a benchmark for food cost relative to selling price.',
+                      }}
+                    >
+                      Target food cost (%)
+                    </FieldLabel>
                     <div className="flex items-center gap-2">
                       <Input
                         id="restaurant-food-cost-min"

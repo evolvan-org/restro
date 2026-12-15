@@ -5,6 +5,7 @@ import { cn } from 'cn';
 import type { ReactElement } from 'react';
 
 import { DietMarker } from '@/components/AiScan/markers';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 
 export type OrderingItemAction = (item: MenuItem) => Promise<void>;
 
@@ -40,14 +41,7 @@ export default function OrderingMenuItem({ item, onAdd, isAdding }: Props): Reac
         {!item.isAvailable ? (
           <span className="text-xs text-muted-foreground">Unavailable</span>
         ) : (
-          needsSetup && (
-            <span
-              className="text-xs text-amber-800"
-              title={item.setupIssues.map((issue) => MENU_SETUP_ISSUE_LABELS[issue]).join(' · ')}
-            >
-              Needs setup
-            </span>
-          )
+          needsSetup && <span className="text-xs text-amber-800">Needs setup</span>
         )}
       </span>
       <span className="block text-sm leading-tight font-medium break-words lg:my-3 lg:leading-snug">
@@ -63,10 +57,18 @@ export default function OrderingMenuItem({ item, onAdd, isAdding }: Props): Reac
   const cardClassName = cn(
     'flex h-full min-h-24 w-full flex-col gap-2 rounded-2xl border p-3 text-left shadow-sm transition-colors lg:min-h-32 lg:gap-0 lg:rounded-[1.75rem] lg:p-4 lg:shadow-none',
     !orderable && 'opacity-50',
+    needsSetup && item.isAvailable && 'pr-12',
   );
 
   return (
-    <li className="min-w-0">
+    <li className="relative min-w-0">
+      {needsSetup && item.isAvailable && (
+        <div className="absolute top-1 right-1 z-10">
+          <ContextualHelp topic={`setup for ${item.name}`}>
+            {item.setupIssues.map((issue) => MENU_SETUP_ISSUE_LABELS[issue]).join(' · ')}
+          </ContextualHelp>
+        </div>
+      )}
       {onAdd ? (
         <button
           type="button"

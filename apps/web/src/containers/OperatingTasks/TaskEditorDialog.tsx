@@ -6,6 +6,7 @@ import { type ReactElement, useEffect } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import {
   Dialog,
   DialogContent,
@@ -16,6 +17,7 @@ import {
 import { FieldError } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { TomSelect } from '@/components/ui/tom-select';
 import useShowApiError from '@/hooks/api/useShowApiError';
 import {
   useOperatingTaskAssignees,
@@ -80,6 +82,13 @@ export default function TaskEditorDialog({
         </DialogHeader>
         <form onSubmit={submit} noValidate className="space-y-3">
           <fieldset disabled={isPending} className="space-y-3">
+            <legend className="text-sm font-medium">
+              Check details
+              <ContextualHelp topic="Check assignment" besideLabel>
+                Staff need permission to read and complete checks before they can be assigned. Enter
+                the due time in your local time.
+              </ContextualHelp>
+            </legend>
             <label className="block text-sm">
               Check title
               <Input {...form.register('title')} />
@@ -87,13 +96,13 @@ export default function TaskEditorDialog({
             <FieldError>{errors.title?.message}</FieldError>
             <label className="block text-sm">
               Check type
-              <select className="w-full rounded border p-2" {...form.register('kind')}>
+              <TomSelect className="w-full" {...form.register('kind')}>
                 {Object.entries(TASK_KIND_LABELS).map(([value, label]) => (
                   <option key={value} value={value}>
                     {label}
                   </option>
                 ))}
-              </select>
+              </TomSelect>
             </label>
             <label className="block text-sm">
               Instructions
@@ -102,8 +111,8 @@ export default function TaskEditorDialog({
             <FieldError>{errors.instructions?.message}</FieldError>
             <label className="block text-sm">
               Assigned staff
-              <select
-                className="w-full rounded border p-2"
+              <TomSelect
+                className="w-full"
                 {...form.register('assignedToUserId')}
                 value={assignedTo}
               >
@@ -113,7 +122,7 @@ export default function TaskEditorDialog({
                     {person.name}
                   </option>
                 ))}
-              </select>
+              </TomSelect>
             </label>
             <FieldError>{errors.assignedToUserId?.message}</FieldError>
             {assignees.isSuccess && assignees.data.data.length === 0 && (

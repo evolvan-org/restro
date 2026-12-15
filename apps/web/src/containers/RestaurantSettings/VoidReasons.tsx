@@ -6,6 +6,7 @@ import { Plus } from 'lucide-react';
 import { type ReactElement, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/containers/Waste/WasteSettings';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
@@ -41,7 +42,14 @@ export default function VoidReasonsSettings(): ReactElement | null {
   return (
     <div className="w-full space-y-8">
       <div>
-        <h2 className="text-xl font-bold tracking-tight">Void reasons</h2>
+        <div className="flex flex-wrap items-center gap-1">
+          <h2 className="text-xl font-bold tracking-tight">Void reasons</h2>
+          <ContextualHelp topic="Void reasons">
+            {
+              'Staff choose a reason when voiding an item or an order. Deactivated reasons are unavailable for new voids.'
+            }
+          </ContextualHelp>
+        </div>
         <p className="mt-1 text-sm text-muted-foreground">
           Reasons staff pick when voiding. A reason marked <strong>usually innocent</strong> is
           listed by Loss Detective as an explanation, not as a suspicious void.

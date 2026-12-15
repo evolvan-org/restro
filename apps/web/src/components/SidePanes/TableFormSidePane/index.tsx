@@ -16,9 +16,9 @@ import TableStatusDialog, { type StatusChange } from '@/components/TableStatusDi
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useTableStatusTransition from '@/hooks/useTableStatusTransition';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -197,7 +197,15 @@ export default function TableFormSidePane({
           </Field>
 
           <Field data-invalid={Boolean(errors.capacity)}>
-            <FieldLabel htmlFor="table-capacity">Capacity</FieldLabel>
+            <FieldLabel
+              htmlFor="table-capacity"
+              help={{
+                topic: 'Capacity',
+                text: 'The number of guests the table is configured to seat.',
+              }}
+            >
+              Capacity
+            </FieldLabel>
             <Input
               id="table-capacity"
               readOnly={!canConfigure}
@@ -213,47 +221,53 @@ export default function TableFormSidePane({
 
           <Field data-invalid={Boolean(errors.sectionId)}>
             <FieldLabel htmlFor="table-section">Dining Section</FieldLabel>
-            <NativeSelect
+            <TomSelect
               id="table-section"
               className="w-full"
               disabled={options.isPending || !canConfigure}
               aria-invalid={Boolean(errors.sectionId)}
               {...form.register('sectionId')}
             >
-              <NativeSelectOption value="" disabled>
+              <TomSelectOption value="" disabled>
                 {options.isPending ? 'Loading sections...' : 'Select Dining Section'}
-              </NativeSelectOption>
+              </TomSelectOption>
               {displayedSections.map((section) => (
-                <NativeSelectOption key={section.id} value={section.id}>
+                <TomSelectOption key={section.id} value={section.id}>
                   {section.name}
-                </NativeSelectOption>
+                </TomSelectOption>
               ))}
-            </NativeSelect>
+            </TomSelect>
             <FieldError>{errors.sectionId?.message}</FieldError>
           </Field>
 
           <Field data-invalid={Boolean(errors.currentStatusId)}>
-            <FieldLabel htmlFor="table-status">Status</FieldLabel>
-            <NativeSelect
+            <FieldLabel
+              htmlFor="table-status"
+              help={{
+                topic: 'Table status',
+                text: 'Sets the state displayed for this table on the floor board.',
+              }}
+            >
+              Status
+            </FieldLabel>
+            <TomSelect
               id="table-status"
               className="w-full"
               disabled={options.isPending || (isEdit && !canChangeStatus)}
               aria-invalid={Boolean(errors.currentStatusId)}
               {...form.register('currentStatusId')}
             >
-              <NativeSelectOption value="" disabled={isEdit}>
+              <TomSelectOption value="" disabled={isEdit}>
                 {options.isPending ? 'Loading statuses...' : 'Use default status'}
-              </NativeSelectOption>
+              </TomSelectOption>
               {displayedStatuses.map((status) => (
-                <NativeSelectOption key={status.id} value={status.id}>
+                <TomSelectOption key={status.id} value={status.id}>
                   {status.name}
-                </NativeSelectOption>
+                </TomSelectOption>
               ))}
-            </NativeSelect>
+            </TomSelect>
             {isEdit && canChangeStatus && (
-              <FieldDescription>
-                Choose any active default or custom status for your restaurant.
-              </FieldDescription>
+              <FieldDescription>Choose a built-in status for your restaurant.</FieldDescription>
             )}
             <FieldError>{errors.currentStatusId?.message}</FieldError>
           </Field>

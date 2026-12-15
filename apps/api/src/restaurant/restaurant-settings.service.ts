@@ -1,7 +1,9 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type {
+  FloorBoardSettingsResponse,
   RestaurantLogoResponse,
   RestaurantSettingsResponse,
+  UpdateFloorBoardSettingsRequest,
   UpdateRestaurantSettingsRequest,
 } from '@rms/api-contract';
 
@@ -54,6 +56,22 @@ export class RestaurantSettingsService {
   async get(actor: Actor): Promise<RestaurantSettingsResponse> {
     const settings = await this.repository.findById(actor.restaurantId);
     return toResponse(settings);
+  }
+
+  /** REST-150: the floor board's table-status timings. */
+  async floorBoard(actor: Actor): Promise<FloorBoardSettingsResponse> {
+    const settings = await this.repository.findFloorBoardSettings(actor.restaurantId);
+    if (!settings) throw new NotFoundException('Restaurant not found');
+    return settings;
+  }
+
+  async updateFloorBoard(
+    actor: Actor,
+    input: UpdateFloorBoardSettingsRequest,
+  ): Promise<FloorBoardSettingsResponse> {
+    const settings = await this.repository.updateFloorBoardSettings(actor.restaurantId, input);
+    if (!settings) throw new NotFoundException('Restaurant not found');
+    return settings;
   }
 
   async update(

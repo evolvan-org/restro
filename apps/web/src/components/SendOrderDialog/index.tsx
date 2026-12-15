@@ -5,6 +5,7 @@ import type { ReactElement } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import {
   Dialog,
   DialogContent,
@@ -48,6 +49,9 @@ export default function SendOrderDialog({
       <DialogContent showCloseButton={!isPending}>
         <DialogHeader>
           <DialogTitle>{result ? 'Order sent' : 'Send order?'}</DialogTitle>
+          <ContextualHelp topic="Sending an order">
+            {'Sending creates preparation tickets for the stations handling the items.'}
+          </ContextualHelp>
           <DialogDescription>
             {result
               ? 'The following kitchen order tickets were created.'

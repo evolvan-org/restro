@@ -97,11 +97,17 @@ export function ItemForm({ item, onClose }: Close & { item?: InventoryItem }): R
         {item?.baseUnit ? (
           <>
             <input type="hidden" {...form.register('baseUnit')} />
-            <InventoryInput label="Base unit" value={unitLabel[item.baseUnit]} readOnly />
+            <InventoryInput
+              label="Base unit"
+              helpText="Inventory quantities and recipe usage are tracked in this unit."
+              value={unitLabel[item.baseUnit]}
+              readOnly
+            />
           </>
         ) : (
           <InventorySelect
             label="Base unit"
+            helpText="Inventory quantities and recipe usage are tracked in this unit."
             options={baseUnits}
             error={errors.baseUnit?.message}
             {...form.register('baseUnit')}
@@ -109,12 +115,14 @@ export function ItemForm({ item, onClose }: Close & { item?: InventoryItem }): R
         )}
         <InventoryInput
           label="Reorder level in base units"
+          helpText="Sets the stock level used to identify ingredients that need reordering."
           inputMode="decimal"
           error={errors.reorderLevel?.message}
           {...form.register('reorderLevel')}
         />
         <InventoryInput
           label="Default prep buffer (%)"
+          helpText="Sets the default ingredient allowance for preparation loss."
           inputMode="decimal"
           error={errors.wasteBufferPct?.message}
           {...form.register('wasteBufferPct')}
@@ -136,6 +144,7 @@ export function ItemForm({ item, onClose }: Close & { item?: InventoryItem }): R
           <>
             <InventoryInput
               label="Loss tolerance (%) (optional)"
+              helpText="Use an ingredient-specific tolerance when comparing expected and actual usage."
               inputMode="decimal"
               placeholder="Restaurant default"
               error={errors.lossTolerancePct?.message}
@@ -277,6 +286,7 @@ export function OpeningForm({ item, onClose }: Close & { item: InventoryItem }):
         />
         <InventoryInput
           label="Cost per base unit"
+          helpText="Enter the opening stock cost for one base unit of this ingredient."
           inputMode="decimal"
           error={errors.unitCost?.message}
           {...form.register('unitCost')}
@@ -321,6 +331,7 @@ export function AdjustmentForm({ item, onClose }: Close & { item: InventoryItem 
       >
         <InventoryInput
           label="Change in base units (negative to remove)"
+          helpText="Enter the amount to add or remove. Use a negative number to reduce stock."
           inputMode="text"
           error={errors.quantity?.message}
           {...form.register('quantity')}

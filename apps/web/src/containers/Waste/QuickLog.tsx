@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import type { ReactElement } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Input } from '@/components/ui/input';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import useMediaQuery from '@/hooks/useMediaQuery';
@@ -282,6 +283,11 @@ function PhoneLog({ form }: { form: WasteLogForm }): ReactElement | null {
   return (
     <div className={shell}>
       <StepHeader title="How much and why?" onBack={() => form.setStep('item')} />
+      <ContextualHelp topic="Waste quantity and reason">
+        {
+          'Enter the quantity actually wasted and choose the reason so it appears in the right reporting category.'
+        }
+      </ContextualHelp>
       <Progress step={3} />
       <div className="flex-1 space-y-5 overflow-y-auto p-4">
         <div className="flex items-center gap-3">

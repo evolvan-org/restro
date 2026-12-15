@@ -9,10 +9,11 @@ import { CircleAlert, CircleCheck } from 'lucide-react';
 import { type ReactElement, useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
+import { TomSelect } from '@/components/ui/tom-select';
 
 import { checkGstin } from '../gst';
 import { useOnboarding } from '../OnboardingProvider';
@@ -147,7 +148,13 @@ export default function DetailsStep(): ReactElement {
 
       <Section title="Tax & billing">
         <Field data-invalid={Boolean(errors.gstNumber)}>
-          <FieldLabel htmlFor="r-gst">
+          <FieldLabel
+            htmlFor="r-gst"
+            help={{
+              topic: 'GST number',
+              text: 'Use the restaurant GST registration number for billing.',
+            }}
+          >
             GSTIN{' '}
             <span className="font-normal text-muted-foreground">· needed on your GST invoices</span>
           </FieldLabel>
@@ -179,7 +186,12 @@ export default function DetailsStep(): ReactElement {
         </Field>
 
         <fieldset className="flex flex-col gap-2">
-          <legend className="mb-2 text-sm font-medium">Default GST rate on food</legend>
+          <legend className="mb-2 text-sm font-medium">
+            Default GST rate on food{' '}
+            <ContextualHelp topic="Default GST rate" besideLabel>
+              {'The starting GST percentage for restaurant billing.'}
+            </ContextualHelp>
+          </legend>
           <div
             role="radiogroup"
             aria-label="Default GST rate"
@@ -214,7 +226,15 @@ export default function DetailsStep(): ReactElement {
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field data-invalid={Boolean(errors.maxDiscountPercent)}>
-            <FieldLabel htmlFor="r-disc">Max discount a manager can give</FieldLabel>
+            <FieldLabel
+              htmlFor="r-disc"
+              help={{
+                topic: 'Maximum discount',
+                text: 'The discount limit is a percentage of the bill subtotal, before GST.',
+              }}
+            >
+              Max discount a manager can give
+            </FieldLabel>
             <div className="relative">
               <Input
                 id="r-disc"
@@ -232,9 +252,14 @@ export default function DetailsStep(): ReactElement {
             <FieldError>{errors.maxDiscountPercent}</FieldError>
           </Field>
           <Field data-invalid={Boolean(errors.currency)}>
-            <FieldLabel htmlFor="r-cur">Currency</FieldLabel>
-            <NativeSelect
-              className="w-full [&_select]:h-11"
+            <FieldLabel
+              htmlFor="r-cur"
+              help={{ topic: 'Currency', text: 'Sets the currency used for restaurant billing.' }}
+            >
+              Currency
+            </FieldLabel>
+            <TomSelect
+              className="w-full [&_.ts-control]:min-h-11"
               id="r-cur"
               value={value.currency}
               aria-invalid={Boolean(errors.currency)}
@@ -249,20 +274,26 @@ export default function DetailsStep(): ReactElement {
                   {label}
                 </option>
               ))}
-            </NativeSelect>
+            </TomSelect>
             <FieldError>{errors.currency}</FieldError>
           </Field>
         </div>
 
         <Field data-invalid={Boolean(errors.timezone)}>
-          <FieldLabel htmlFor="r-tz">
+          <FieldLabel
+            htmlFor="r-tz"
+            help={{
+              topic: 'Timezone',
+              text: 'Sets the restaurant\u2019s local time zone for service times and date-based views.',
+            }}
+          >
             Time zone{' '}
             <span className="font-normal text-muted-foreground">
               · used for reports and day close
             </span>
           </FieldLabel>
-          <NativeSelect
-            className="w-full [&_select]:h-11"
+          <TomSelect
+            className="w-full [&_.ts-control]:min-h-11"
             id="r-tz"
             value={value.timezone}
             aria-invalid={Boolean(errors.timezone)}
@@ -274,7 +305,7 @@ export default function DetailsStep(): ReactElement {
                 {timezoneLabel(zone)}
               </option>
             ))}
-          </NativeSelect>
+          </TomSelect>
           <FieldError>{errors.timezone}</FieldError>
         </Field>
       </Section>

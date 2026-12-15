@@ -43,6 +43,8 @@ import {
   menuItemSearchQuerySchema,
   type MenuItemSearchResponse,
   menuItemSearchResponseSchema,
+  type MenuItemStock,
+  menuItemStockSchema,
   type UpdateMenuItemAvailabilityRequest,
   updateMenuItemAvailabilityRequestSchema,
   type UpdateMenuItemClassificationRequest,
@@ -118,6 +120,23 @@ export class MenuItemsController {
     @Body(new ZodValidationPipe(menuCustomizationsSchema)) config: MenuCustomizations,
   ): Promise<MenuItem> {
     return this.service.configure(actor, id, config);
+  }
+
+  @Get(':id/stock')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.MENU_READ)
+  @ApiOperation({
+    summary:
+      'Recipe ingredients with stock on hand and the portions it can make; stock needs stock:read',
+  })
+  @ApiOkResponse({ schema: zodOpenApiSchema(menuItemStockSchema) })
+  @ApiNotFoundResponse(apiError('Menu item not found in the caller restaurant'))
+  @ApiBadRequestResponse(apiError('Invalid item id'))
+  stock(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<MenuItemStock> {
+    return this.service.stock(actor, id);
   }
 
   @Get(':id/history')

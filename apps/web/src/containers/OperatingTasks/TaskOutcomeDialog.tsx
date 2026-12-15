@@ -10,6 +10,7 @@ import { type ReactElement, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import {
   Dialog,
   DialogContent,
@@ -20,6 +21,7 @@ import {
 import { FieldError } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { TomSelect } from '@/components/ui/tom-select';
 import { useSaveOperatingTask } from '@/services/api/requests/operating-tasks';
 
 export default function TaskOutcomeDialog({
@@ -69,6 +71,9 @@ export default function TaskOutcomeDialog({
       <DialogContent className="max-h-[90svh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Record check · {task.title}</DialogTitle>
+          <ContextualHelp topic="Recording a check">
+            {'Save what you observed and whether the check passed or needs attention.'}
+          </ContextualHelp>
           <DialogDescription>
             Record what you observed. Mark an exception when corrective action is needed;
             measurements do not apply an automatic safety threshold.
@@ -78,10 +83,10 @@ export default function TaskOutcomeDialog({
           <fieldset disabled={isPending} className="space-y-3">
             <label className="block text-sm">
               Outcome
-              <select className="w-full rounded border p-2" {...form.register('outcome')}>
+              <TomSelect className="w-full" {...form.register('outcome')}>
                 <option value="COMPLETED">Completed</option>
                 <option value="EXCEPTION">Exception needs attention</option>
-              </select>
+              </TomSelect>
             </label>
             {task.kind === 'TEMPERATURE' && (
               <label className="block text-sm">

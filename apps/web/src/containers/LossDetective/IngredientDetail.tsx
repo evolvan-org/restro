@@ -8,6 +8,7 @@ import { useSearchParams } from 'next/navigation';
 import { type ReactElement, useMemo, useState } from 'react';
 
 import { buttonVariants } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useLossAnalyses, useLossIngredient } from '@/services/api/requests/loss';
@@ -185,6 +186,11 @@ function WaterfallCard({ data }: { data: LossIngredientDetail }): ReactElement {
     <section aria-label="Stock waterfall" className="space-y-4 rounded-xl border bg-card p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-sm font-semibold">Stock math waterfall</h2>
+        <ContextualHelp topic="Stock math">
+          {
+            'Theoretical usage comes from recorded activity and recipes. Actual usage comes from the change in stock after accounting for movements.'
+          }
+        </ContextualHelp>
         {variance.lossAmount !== null && (
           <span className="text-sm font-semibold tabular-nums">
             Financial impact: {signedRupees(variance.lossAmount)}

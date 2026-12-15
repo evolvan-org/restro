@@ -13,8 +13,8 @@ import { useForm } from 'react-hook-form';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { NativeSelect } from '@/components/ui/native-select';
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { TomSelect } from '@/components/ui/tom-select';
 import {
   useCreateMenuCategory,
   useUpdateMenuCategory,
@@ -106,8 +106,16 @@ export default function MenuCategoryFormSidePane({
           </Field>
 
           <Field data-invalid={Boolean(errors.categoryType)}>
-            <FieldLabel htmlFor="category-type">Type</FieldLabel>
-            <NativeSelect
+            <FieldLabel
+              htmlFor="category-type"
+              help={{
+                topic: 'Category type',
+                text: 'Classifies the category by serving type so staff can distinguish it on the menu.',
+              }}
+            >
+              Type
+            </FieldLabel>
+            <TomSelect
               id="category-type"
               aria-invalid={Boolean(errors.categoryType)}
               {...form.register('categoryType')}
@@ -117,13 +125,21 @@ export default function MenuCategoryFormSidePane({
                   {label}
                 </option>
               ))}
-            </NativeSelect>
+            </TomSelect>
             <FieldDescription>Food goes to the kitchen, bar items to the bar.</FieldDescription>
             <FieldError>{errors.categoryType?.message}</FieldError>
           </Field>
 
           <Field data-invalid={Boolean(errors.sortOrder)}>
-            <FieldLabel htmlFor="category-sort-order">Display order</FieldLabel>
+            <FieldLabel
+              htmlFor="category-sort-order"
+              help={{
+                topic: 'Display order',
+                text: 'Lower numbers appear earlier when categories are listed.',
+              }}
+            >
+              Display order
+            </FieldLabel>
             <Input
               id="category-sort-order"
               type="text"

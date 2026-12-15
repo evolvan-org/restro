@@ -15,20 +15,23 @@ import {
 } from '@/components/ui/dialog';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 
-type Labelled = { label: string; error?: string };
+type Labelled = { label: string; error?: string; helpText?: string };
 export type Choice = { label: string; value: string };
 
 export function InventoryInput({
   label,
   error,
+  helpText,
   ...props
 }: Labelled & ComponentProps<typeof Input>): ReactElement {
   const id = useId();
   return (
     <Field>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <FieldLabel htmlFor={id} help={helpText ? { topic: label, text: helpText } : undefined}>
+        {label}
+      </FieldLabel>
       <Input
         {...props}
         id={id}
@@ -43,14 +46,17 @@ export function InventoryInput({
 export function InventorySelect({
   label,
   error,
+  helpText,
   options,
   ...props
-}: Labelled & ComponentProps<typeof NativeSelect> & { options: readonly Choice[] }): ReactElement {
+}: Labelled & ComponentProps<typeof TomSelect> & { options: readonly Choice[] }): ReactElement {
   const id = useId();
   return (
     <Field>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <NativeSelect
+      <FieldLabel htmlFor={id} help={helpText ? { topic: label, text: helpText } : undefined}>
+        {label}
+      </FieldLabel>
+      <TomSelect
         {...props}
         className="w-full"
         id={id}
@@ -58,11 +64,11 @@ export function InventorySelect({
         aria-describedby={error ? `${id}-error` : undefined}
       >
         {options.map(({ label: option, value }) => (
-          <NativeSelectOption key={value} value={value}>
+          <TomSelectOption key={value} value={value}>
             {option}
-          </NativeSelectOption>
+          </TomSelectOption>
         ))}
-      </NativeSelect>
+      </TomSelect>
       <FieldError id={`${id}-error`}>{error}</FieldError>
     </Field>
   );

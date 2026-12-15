@@ -16,6 +16,7 @@ import { flushSync } from 'react-dom';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { getApiErrorMessage } from '@/lib/api-error';
 import {
@@ -123,7 +124,8 @@ export default function QrSettings(): ReactElement {
       <div className="rounded-[10px] border bg-card px-5 py-1">
         <Row
           title="QR ordering"
-          description="Guests scan the QR code on their table to browse the menu and order from their phone."
+          description="Enable guest ordering from table QR cards."
+          help="Guests can browse the menu and place an order from their phone."
         >
           <Switch
             checked={enabled}
@@ -134,13 +136,15 @@ export default function QrSettings(): ReactElement {
         </Row>
         <Row
           title="Captain approval"
-          description="Every guest order goes to the table’s captain before it reaches the kitchen. Always on."
+          description="The table captain reviews incoming guest orders."
+          help="Guest orders go to the captain before they reach the kitchen."
         >
           <span className="text-sm font-semibold text-muted-foreground">Always on</span>
         </Row>
         <Row
           title="Escalation timeout"
-          description="If the captain hasn’t acted in this time, managers are alerted. If the captain is logged out, orders escalate straight away."
+          description="Managers are alerted when a round waits this long."
+          help="If the captain is logged out, a round escalates immediately."
         >
           <div className="flex h-11 items-center rounded-[7px] border">
             <button
@@ -168,7 +172,8 @@ export default function QrSettings(): ReactElement {
         </Row>
         <Row
           title="Restaurant phone shown to guests"
-          description="Used on the “Call restaurant” button when a table can’t take orders."
+          description="Enter the number guests should call for assistance."
+          help="The guest page uses this number for the Call restaurant button when the table can’t accept orders."
         >
           <label className="sr-only" htmlFor="qr-guest-phone">
             Restaurant phone shown to guests
@@ -185,7 +190,8 @@ export default function QrSettings(): ReactElement {
         </Row>
         <Row
           title="Brand colour"
-          description="Buttons and accents in the guest app. White text on it must reach 4.5:1."
+          description="White text on this colour must reach 4.5:1 contrast."
+          help="This colour is used on buttons and accents in the guest app."
         >
           <div className="flex flex-col items-end gap-1.5">
             <div className="flex items-center gap-2">
@@ -247,16 +253,25 @@ export default function QrSettings(): ReactElement {
 function Row({
   title,
   description,
+  help,
   children,
 }: {
   title: string;
   description: string;
+  help?: string;
   children: React.ReactNode;
 }): ReactElement {
   return (
     <div className="flex flex-col gap-3 border-b py-4 last:border-b-0 sm:flex-row sm:items-center sm:gap-4">
       <div className="flex flex-1 flex-col gap-0.5">
-        <b>{title}</b>
+        <div className="flex items-center gap-1">
+          <b>{title}</b>
+          {help && (
+            <ContextualHelp topic={title} besideLabel>
+              {help}
+            </ContextualHelp>
+          )}
+        </div>
         <span className="text-[13px] text-muted-foreground">{description}</span>
       </div>
       {children}
@@ -302,7 +317,8 @@ function UpiQrRow({ canWrite, hasQr }: { canWrite: boolean; hasQr: boolean }): R
   return (
     <Row
       title="UPI QR code"
-      description="Upload your restaurant’s UPI QR. When a guest pays, the captain shows it to them and confirms the payment."
+      description="Upload your restaurant’s UPI QR to accept UPI payments."
+      help="The captain shows this code to the guest and confirms payment."
     >
       <div className="flex items-center gap-3">
         {hasQr && image.data && (
@@ -472,11 +488,15 @@ function TableCards(): ReactElement {
                   size="sm"
                   className="min-h-9"
                   aria-label={`New QR code for table ${item.card.tableNumber}`}
-                  title="New code (the old card stops working)"
                   onClick={() => setConfirmRotate(item.card.tableId)}
                 >
                   <RefreshCw aria-hidden />
                 </Button>
+                <ContextualHelp topic="regenerating this table QR code">
+                  {
+                    'Printed cards using the old code stop working. Print and replace them after generating a new code.'
+                  }
+                </ContextualHelp>
               </div>
               {confirmRotate === item.card.tableId && (
                 <div className="mt-2.5 rounded-md bg-muted p-2.5 text-[13px]" role="alert">

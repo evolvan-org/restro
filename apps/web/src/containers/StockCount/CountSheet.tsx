@@ -16,6 +16,7 @@ import { type KeyboardEvent, type ReactElement, type ReactNode, useState } from 
 
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import {
   Dialog,
   DialogContent,
@@ -25,7 +26,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -250,6 +251,11 @@ function FillExpected({ count }: { count: StockCountSheet }): ReactElement | nul
       <Button variant="outline" size="lg" onClick={() => setConfirming(true)}>
         Fill {fillable} with expected
       </Button>
+      <ContextualHelp topic="Fill with expected">
+        {
+          'Uses system quantities as assumed counts for eligible first-count items. Items flagged for a recount still need a manual count.'
+        }
+      </ContextualHelp>
       {confirming && (
         <Confirm
           title="Fill with expected quantities?"
@@ -353,7 +359,7 @@ function CountRow({ countId, item }: { countId: string; item: StockCountSheetIte
               }
             }}
           />
-          <NativeSelect
+          <TomSelect
             aria-label={`${item.name} unit`}
             className="h-12 w-24 text-base"
             value={unit}
@@ -364,11 +370,11 @@ function CountRow({ countId, item }: { countId: string; item: StockCountSheetIte
             }}
           >
             {units.map((option) => (
-              <NativeSelectOption key={option.value} value={option.value}>
+              <TomSelectOption key={option.value} value={option.value}>
                 {option.label}
-              </NativeSelectOption>
+              </TomSelectOption>
             ))}
-          </NativeSelect>
+          </TomSelect>
           {line && !pending && (
             <Button
               type="button"
@@ -560,13 +566,21 @@ function ActionBar({ count }: { count: StockCountSheet }): ReactElement | null {
         <Button size="lg" disabled={count.countedItems === 0} onClick={() => setConfirm('submit')}>
           Submit count
         </Button>
+        <ContextualHelp topic="Submit count">
+          {'Records the completed count for review. Applying the count updates inventory.'}
+        </ContextualHelp>
       </>
     );
   } else if (count.status === 'SUBMITTED' && !count.appliedAt) {
     actions = (
-      <Button size="lg" onClick={() => setConfirm('apply')}>
-        Apply counts to stock
-      </Button>
+      <>
+        <Button size="lg" onClick={() => setConfirm('apply')}>
+          Apply counts to stock
+        </Button>
+        <ContextualHelp topic="Apply counts to stock">
+          Posts the difference between the counted and expected quantities as a stock adjustment.
+        </ContextualHelp>
+      </>
     );
   }
   if (!actions) return null;

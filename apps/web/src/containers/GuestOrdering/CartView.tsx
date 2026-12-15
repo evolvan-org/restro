@@ -5,6 +5,7 @@ import { Info } from 'lucide-react';
 import { type ReactElement, useState } from 'react';
 
 import { VegMark } from '@/components/QrStatus';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { formatRupees } from '@/lib/qr';
 
 import { DishTile, Stepper, TopBar } from './parts';
@@ -42,6 +43,11 @@ export default function CartView({
       <TopBar
         title={shared ? `Shared order · Table ${tableNumber}` : `Your order · Table ${tableNumber}`}
         onBack={onBack}
+        right={
+          <ContextualHelp topic="Shared cart">
+            When more guests join this table session, everyone can add items to its shared order.
+          </ContextualHelp>
+        }
       />
       <div style={{ padding: '4px 16px 0' }}>
         {shared ? (

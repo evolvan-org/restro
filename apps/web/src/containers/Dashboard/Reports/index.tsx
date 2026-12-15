@@ -2,6 +2,7 @@ import type { DailySalesReport, GstReport, ReportDateRange } from '@rms/api-cont
 import { CalendarDays, ReceiptText, TrendingUp } from 'lucide-react';
 import { type ReactElement, useState } from 'react';
 
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useDailySalesReport, useGstReport } from '@/services/api/requests/reports';
 
@@ -54,6 +55,9 @@ export default function Reports(): ReactElement {
           <h2 id="reports-heading" className="text-lg font-semibold tracking-tight sm:text-xl">
             Sales &amp; GST reports
           </h2>
+          <ContextualHelp topic="Sales and GST report dates">
+            {'The selected range uses the restaurant’s local calendar dates.'}
+          </ContextualHelp>
           <p className="flex items-start gap-2 text-sm text-muted-foreground" role="status">
             {range && (
               <>

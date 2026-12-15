@@ -15,14 +15,13 @@ import {
   ArrowRight,
   ArrowUp,
   BarChart3,
-  ChevronDown,
   CircleCheck,
   Pencil,
-  Plus,
   TriangleAlert,
 } from 'lucide-react';
-import { type ReactElement, useEffect, useRef, useState } from 'react';
+import { type ReactElement, useState } from 'react';
 
+import { TomSelect, TomSelectOptGroup } from '@/components/ui/tom-select';
 import {
   Alert,
   btn,
@@ -145,131 +144,50 @@ function MatchDropdown({
   candidates: readonly MatchCandidate[];
   onPick: (choice: string) => void;
 }): ReactElement {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: MouseEvent): void => {
-      if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', close);
-    return () => document.removeEventListener('mousedown', close);
-  }, [open]);
-  const options = matchName(`${line.description} ${line.rawText}`, candidates, {
+  const matches = matchName(`${line.description} ${line.rawText}`, candidates, {
     limit: 3,
     minScore: 30,
   });
   const others = candidates.filter(
-    (candidate) => !options.some((option) => option.key === candidate.key),
+    (candidate) => !matches.some((match) => match.key === candidate.key),
   );
-  const chosen = line.ingredientKey
-    ? candidates.find((candidate) => candidate.key === line.ingredientKey)
-    : null;
-  const unresolved = !line.ignored && !line.ingredientKey && !line.newIngredientName?.trim();
-  const pick = (choice: string): void => {
-    onPick(choice);
-    setOpen(false);
-  };
-  const item =
-    'flex w-full items-center justify-between gap-3 rounded-md px-2.5 py-2 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none';
+  const pendingName = line.newIngredientName?.trim();
+  const value = line.ignored ? IGNORE : (line.ingredientKey ?? (pendingName ? NEW : ''));
+  const unresolved = !line.ignored && !line.ingredientKey && !pendingName;
 
   return (
-    <div
-      ref={ref}
-      className="relative"
-      onKeyDown={(event) => event.key === 'Escape' && setOpen(false)}
-    >
-      <button
-        type="button"
-        aria-haspopup="listbox"
-        aria-expanded={open}
+    <div className="flex min-w-0 items-center gap-2">
+      <TomSelect
         aria-label={`Ingredient for ${line.description}`}
-        onClick={() => setOpen(!open)}
-        className={cn(
-          'flex h-9 w-full items-center justify-between gap-2 rounded-md border bg-background px-2.5 text-sm',
-          open
-            ? 'border-foreground shadow-[0_0_0_3px_var(--border)]'
-            : unresolved
-              ? 'border-red-700'
-              : 'border-input',
-        )}
+        aria-invalid={unresolved}
+        className="w-full"
+        value={value}
+        onChange={(event) => onPick(event.target.value)}
       >
-        <span className="truncate">
-          {line.ignored ? (
-            <span className="text-muted-foreground">Not an ingredient</span>
-          ) : chosen ? (
-            <b>{chosen.name}</b>
-          ) : line.newIngredientName?.trim() ? (
-            <span>
-              <b>{line.newIngredientName}</b> <span className="text-muted-foreground">(new)</span>
-            </span>
-          ) : (
-            <span className="text-muted-foreground">Choose…</span>
-          )}
-        </span>
-        <span className="flex flex-none items-center gap-2">
-          {chosen && line.matchScore !== null && <ConfidenceBadge value={line.matchScore} />}
-          <ChevronDown className="size-3.5" aria-hidden />
-        </span>
-      </button>
-      {open && (
-        <div
-          role="listbox"
-          className="absolute top-10 right-[-30px] left-0 z-30 max-h-80 overflow-y-auto rounded-[10px] border border-border bg-popover p-1.5 shadow-[0_12px_32px_rgba(0,0,0,.22)]"
-        >
-          {options.map((option) => (
-            <button
-              key={option.key}
-              type="button"
-              role="option"
-              aria-selected={option.key === line.ingredientKey}
-              className={item}
-              onClick={() => pick(option.key)}
-            >
-              <b className="truncate">{option.name}</b>
-              <ConfidenceBadge value={option.score} />
-            </button>
-          ))}
-          {others.length > 0 && (
-            <>
-              <div className="px-2.5 pt-2 pb-1 text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
-                Other ingredients
-              </div>
-              {others.map((candidate) => (
-                <button
-                  key={candidate.key}
-                  type="button"
-                  role="option"
-                  aria-selected={candidate.key === line.ingredientKey}
-                  className={item}
-                  onClick={() => pick(candidate.key)}
-                >
-                  <span className="truncate">{candidate.name}</span>
-                </button>
-              ))}
-            </>
-          )}
-          <div className="my-1 border-t border-border" />
-          <button
-            type="button"
-            role="option"
-            aria-selected={false}
-            className={cn(item, 'justify-start')}
-            onClick={() => pick(NEW)}
-          >
-            <Plus className="size-3.5" aria-hidden />
-            <b>Add &quot;{line.description}&quot; as new ingredient</b>
-          </button>
-          <button
-            type="button"
-            role="option"
-            aria-selected={line.ignored === true}
-            className={cn(item, 'justify-start text-muted-foreground')}
-            onClick={() => pick(IGNORE)}
-          >
-            Not an ingredient (skip)
-          </button>
-        </div>
+        <option value="" disabled hidden>
+          Choose…
+        </option>
+        {matches.map((match) => (
+          <option key={match.key} value={match.key}>
+            {match.name} · {match.score}%
+          </option>
+        ))}
+        {others.length > 0 && (
+          <TomSelectOptGroup label="Other ingredients">
+            {others.map((candidate) => (
+              <option key={candidate.key} value={candidate.key}>
+                {candidate.name}
+              </option>
+            ))}
+          </TomSelectOptGroup>
+        )}
+        <option value={NEW}>
+          {pendingName ? `${pendingName} (new)` : `Add "${line.description}" as new ingredient`}
+        </option>
+        <option value={IGNORE}>Not an ingredient (skip)</option>
+      </TomSelect>
+      {line.ingredientKey && line.matchScore !== null && (
+        <ConfidenceBadge value={line.matchScore} />
       )}
     </div>
   );

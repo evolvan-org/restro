@@ -3,16 +3,19 @@ import { z } from 'zod';
 import { paginatedResponseSchema, paginationQuerySchema } from './common';
 import { menuCustomizationsSchema } from './menu-customizations';
 import { servingTypeSchema } from './serving-types';
-import { wasteBufferPctSchema } from './inventory';
+import { inventoryBaseUnitSchema, wasteBufferPctSchema } from './inventory';
 import { stockItemSchema, unitSchema } from './stock-items';
 
-const menuItemNameSchema = z
+export const menuItemNameSchema = z
   .string()
   .trim()
   .min(1, 'Name is required')
   .max(255, 'Name must be 255 characters or fewer');
 
-const descriptionSchema = z.string().trim().max(255, 'Description must be 255 characters or fewer');
+export const menuItemDescriptionSchema = z
+  .string()
+  .trim()
+  .max(255, 'Description must be 255 characters or fewer');
 
 export const MAX_MENU_ITEM_PRICE = '999999.99';
 
@@ -260,7 +263,7 @@ export const createMenuItemRequestSchema = z
   .object({
     categoryId: z.string().uuid('Category is required'),
     name: menuItemNameSchema,
-    description: descriptionSchema.optional(),
+    description: menuItemDescriptionSchema.optional(),
     price: priceSchema,
     itemType: servingTypeSchema,
     isAvailable: z.boolean().optional().default(true),
@@ -282,7 +285,7 @@ export const updateMenuItemRequestSchema = z
   .object({
     categoryId: z.string().uuid().optional(),
     name: menuItemNameSchema.optional(),
-    description: descriptionSchema.nullable().optional(),
+    description: menuItemDescriptionSchema.nullable().optional(),
     price: priceSchema.optional(),
     itemType: servingTypeSchema.optional(),
     isAvailable: z.boolean().optional(),
@@ -305,6 +308,62 @@ export const updateMenuItemRequestSchema = z
     path: ['recipe'],
   })
   .describe('An empty `recipe` is accepted only together with `recipeRequired: false`');
+
+/**
+ * The menu items page's side panel (REST-152): the fields it edits, as the form holds them.
+ * `price` is used when `variants` is empty; the panel sends only the changed fields as an update.
+ */
+export const menuItemDetailsFormSchema = z.object({
+  name: menuItemNameSchema,
+  description: menuItemDescriptionSchema,
+  categoryId: z.string().uuid('Category is required'),
+  dietType: dietTypeSchema.nullable(),
+  price: menuItemPriceSchema,
+  variants: menuItemVariantsInputSchema,
+});
+
+export type MenuItemDetailsForm = z.infer<typeof menuItemDetailsFormSchema>;
+
+/** One recipe line with the stock behind it (REST-152). */
+export const menuItemStockLineSchema = z
+  .object({
+    stockItemId: z.string().uuid(),
+    name: z.string(),
+    /** Recipe quantity per portion, in the recipe's own unit. */
+    quantity: z.string(),
+    unit: unitSchema,
+    /** The buffer percent the line uses: its override, else the ingredient's default. */
+    bufferPct: z.string(),
+    /** Amount one portion uses in the ingredient's base unit, buffer included; null without a base unit. */
+    perPortion: z.string().nullable(),
+    baseUnit: inventoryBaseUnitSchema.nullable(),
+    /** Opening stock has been recorded. */
+    opened: z.boolean(),
+    /** Stock on hand in the base unit; null when the caller can't see stock. */
+    currentStock: z.string().nullable(),
+    /** At or below the reorder level; null when the caller can't see stock. */
+    lowStock: z.boolean().nullable(),
+    /** Whole portions this ingredient's stock covers; null when hidden or not computable. */
+    portions: z.number().int().nullable(),
+  })
+  .strict();
+
+export const menuItemStockSchema = z
+  .object({
+    menuItemId: z.string().uuid(),
+    recipeRequired: z.boolean(),
+    /** The caller holds `stock:read`; without it, stock fields are null. */
+    stockVisible: z.boolean(),
+    /** Whole portions the current stock can make (the lowest line); null when unknown or hidden. */
+    portions: z.number().int().nullable(),
+    /** The ingredient that sets `portions`. */
+    limitingStockItemId: z.string().uuid().nullable(),
+    lines: z.array(menuItemStockLineSchema),
+  })
+  .strict();
+
+export type MenuItemStockLine = z.infer<typeof menuItemStockLineSchema>;
+export type MenuItemStock = z.infer<typeof menuItemStockSchema>;
 
 export type RecipeRow = z.infer<typeof recipeRowSchema>;
 export type RecipeItem = z.infer<typeof recipeItemSchema>;
@@ -330,7 +389,7 @@ export const bulkImportMenuItemRowSchema = z
     category: z.string().trim().min(1, 'Category is required').max(150),
     itemType: servingTypeSchema,
     name: menuItemNameSchema,
-    description: descriptionSchema.optional(),
+    description: menuItemDescriptionSchema.optional(),
     price: menuItemPriceSchema,
     dietType: dietTypeSchema.nullable().optional(),
     variants: menuItemVariantsInputSchema.optional(),
