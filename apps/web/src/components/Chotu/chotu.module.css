@@ -1,0 +1,379 @@
+/* Chotu (REST-156). Character, panel and card motion ported from the design artboards. */
+
+/* ─── Character ─────────────────────────────────────────────────────────── */
+
+.ch {
+  position: relative;
+  display: inline-block;
+  vertical-align: top;
+  transition: width 0.45s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+.ch svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.bob {
+  animation: bob 3.2s ease-in-out infinite;
+  transform-origin: 62px 104px;
+}
+.thinking .bob {
+  animation: puff 1.1s ease-in-out infinite;
+}
+.happy .bob {
+  animation: hop 0.9s cubic-bezier(0.3, 1.6, 0.5, 1) 2;
+}
+.error .bob {
+  animation: droop 1s ease forwards;
+}
+.sleep .bob {
+  animation: bob 5s ease-in-out infinite;
+}
+.typing .bob {
+  animation: perk 0.5s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+.blink {
+  animation: blink 4.6s infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.stm {
+  animation: steam 3.6s ease-out infinite;
+  opacity: 0;
+}
+.thinking .stm {
+  animation-duration: 1.5s;
+}
+.zz {
+  animation: zz 2.6s ease-in-out infinite;
+  opacity: 0;
+}
+.drop {
+  animation: rain 1s linear infinite;
+}
+.bd {
+  transition: fill 0.4s;
+  fill: #fff;
+  stroke: rgba(28, 20, 16, 0.24);
+  stroke-width: 1.6;
+}
+.error .bd {
+  fill: #e2dbd4;
+}
+.eyes {
+  transition: transform 0.25s ease;
+}
+
+@keyframes bob {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  50% {
+    transform: translateY(-4px) scale(1.015, 0.985);
+  }
+}
+@keyframes puff {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  50% {
+    transform: scale(1.08, 0.94);
+  }
+}
+@keyframes perk {
+  to {
+    transform: translateY(-3px) scale(1.04, 1.03);
+  }
+}
+@keyframes hop {
+  0% {
+    transform: none;
+  }
+  30% {
+    transform: translateY(2px) scale(1.12, 0.86);
+  }
+  60% {
+    transform: translateY(-9px) scale(0.94, 1.08);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes droop {
+  to {
+    transform: translateY(5px) scale(1.04, 0.9);
+  }
+}
+@keyframes blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  95% {
+    transform: scaleY(0.1);
+  }
+}
+@keyframes steam {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.8);
+  }
+  30% {
+    opacity: 0.8;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-12px) scale(1.15);
+  }
+}
+@keyframes zz {
+  0% {
+    opacity: 0;
+    transform: translate(0, 4px);
+  }
+  40% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(6px, -10px);
+  }
+}
+@keyframes rain {
+  0% {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+/* ─── Launcher & panel ──────────────────────────────────────────────────── */
+
+.launcher {
+  animation: pop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+  bottom: calc(var(--mobile-bottom-bar-height, 0px) + 16px);
+}
+.panel {
+  animation: morph 0.65s cubic-bezier(0.2, 1.25, 0.35, 1) both;
+  transform-origin: 100% 100%;
+}
+.canvas {
+  animation: wide 0.55s cubic-bezier(0.2, 1.1, 0.3, 1) both;
+  transform-origin: 100% 50%;
+}
+.sheet {
+  bottom: var(--mobile-bottom-bar-height, 0px);
+}
+.puff {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -18px;
+  height: 30px;
+  background: radial-gradient(circle at 20px 30px, #fffbf5 19px, transparent 20px) 0 0 / 40px 30px
+    repeat-x;
+  filter: drop-shadow(0 -1px 0 rgba(28, 20, 16, 0.12));
+  pointer-events: none;
+}
+.dotgrid {
+  background-color: #fffbf5;
+  background-image: radial-gradient(rgba(28, 20, 16, 0.16) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+.chip {
+  transition:
+    transform 0.2s cubic-bezier(0.3, 1.6, 0.5, 1),
+    border-color 0.2s;
+}
+.chip:hover {
+  border-color: #f59e0b;
+  transform: translateY(-2px);
+}
+.step {
+  animation: drip 0.55s cubic-bezier(0.3, 1.5, 0.5, 1) both;
+  transform-origin: top center;
+}
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f59e0b;
+  animation: pulse 1s ease-in-out infinite;
+}
+.caret {
+  display: inline-block;
+  width: 2px;
+  height: 1.05em;
+  background: #b45309;
+  vertical-align: -2px;
+  margin-left: 2px;
+  animation: car 1s steps(1) infinite;
+}
+.composer:focus-within {
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25);
+}
+.msg {
+  border-radius: 12px;
+  transition:
+    background 0.3s,
+    box-shadow 0.3s;
+}
+.msg.hl {
+  background: #fff4e0;
+  box-shadow: 0 0 0 2px #f59e0b;
+}
+.boardCard {
+  border-radius: 14px;
+  transition:
+    box-shadow 0.3s,
+    transform 0.2s,
+    opacity 0.2s;
+}
+.boardCard.hl {
+  box-shadow:
+    0 0 0 3px #f59e0b,
+    0 12px 30px rgba(245, 158, 11, 0.25);
+}
+.boardCard.land {
+  animation: land 0.65s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+.boardCard.dragging {
+  transform: scale(0.98);
+  opacity: 0.7;
+}
+
+@keyframes drip {
+  0% {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.6, 1.3);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(2px) scale(1.06, 0.92);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes morph {
+  0% {
+    opacity: 0.3;
+    transform: scale(0.16, 0.1);
+    border-radius: 80px;
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.02, 1.03);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes wide {
+  0% {
+    opacity: 0.4;
+    transform: scaleX(0.35);
+  }
+  60% {
+    opacity: 1;
+    transform: scaleX(1.01);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes land {
+  0% {
+    transform: translateY(-40px) scale(0.9);
+    opacity: 0;
+  }
+  55% {
+    transform: translateY(5px) scale(1.04, 0.93);
+    opacity: 1;
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+@keyframes pulse {
+  50% {
+    transform: scale(1.5);
+    opacity: 0.5;
+  }
+}
+@keyframes car {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* ─── Cards ─────────────────────────────────────────────────────────────── */
+
+.card {
+  animation: rise 0.55s cubic-bezier(0.2, 1.3, 0.4, 1) both;
+}
+.grow {
+  transform-origin: left;
+  animation: grow 0.8s cubic-bezier(0.2, 1, 0.3, 1) both;
+}
+.line {
+  stroke-dasharray: 640;
+  stroke-dashoffset: 640;
+  animation: dash 1.3s 0.2s ease forwards;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes dash {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ch * {
+    animation: none !important;
+  }
+  .root * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0s !important;
+    transition: none !important;
+  }
+  .stm,
+  .zz {
+    opacity: 0.6;
+  }
+  .line {
+    stroke-dashoffset: 0;
+  }
+}

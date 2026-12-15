@@ -6,6 +6,7 @@ import { type ReactElement, type ReactNode, Suspense, useEffect, useState } from
 
 import AppHeader from '@/components/AppHeader';
 import AppSidebar from '@/components/AppSidebar';
+import ChotuProvider from '@/components/Chotu/ChotuProvider';
 import EmailVerificationBanner from '@/components/EmailVerificationBanner';
 import MobileBottomNavigation from '@/components/MobileBottomNavigation';
 import navigationStyles from '@/components/MobileBottomNavigation/navigation.module.css';
@@ -97,7 +98,7 @@ export default function ProtectedLayout({
           {children}
         </div>
       ) : (
-        <>
+        <ChotuProvider>
           <AppSidebar mobileOpen={mobileNavOpen} onMobileOpenChange={setMobileNavOpen} />
           <div className="flex min-w-0 flex-1 flex-col">
             <AppHeader onMenuClick={() => setMobileNavOpen(true)} />
@@ -114,7 +115,7 @@ export default function ProtectedLayout({
               {children}
             </main>
           </div>
-        </>
+        </ChotuProvider>
       )}
       <Suspense fallback={null}>
         <MobileBottomNavigation />

@@ -1,0 +1,67 @@
+import {
+  type AssistantCard,
+  type AssistantMessageMetadata,
+  type AssistantToolOutput,
+  assistantToolOutputSchema,
+} from '@rms/api-contract';
+import { getToolName, isTextUIPart, isToolUIPart, type UIMessage } from 'ai';
+
+import { stepLabel } from './format';
+
+export type ChotuMessage = UIMessage<AssistantMessageMetadata>;
+
+/** The parsed tool outputs of an assistant message, in order (invalid ones are skipped). */
+export function toolOutputs(message: ChotuMessage): AssistantToolOutput[] {
+  return message.parts.flatMap((part) => {
+    if (!isToolUIPart(part) || part.state !== 'output-available') return [];
+    const parsed = assistantToolOutputSchema.safeParse(part.output);
+    return parsed.success ? [parsed.data] : [];
+  });
+}
+
+export function messageCards(message: ChotuMessage): AssistantCard[] {
+  return toolOutputs(message).flatMap((output) => output.cards);
+}
+
+export function messageText(message: ChotuMessage): string {
+  return message.parts
+    .filter(isTextUIPart)
+    .map((part) => part.text)
+    .join('');
+}
+
+export type Step = { key: string; label: string; state: 'active' | 'done' };
+
+/**
+ * Step chips for an assistant message: "Reading your question" until the first part, one chip per
+ * tool call (done once its output arrives), then "Writing answer" while text streams.
+ */
+export function messageSteps(message: ChotuMessage, streaming: boolean): Step[] {
+  const steps: Step[] = [];
+  const tools = message.parts.filter(isToolUIPart);
+  const hasText = message.parts.some((part) => isTextUIPart(part) && part.text.length > 0);
+  if (!tools.length && !hasText) {
+    return streaming ? [{ key: 'question', label: 'Reading your question', state: 'active' }] : [];
+  }
+  tools.forEach((part) => {
+    const done = part.state === 'output-available' || part.state === 'output-error';
+    steps.push({
+      key: part.toolCallId,
+      label: stepLabel(getToolName(part), part.input as Parameters<typeof stepLabel>[1]),
+      state: done || !streaming ? 'done' : 'active',
+    });
+  });
+  if (hasText) {
+    steps.push({ key: 'answer', label: 'Writing answer', state: streaming ? 'active' : 'done' });
+  }
+  return steps;
+}
+
+/** The text of the user question that precedes `index`. */
+export function questionBefore(messages: ChotuMessage[], index: number): string {
+  for (let i = index - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (message?.role === 'user') return messageText(message);
+  }
+  return '';
+}
