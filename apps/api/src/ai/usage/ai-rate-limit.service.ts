@@ -2,7 +2,11 @@ import { Injectable } from '@nestjs/common';
 
 import { RateLimitService } from '../../common/rate-limit/rate-limit.service';
 
-/** Burst limits per minute for everything that can make (or lead to) a model call. */
+/**
+ * Burst limits per minute for everything that can make (or lead to) a model call. The window is a
+ * fixed clock minute, so up to twice the limit can pass across a boundary; accepted, since the daily
+ * quotas still bound the spend.
+ */
 export const AI_BURST_LIMITS = {
   'menu-scan': { user: 5, restaurant: 10 },
   'invoice-scan': { user: 5, restaurant: 10 },

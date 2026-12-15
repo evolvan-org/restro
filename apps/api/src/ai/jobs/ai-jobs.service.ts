@@ -194,17 +194,22 @@ export class AiJobsService {
     if (!pageResult) throw new BadRequestException('That page is not part of this scan');
     const [image] = checkPages(file ? [file] : undefined);
 
-    await this.rateLimit.consumeRetake(job.id);
-
     // Only one of several parallel retakes wins; the rest must not queue another read.
     if (!(await this.repository.claimForRetake(job.id, job.status))) {
       throw new ConflictException('Wait for the current read to finish, then retake the page');
     }
     try {
+      // Spent only by the request that won the claim, so a double tap costs one retake.
+      await this.rateLimit.consumeRetake(job.id);
       await this.images.save(actor.restaurantId, job.id, page, image!.type, image!.data);
       await this.repository.deletePageItems(job.id, page);
       Object.assign(pageResult, { status: 'pending', quality: null, itemCount: 0, title: null });
-      await this.repository.requeue(job.id, job.result);
+      if (!(await this.repository.requeue(job.id, job.result))) {
+        // Cancelled meanwhile. If the scan was also closed, don't leave the new photo behind.
+        const current = await this.repository.find(actor.restaurantId, job.id);
+        if (current?.imagesPurgedAt) await this.images.purge(actor.restaurantId, job.id);
+        throw new ConflictException('This scan was cancelled. Start a new scan.');
+      }
     } catch (error) {
       await this.repository.abandonRetake(job.id, job.status);
       throw error;
@@ -273,8 +278,7 @@ export class AiJobsService {
 
   async cancel(actor: Actor, jobId: string, purge: boolean): Promise<AiJobDetailResponse> {
     const job = await this.requireJob(actor, jobId);
-    await this.repository.cancel(job.id);
-    this.runner.abort(job.id);
+    await this.stop(job);
     if (purge) await this.purge([job]);
     return this.detail(actor, jobId, -1);
   }
@@ -283,8 +287,7 @@ export class AiJobsService {
   async release(actor: Actor, jobId: string): Promise<void> {
     const job = await this.requireJob(actor, jobId);
     if (job.status === 'QUEUED' || job.status === 'RUNNING') {
-      await this.repository.cancel(job.id);
-      this.runner.abort(job.id);
+      await this.stop(job);
     }
     await this.purge([job]);
   }
@@ -301,6 +304,16 @@ export class AiJobsService {
   async purge(jobs: readonly { id: string; restaurantId: string }[]): Promise<void> {
     for (const job of jobs) await this.images.purge(job.restaurantId, job.id);
     await this.repository.markImagesPurged(jobs.map((job) => job.id));
+  }
+
+  private async stop(job: AiJobRecord): Promise<void> {
+    // A draft cancelled before any worker took it used no tokens, so it isn't counted.
+    if (job.kind === 'RECIPE_DRAFT' && (await this.repository.cancelUnstarted(job.id))) {
+      await this.quota.release(job.restaurantId, job.kind);
+    } else {
+      await this.repository.cancel(job.id);
+    }
+    this.runner.abort(job.id);
   }
 
   /** Same restaurant, and currently allowed to run this kind of job (the owner always is). */

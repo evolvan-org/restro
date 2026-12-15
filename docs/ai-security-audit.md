@@ -18,7 +18,8 @@ permission removes it. Loss Detective jobs are not reachable through `/ai`.
 
 ## Limits
 
-Per minute (429 when exceeded):
+Per minute (429 when exceeded). Windows are fixed clock minutes, so up to twice a limit can pass
+across a boundary:
 
 | Operation                                                         | Per user | Per restaurant |
 | ----------------------------------------------------------------- | -------- | -------------- |
@@ -33,6 +34,9 @@ Per day:
 - Invoice scans: `AI_DAILY_INVOICE_SCANS` (20) per restaurant.
 - Recipe drafts: `AI_DAILY_RECIPE_DRAFTS` (10) requests per restaurant, up to 500 dishes each.
 - Page retakes: 16 per scan.
+
+A recipe draft is given back if its job fails without using the model, or is cancelled before it
+starts.
 
 Loss cases queued when a stock count is submitted have no daily cap: they are bounded by the
 number of critical ingredients in the count.

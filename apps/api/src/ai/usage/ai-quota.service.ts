@@ -78,7 +78,7 @@ export class AiQuotaService {
     }
   }
 
-  /** Gives a reserved scan back (the upload was rejected before any AI call). */
+  /** Gives a reserved scan or draft back (nothing was spent on it). */
   async release(restaurantId: string, kind: MeteredKind): Promise<void> {
     const day = await this.today(restaurantId);
     await this.prisma.aiUsage.updateMany({

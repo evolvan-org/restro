@@ -17,9 +17,10 @@ import {
   type IngredientCatalogService,
   RecipeTemplateRepository,
 } from './catalog/ingredient-catalog.service';
-import type { AiJobRunner, JobItemInput, JobRunContext } from './jobs/ai-job-runner';
+import { AiJobRunner, type JobItemInput, type JobRunContext } from './jobs/ai-job-runner';
 import type { AiJobsRepository } from './jobs/ai-jobs.repository';
 import { AiJobsService } from './jobs/ai-jobs.service';
+import type { AiRealtimePublisher } from './jobs/ai-realtime.publisher';
 import { recipePrompt } from './prompts/prompts';
 import type { AiProvider } from './provider/ai-provider';
 import { geminiErrorMessage } from './provider/gemini.provider';
@@ -99,7 +100,8 @@ function jobsService(job: Record<string, unknown> | null = null) {
     cancel: jest.fn(),
     claimForRetake: jest.fn().mockResolvedValue(true),
     abandonRetake: jest.fn(),
-    requeue: jest.fn(),
+    requeue: jest.fn().mockResolvedValue(true),
+    cancelUnstarted: jest.fn().mockResolvedValue(false),
     deletePageItems: jest.fn(),
     items: jest.fn().mockResolvedValue([]),
     itemCount: jest.fn().mockResolvedValue(0),
@@ -235,6 +237,68 @@ describe('AI limits', () => {
       'disk full',
     );
     expect(repository.abandonRetake).toHaveBeenCalledWith('job-1', 'SUCCEEDED');
+  });
+
+  it('does not spend the retake budget when another request holds the scan', async () => {
+    const { service, repository, rateLimit } = jobsService(storedJob('MENU_SCAN'));
+    repository.claimForRetake.mockResolvedValue(false);
+    await expect(service.retakePage(owner, 'MENU_SCAN', 'job-1', 1, photo())).rejects.toMatchObject(
+      { status: 409 },
+    );
+    expect(rateLimit.consumeRetake).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 when the scan is cancelled during a retake', async () => {
+    const { service, repository, runner } = jobsService(storedJob('MENU_SCAN'));
+    repository.requeue.mockResolvedValue(false);
+    await expect(service.retakePage(owner, 'MENU_SCAN', 'job-1', 1, photo())).rejects.toMatchObject(
+      { status: 409 },
+    );
+    expect(runner.kick).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['gives back a draft cancelled before it started', true, 1],
+    ['keeps a draft cancelled mid-run', false, 0],
+  ])('%s', async (_, unstarted, refunds) => {
+    const { service, repository, quota } = jobsService(storedJob('RECIPE_DRAFT'));
+    repository.cancelUnstarted.mockResolvedValue(unstarted);
+    await service.cancel(owner, 'job-1', false);
+    expect(quota.release).toHaveBeenCalledTimes(refunds);
+  });
+
+  it.each([
+    ['gives back a draft that failed without using the model', 0, 1],
+    ['keeps a failed draft that spent tokens', 100, 0],
+  ])('%s', async (_, tokens, refunds) => {
+    const job = storedJob('RECIPE_DRAFT', { attempts: 1, pagesDone: 0 });
+    const repository = {
+      recoverInterrupted: jest.fn().mockResolvedValue(0),
+      claimNext: jest.fn().mockResolvedValueOnce(job).mockResolvedValue(null),
+      nextSeq: jest.fn().mockResolvedValue(0),
+      finish: jest.fn(),
+    };
+    const quota = { release: jest.fn(), recordTokens: jest.fn() };
+    const published = new Promise<void>((resolve) => {
+      const runner = new AiJobRunner(
+        repository as unknown as AiJobsRepository,
+        { publish: () => Promise.resolve(resolve()) } as unknown as AiRealtimePublisher,
+        quota as unknown as AiQuotaService,
+        config,
+      );
+      runner.register([
+        {
+          kind: 'RECIPE_DRAFT',
+          run: async (context) => {
+            await context.recordUsage({ inputTokens: tokens, outputTokens: 0 });
+            return { status: 'FAILED', errorCode: 'AI_UNAVAILABLE' };
+          },
+        },
+      ]);
+      runner.kick();
+    });
+    await published;
+    expect(quota.release).toHaveBeenCalledTimes(refunds);
   });
 });
 

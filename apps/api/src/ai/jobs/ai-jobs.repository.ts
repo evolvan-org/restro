@@ -236,6 +236,15 @@ export class AiJobsRepository {
     });
   }
 
+  /** Cancels a job no worker has ever claimed; false means it has been (or is) running. */
+  async cancelUnstarted(id: string): Promise<boolean> {
+    const cancelled = await this.prisma.aiJob.updateMany({
+      where: { id, status: 'QUEUED', attempts: 0 },
+      data: { status: 'CANCELLED', errorCode: 'CANCELLED', finishedAt: new Date() },
+    });
+    return cancelled.count === 1;
+  }
+
   /**
    * Takes a finished scan out of circulation while its page is replaced. RUNNING keeps the runner
    * off it until `requeue`; false means another request changed the job first.
@@ -253,9 +262,12 @@ export class AiJobsRepository {
     await this.prisma.aiJob.updateMany({ where: { id, status: 'RUNNING' }, data: { status: to } });
   }
 
-  /** Puts a claimed scan back in the queue (a retaken page needs reading). */
-  async requeue(id: string, result: AiJobResult): Promise<void> {
-    await this.prisma.aiJob.updateMany({
+  /**
+   * Puts a claimed scan back in the queue (a retaken page needs reading). False means it was
+   * cancelled after the claim.
+   */
+  async requeue(id: string, result: AiJobResult): Promise<boolean> {
+    const requeued = await this.prisma.aiJob.updateMany({
       where: { id, status: 'RUNNING' },
       data: {
         status: 'QUEUED',
@@ -265,6 +277,7 @@ export class AiJobsRepository {
         result: result as unknown as Prisma.InputJsonValue,
       },
     });
+    return requeued.count === 1;
   }
 
   async markImagesPurged(ids: readonly string[]): Promise<void> {
