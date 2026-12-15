@@ -386,6 +386,7 @@ model Restaurant {
   whatsAppMessages        WhatsAppMessage[]
   tableMoveLogs           TableMoveLog[]
   assistantThreads        AssistantThread[]
+  assistantMisses         AssistantMiss[]
   aiUsageEvents           AiUsageEvent[]
 
   qrFeedbackForm Json? @map("qr_feedback_form")
@@ -513,6 +514,7 @@ model User {
   workforceEventsRecorded WorkforceEvent[]    @relation("WorkforceRecorder")
   tableMovesMade          TableMoveLog[]      @relation("TableMoveActor")
   assistantThreads        AssistantThread[]
+  assistantMisses         AssistantMiss[]
   aiUsageEvents           AiUsageEvent[]
 
   qrFeedback QrFeedback[] @relation("QrFeedbackCaptain")
@@ -3257,6 +3259,44 @@ model AssistantMessage {
   @@index([threadId, createdAt])
   @@index([restaurantId])
   @@map("assistant_messages")
+}
+
+/// Why a Chotu question went unanswered or needed a retry (REST-156 addendum miss log). Reviewed to
+/// find missing data sets, groupings or filters. Rows older than 90 days are swept.
+enum AssistantMissKind {
+  /// A tool returned an error (bad filter, unsupported grouping, …).
+  TOOL_ERROR
+  /// The model answered a data-looking question without calling a tool.
+  NO_TOOL
+  /// The model or stream failed.
+  FAILED
+  /// No answer within the time limit.
+  TIMEOUT
+}
+
+model AssistantMiss {
+  id           String            @id @default(uuid()) @db.Uuid
+  restaurantId String            @map("restaurant_id") @db.Uuid
+  userId       String            @map("user_id") @db.Uuid
+  threadId     String?           @map("thread_id") @db.Uuid
+  /// The assistant message (answer) the miss belongs to.
+  messageId    String?           @map("message_id") @db.Uuid
+  kind         AssistantMissKind
+  question     String            @db.VarChar(500)
+  toolName     String?           @map("tool_name") @db.VarChar(60)
+  /// Tool input and error summary, or the failure reason. Never phone numbers.
+  detail       Json?
+  /// The model that answered (main or fallback).
+  model        String?           @db.VarChar(80)
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([restaurantId, createdAt])
+  @@index([createdAt])
+  @@index([userId])
+  @@map("assistant_misses")
 }
 
 /// Append-only: one row per AI request with raw token counts. Rows never change after `finishedAt`.

@@ -15,6 +15,7 @@ import { PermissionsGuard } from '../common/auth/permissions.guard';
 import { PrismaService } from '../common/database/prisma.service';
 import { AssistantController } from './assistant.controller';
 import { AssistantService, threadTitle } from './assistant.service';
+import { AssistantMissesRepository } from './assistant-misses';
 import type { AssistantModel } from './assistant-model';
 import { AssistantThreadsRepository } from './assistant-threads.repository';
 import { AssistantUsageService } from './assistant-usage.service';
@@ -120,6 +121,7 @@ describeWithPostgres('AssistantService in PostgreSQL', () => {
       new AssistantUsageService(prisma, config),
       new AssistantToolsRepository(prisma),
       model,
+      new AssistantMissesRepository(prisma),
     );
 
   beforeAll(async () => {
@@ -159,6 +161,17 @@ describeWithPostgres('AssistantService in PostgreSQL', () => {
   ): Promise<Response> {
     pending = { actor, body };
     return fetch(url, { method: 'POST', signal });
+  }
+
+  async function waitForMiss() {
+    for (let i = 0; i < 100; i++) {
+      const miss = await prisma.assistantMiss.findFirst({
+        where: { restaurantId: seed.actor.restaurantId },
+      });
+      if (miss) return miss;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error('miss never logged');
   }
 
   async function finishedEvent() {
@@ -250,6 +263,8 @@ describeWithPostgres('AssistantService in PostgreSQL', () => {
     const event = await finishedEvent();
     expect(event.status).toBe('FAILED');
     await expect(service.usageSummary(seed.actor)).resolves.toMatchObject({ used: 0 });
+    const miss = await waitForMiss();
+    expect(miss).toMatchObject({ kind: 'TIMEOUT', question: 'which dish is voided most?' });
   });
 
   it('answers from the fallback when the main model is silent, and records that model', async () => {
@@ -280,6 +295,36 @@ describeWithPostgres('AssistantService in PostgreSQL', () => {
     expect(event.status).toBe('COMPLETED');
     // The id the answering model reports (the scripted mock keeps the SDK's default).
     expect(event.model).toBe('mock-model-id');
+  });
+
+  it('logs a tool error in the miss log, without the guest filter', async () => {
+    const badCall: LanguageModelV3StreamPart[] = [
+      { type: 'stream-start', warnings: [] },
+      {
+        type: 'tool-call',
+        toolCallId: 'call-1',
+        toolName: 'reservations',
+        input: JSON.stringify({
+          from: '2020-01-01',
+          to: '2026-12-11',
+          filters: { guest: '9876543321' },
+        }),
+      },
+      {
+        type: 'finish',
+        usage: STEP_USAGE,
+        finishReason: { unified: 'tool-calls', raw: undefined },
+      },
+    ];
+    service = build(scriptedModel([badCall, textStep(2)]));
+    await (await ask(question('bookings by 9876543321 since 2020?'))).text();
+    const miss = await waitForMiss();
+    expect(miss).toMatchObject({ kind: 'TOOL_ERROR', toolName: 'reservations' });
+    expect(miss.detail).toMatchObject({
+      input: { filters: { guest: '[guest]' } },
+      result: { error: 'RANGE_TOO_LONG' },
+    });
+    expect(JSON.stringify(miss)).not.toMatch(/987654|43321/);
   });
 
   it("returns 404 for another user's thread and does not spend a question", async () => {

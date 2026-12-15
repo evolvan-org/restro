@@ -5,6 +5,7 @@ import { AuthorizationModule } from '../common/auth/authorization.module';
 import { DatabaseModule } from '../common/database/database.module';
 import { AssistantController } from './assistant.controller';
 import { ASSISTANT_MODEL, AssistantService } from './assistant.service';
+import { AssistantMissesRepository, AssistantMissesSweeper } from './assistant-misses';
 import { assistantModel } from './assistant-model';
 import { AssistantThreadsRepository } from './assistant-threads.repository';
 import { AssistantUsageService } from './assistant-usage.service';
@@ -20,6 +21,8 @@ import { AssistantToolsRepository } from './tools/assistant-tools.repository';
     AssistantThreadsRepository,
     AssistantUsageService,
     AssistantToolsRepository,
+    AssistantMissesRepository,
+    AssistantMissesSweeper,
   ],
 })
 export class AssistantModule {}

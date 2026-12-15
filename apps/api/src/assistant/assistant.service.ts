@@ -36,6 +36,7 @@ import type { Actor } from '../common/auth/authenticated-request';
 import { PrismaService } from '../common/database/prisma.service';
 import { errorDiagnostics } from '../common/logging/error-diagnostics';
 import { buildSystemPrompt } from './assistant.prompt';
+import { AssistantMissesRepository, findMisses } from './assistant-misses';
 import type { AssistantModel } from './assistant-model';
 import { AssistantThreadsRepository, type StoredMessage } from './assistant-threads.repository';
 import { AssistantUsageService } from './assistant-usage.service';
@@ -89,6 +90,7 @@ export class AssistantService {
     private readonly usage: AssistantUsageService,
     private readonly toolsRepository: AssistantToolsRepository,
     @Inject(ASSISTANT_MODEL) private readonly model: AssistantModel,
+    private readonly misses: AssistantMissesRepository,
   ) {}
 
   private resolveModel(): LanguageModel | null {
@@ -195,6 +197,7 @@ export class AssistantService {
       throw error;
     }
     const { history, modelMessages, tools, system } = prepared;
+    const question = body.message.parts[0]?.text ?? '';
     const thread = prepared.threadId;
 
     // One trace line per milestone, so a slow or silent model is visible in the API log.
@@ -356,6 +359,26 @@ export class AssistantService {
           });
         } catch (error) {
           this.logger.error('Chotu answer not saved', errorDiagnostics(error));
+        }
+        // The miss log (questions Chotu couldn't answer well) never blocks or fails an answer.
+        const misses = findMisses({ question, parts: responseMessage.parts, status, timedOut });
+        if (misses.length) {
+          this.logger.log(`${tag} miss: ${misses.map((m) => m.toolName ?? m.kind).join(', ')}`);
+          await this.misses
+            .record(
+              {
+                restaurantId: actor.restaurantId,
+                userId: actor.userId,
+                threadId: thread,
+                messageId: responseMessage.id,
+                question,
+                model: usedModel(),
+              },
+              misses,
+            )
+            .catch((error: unknown) =>
+              this.logger.warn('Chotu miss not logged', errorDiagnostics(error)),
+            );
         }
       },
     });
