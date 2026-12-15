@@ -129,6 +129,8 @@ function ChotuSessionProvider({ usage }: { usage: AssistantUsage }): ReactElemen
   const modeRef = useRef<ChotuMode>(mode);
   modeRef.current = mode;
   const lastStatus = useRef<number | null>(null);
+  /** Set while Chotu itself stops a stream (new chat / past chat), so that abort isn't an error. */
+  const stopping = useRef(false);
   const timers = useRef<number[]>([]);
   const saveBoard = useSaveAssistantBoard();
 
@@ -201,6 +203,9 @@ function ChotuSessionProvider({ usage }: { usage: AssistantUsage }): ReactElemen
     },
     onFinish: ({ message, isError, isAbort }) => {
       void queryClient.invalidateQueries({ queryKey: ASSISTANT_THREADS_KEY });
+      // The API's 60 s timeout ends the stream with an abort part; only our own stop is silent.
+      if (isAbort && !stopping.current) setFailure('error');
+      stopping.current = false;
       if (isError || isAbort || message.role !== 'assistant') return;
       setJustFinished(true);
       later(() => setJustFinished(false), 4000);
@@ -310,6 +315,7 @@ function ChotuSessionProvider({ usage }: { usage: AssistantUsage }): ReactElemen
   }, [clearError, regenerate]);
 
   const newChat = useCallback(() => {
+    if (status !== 'ready' && status !== 'error') stopping.current = true;
     void stop();
     setMessages([]);
     setThreadId(null);
@@ -317,10 +323,11 @@ function ChotuSessionProvider({ usage }: { usage: AssistantUsage }): ReactElemen
     setBoardDirty(false);
     setFailure(null);
     clearError();
-  }, [clearError, setMessages, setThreadId, stop]);
+  }, [clearError, setMessages, setThreadId, status, stop]);
 
   const openThread = useCallback(
     (id: string) => {
+      if (status !== 'ready' && status !== 'error') stopping.current = true;
       void stop();
       setFailure(null);
       clearError();
@@ -328,7 +335,7 @@ function ChotuSessionProvider({ usage }: { usage: AssistantUsage }): ReactElemen
       setThreadId(id);
       setThreadToLoad(id);
     },
-    [clearError, setMessages, setThreadId, stop],
+    [clearError, setMessages, setThreadId, status, stop],
   );
 
   const toggle = useCallback(() => setOpen((v) => !v), []);
