@@ -16,7 +16,17 @@ const voidOrderSelect = {
   reservationId: true,
   reservation: { select: { id: true, status: true } },
   table: { select: { tableNumber: true, captainUserId: true } },
-  bill: { select: { id: true, status: true, gstRate: true, discountAmount: true } },
+  bills: {
+    where: { parentBillId: null },
+    take: 1,
+    select: {
+      id: true,
+      status: true,
+      gstRate: true,
+      discountAmount: true,
+      payments: { where: { status: 'COMPLETED' }, select: { id: true }, take: 1 },
+    },
+  },
   kots: { select: { id: true, status: true, voidedAt: true } },
   items: {
     where: { status: 'ACTIVE' as const },
@@ -336,8 +346,13 @@ export class VoidsRepository {
             return ids;
           },
           updateBill: async (data, event) => {
+            // A void changes the order's root bill; split guest bills are not edited here.
+            const root = await tx.bill.findFirstOrThrow({
+              where: { orderId, restaurantId, parentBillId: null },
+              select: { id: true },
+            });
             const bill = await tx.bill.update({
-              where: { orderId, restaurantId },
+              where: { id: root.id },
               data,
               select: { id: true },
             });

@@ -158,7 +158,7 @@ export class VoidsService {
           this.shared(actor, order, reason, input.note, now),
         );
         const reasonText = voidReasonText({ reasonName: reason.name, note: input.note ?? null });
-        if (order.bill?.status === 'OPEN') {
+        if (order.bills[0]?.status === 'OPEN') {
           await context.updateBill(
             { status: 'CANCELLED', cancellationReason: reasonText },
             { kind: 'CANCELLED', actorId: actor.userId, reason: reasonText, data: {} },
@@ -298,7 +298,8 @@ export class VoidsService {
           this.shared(actor, order, reason, input.note, new Date()),
         );
 
-        if (order.bill?.status === 'OPEN') {
+        const bill = order.bills[0];
+        if (bill?.status === 'OPEN') {
           const lines = order.items.flatMap((line) =>
             line.id !== item.id
               ? [line]
@@ -315,7 +316,7 @@ export class VoidsService {
           );
           const totals = this.retotal(
             billingSubtotal(lines),
-            order.bill,
+            bill,
             await context.maxDiscountPercent(),
           );
           await context.updateBill(totals, {
@@ -645,7 +646,8 @@ export class VoidsService {
     change: { voided?: number; uncharged?: number },
     reason: string,
   ): Promise<void> {
-    if (order.bill?.status !== 'OPEN') return;
+    const bill = order.bills[0];
+    if (bill?.status !== 'OPEN') return;
     const lines = order.items.map((line) =>
       line.id !== itemId
         ? line
@@ -655,11 +657,7 @@ export class VoidsService {
             chargedVoidQuantity: line.chargedVoidQuantity - (change.uncharged ?? 0),
           },
     );
-    const totals = this.retotal(
-      billingSubtotal(lines),
-      order.bill,
-      await context.maxDiscountPercent(),
-    );
+    const totals = this.retotal(billingSubtotal(lines), bill, await context.maxDiscountPercent());
     await context.updateBill(totals, {
       kind: 'ITEM_VOIDED',
       actorId: actor.userId,
@@ -807,8 +805,15 @@ export class VoidsService {
     if (order.deletedAt || !['OPEN', 'SUBMITTED'].includes(order.status)) {
       throw new ConflictException('This order can no longer be changed');
     }
-    if (order.bill?.status === 'PAID') {
+    const bill = order.bills[0];
+    if (bill?.status === 'PAID') {
       throw new ConflictException('This bill is already paid');
+    }
+    if (bill?.status === 'SPLIT') {
+      throw new ConflictException('This bill is split. Unsplit it before voiding items.');
+    }
+    if (bill?.payments.length) {
+      throw new ConflictException('A guest has already paid part of this bill');
     }
     if (
       order.qrSessions.some((session) => session.shares.some((share) => share.status === 'PAID'))
@@ -865,7 +870,7 @@ export class VoidsService {
    */
   private retotal(
     subtotal: Prisma.Decimal,
-    bill: NonNullable<VoidOrderRecord['bill']>,
+    bill: VoidOrderRecord['bills'][number],
     maxDiscountPercent: Prisma.Decimal,
   ) {
     const cap = Prisma.Decimal.min(
