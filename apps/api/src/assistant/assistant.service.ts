@@ -1,0 +1,316 @@
+import { randomUUID } from 'node:crypto';
+import type { ServerResponse } from 'node:http';
+
+import {
+  BadRequestException,
+  HttpException,
+  HttpStatus,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  API_ERROR_CODES,
+  type AssistantBoard,
+  type AssistantChatRequest,
+  type AssistantMessageMetadata,
+  type AssistantThread,
+  type AssistantThreadList,
+  type AssistantUsage,
+} from '@rms/api-contract';
+import {
+  convertToModelMessages,
+  type LanguageModel,
+  stepCountIs,
+  streamText,
+  type UIMessage,
+} from 'ai';
+
+import { usageDay } from '../ai/usage/ai-quota.service';
+import type { Actor } from '../common/auth/authenticated-request';
+import { PrismaService } from '../common/database/prisma.service';
+import { errorDiagnostics } from '../common/logging/error-diagnostics';
+import { buildSystemPrompt } from './assistant.prompt';
+import type { AssistantModel } from './assistant-model';
+import { AssistantThreadsRepository, type StoredMessage } from './assistant-threads.repository';
+import { AssistantUsageService } from './assistant-usage.service';
+import { allowedDomains, buildTools, type ToolContext } from './tools';
+import { AssistantToolsRepository } from './tools/assistant-tools.repository';
+
+export const ASSISTANT_MODEL = Symbol('ASSISTANT_MODEL');
+
+const HISTORY_MESSAGES = 20;
+const TIMEOUT_MS = 60_000;
+const TITLE_CHARS = 80;
+/** The only error text the client ever sees from the stream; the web maps it to its error state. */
+export const CHOTU_UNAVAILABLE = 'CHOTU_UNAVAILABLE';
+
+export function threadTitle(question: string): string {
+  const text = question.trim().replace(/\s+/g, ' ');
+  return text.length > TITLE_CHARS ? `${text.slice(0, TITLE_CHARS).trimEnd()}…` : text;
+}
+
+/** "Friday, 11 Dec 2026" in the restaurant zone. */
+function todayLabel(now: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    weekday: 'long',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  }).formatToParts(now);
+  const get = (type: string): string => parts.find((p) => p.type === type)?.value ?? '';
+  return `${get('weekday')}, ${get('day')} ${get('month')} ${get('year')}`;
+}
+
+function toUiMessage(message: StoredMessage): UIMessage {
+  return { id: message.id, role: message.role, parts: message.parts as UIMessage['parts'] };
+}
+
+@Injectable()
+export class AssistantService {
+  private readonly logger = new Logger(AssistantService.name);
+  private languageModel: LanguageModel | null | undefined;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly threads: AssistantThreadsRepository,
+    private readonly usage: AssistantUsageService,
+    private readonly toolsRepository: AssistantToolsRepository,
+    @Inject(ASSISTANT_MODEL) private readonly model: AssistantModel,
+  ) {}
+
+  private resolveModel(): LanguageModel | null {
+    if (this.languageModel === undefined) this.languageModel = this.model.create();
+    return this.languageModel;
+  }
+
+  isAvailable(): boolean {
+    return this.resolveModel() !== null;
+  }
+
+  usageSummary(actor: Actor): Promise<AssistantUsage> {
+    return this.usage.summary(actor, this.isAvailable());
+  }
+
+  async listThreads(actor: Actor): Promise<AssistantThreadList> {
+    const rows = await this.threads.list(actor.restaurantId, actor.userId);
+    return {
+      threads: rows.map((row) => ({
+        id: row.id,
+        title: row.title,
+        lastMessageAt: row.lastMessageAt.toISOString(),
+      })),
+    };
+  }
+
+  private async ownThread(actor: Actor, id: string) {
+    const thread = await this.threads.find(actor.restaurantId, id);
+    if (!thread || thread.userId !== actor.userId) throw new NotFoundException('Chat not found');
+    return thread;
+  }
+
+  async getThread(actor: Actor, id: string): Promise<AssistantThread> {
+    const thread = await this.ownThread(actor, id);
+    const messages = await this.threads.messages(actor.restaurantId, id);
+    return {
+      id: thread.id,
+      title: thread.title,
+      lastMessageAt: thread.lastMessageAt.toISOString(),
+      board: thread.board,
+      messages: messages.map(toUiMessage),
+    };
+  }
+
+  async saveBoard(actor: Actor, id: string, board: AssistantBoard): Promise<void> {
+    await this.ownThread(actor, id);
+    const ids = [...new Set(board.map((item) => item.messageId))];
+    if (ids.length !== board.length) throw new BadRequestException('A card appears twice');
+    const found = await this.threads.countAssistantMessages(actor.restaurantId, id, ids);
+    if (found !== ids.length) throw new BadRequestException('Unknown message on the board');
+    await this.threads.saveBoard(actor.restaurantId, id, board);
+  }
+
+  /**
+   * Answers one question as an AI SDK UI message stream. Quota, thread and history are settled
+   * before streaming so those failures are plain JSON errors; after that, errors stay in-stream.
+   */
+  async chat(actor: Actor, body: AssistantChatRequest, res: ServerResponse): Promise<void> {
+    const model = this.resolveModel();
+    if (!model) {
+      throw new HttpException(
+        {
+          message: 'Chotu is not available right now.',
+          error: 'Service Unavailable',
+          code: API_ERROR_CODES.AI_UNAVAILABLE,
+        },
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
+    }
+    const reservation = await this.usage.reserve(actor, {
+      provider: this.model.provider,
+      model: this.model.modelId,
+    });
+    const startedAt = Date.now();
+    const totals = {
+      inputTokens: 0,
+      outputTokens: 0,
+      reasoningTokens: 0,
+      cachedInputTokens: 0,
+      steps: 0,
+      toolCalls: 0,
+    };
+    let threadId: string | null = body.threadId;
+
+    let prepared;
+    try {
+      prepared = await this.prepare(actor, body);
+      threadId = prepared.threadId;
+    } catch (error) {
+      await this.usage.finish(reservation.id, {
+        ...totals,
+        status: 'FAILED',
+        model: this.model.modelId,
+        threadId,
+        messageId: null,
+        durationMs: Date.now() - startedAt,
+      });
+      throw error;
+    }
+    const { history, modelMessages, tools, system } = prepared;
+    const thread = prepared.threadId;
+
+    const abort = new AbortController();
+    // A timeout is a failure (free); the user leaving or pressing stop is an abort (counted).
+    let errored = false;
+    let clientGone = false;
+    const timer = setTimeout(() => {
+      errored = true;
+      abort.abort();
+    }, TIMEOUT_MS);
+    let finished = false;
+    res.on('close', () => {
+      if (finished) return;
+      clientGone = true;
+      abort.abort();
+    });
+
+    const result = streamText({
+      model,
+      system,
+      messages: modelMessages,
+      tools,
+      stopWhen: stepCountIs(6),
+      temperature: 0.2,
+      maxOutputTokens: 1024,
+      maxRetries: 2,
+      abortSignal: abort.signal,
+      providerOptions: { google: { thinkingConfig: { thinkingLevel: 'low' } } },
+      onStepFinish: ({ usage, toolCalls }) => {
+        totals.inputTokens += usage.inputTokens ?? 0;
+        totals.outputTokens += usage.outputTokens ?? 0;
+        totals.reasoningTokens += usage.outputTokenDetails?.reasoningTokens ?? 0;
+        totals.cachedInputTokens += usage.inputTokenDetails?.cacheReadTokens ?? 0;
+        totals.steps += 1;
+        totals.toolCalls += toolCalls.length;
+      },
+      onError: ({ error }) => {
+        errored = true;
+        this.logger.warn('Chotu stream failed', errorDiagnostics(error));
+      },
+    });
+
+    const metadata: AssistantMessageMetadata = {
+      threadId: thread,
+      usage: { used: reservation.used, limit: reservation.limit },
+    };
+    result.pipeUIMessageStreamToResponse(res, {
+      originalMessages: history,
+      generateMessageId: () => randomUUID(),
+      messageMetadata: ({ part }) => (part.type === 'start' ? metadata : undefined),
+      onError: (error) => {
+        errored = true;
+        this.logger.warn('Chotu stream failed', errorDiagnostics(error));
+        return CHOTU_UNAVAILABLE;
+      },
+      onFinish: async ({ responseMessage, isAborted, outcome }) => {
+        finished = true;
+        clearTimeout(timer);
+        const status =
+          clientGone || isAborted || outcome.status === 'aborted'
+            ? 'ABORTED'
+            : errored || outcome.status === 'failed' || abort.signal.aborted
+              ? 'FAILED'
+              : 'COMPLETED';
+        try {
+          await this.threads.addMessage(actor.restaurantId, thread, {
+            id: responseMessage.id,
+            role: 'assistant',
+            parts: responseMessage.parts,
+            status,
+          });
+          await this.threads.touch(actor.restaurantId, thread, new Date());
+          await this.usage.finish(reservation.id, {
+            ...totals,
+            status,
+            model: this.model.modelId,
+            threadId: thread,
+            messageId: responseMessage.id,
+            durationMs: Date.now() - startedAt,
+          });
+        } catch (error) {
+          this.logger.error('Chotu answer not saved', errorDiagnostics(error));
+        }
+      },
+    });
+  }
+
+  private async prepare(actor: Actor, body: AssistantChatRequest) {
+    const restaurant = await this.prisma.restaurant.findUniqueOrThrow({
+      where: { id: actor.restaurantId },
+      select: { name: true, timezone: true, currency: true },
+    });
+    const now = new Date();
+    const question = body.message.parts[0]?.text ?? '';
+    const thread = body.threadId
+      ? await this.ownThread(actor, body.threadId)
+      : await this.threads.create(actor.restaurantId, actor.userId, threadTitle(question), now);
+    await this.threads.addMessage(actor.restaurantId, thread.id, {
+      id: body.message.id,
+      role: 'user',
+      parts: body.message.parts,
+      status: 'COMPLETED',
+    });
+    await this.threads.touch(actor.restaurantId, thread.id, now);
+
+    const stored = await this.threads.messages(actor.restaurantId, thread.id, HISTORY_MESSAGES);
+    // History ends at this question (a retry drops the answers after it) and skips failed answers.
+    const end = stored.findIndex((m) => m.id === body.message.id);
+    const history = (end >= 0 ? stored.slice(0, end + 1) : stored)
+      .filter((m) => m.status !== 'FAILED')
+      .map(toUiMessage);
+    const todayIso = usageDay(now, restaurant.timezone).toISOString().slice(0, 10);
+    const ctx: ToolContext = {
+      actor,
+      timezone: restaurant.timezone,
+      today: todayIso,
+      repo: this.toolsRepository,
+    };
+    // Every tool converts history, so old results reach the model as summaries even if a
+    // permission was since revoked; only allowed tools can be called.
+    const modelMessages = await convertToModelMessages(history, {
+      tools: buildTools(ctx, { all: true }),
+      ignoreIncompleteToolCalls: true,
+    });
+    const system = buildSystemPrompt({
+      restaurantName: restaurant.name,
+      today: todayLabel(now, restaurant.timezone),
+      todayIso,
+      timezone: restaurant.timezone,
+      currency: restaurant.currency,
+      domains: allowedDomains(actor),
+    });
+    return { threadId: thread.id, history, modelMessages, tools: buildTools(ctx), system };
+  }
+}

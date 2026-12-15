@@ -2,7 +2,7 @@ import { assistantToolOutputSchema } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 
 import { PrismaService } from '../../common/database/prisma.service';
-import { type SeededRestaurant,seedRestaurant } from '../testing/assistant-seed';
+import { type SeededRestaurant, seedRestaurant } from '../testing/assistant-seed';
 import { AssistantToolsRepository } from './assistant-tools.repository';
 import { allowedToolDefs, ASSISTANT_TOOLS } from './index';
 import { itemPerformance } from './item-performance.tool';

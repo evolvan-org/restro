@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 
 import { AiModule } from './ai/ai.module';
+import { AssistantModule } from './assistant/assistant.module';
 import { AuthModule } from './auth/auth.module';
 import { BillsModule } from './bills/bills.module';
 import { validateEnv } from './config/env.validation';
@@ -59,6 +60,7 @@ import { WasteModule } from './waste/waste.module';
     ReservationsModule,
     OnboardingModule,
     AiModule,
+    AssistantModule,
     QrOrderingModule,
     DemoRequestsModule,
   ],
