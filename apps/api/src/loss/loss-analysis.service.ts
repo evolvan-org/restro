@@ -2,6 +2,7 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import type { LossVarianceStatus, Prisma } from '@rms/db';
 
 import { AiJobRunner } from '../ai/jobs/ai-job-runner';
+import { AiRateLimitService } from '../ai/usage/ai-rate-limit.service';
 import { ZERO } from '../stock/stock-ledger';
 import { computeVariance, totalLoss } from './engine/variance';
 import { LossAnalysisRepository, pendingWasteEntries } from './loss-analysis.repository';
@@ -25,6 +26,7 @@ export class LossAnalysisService {
   constructor(
     private readonly repository: LossAnalysisRepository,
     private readonly runner: AiJobRunner,
+    private readonly rateLimit: AiRateLimitService,
   ) {}
 
   /**
@@ -68,6 +70,7 @@ export class LossAnalysisService {
     userId: string,
     analysisId: string,
   ): Promise<{ queued: number; analysisId: string }> {
+    await this.rateLimit.consume({ userId, restaurantId }, 'loss-analyze');
     const result = await this.repository.transaction(async (tx) => {
       const analysis = await tx.lossAnalysis.findFirst({
         where: { id: analysisId, restaurantId },

@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 
 import { AuthorizationModule } from '../common/auth/authorization.module';
 import { DatabaseModule } from '../common/database/database.module';
+import { RateLimitModule } from '../common/rate-limit/rate-limit.module';
 import { AiController } from './ai.controller';
 import {
   IngredientCatalogService,
@@ -20,6 +21,7 @@ import { RecipeDraftHandler } from './scans/recipe-draft.handler';
 import { ScanImageJanitor } from './storage/scan-image.janitor';
 import { ScanImageStore } from './storage/scan-image.store';
 import { AiQuotaService } from './usage/ai-quota.service';
+import { AiRateLimitService } from './usage/ai-rate-limit.service';
 
 /** `AI_PROVIDER` unset: Gemini in production, the fake everywhere else. */
 function createProvider(config: ConfigService): AiProvider {
@@ -32,7 +34,7 @@ function createProvider(config: ConfigService): AiProvider {
 }
 
 @Module({
-  imports: [DatabaseModule, AuthorizationModule],
+  imports: [DatabaseModule, AuthorizationModule, RateLimitModule],
   controllers: [AiController],
   providers: [
     { provide: AI_PROVIDER, useFactory: createProvider, inject: [ConfigService] },
@@ -41,6 +43,7 @@ function createProvider(config: ConfigService): AiProvider {
     AiJobRunner,
     AiRealtimePublisher,
     AiQuotaService,
+    AiRateLimitService,
     ScanImageStore,
     ScanImageJanitor,
     IngredientCatalogService,
@@ -49,7 +52,7 @@ function createProvider(config: ConfigService): AiProvider {
     InvoiceScanHandler,
     RecipeDraftHandler,
   ],
-  exports: [AI_PROVIDER, AiJobsService, AiJobRunner, IngredientCatalogService],
+  exports: [AI_PROVIDER, AiJobsService, AiJobRunner, AiRateLimitService, IngredientCatalogService],
 })
 export class AiModule implements OnModuleInit {
   constructor(

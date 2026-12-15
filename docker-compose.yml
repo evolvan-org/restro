@@ -78,6 +78,7 @@ services:
       WASTE_PHOTO_DIR: /app/data/waste-photos
       AI_DAILY_MENU_SCANS: ${AI_DAILY_MENU_SCANS:-10}
       AI_DAILY_INVOICE_SCANS: ${AI_DAILY_INVOICE_SCANS:-20}
+      AI_DAILY_RECIPE_DRAFTS: ${AI_DAILY_RECIPE_DRAFTS:-10}
       WEB_ORIGIN: http://localhost:3001
     volumes:
       - ai-uploads:/app/data/ai-uploads

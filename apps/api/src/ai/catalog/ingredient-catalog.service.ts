@@ -1,5 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { matchName, type PortionStyle, type RecipeDraftLine } from '@rms/api-contract';
+import {
+  matchName,
+  type PortionStyle,
+  type RecipeDraftLine,
+  recipeDraftLineSchema,
+} from '@rms/api-contract';
 import { type InventoryBaseUnit, Prisma } from '@rms/db';
 
 import { PrismaService } from '../../common/database/prisma.service';
@@ -65,7 +70,12 @@ export class IngredientCatalogService {
   }
 }
 
-/** Global cache of drafted recipes, keyed by normalised dish name and portion style. */
+const templateKey = (dishKey: string): string => dishKey.slice(0, 200);
+
+/**
+ * Global cache of drafted recipes, keyed by normalised dish name and portion style. Shared by all
+ * restaurants, so it holds ingredient lines only: no notes or other free text.
+ */
 @Injectable()
 export class RecipeTemplateRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -73,34 +83,35 @@ export class RecipeTemplateRepository {
   async find(
     dishKey: string,
     portionStyle: PortionStyle,
-  ): Promise<{ lines: RecipeDraftLine[]; note: string | null; noRecipeNeeded: boolean } | null> {
+  ): Promise<{ lines: RecipeDraftLine[]; noRecipeNeeded: boolean } | null> {
     const row = await this.prisma.recipeTemplate.findUnique({
-      where: { dishKey_portionStyle: { dishKey, portionStyle } },
-      select: { id: true, lines: true, note: true },
+      where: { dishKey_portionStyle: { dishKey: templateKey(dishKey), portionStyle } },
+      select: { id: true, lines: true },
     });
     if (!row) return null;
+    const lines = recipeDraftLineSchema.array().max(30).safeParse(row.lines);
+    if (!lines.success) return null;
     await this.prisma.recipeTemplate.update({
       where: { id: row.id },
       data: { hits: { increment: 1 } },
     });
-    const lines = (row.lines ?? []) as RecipeDraftLine[];
-    return { lines, note: row.note, noRecipeNeeded: lines.length === 0 };
+    return { lines: lines.data, noRecipeNeeded: lines.data.length === 0 };
   }
 
   async save(
     dishKey: string,
     portionStyle: PortionStyle,
     lines: readonly RecipeDraftLine[],
-    note: string | null,
     model: string,
   ): Promise<void> {
+    const key = templateKey(dishKey);
     await this.prisma.recipeTemplate.upsert({
-      where: { dishKey_portionStyle: { dishKey, portionStyle } },
+      where: { dishKey_portionStyle: { dishKey: key, portionStyle } },
       create: {
-        dishKey: dishKey.slice(0, 200),
+        dishKey: key,
         portionStyle,
         lines: lines as unknown as Prisma.InputJsonValue,
-        note: note?.slice(0, 500) ?? null,
+        note: null,
         model: model.slice(0, 80),
       },
       update: {},

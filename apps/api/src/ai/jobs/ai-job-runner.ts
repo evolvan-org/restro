@@ -141,10 +141,14 @@ export class AiJobRunner implements OnApplicationBootstrap, OnModuleDestroy {
           : null,
       });
 
+    // Whether this run produced anything or spent tokens; if not, a failed draft is free.
+    let used = false;
+
     const context: JobRunContext = {
       job,
       signal: controller.signal,
       emit: async (item) => {
+        used = true;
         const current = { ...item, seq: seq++ };
         await this.repository.addItem(job.id, current);
         await publish('RUNNING', current);
@@ -154,13 +158,17 @@ export class AiJobRunner implements OnApplicationBootstrap, OnModuleDestroy {
         await this.repository.saveProgress(job.id, { result, pagesDone: done });
         await publish('RUNNING', null);
       },
-      recordUsage: (usage) => this.quota.recordTokens(job.restaurantId, job.kind, usage),
+      recordUsage: (usage) => {
+        if (usage.inputTokens || usage.outputTokens) used = true;
+        return this.quota.recordTokens(job.restaurantId, job.kind, usage);
+      },
     };
 
     try {
       const outcome = await handler.run(context);
       if (controller.signal.aborted) return;
       await this.repository.finish(job.id, outcome.status, outcome.errorCode);
+      if (outcome.status === 'FAILED' && !used) await this.refund(job);
       await publish(outcome.status, null);
     } catch (error) {
       if (controller.signal.aborted) return;
@@ -170,7 +178,19 @@ export class AiJobRunner implements OnApplicationBootstrap, OnModuleDestroy {
         ...errorDiagnostics(error),
       });
       await this.repository.finish(job.id, 'FAILED', 'AI_UNAVAILABLE');
+      if (!used) await this.refund(job);
       await publish('FAILED', null);
+    }
+  }
+
+  /** Gives back the daily recipe draft of a job that failed without using the model. */
+  private async refund(job: AiJobRecord): Promise<void> {
+    // An earlier, interrupted run may have spent tokens, so only a first run is refunded.
+    if (job.kind !== 'RECIPE_DRAFT' || job.attempts > 1) return;
+    try {
+      await this.quota.release(job.restaurantId, job.kind);
+    } catch (error) {
+      this.logger.warn(`job=${job.id} could not refund the recipe draft`, errorDiagnostics(error));
     }
   }
 }
