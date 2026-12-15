@@ -2,6 +2,8 @@ import { BadRequestException } from '@nestjs/common';
 import type { UpdateBillRequest } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 
+import { dominantMethod } from '../qr-ordering/qr-billing';
+
 const MAX_MONEY = new Prisma.Decimal('9999999999.99');
 
 export function roundMoney(value: Prisma.Decimal): Prisma.Decimal {
@@ -74,6 +76,86 @@ function checkedMoney(value: Prisma.Decimal): Prisma.Decimal {
     throw new BadRequestException('Bill amount is outside the supported range');
   }
   return value;
+}
+
+/** What a COMPLETED payment applies to the bill: the amount received less the tip on it. */
+export function appliedAmount(payment: {
+  amount: Prisma.Decimal;
+  tipAmount: Prisma.Decimal | null;
+}): Prisma.Decimal {
+  return payment.amount.minus(payment.tipAmount ?? 0);
+}
+
+/** Sum of the applied amounts of the given (COMPLETED) payments. */
+export function paidAmount(
+  payments: readonly { amount: Prisma.Decimal; tipAmount: Prisma.Decimal | null }[],
+): Prisma.Decimal {
+  return payments.reduce((sum, payment) => sum.plus(appliedAmount(payment)), new Prisma.Decimal(0));
+}
+
+/** What is still owed on a bill: total less applied payments, never below zero. */
+export function balanceDue(
+  totalAmount: Prisma.Decimal,
+  payments: readonly { amount: Prisma.Decimal; tipAmount: Prisma.Decimal | null }[],
+): Prisma.Decimal {
+  const balance = totalAmount.minus(paidAmount(payments));
+  return balance.isNegative() ? new Prisma.Decimal(0) : balance;
+}
+
+/**
+ * One settlement for the invoice: several partial payments read as a single payment. The method
+ * is the one that covered the most money; the reference is kept only for a single payment.
+ */
+export function summarizePayments<TMethod extends string>(
+  payments: readonly {
+    paymentMethod: TMethod;
+    amount: Prisma.Decimal;
+    tipAmount: Prisma.Decimal | null;
+    referenceNumber: string | null;
+    paidAt: Date | null;
+    tenders: unknown;
+  }[],
+): {
+  method: TMethod;
+  amount: Prisma.Decimal;
+  tipAmount: Prisma.Decimal;
+  referenceNumber: string | null;
+  paidAt: Date | null;
+  tenders: unknown[] | undefined;
+} | null {
+  const [first] = payments;
+  if (!first) return null;
+  const zero = new Prisma.Decimal(0);
+  const amount = payments.reduce((sum, p) => sum.plus(p.amount), zero);
+  const tipAmount = payments.reduce((sum, p) => sum.plus(p.tipAmount ?? 0), zero);
+  const method =
+    dominantMethod(payments.map((p) => ({ method: p.paymentMethod, amount: p.amount }))) ??
+    first.paymentMethod;
+  const latestPaidAt = payments.reduce<Date | null>(
+    (latest, p) => (p.paidAt && (!latest || p.paidAt > latest) ? p.paidAt : latest),
+    null,
+  );
+  const tenders = payments.some((p) => Array.isArray(p.tenders))
+    ? payments.flatMap((p) =>
+        Array.isArray(p.tenders)
+          ? (p.tenders as unknown[])
+          : [
+              {
+                method: p.paymentMethod,
+                amount: p.amount.toFixed(2),
+                referenceNumber: p.referenceNumber,
+              },
+            ],
+      )
+    : undefined;
+  return {
+    method,
+    amount,
+    tipAmount,
+    referenceNumber: payments.length === 1 ? first.referenceNumber : null,
+    paidAt: latestPaidAt,
+    tenders,
+  };
 }
 
 export function financialYear(date: Date, timezone: string): number {
