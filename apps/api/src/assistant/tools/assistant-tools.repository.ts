@@ -20,6 +20,11 @@ export type ReservationFilter = {
 export class AssistantToolsRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  /** Any read-only query, under the same 5 s timeout. The data-set tools build their own SQL. */
+  query<T>(query: Prisma.Sql): Promise<T[]> {
+    return this.run<T>(query);
+  }
+
   private run<T>(query: Prisma.Sql): Promise<T[]> {
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SET LOCAL statement_timeout = '5s'`;

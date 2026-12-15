@@ -79,8 +79,8 @@ export function isRangeError(
   return 'error' in value;
 }
 
-export function errorResult(error: string): ToolResult {
-  return { cards: [], followUps: [], summary: { error } };
+export function errorResult(error: string, detail: Record<string, unknown> = {}): ToolResult {
+  return { cards: [], followUps: [], summary: { error, ...detail } };
 }
 
 /** The same-length window just before `from`. */
