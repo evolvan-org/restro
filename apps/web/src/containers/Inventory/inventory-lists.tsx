@@ -1,11 +1,7 @@
 'use client';
 
 import type {
-  InventoryBatch,
-  InventoryBatchQuery,
   InventoryItem,
-  InventoryItemQuery,
-  InventoryMovement,
   InventoryMovementQuery,
   InventoryPurchase,
   InventoryPurchaseQuery,
@@ -15,7 +11,7 @@ import type {
 } from '@rms/api-contract';
 import type { Paginated } from '@rms/shared';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { Download, Plus, Upload } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { type ReactElement, type ReactNode, useCallback, useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 
@@ -30,18 +26,15 @@ import {
 } from '@/components/ui/table';
 import { getApiErrorMessage } from '@/lib/api-error';
 import {
-  useExportInventoryCsv,
-  useInventoryBatches,
-  useInventoryItems,
   useInventoryMovements,
   useInventoryPurchases,
   useInventoryReceipts,
   useInventorySuppliers,
 } from '@/services/api/requests/inventory';
 
-import { AdjustmentForm, ItemForm, OpeningForm, SupplierForm, WasteForm } from './catalog-forms';
-import CsvImportForm from './csv-import-form';
-import { InventoryInput, InventorySelect, localDate, unitLabel, withUnit } from './form-controls';
+import { SupplierForm } from './catalog-forms';
+import { InventoryInput, InventorySelect, localDate, withUnit } from './form-controls';
+import { MOVEMENT_LABELS } from './inventory-view';
 import { DocumentForm, PurchaseDetails, ReceiptDetails } from './purchase-forms';
 
 const PAGE_SIZE = 20;
@@ -178,243 +171,13 @@ function Badge({
   );
 }
 
-type ItemDialog =
-  { type: 'create' | 'import' } | { type: 'edit' | 'open' | 'adjust'; item: InventoryItem };
-
-export function ItemList({
-  onHistory,
-}: {
-  onHistory: (item: InventoryItem) => void;
-}): ReactElement {
-  const filters = useListFilters<InventoryItemQuery['status']>('ACTIVE');
-  const { mutateAsync: exportCsv, isPending: exporting } = useExportInventoryCsv();
-  const query = useInventoryItems({
-    page: filters.page,
-    pageSize: PAGE_SIZE,
-    q: filters.q,
-    status: filters.status,
-  });
-  const [dialog, setDialog] = useState<ItemDialog>();
-  const close = useCallback(() => setDialog(undefined), []);
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <form className="flex flex-wrap items-end gap-2" onSubmit={filters.applySearch}>
-          <InventoryInput
-            label="Find ingredient"
-            placeholder="Name or SKU"
-            maxLength={150}
-            {...filters.search}
-          />
-          <InventorySelect
-            label="Show"
-            options={[
-              { value: 'ACTIVE', label: 'Active ingredients' },
-              { value: 'LOW_STOCK', label: 'Low stock' },
-              { value: 'ARCHIVED', label: 'Archived ingredients' },
-            ]}
-            {...filters.select}
-          />
-          <Button type="submit" variant="outline">
-            Search
-          </Button>
-        </form>
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" onClick={() => setDialog({ type: 'import' })}>
-            <Upload /> Import CSV
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={exporting}
-            title="Export ingredients matching the current search and filter"
-            onClick={async () => {
-              try {
-                await exportCsv({ q: filters.q, status: filters.status });
-              } catch {
-                // The request hook displays the error.
-              }
-            }}
-          >
-            <Download /> {exporting ? 'Exporting…' : 'Export CSV'}
-          </Button>
-          <Button onClick={() => setDialog({ type: 'create' })}>
-            <Plus /> New ingredient
-          </Button>
-        </div>
-      </div>
-      <InventoryTable
-        query={query}
-        setPage={filters.setPage}
-        caption="Ingredients"
-        empty="No ingredients found."
-        columns={[
-          'Ingredient',
-          'On hand',
-          'Reorder level',
-          'Average unit cost',
-          'Status',
-          'Actions',
-        ]}
-        render={(item) => (
-          <TableRow key={item.id}>
-            <TableCell className="px-4 font-medium">
-              {item.name}
-              {item.sku && (
-                <div className="text-xs font-normal text-muted-foreground">{item.sku}</div>
-              )}
-            </TableCell>
-            <TableCell className="px-4 tabular-nums">
-              {item.openedAt ? withUnit(item.currentStock, item.baseUnit) : '—'}
-            </TableCell>
-            <TableCell className="px-4 tabular-nums">
-              {item.baseUnit ? withUnit(item.reorderLevel, item.baseUnit) : '—'}
-            </TableCell>
-            <TableCell className="px-4 tabular-nums">{item.averageUnitCost ?? '—'}</TableCell>
-            <TableCell className="px-4">
-              <Badge attention={!item.openedAt || item.lowStock || item.recountNeeded}>
-                {!item.isActive
-                  ? 'Archived'
-                  : !item.baseUnit
-                    ? 'Needs setup'
-                    : !item.openedAt
-                      ? 'Opening count due'
-                      : item.recountNeeded
-                        ? 'Recount needed'
-                        : item.lowStock
-                          ? 'Low stock'
-                          : 'In stock'}
-              </Badge>
-            </TableCell>
-            <TableCell className="px-4">
-              <div className="flex flex-wrap gap-1">
-                <Button variant="ghost" size="sm" onClick={() => setDialog({ type: 'edit', item })}>
-                  {item.baseUnit ? 'Edit' : 'Configure'}
-                </Button>
-                {item.isActive && item.baseUnit && !item.openedAt && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setDialog({ type: 'open', item })}
-                  >
-                    Record count
-                  </Button>
-                )}
-                {item.isActive && item.openedAt && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setDialog({ type: 'adjust', item })}
-                  >
-                    Adjust
-                  </Button>
-                )}
-                <Button variant="ghost" size="sm" onClick={() => onHistory(item)}>
-                  History
-                </Button>
-              </div>
-            </TableCell>
-          </TableRow>
-        )}
-      />
-      {dialog?.type === 'create' && <ItemForm onClose={close} />}
-      {dialog?.type === 'import' && <CsvImportForm onClose={close} />}
-      {dialog?.type === 'edit' && <ItemForm item={dialog.item} onClose={close} />}
-      {dialog?.type === 'open' && <OpeningForm item={dialog.item} onClose={close} />}
-      {dialog?.type === 'adjust' && <AdjustmentForm item={dialog.item} onClose={close} />}
-    </div>
-  );
-}
-
-export function BatchList(): ReactElement {
-  const filters = useListFilters<InventoryBatchQuery['status']>('ON_HAND');
-  const query = useInventoryBatches({
-    page: filters.page,
-    pageSize: PAGE_SIZE,
-    status: filters.status,
-  });
-  const [batch, setBatch] = useState<InventoryBatch>();
-  const close = useCallback(() => setBatch(undefined), []);
-
-  return (
-    <div className="space-y-4">
-      <div className="w-fit">
-        <InventorySelect
-          label="Show"
-          options={[
-            { value: 'ON_HAND', label: 'On hand' },
-            { value: 'EXPIRED', label: 'Expired stock' },
-            { value: 'ALL', label: 'All batches' },
-          ]}
-          {...filters.select}
-        />
-      </div>
-      <InventoryTable
-        query={query}
-        setPage={filters.setPage}
-        caption="Stock batches"
-        empty="No batches found."
-        columns={[
-          'Ingredient',
-          'Batch',
-          'Received',
-          'Remaining',
-          'Unit cost',
-          'Expiry date',
-          'Actions',
-        ]}
-        render={(lot) => (
-          <TableRow key={lot.id}>
-            <TableCell className="px-4 font-medium">{lot.stockItem.name}</TableCell>
-            <TableCell className="px-4 whitespace-normal break-all">{lot.batchNumber}</TableCell>
-            <TableCell className="px-4 tabular-nums">
-              {withUnit(lot.quantityReceived, lot.stockItem.baseUnit)}
-            </TableCell>
-            <TableCell className="px-4 tabular-nums">
-              {withUnit(lot.quantityRemaining, lot.stockItem.baseUnit)}
-            </TableCell>
-            <TableCell className="px-4 tabular-nums">{lot.unitCost}</TableCell>
-            <TableCell className="px-4">
-              {lot.expiryDate ?? '—'} {lot.expired && <Badge attention>Expired</Badge>}
-            </TableCell>
-            <TableCell className="px-4">
-              {Number(lot.quantityRemaining) > 0 && (
-                <Button size="sm" variant="outline" onClick={() => setBatch(lot)}>
-                  Record waste
-                </Button>
-              )}
-            </TableCell>
-          </TableRow>
-        )}
-      />
-      {batch && (
-        <WasteForm
-          item={{ ...batch.stockItem, currentStock: batch.quantityRemaining }}
-          batch={batch}
-          onClose={close}
-        />
-      )}
-    </div>
-  );
-}
-
-const movementLabels: Record<InventoryMovement['kind'], string> = {
-  OPENING: 'Opening count',
-  ADJUSTMENT: 'Adjustment',
-  RECEIPT: 'Receipt',
-  WASTE: 'Waste',
-  USAGE: 'Recipe usage',
-  SALE: 'Sale',
-  SALE_REVERSAL: 'Sale reversed',
-};
-
 export function MovementList({
   item,
   onClear,
 }: {
   item?: InventoryItem;
-  onClear: () => void;
+  /** Shows a button that drops the ingredient filter; leave out to keep it fixed. */
+  onClear?: () => void;
 }): ReactElement {
   const filters = useListFilters<NonNullable<InventoryMovementQuery['kind']> | ''>('');
   const query = useInventoryMovements({
@@ -430,11 +193,11 @@ export function MovementList({
           label="Movement type"
           options={[
             { value: '', label: 'All movements' },
-            ...Object.entries(movementLabels).map(([value, label]) => ({ value, label })),
+            ...Object.entries(MOVEMENT_LABELS).map(([value, label]) => ({ value, label })),
           ]}
           {...filters.select}
         />
-        {item && (
+        {item && onClear && (
           <Button
             variant="outline"
             onClick={() => {
@@ -466,7 +229,7 @@ export function MovementList({
             <TableCell className="px-4">{localDate(movement.createdAt)}</TableCell>
             <TableCell className="px-4 font-medium">{movement.stockItem.name}</TableCell>
             <TableCell className="px-4">
-              <Badge>{movementLabels[movement.kind]}</Badge>
+              <Badge>{MOVEMENT_LABELS[movement.kind]}</Badge>
             </TableCell>
             <TableCell className="px-4 tabular-nums">
               {Number(movement.quantity) > 0 && '+'}

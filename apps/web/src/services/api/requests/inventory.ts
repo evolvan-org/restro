@@ -66,12 +66,12 @@ export function useInventoryItems(query: InventoryItemQuery) {
 }
 
 /** Ingredient count per status chip (after the search) and open purchase orders. */
-export function useInventoryItemSummary(q: string) {
+export function useInventoryItemSummary(q: string, enabled = true) {
   return useInventoryQuery(
     'items/summary',
     inventoryItemSummarySchema,
     { q: q || undefined },
-    true,
+    enabled,
     true,
   );
 }
