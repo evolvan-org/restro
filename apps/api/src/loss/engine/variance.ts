@@ -29,7 +29,7 @@ export type VarianceVoid = {
 };
 
 /** Its stock came back: put back, or served to a table whose own ticket deducts it. */
-const stockReturned = (
+export const stockReturned = (
   entry: Pick<VarianceVoid, 'resolutionStatus' | 'servedToKotItemId'>,
 ): boolean => entry.resolutionStatus === 'RETURNED_TO_STOCK' || Boolean(entry.servedToKotItemId);
 
