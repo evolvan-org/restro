@@ -79,6 +79,8 @@ services:
       AI_DAILY_MENU_SCANS: ${AI_DAILY_MENU_SCANS:-10}
       AI_DAILY_INVOICE_SCANS: ${AI_DAILY_INVOICE_SCANS:-20}
       AI_DAILY_RECIPE_DRAFTS: ${AI_DAILY_RECIPE_DRAFTS:-10}
+      AI_MODEL_ASSISTANT: ${AI_MODEL_ASSISTANT:-gemini-3.8-flash}
+      AI_DAILY_ASSISTANT_QUESTIONS: ${AI_DAILY_ASSISTANT_QUESTIONS:-100}
       WEB_ORIGIN: http://localhost:3001
     volumes:
       - ai-uploads:/app/data/ai-uploads
