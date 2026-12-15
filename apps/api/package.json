@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@ai-sdk/google": "^3.0.154",
+    "@ai-sdk/provider": "^3.0.19",
     "@google/genai": "^1.30.0",
     "@nestjs/common": "^10.4.4",
     "@nestjs/config": "^3.2.3",

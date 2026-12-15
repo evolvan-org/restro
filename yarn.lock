@@ -44,7 +44,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@ai-sdk/provider@npm:3.0.19":
+"@ai-sdk/provider@npm:3.0.19, @ai-sdk/provider@npm:^3.0.19":
   version: 3.0.19
   resolution: "@ai-sdk/provider@npm:3.0.19"
   dependencies:
@@ -2538,6 +2538,7 @@ __metadata:
   resolution: "@rms/api@workspace:apps/api"
   dependencies:
     "@ai-sdk/google": "npm:^3.0.154"
+    "@ai-sdk/provider": "npm:^3.0.19"
     "@google/genai": "npm:^1.30.0"
     "@nestjs/cli": "npm:^10.4.5"
     "@nestjs/common": "npm:^10.4.4"
