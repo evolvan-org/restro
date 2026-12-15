@@ -87,6 +87,15 @@ export class OnboardingRepository {
     return user.name;
   }
 
+  /** The owner's WhatsApp number, only when it is verified and they opted in to messages. */
+  async findOwnerPhone(userId: string): Promise<string | null> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { waPhone: true, waPhoneVerifiedAt: true, waOptIn: true },
+    });
+    return user?.waPhoneVerifiedAt && user.waOptIn ? user.waPhone : null;
+  }
+
   /** Emails are globally unique across tenants. */
   async takenEmails(emails: readonly string[]): Promise<string[]> {
     if (!emails.length) return [];

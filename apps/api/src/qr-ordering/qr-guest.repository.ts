@@ -262,9 +262,12 @@ export class QrGuestRepository {
     name: string;
     phone: string;
     secretHash: string;
+    /** Spends the phone proof inside the join transaction; returns when it was verified. */
+    verifyPhone: (tx: Prisma.TransactionClient) => Promise<Date>;
   }): Promise<{ guestId: string; sessionId: string }> {
     const { restaurantId, tableId } = input;
     return this.prisma.$transaction(async (tx) => {
+      const phoneVerifiedAt = await input.verifyPhone(tx);
       await tx.$queryRaw`SELECT id FROM restaurant_tables WHERE id = ${tableId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
       const session =
         (await tx.qrSession.findFirst({
@@ -277,8 +280,8 @@ export class QrGuestRepository {
         }));
       const guest = await tx.guest.upsert({
         where: { restaurantId_phoneNumber: { restaurantId, phoneNumber: input.phone } },
-        create: { restaurantId, phoneNumber: input.phone, guestName: input.name },
-        update: { guestName: input.name },
+        create: { restaurantId, phoneNumber: input.phone, guestName: input.name, phoneVerifiedAt },
+        update: { guestName: input.name, phoneVerifiedAt },
         select: { id: true },
       });
       const qrGuest = await tx.qrGuest.create({

@@ -592,4 +592,54 @@ export class BillsRepository {
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
   }
+
+  /**
+   * Every guest phone linked to a bill, for the WhatsApp receipt: the reservation or walk-in
+   * guest, the QR guests who paid a share (latest first) and the QR guests who joined (first
+   * first).
+   */
+  async receiptContacts(restaurantId: string, billId: string): Promise<ReceiptContacts | null> {
+    const contact = { select: { guestName: true, phoneNumber: true } } as const;
+    const bill = await this.prisma.bill.findFirst({
+      where: { id: billId, restaurantId },
+      select: {
+        order: {
+          select: {
+            reservation: { select: { guest: contact } },
+            qrSessions: {
+              orderBy: { createdAt: 'asc' },
+              select: {
+                guests: { orderBy: { createdAt: 'asc' }, select: { guest: contact } },
+                shares: {
+                  where: { status: 'PAID', guestId: { not: null } },
+                  orderBy: { paidAt: 'desc' },
+                  select: { guest: { select: { guest: contact } } },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!bill) return null;
+    const toContact = (guest: { guestName: string; phoneNumber: string }): ReceiptContact => ({
+      name: guest.guestName,
+      phone: guest.phoneNumber,
+    });
+    const sessions = bill.order.qrSessions;
+    return {
+      reservationGuest: bill.order.reservation ? toContact(bill.order.reservation.guest) : null,
+      qrPayers: sessions.flatMap((session) =>
+        session.shares.flatMap((share) => (share.guest ? [toContact(share.guest.guest)] : [])),
+      ),
+      qrGuests: sessions.flatMap((session) => session.guests.map((g) => toContact(g.guest))),
+    };
+  }
 }
+
+export type ReceiptContact = { name: string; phone: string };
+export type ReceiptContacts = {
+  reservationGuest: ReceiptContact | null;
+  qrPayers: ReceiptContact[];
+  qrGuests: ReceiptContact[];
+};
