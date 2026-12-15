@@ -1,5 +1,5 @@
-import { hasContent, unansweredQuestions } from './messages';
 import type { ChotuMessage } from './messages';
+import { hasContent, unansweredQuestions } from './messages';
 
 const user = (id: string): ChotuMessage => ({
   id,
