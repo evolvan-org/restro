@@ -5,7 +5,15 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { currentOrderQuerySchema, type MenuItem } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 import { formatTableLabel } from '@rms/shared';
-import { ArrowLeft, ArrowRightLeft, Flame, ShoppingCart, Trash2, Utensils } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRightLeft,
+  Flame,
+  Plus,
+  ShoppingCart,
+  Trash2,
+  Utensils,
+} from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { type ReactElement, useCallback, useEffect, useRef, useState } from 'react';
@@ -21,7 +29,6 @@ import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Input } from '@/components/ui/input';
 import { Sheet, SheetClose, SheetPortal, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
-import { KitchenChip } from '@/components/VoidDialogs/KitchenChip';
 import SendToWasteDialog from '@/components/VoidDialogs/SendToWasteDialog';
 import VoidItemDialog from '@/components/VoidDialogs/VoidItemDialog';
 import VoidOrderDialog from '@/components/VoidDialogs/VoidOrderDialog';
@@ -30,7 +37,14 @@ import usePermissions from '@/hooks/auth/usePermissions';
 import useMobileLayout from '@/hooks/useMobileLayout';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/utils';
-import { activeUnits, kitchenChip, startedUnits, unstartedUnits } from '@/lib/voids';
+import {
+  activeUnits,
+  lineStages,
+  type LineStageTone,
+  startedUnits,
+  unstartedUnits,
+  voidSummary,
+} from '@/lib/voids';
 import { useGenerateBill, useOrderBill } from '@/services/api/requests/bills';
 import {
   useAddOrderItem,
@@ -55,6 +69,22 @@ import {
 import styles from './order.module.css';
 
 type Props = { tableId: string };
+
+/** Status line colours (REST-151 redesign): text passes 4.5:1 on the order panel. */
+const STAGE_TEXT: Record<LineStageTone, string> = {
+  unsent: 'text-muted-foreground',
+  pending: 'text-slate-600 dark:text-slate-300',
+  preparing: 'text-amber-800 dark:text-amber-300',
+  ready: 'text-blue-700 dark:text-blue-300',
+  served: 'text-green-700 dark:text-green-400',
+};
+const STAGE_DOT: Record<LineStageTone, string> = {
+  unsent: 'bg-neutral-400',
+  pending: 'bg-slate-500',
+  preparing: 'bg-amber-600',
+  ready: 'bg-blue-600',
+  served: 'bg-green-600',
+};
 
 export default function TableOrder({ tableId }: Props): ReactElement | null {
   const searchParams = useSearchParams();
@@ -434,55 +464,58 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
                     )}
                     <ul className="space-y-4">
                       {activeItems.map((item) => (
-                        <li key={item.id} className="space-y-2 border-b pb-4 text-sm last:border-0">
-                          <div className="flex items-start justify-between gap-3 font-medium">
-                            <p>{item.name}</p>
+                        <li
+                          key={item.id}
+                          className="flex flex-col gap-1.5 border-b py-3.5 text-sm first:pt-0 last:border-0"
+                        >
+                          <div className="flex items-start justify-between gap-3 text-[15px] font-semibold">
+                            <p className="min-w-0 break-words">{item.name}</p>
                             <span className="shrink-0 tabular-nums">{item.lineTotal}</span>
                           </div>
-                          <p className="text-muted-foreground">
-                            {activeUnits(item) + (item.chargedVoidQuantity ?? 0)} × {item.unitPrice}
-                            {(item.voidedQuantity ?? 0) > 0 && (
-                              <span className="text-red-700 dark:text-red-400">
-                                {' '}
-                                · {item.voidedQuantity} voided
-                                {(item.chargedVoidQuantity ?? 0) > 0 &&
-                                  ` (guest still pays for ${item.chargedVoidQuantity})`}
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
+                            <span className="tabular-nums">
+                              {activeUnits(item) + (item.chargedVoidQuantity ?? 0)} ×{' '}
+                              {item.unitPrice}
+                            </span>
+                            {lineStages(item).map((stage) => (
+                              <span
+                                key={stage.tone}
+                                className={cn(
+                                  'inline-flex items-center gap-1.5 font-medium',
+                                  STAGE_TEXT[stage.tone],
+                                )}
+                              >
+                                <span
+                                  className={cn('size-[7px] rounded-full', STAGE_DOT[stage.tone])}
+                                  aria-hidden
+                                />
+                                {stage.text}
                               </span>
-                            )}
-                          </p>
-                          {/* Lines with voided units change only through Void (REST-115). */}
-                          {canEdit && (item.voidedQuantity ?? 0) === 0 && (
-                            <OrderItemEditors
-                              ref={(editor) => {
-                                if (editor) itemEditors.current.set(item.id, editor);
-                                else itemEditors.current.delete(item.id);
-                              }}
-                              item={item}
-                              onDraftChange={handleDraftChange}
-                              disabled={isMutating || isSendDialogOpen}
-                              onQuantity={async (input) => {
-                                await updateOrderItemQuantity({
-                                  orderId: order.id,
-                                  itemId: item.id,
-                                  input,
-                                });
-                              }}
-                              onInstructions={async (input) => {
-                                await updateOrderItemInstructions({
-                                  orderId: order.id,
-                                  itemId: item.id,
-                                  input,
-                                });
-                              }}
-                            />
+                            ))}
+                          </div>
+                          {voidSummary(item) && (
+                            <p className="text-[13px] text-red-700 dark:text-red-400">
+                              {voidSummary(item)}
+                            </p>
                           )}
+                          {(!canEdit || item.quantity === item.sentQuantity) &&
+                            item.specialInstructions && (
+                              <p className="rounded-md bg-muted px-2 py-1.5 text-[13px] break-words">
+                                Note: {item.specialInstructions}
+                              </p>
+                            )}
+                          {item.stockUsageIssues?.map((issue) => (
+                            <p key={issue} className="break-words text-destructive">
+                              Stock usage skipped. {issue}
+                            </p>
+                          ))}
                           {item.kitchenWaste?.map((wasted) => (
                             <div
                               key={wasted.voidId}
                               role="status"
-                              className="flex flex-col gap-2 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+                              className="flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
                             >
-                              <p>
+                              <p className="text-[13px]">
                                 <span className="font-semibold">
                                   {wasted.quantity} wasted by the kitchen.
                                 </span>{' '}
@@ -523,32 +556,105 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
                               )}
                             </div>
                           ))}
-                          {(!canEdit || item.sentQuantity > 0) && item.specialInstructions && (
-                            <p className="break-words">{item.specialInstructions}</p>
-                          )}
-                          {item.stockUsageIssues?.map((issue) => (
-                            <p key={issue} className="break-words text-destructive">
-                              Stock usage skipped. {issue}
-                            </p>
-                          ))}
-                          {item.sentQuantity > 0 && (
-                            <div className="flex flex-wrap items-center gap-2">
-                              <Badge variant="secondary">
-                                {item.sentQuantity === item.quantity
-                                  ? 'Sent to kitchen'
-                                  : `${item.sentQuantity} of ${item.quantity} sent to kitchen`}
-                              </Badge>
-                              {kitchenChip(item) && <KitchenChip chip={kitchenChip(item)!} />}
-                              {canWasteItems &&
-                                startedUnits(item) > 0 &&
-                                !item.selections?.components.length && (
+                          {/* Only unsent units are edited; lines with voids change only through Void. */}
+                          {canEdit &&
+                            item.quantity > item.sentQuantity &&
+                            (item.voidedQuantity ?? 0) === 0 && (
+                              <OrderItemEditors
+                                ref={(editor) => {
+                                  if (editor) itemEditors.current.set(item.id, editor);
+                                  else itemEditors.current.delete(item.id);
+                                }}
+                                item={item}
+                                onDraftChange={handleDraftChange}
+                                disabled={isMutating || isSendDialogOpen}
+                                onQuantity={async (input) => {
+                                  await updateOrderItemQuantity({
+                                    orderId: order.id,
+                                    itemId: item.id,
+                                    input,
+                                  });
+                                }}
+                                onInstructions={async (input) => {
+                                  await updateOrderItemInstructions({
+                                    orderId: order.id,
+                                    itemId: item.id,
+                                    input,
+                                  });
+                                }}
+                              />
+                            )}
+                          {(() => {
+                            const showAddMore =
+                              canEdit &&
+                              item.sentQuantity > 0 &&
+                              item.quantity === item.sentQuantity &&
+                              (item.voidedQuantity ?? 0) === 0;
+                            const showWaste =
+                              canWasteItems &&
+                              startedUnits(item) > 0 &&
+                              !item.selections?.components.length;
+                            const showVoid =
+                              canVoidItems && item.sentQuantity > 0 && activeUnits(item) > 0;
+                            const showRemove = canEdit && item.sentQuantity === 0;
+                            if (!showAddMore && !showWaste && !showVoid && !showRemove) return null;
+                            const voidBlocked = !canVoidSent && unstartedUnits(item) === 0;
+                            return (
+                              <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                {showAddMore && (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    className="mr-auto -ml-2"
+                                    disabled={isMutating}
+                                    aria-label={`Add one more ${item.name}`}
+                                    onClick={async () => {
+                                      try {
+                                        await updateOrderItemQuantity({
+                                          orderId: order.id,
+                                          itemId: item.id,
+                                          input: { quantity: item.quantity + 1 },
+                                        });
+                                      } catch {
+                                        // The request hook reports the error.
+                                      }
+                                    }}
+                                  >
+                                    <Plus className="size-4" aria-hidden />
+                                    Add more
+                                  </Button>
+                                )}
+                                {showRemove && (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    className="text-muted-foreground"
+                                    disabled={isMutating}
+                                    aria-label={`Remove ${item.name} from order`}
+                                    onClick={async () => {
+                                      try {
+                                        await removeOrderItem({
+                                          orderId: order.id,
+                                          itemId: item.id,
+                                        });
+                                      } catch {
+                                        // The request hook reports the error and leaves the line available.
+                                      }
+                                    }}
+                                  >
+                                    {removeItem.isPending &&
+                                    removeItem.variables?.itemId === item.id
+                                      ? 'Removing...'
+                                      : 'Remove'}
+                                  </Button>
+                                )}
+                                {showWaste && (
                                   <Button
                                     type="button"
                                     variant="outline"
                                     size="sm"
-                                    className={cn(
-                                      !(canVoidItems && activeUnits(item) > 0) && 'ml-auto',
-                                    )}
                                     disabled={isMutating}
                                     aria-label={`Send ${item.name} to waste`}
                                     onClick={() => setWastingItemId(item.id)}
@@ -557,50 +663,28 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
                                     Waste
                                   </Button>
                                 )}
-                              {/* A line voided in full but still charged has nothing left to void. */}
-                              {canVoidItems && activeUnits(item) > 0 && (
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  className="ml-auto border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800 dark:border-red-900 dark:text-red-400"
-                                  disabled={
-                                    isMutating || (!canVoidSent && unstartedUnits(item) === 0)
-                                  }
-                                  title={
-                                    !canVoidSent && unstartedUnits(item) === 0
-                                      ? 'The kitchen has started this. Ask a manager to void it.'
-                                      : undefined
-                                  }
-                                  aria-label={`Void ${item.name}`}
-                                  onClick={() => setVoidingItemId(item.id)}
-                                >
-                                  <Trash2 className="size-4" aria-hidden />
-                                  Void
-                                </Button>
-                              )}
-                            </div>
-                          )}
-                          {canEdit && item.sentQuantity === 0 && (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              disabled={isMutating}
-                              aria-label={`Remove ${item.name} from order`}
-                              onClick={async () => {
-                                try {
-                                  await removeOrderItem({ orderId: order.id, itemId: item.id });
-                                } catch {
-                                  // The request hook reports the error and leaves the line available.
-                                }
-                              }}
-                            >
-                              {removeItem.isPending && removeItem.variables?.itemId === item.id
-                                ? 'Removing...'
-                                : 'Remove'}
-                            </Button>
-                          )}
+                                {showVoid && (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800 dark:border-red-900 dark:text-red-400"
+                                    disabled={isMutating || voidBlocked}
+                                    title={
+                                      voidBlocked
+                                        ? 'The kitchen has started this. Ask a manager to void it.'
+                                        : undefined
+                                    }
+                                    aria-label={`Void ${item.name}`}
+                                    onClick={() => setVoidingItemId(item.id)}
+                                  >
+                                    <Trash2 className="size-4" aria-hidden />
+                                    Void
+                                  </Button>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </li>
                       ))}
                     </ul>
