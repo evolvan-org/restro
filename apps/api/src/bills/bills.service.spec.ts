@@ -341,6 +341,214 @@ describe('BillsService.recordPayment', () => {
   });
 });
 
+describe('BillsService.split', () => {
+  const open = { status: 'OPEN', subtotal: D('100.00'), totalAmount: D('118.00') };
+
+  /** Each child row comes back as a stored bill, so the response mapping runs on real shapes. */
+  function echoChildren(context: { createChildren: jest.Mock }) {
+    context.createChildren.mockImplementation(async (rows: Record<string, unknown>[]) =>
+      rows.map((row) =>
+        billRecord({
+          ...row,
+          id: `c-${String(row.billNumber)}`,
+          parentBillId: 'b1',
+          payments: [],
+        }),
+      ),
+    );
+  }
+
+  it('splits an open bill equally, marks the root SPLIT and logs the split', async () => {
+    const { service, context } = setup(open);
+    echoChildren(context);
+    context.updateRoot.mockResolvedValue(billRecord({ ...open, status: 'SPLIT' }));
+
+    const response = await service.split(actor, 'b1', { mode: 'EQUAL', guests: 2 });
+
+    expect(context.createChildren).toHaveBeenCalledTimes(2);
+    const sum = context.createChildren.mock.calls.reduce(
+      (total: Prisma.Decimal, call: unknown[]) =>
+        total.plus((call[0] as Array<{ totalAmount: Prisma.Decimal }>)[0]!.totalAmount),
+      D('0'),
+    );
+    expect(sum.toFixed(2)).toBe('118.00');
+    expect(context.updateRoot).toHaveBeenCalledWith({ status: 'SPLIT' });
+    expect(context.addEvent).toHaveBeenCalledWith(expect.objectContaining({ kind: 'SPLIT' }));
+    expect(response.parent.status).toBe('SPLIT');
+    expect(response.children).toHaveLength(2);
+  });
+
+  it.each([
+    [
+      'a bill that already has a payment',
+      { ...open, payments: [paymentRow({ amount: D('10.00') })] },
+      'A bill with payments cannot be split',
+    ],
+    ['a guest bill', { ...open, parentBillId: 'root1' }, 'Split from the original bill'],
+    [
+      'a bill that is already split',
+      { ...open, status: 'SPLIT' },
+      'Only an open bill can be split',
+    ],
+  ])('refuses to split %s', async (_label, bill, message) => {
+    const { service, context } = setup(bill);
+    await expect(service.split(actor, 'b1', { mode: 'EQUAL', guests: 2 })).rejects.toThrow(message);
+    expect(context.createChildren).not.toHaveBeenCalled();
+  });
+
+  it('refuses to split until the order is submitted', async () => {
+    const { service, context } = setup(open, 'OPEN');
+    await expect(service.split(actor, 'b1', { mode: 'EQUAL', guests: 2 })).rejects.toThrow(
+      'Only a submitted order can be split',
+    );
+    expect(context.createChildren).not.toHaveBeenCalled();
+  });
+});
+
+describe('BillsService.unsplit', () => {
+  const open = { status: 'OPEN', subtotal: D('100.00'), totalAmount: D('118.00') };
+  const split = {
+    status: 'SPLIT',
+    subtotal: D('100.00'),
+    totalAmount: D('118.00'),
+    children: [
+      {
+        id: 'c1',
+        status: 'OPEN',
+        billNumber: 'INV-2',
+        splitLabel: 'Guest 1',
+        totalAmount: D('59.00'),
+        payments: [],
+      },
+      {
+        id: 'c2',
+        status: 'OPEN',
+        billNumber: 'INV-3',
+        splitLabel: 'Guest 2',
+        totalAmount: D('59.00'),
+        payments: [],
+      },
+    ],
+  };
+
+  it('cancels the guest bills and reopens the root when nobody has paid', async () => {
+    const { service, context } = setup(split);
+    context.updateRoot.mockResolvedValue(billRecord({ status: 'OPEN' }));
+
+    const restored = await service.unsplit(actor, 'b1');
+
+    expect(context.cancelChildren).toHaveBeenCalledWith('Unsplit');
+    expect(context.updateRoot).toHaveBeenCalledWith({ status: 'OPEN' });
+    expect(context.addEvent).toHaveBeenCalledWith(expect.objectContaining({ kind: 'UNSPLIT' }));
+    expect(restored.status).toBe('OPEN');
+  });
+
+  it('refuses to unsplit once a guest has paid', async () => {
+    const { service, context } = setup({
+      ...split,
+      children: [
+        { ...split.children[0]!, payments: [paymentRow({ amount: D('59.00') })] },
+        split.children[1]!,
+      ],
+    });
+    await expect(service.unsplit(actor, 'b1')).rejects.toThrow(
+      'A guest has already paid. This split can no longer be undone.',
+    );
+    expect(context.cancelChildren).not.toHaveBeenCalled();
+  });
+
+  it('refuses to unsplit a bill that is not split', async () => {
+    const { service } = setup(open);
+    await expect(service.unsplit(actor, 'b1')).rejects.toThrow('Only a split bill can be unsplit');
+  });
+});
+
+describe('BillsService.recordFailedPayment', () => {
+  const open = { status: 'OPEN', subtotal: D('100.00'), totalAmount: D('118.00') };
+  const failedRow = (reason: string) => ({
+    ...paymentRow({ amount: D('118.00') }),
+    status: 'FAILED' as const,
+    failureReason: reason,
+    paidAt: null,
+  });
+
+  it('records the attempt as FAILED and logs it without changing the balance', async () => {
+    const createPayment = jest.fn().mockResolvedValue(failedRow('Card declined'));
+    const { service, context } = setup(open, 'SUBMITTED', createPayment);
+
+    const response = await service.recordFailedPayment(actor, 'b1', {
+      paymentMethod: 'CARD',
+      amount: '118.00',
+      failureReason: 'Card declined',
+    });
+
+    expect(createPayment).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'FAILED', paidAt: null, failureReason: 'Card declined' }),
+    );
+    expect(context.addEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'PAYMENT_FAILED' }),
+    );
+    expect(response.payment.status).toBe('FAILED');
+    expect(response.payment.failureReason).toBe('Card declined');
+  });
+
+  it('refuses an attempt on a split root', async () => {
+    const { service, createPayment } = setup({ ...open, status: 'SPLIT' });
+    await expect(
+      service.recordFailedPayment(actor, 'b1', {
+        paymentMethod: 'CARD',
+        amount: '118.00',
+        failureReason: 'Declined',
+      }),
+    ).rejects.toThrow('Payments can only be recorded against open bills');
+    expect(createPayment).not.toHaveBeenCalled();
+  });
+
+  it('a retry after a failed attempt settles the full balance', async () => {
+    const createPayment = jest
+      .fn()
+      .mockResolvedValueOnce(failedRow('Declined'))
+      .mockResolvedValueOnce(paymentRow({ amount: D('118.00') }));
+    const { service } = setup(open, 'SUBMITTED', createPayment);
+
+    await service.recordFailedPayment(actor, 'b1', {
+      paymentMethod: 'CARD',
+      amount: '118.00',
+      failureReason: 'Declined',
+    });
+    const retry = await service.recordPayment(actor, 'b1', {
+      paymentMethod: 'CASH',
+      amount: '118.00',
+      waSendReceipt: false,
+    });
+
+    expect(retry.bill.status).toBe('PAID');
+    expect(createPayment).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('BillsService changes after a payment or a split', () => {
+  const open = { status: 'OPEN', subtotal: D('100.00'), totalAmount: D('118.00') };
+
+  it('cancel is refused once a guest has paid', async () => {
+    const { service, context } = setup({
+      ...open,
+      payments: [paymentRow({ amount: D('50.00') })],
+    });
+    await expect(service.cancel(actor, 'b1', { reason: 'Mistake' })).rejects.toThrow(
+      'A bill with payments cannot be changed',
+    );
+    expect(context.update).not.toHaveBeenCalled();
+  });
+
+  it('cancel is refused on a guest bill from a split', async () => {
+    const { service } = setup({ ...open, parentBillId: 'root1' });
+    await expect(service.cancel(actor, 'b1', { reason: 'Mistake' })).rejects.toThrow(
+      'A guest bill from a split cannot be changed. Unsplit the bill first.',
+    );
+  });
+});
+
 describe('BillsService.settleQrSession', () => {
   // ₹250 + 5% GST = ₹262.50: the bill and the QR shares must agree to the paisa.
   const bill = {
