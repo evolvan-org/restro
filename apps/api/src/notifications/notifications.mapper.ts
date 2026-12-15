@@ -20,6 +20,7 @@ const notificationTypes = {
   [NotificationType.LOSS_FLAG]: 'loss.flag',
   [NotificationType.STOCK_COUNT_RECOUNT]: 'stock-count.recount-requested',
   [NotificationType.TABLE_MOVED]: 'table.moved',
+  [NotificationType.KOT_ITEM_WASTED]: 'kot.item-wasted',
 } satisfies Record<NotificationType, Notification['type']>;
 
 const notificationEntities = {

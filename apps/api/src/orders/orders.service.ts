@@ -334,7 +334,12 @@ export class OrdersService {
     return toOrder(record);
   }
 
-  async fire(actor: Actor, orderId: string): Promise<FireOrderResponse> {
+  /** Sends unsent units to the kitchen and bar; `itemIds` limits it to those lines (a remake). */
+  async fire(
+    actor: Actor,
+    orderId: string,
+    options: { itemIds?: readonly string[] } = {},
+  ): Promise<FireOrderResponse> {
     let kots: KotRecord[];
     try {
       kots = await this.repository.withLockedOrder(actor.restaurantId, orderId, async (context) => {
@@ -350,7 +355,8 @@ export class OrdersService {
             orderedQuantity: item.quantity,
             quantity: item.quantity - sentQuantity(item.kotItems, item.sentQuantity),
           }))
-          .filter((item) => item.quantity > 0);
+          .filter((item) => item.quantity > 0)
+          .filter((item) => !options.itemIds || options.itemIds.includes(item.id));
         if (!unsentItems.length) throw new ConflictException('No unsent items to send');
 
         const kitchenItems: NewKotLine[] = [];

@@ -49,8 +49,17 @@ export function toOrder(record: OrderRecord): Order {
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
     items: record.items.map(
-      ({ menuItem, kotItems, nameSnapshot, itemTypeSnapshot, selectionSnapshot, ...item }) => ({
+      ({
+        menuItem,
+        kotItems,
+        nameSnapshot,
+        itemTypeSnapshot,
+        selectionSnapshot,
+        voids,
+        ...item
+      }) => ({
         ...item,
+        kitchenWaste: voids.map((entry) => ({ voidId: entry.id, quantity: entry.quantity })),
         sentQuantity: sentQuantity(kotItems, item.sentQuantity),
         kitchen: kitchenStages(kotItems, selectionSnapshot),
         stockUsageIssues: [
@@ -87,9 +96,21 @@ export function toKot(record: KotRecord): Kot {
     printStatus: ticketPrintStatus(record),
     createdAt: record.createdAt.toISOString(),
     items: record.items.map(
-      ({ orderItem, componentMenuItemId, nameSnapshot, instructionsSnapshot, voids, ...item }) => ({
+      ({
+        orderItem,
+        componentMenuItemId,
+        nameSnapshot,
+        instructionsSnapshot,
+        voids,
+        coveredBy,
+        ...item
+      }) => ({
         ...item,
         voidReason: voids[0] ? voidReasonText(voids[0]) : null,
+        coveredBy: coveredBy.map((entry) => ({
+          tableNumber: entry.order.table.tableNumber,
+          quantity: entry.quantity,
+        })),
         menuItemId: componentMenuItemId ?? orderItem.menuItemId,
         name: nameSnapshot ?? lineName(orderItem.menuItem.name, orderItem.variantName),
         specialInstructions: instructionsSnapshot ?? orderItem.specialInstructions,
@@ -190,13 +211,23 @@ export function orderTotal(items: OrderRecord['items']): string {
     .toFixed(2);
 }
 
-/** Units still being charged for: ordered minus voided after sending (REST-115). */
-export function activeQuantity(item: { quantity: number; voidedQuantity?: number }): number {
-  return item.quantity - (item.voidedQuantity ?? 0);
+/**
+ * Units still being charged for: ordered minus voided after sending (REST-115), plus voided units
+ * the guest still pays for (REST-151).
+ */
+export function activeQuantity(item: {
+  quantity: number;
+  voidedQuantity?: number;
+  chargedVoidQuantity?: number;
+}): number {
+  return item.quantity - (item.voidedQuantity ?? 0) + (item.chargedVoidQuantity ?? 0);
 }
 
 export function orderItemTotal(
-  item: Pick<OrderRecord['items'][number], 'quantity' | 'unitPrice'> & { voidedQuantity?: number },
+  item: Pick<OrderRecord['items'][number], 'quantity' | 'unitPrice'> & {
+    voidedQuantity?: number;
+    chargedVoidQuantity?: number;
+  },
 ): Prisma.Decimal {
   return item.unitPrice.mul(activeQuantity(item));
 }

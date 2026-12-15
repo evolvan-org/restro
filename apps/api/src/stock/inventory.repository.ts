@@ -8,7 +8,7 @@ import type {
   InventoryReceiptQuery,
   InventorySupplierQuery,
 } from '@rms/api-contract';
-import { Prisma } from '@rms/db';
+import { Prisma, type Unit } from '@rms/db';
 
 import {
   INVENTORY_WRITE_TIMEOUT_MS,
@@ -285,12 +285,21 @@ export class InventoryWriteContext {
     return this.tx.stockItem.update({ where: { id, restaurantId: this.restaurantId }, data });
   }
 
-  recipeUnits(stockItemId: string) {
-    return this.tx.recipeItem.findMany({
-      where: { stockItemId, isActive: true, menuItem: { restaurantId: this.restaurantId } },
-      select: { unit: true },
-      distinct: ['unit'],
-    });
+  /** Units every recipe using the ingredient measures it in: dishes, portions and add-ons. */
+  async recipeUnits(stockItemId: string): Promise<{ unit: Unit }[]> {
+    const [dishes, addOns] = await Promise.all([
+      this.tx.recipeItem.findMany({
+        where: { stockItemId, isActive: true, menuItem: { restaurantId: this.restaurantId } },
+        select: { unit: true },
+        distinct: ['unit'],
+      }),
+      this.tx.modifierRecipeItem.findMany({
+        where: { stockItemId, restaurantId: this.restaurantId },
+        select: { unit: true },
+        distinct: ['unit'],
+      }),
+    ]);
+    return [...dishes, ...addOns];
   }
 
   openPurchasesForItem(stockItemId: string) {

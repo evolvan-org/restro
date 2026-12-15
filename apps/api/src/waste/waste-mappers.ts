@@ -42,6 +42,7 @@ export function toWasteEntry(record: WasteEntryRecord): WasteEntry {
     status: record.status,
     escalation: record.escalation,
     note: record.note,
+    hasPhoto: record.photoMimeType !== null,
     loggedBy: record.loggedBy,
     reviewedBy: record.reviewedBy,
     reviewedAt: record.reviewedAt?.toISOString() ?? null,

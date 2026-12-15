@@ -17,6 +17,7 @@ import {
   type MenuItemSearchQuery,
   type MenuItemSearchResponse,
   type MenuItemStock,
+  type UpdateAddOnRecipesRequest,
   type UpdateMenuItemAvailabilityRequest,
   type UpdateMenuItemClassificationRequest,
   type UpdateMenuItemPriceRequest,
@@ -74,6 +75,18 @@ export class MenuItemsService {
         return toMenuItem(await save(config));
       },
     );
+  }
+
+  async updateAddOnRecipes(
+    actor: Actor,
+    id: string,
+    input: UpdateAddOnRecipesRequest,
+  ): Promise<MenuItem> {
+    const updated = await this.repository
+      .replaceAddOnRecipes(actor.restaurantId, id, input.addOns, actor.userId)
+      .catch(translateRecipeError);
+    if (!updated) throw new NotFoundException('Menu item not found');
+    return toMenuItem(updated);
   }
 
   async search(actor: Actor, query: MenuItemSearchQuery): Promise<MenuItemSearchResponse> {

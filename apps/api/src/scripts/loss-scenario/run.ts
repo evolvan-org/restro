@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import type { PrismaClient } from '@rms/db';
+import { normalizePhone } from '@rms/shared';
 
 import { ApiError, type ApiSession } from './api-client';
 import { applyTimeline, type Restaurant, Timeline } from './backdate';
@@ -82,6 +83,31 @@ export class ScenarioRunner {
     return localTime(date, minute, this.lookup.restaurant.timezone);
   }
 
+  /**
+   * Walk-ins need a WhatsApp-verified guest phone (REST-116) unless the guest's number is already
+   * verified. The script can't answer a code, so it marks its own guests' numbers verified. Guests
+   * it creates are recorded and removed on the next run.
+   */
+  private async verifiedGuest(guestName: string, phone: string): Promise<void> {
+    const phoneNumber = normalizePhone(phone);
+    if (!phoneNumber) throw new Error(`Scenario phone ${phone} is not a valid number`);
+    const restaurantId = this.lookup.restaurant.id;
+    const existing = await this.db.guest.findUnique({
+      where: { restaurantId_phoneNumber: { restaurantId, phoneNumber } },
+      select: { id: true, phoneVerifiedAt: true },
+    });
+    if (!existing) {
+      await this.db.guest.create({
+        data: { restaurantId, guestName, phoneNumber, phoneVerifiedAt: new Date() },
+      });
+    } else if (!existing.phoneVerifiedAt) {
+      await this.db.guest.update({
+        where: { id: existing.id },
+        data: { phoneVerifiedAt: new Date() },
+      });
+    }
+  }
+
   async playDay(day: PlannedDay): Promise<void> {
     for (const delivery of day.deliveries) {
       this.timeline.begin(this.at(day.date, delivery.minute));
@@ -127,9 +153,11 @@ export class ScenarioRunner {
     const guest = GUESTS[this.guestTurn++ % GUESTS.length]!;
 
     this.timeline.begin(start);
+    const phoneNumber = `98${String(4500000 + (this.guestTurn % 180)).padStart(8, '0')}`;
+    await this.verifiedGuest(guest, phoneNumber);
     const walkIn = await this.api.reception.post<{ id: string }>('/reservations/walk-ins', {
       guestName: guest,
-      phoneNumber: `98${String(4500000 + (this.guestTurn % 180)).padStart(8, '0')}`,
+      phoneNumber,
       partySize: plan.guests,
       tableId: table.id,
     });
@@ -231,6 +259,8 @@ export class ScenarioRunner {
           quantity: planned.quantity,
           reasonId: this.lookup.voidReasons.get(planned.reason),
           ...(planned.note && { note: planned.note }),
+          // Ignored by the API for units the kitchen hadn't started.
+          chargeGuest: planned.charged ?? false,
         },
       );
       this.stats.voids += 1;
@@ -257,6 +287,7 @@ export class ScenarioRunner {
     await this.api.kitchen.post(`/orders/voids/${voidId}/resolve`, {
       action: planned.outcome,
       ...(planned.outcome === 'SERVED_ELSEWHERE' && { note: 'Given to another table' }),
+      ...(planned.outcome === 'GIVEN_TO_GUEST' && { note: 'Packed to go' }),
     });
   }
 
@@ -376,6 +407,8 @@ export class ScenarioRunner {
     for (const entry of open) {
       await this.api.manager.post(`/waste/entries/${entry.id}/review`, { action: 'ACKNOWLEDGE' });
     }
+    // A reset puts them back to awaiting review.
+    this.timeline.ledger?.acknowledged(open.map((entry) => entry.id));
     return open.length;
   }
 

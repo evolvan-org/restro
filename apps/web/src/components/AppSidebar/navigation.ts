@@ -29,7 +29,7 @@ export type NavItem = {
    * `qr-waiting` = guest QR orders awaiting the viewer's approval (live);
    * `waste-review` = waste entries waiting for the viewer's review.
    */
-  badge?: 'missing-recipes' | 'qr-waiting' | 'waste-review' | 'new';
+  badge?: 'missing-recipes' | 'qr-waiting' | 'waste-review';
   /** Shown when the role holds any of these (instead of a single `permission`). */
   anyPermission?: readonly Permission[];
 };
@@ -119,7 +119,6 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         icon: SearchCheck,
         href: '/inventory/loss',
         permission: Permission.LOSS_READ,
-        badge: 'new',
       },
       {
         label: 'Margins',

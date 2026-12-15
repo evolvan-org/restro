@@ -42,6 +42,11 @@ export type Allocation = {
   parts: AllocationPart[];
   /** True when any part sits on a ticket the kitchen has started. */
   touchesStartedTicket: boolean;
+  /**
+   * Order-line units the kitchen had started (REST-151: only these can stay on the bill). A combo
+   * unit counts as started when any of its components is.
+   */
+  startedUnits: number;
 };
 
 export type AllocationError =
@@ -84,6 +89,7 @@ export function allocateVoid(
         { kotItemId: target.id, kotId: target.kotId, status: target.status, quantity: units },
       ],
       touchesStartedTicket: target.status !== 'PENDING',
+      startedUnits: target.status !== 'PENDING' ? units : 0,
     };
   }
 
@@ -93,6 +99,7 @@ export function allocateVoid(
   const unsentUnits = Math.min(units, unsent);
   const sentUnits = units - unsentUnits;
   const parts: AllocationPart[] = [];
+  let startedUnits = 0;
 
   if (sentUnits > 0) {
     const groups = new Map<string, AllocationKotItem[]>();
@@ -106,6 +113,7 @@ export function allocateVoid(
         ? (line.components.find((component) => component.menuItemId === key)?.quantity ?? 1)
         : 1;
       let need = sentUnits * perUnit;
+      let started = 0;
       const ordered = [...items].sort(
         (a, b) =>
           STAGE_RANK[a.status] - STAGE_RANK[b.status] ||
@@ -117,9 +125,11 @@ export function allocateVoid(
         const take = Math.min(need, item.quantity - item.voidedQuantity);
         if (take <= 0) continue;
         parts.push({ kotItemId: item.id, kotId: item.kotId, status: item.status, quantity: take });
+        if (item.status !== 'PENDING') started += take;
         need -= take;
       }
       if (need > 0) throw new VoidAllocationError('INCONSISTENT');
+      startedUnits = Math.max(startedUnits, Math.ceil(started / perUnit));
     }
   }
 
@@ -129,5 +139,6 @@ export function allocateVoid(
     sentUnits,
     parts,
     touchesStartedTicket: parts.some((part) => part.status !== 'PENDING'),
+    startedUnits: Math.min(startedUnits, sentUnits),
   };
 }

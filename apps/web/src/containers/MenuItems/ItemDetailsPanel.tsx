@@ -28,7 +28,7 @@ import { useUpdateMenuItem } from '@/services/api/requests/menu-items';
 import { useShowMenuItemStatusModal } from '@/store/hooks/modal';
 
 import IngredientStock from './IngredientStock';
-import { choicesSummary, recipeSummary, type RecipeTone } from './menu-items-view';
+import { blockedFromSale, choicesSummary, recipeSummary, type RecipeTone } from './menu-items-view';
 
 type ItemDetailsPanelProps = {
   item: MenuItem;
@@ -185,15 +185,15 @@ export default function ItemDetailsPanel({
           <div className="text-sm">
             <b>{!item.isActive ? 'Inactive' : item.isAvailable ? 'Available' : 'Sold out'}</b>
             <p className="text-xs text-muted-foreground">
-              {item.isActive
-                ? 'On POS, captain app and QR menu'
-                : 'Not on any menu. Activate it to sell it again.'}
+              {!item.isActive
+                ? 'Not on any menu. Activate it to sell it again.'
+                : (blockedFromSale(item) ?? 'On POS, captain app and QR menu')}
             </p>
           </div>
           {canWrite && item.isActive && (
             <Switch
               checked={item.isAvailable}
-              disabled={pending}
+              disabled={pending || blockedFromSale(item) !== null}
               aria-label={`${item.name} available`}
               onCheckedChange={(next) => onToggle(item, next)}
             />

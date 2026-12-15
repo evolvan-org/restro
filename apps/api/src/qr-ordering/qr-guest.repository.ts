@@ -134,6 +134,7 @@ const sessionViewSelect = {
           id: true,
           quantity: true,
           voidedQuantity: true,
+          chargedVoidQuantity: true,
           unitPrice: true,
           menuItem: { select: { name: true } },
           qrRoundItems: { select: { addedBy: { select: { displayName: true } } }, take: 1 },

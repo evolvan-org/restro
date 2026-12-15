@@ -35,6 +35,10 @@ export type EvidenceVoid = {
   resolution: VoidResolutionStatus;
   resolvedBy: Person | null;
   wasteEntryId: string | null;
+  /** The guest still paid for the voided units (REST-151): the revenue was collected. */
+  chargedToGuest: boolean;
+  /** Served to another table's ticket line (REST-151): the link is the proof. */
+  servedToKotItemId?: string | null;
 };
 
 /** A KOT line's served usage of this ingredient (theoretical share), when it was deducted. */
@@ -165,11 +169,17 @@ function uniqueRefs(refs: readonly RecordRef[]): RecordRef[] {
   });
 }
 
-/** Not marked usually-innocent, and the food wasn't logged as waste or put back. */
+/**
+ * Not marked usually-innocent, not paid for by the guest, and the food wasn't logged as waste, put
+ * back or given to the guest (REST-151: a charged void collected its revenue, whatever happened to
+ * the dish).
+ */
 export function isSuspicious(entry: EvidenceVoid): boolean {
   return (
     !entry.innocent &&
-    (entry.resolution === 'PENDING_RESOLUTION' || entry.resolution === 'SERVED_ELSEWHERE')
+    !entry.chargedToGuest &&
+    (entry.resolution === 'PENDING_RESOLUTION' ||
+      (entry.resolution === 'SERVED_ELSEWHERE' && !entry.servedToKotItemId))
   );
 }
 
@@ -303,6 +313,7 @@ export function voidsAfterCooking(e: CaseEvidence): Finding {
         voidId: v.id,
         kot: kotLabel(v.kotNumber),
         dish: v.dishName,
+        voidedAt: v.voidedAt.toISOString(),
         quantity: v.quantity,
         usage: q3(v.usage),
         minutesAfterCookingStarted: v.cookingStartedAt

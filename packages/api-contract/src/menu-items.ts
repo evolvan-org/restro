@@ -73,7 +73,7 @@ export const recipeRowSchema = z
   })
   .strict();
 
-/** May be empty only for an item marked "No recipe needed" (`recipeRequired: false`). */
+/** May be empty only for a combo (`recipeRequired: false`) or when every portion has its own. */
 export const recipeSchema = z
   .array(recipeRowSchema)
   .refine(
@@ -111,6 +111,11 @@ export const menuItemVariantInputSchema = z
       .max(50, 'Portion name must be 50 characters or fewer'),
     price: menuItemPriceSchema,
     portionFactor: portionFactorSchema.optional(),
+    /**
+     * REST-151: this portion's own recipe, used instead of the base recipe × `portionFactor` (e.g.
+     * Paneer vs Chicken). Empty uses the base recipe; absent on an update keeps what is stored.
+     */
+    recipe: z.lazy(() => recipeSchema).optional(),
   })
   .strict();
 
@@ -131,6 +136,8 @@ export const menuItemVariantSchema = z
     portionFactor: z.string(),
     sortOrder: z.number().int(),
     isActive: z.boolean(),
+    /** Its own recipe (REST-151); empty means the base recipe × `portionFactor`. */
+    recipe: z.lazy(() => z.array(recipeItemSchema)).default([]),
   })
   .strict();
 
@@ -161,21 +168,42 @@ export const MENU_SETUP_ISSUE_LABELS: Record<MenuSetupIssue, string> = {
   INGREDIENT_NOT_STOCKED: 'Record opening stock for every ingredient',
 };
 
-/** Shared by the API (ordering guard) and the web (Needs setup badge). */
+/**
+ * Shared by the API (ordering guard) and the web (Needs setup badge). REST-151: every dish needs a
+ * recipe so each sale deducts stock; only a combo goes without one (its parts carry the recipes).
+ * A dish whose every portion has its own recipe needs no base recipe. `ingredients` lists every
+ * ingredient any of its recipes uses (base, portions, add-ons), for the opening-stock check.
+ */
 export function menuSetupIssues(item: {
-  recipeRequired: boolean;
+  isCombo: boolean;
   recipeSource: 'MANUAL' | 'AI_DRAFT';
   recipeReviewedAt: string | Date | null;
-  recipe: readonly { stockItem: { opened: boolean } }[];
+  recipe: readonly unknown[];
+  portionsHaveOwnRecipes?: boolean;
+  ingredients: readonly { opened: boolean }[];
 }): MenuSetupIssue[] {
-  if (!item.recipeRequired) return [];
+  if (item.isCombo) return [];
   const issues: MenuSetupIssue[] = [];
-  if (item.recipe.length === 0) issues.push('RECIPE_MISSING');
+  if (item.recipe.length === 0 && !item.portionsHaveOwnRecipes) issues.push('RECIPE_MISSING');
   if (item.recipeSource === 'AI_DRAFT' && item.recipeReviewedAt === null)
     issues.push('RECIPE_UNREVIEWED');
-  if (item.recipe.some((line) => !line.stockItem.opened)) issues.push('INGREDIENT_NOT_STOCKED');
+  if (item.ingredients.some((line) => !line.opened)) issues.push('INGREDIENT_NOT_STOCKED');
   return issues;
 }
+
+/** REST-151: replace every add-on's ingredients at once; an add-on left out uses none. */
+export const updateAddOnRecipesRequestSchema = z
+  .object({
+    addOns: z
+      .array(z.object({ modifierId: z.string().uuid(), recipe: recipeSchema }).strict())
+      .max(200),
+  })
+  .strict()
+  .refine(
+    (value) => new Set(value.addOns.map((entry) => entry.modifierId)).size === value.addOns.length,
+    'An add-on can only appear once',
+  );
+export type UpdateAddOnRecipesRequest = z.infer<typeof updateAddOnRecipesRequestSchema>;
 
 export const menuItemSchema = z
   .object({
@@ -187,7 +215,7 @@ export const menuItemSchema = z
     itemType: servingTypeSchema,
     isAvailable: z.boolean(),
     isActive: z.boolean(),
-    /** False marks "No recipe needed": the item is never listed as missing a recipe. */
+    /** False only for a combo: its parts carry the recipes (REST-151). */
     recipeRequired: z.boolean(),
     /** Veg / non-veg marker on the guest QR menu; null shows no marker. */
     isVeg: z.boolean().nullable(),
@@ -195,6 +223,12 @@ export const menuItemSchema = z
     customizations: menuCustomizationsSchema.optional(),
     dietType: dietTypeSchema.nullable(),
     variants: z.array(menuItemVariantSchema),
+    /** Ingredients each add-on uses on top of the dish (REST-151), by modifier id. */
+    addOnRecipes: z
+      .array(
+        z.object({ modifierId: z.string().uuid(), recipe: z.array(recipeItemSchema) }).strict(),
+      )
+      .default([]),
     recipeSource: recipeSourceSchema,
     /** Null for an AI-drafted recipe nobody has reviewed yet. */
     recipeReviewedAt: z.string().datetime().nullable(),
@@ -274,11 +308,14 @@ export const createMenuItemRequestSchema = z
     variants: menuItemVariantsInputSchema.optional(),
   })
   .strict()
-  .refine((value) => !value.recipeRequired || value.recipe.length > 0, {
-    message: 'A recipe needs at least one ingredient',
-    path: ['recipe'],
-  })
-  .describe('`recipe` may be empty only when `recipeRequired` is false');
+  .refine(
+    (value) =>
+      !value.recipeRequired || value.recipe.length > 0 || portionsHaveOwnRecipes(value.variants),
+    { message: 'A recipe needs at least one ingredient', path: ['recipe'] },
+  )
+  .describe(
+    '`recipe` may be empty only when `recipeRequired` is false (a combo) or every portion has its own recipe',
+  );
 
 /** Partial update; `recipe`, when present, fully replaces the stored recipe. */
 export const updateMenuItemRequestSchema = z
@@ -303,11 +340,23 @@ export const updateMenuItemRequestSchema = z
   .refine((value) => Object.values(value).some((field) => field !== undefined), {
     message: 'At least one field is required',
   })
-  .refine((value) => value.recipe?.length !== 0 || value.recipeRequired === false, {
-    message: 'A recipe needs at least one ingredient',
-    path: ['recipe'],
-  })
-  .describe('An empty `recipe` is accepted only together with `recipeRequired: false`');
+  .refine(
+    (value) =>
+      value.recipe?.length !== 0 ||
+      value.recipeRequired === false ||
+      portionsHaveOwnRecipes(value.variants),
+    { message: 'A recipe needs at least one ingredient', path: ['recipe'] },
+  )
+  .describe(
+    'An empty `recipe` is accepted only with `recipeRequired: false` (a combo) or when every portion has its own recipe',
+  );
+
+/** REST-151: every portion carries its own recipe, so the base recipe may stay empty. */
+function portionsHaveOwnRecipes(
+  variants: readonly { recipe?: readonly unknown[] | undefined }[] | undefined,
+): boolean {
+  return Boolean(variants?.length) && variants!.every((variant) => Boolean(variant.recipe?.length));
+}
 
 /**
  * The menu items page's side panel (REST-152): the fields it edits, as the form holds them.

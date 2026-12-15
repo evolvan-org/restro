@@ -222,7 +222,13 @@ export class LossAnalysisContext {
               },
             },
             voids: {
-              select: { quantity: true, kotStatusAtVoid: true, resolutionStatus: true },
+              select: {
+                quantity: true,
+                kotStatusAtVoid: true,
+                resolutionStatus: true,
+                chargedToGuest: true,
+                servedToKotItemId: true,
+              },
               orderBy: { voidedAt: 'asc' },
             },
           },

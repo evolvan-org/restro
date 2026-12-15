@@ -4,9 +4,15 @@ import {
   type ItemVoid,
   itemVoidSchema,
   type KotDestination,
+  type MyVoidRestrictionResponse,
+  myVoidRestrictionResponseSchema,
   pendingVoidsResponseSchema,
   type ResolveVoidRequest,
   resolveVoidRequestSchema,
+  type ServeTarget,
+  serveTargetsResponseSchema,
+  type SettleKitchenWasteRequest,
+  settleKitchenWasteRequestSchema,
   type UpdateVoidReasonRequest,
   updateVoidReasonRequestSchema,
   type VoidOrderItemRequest,
@@ -19,6 +25,10 @@ import {
   voidReasonListResponseSchema,
   voidReasonSchema,
   type VoidReasonScope,
+  type WasteOrderItemRequest,
+  wasteOrderItemRequestSchema,
+  type WasteVoidRequest,
+  wasteVoidRequestSchema,
 } from '@rms/api-contract';
 import {
   type QueryClient,
@@ -51,6 +61,19 @@ export function useVoidReasons(
     queryFn: async ({ signal }) =>
       voidReasonListResponseSchema.parse(
         (await api.get('/orders/void-reasons', { params: { scope }, signal })).data,
+      ),
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
+/** The signed-in user's void restriction from a Loss Detective case (null when none). */
+export function useMyVoidRestriction(enabled = true): UseQueryResult<MyVoidRestrictionResponse> {
+  return useQuery({
+    queryKey: [VOID_QUERY_KEY, 'my-restriction'],
+    queryFn: async ({ signal }) =>
+      myVoidRestrictionResponseSchema.parse(
+        (await api.get('/orders/voids/my-restriction', { signal })).data,
       ),
     enabled,
     staleTime: 60_000,
@@ -129,6 +152,77 @@ export function useVoidOrderItem(): UseMutationResult<
   });
 }
 
+/**
+ * Send started units to waste (REST-151): from the order screen (photo required, off the bill) or
+ * a kitchen / bar display (photo optional, stays billed until the captain decides).
+ */
+export function useWasteOrderItem(): UseMutationResult<
+  VoidOrderResponse,
+  Error,
+  WasteOrderItemRequest & { orderId: string; itemId: string; photo: Blob | null }
+> {
+  const queryClient = useQueryClient();
+  const showApiError = useShowApiError('Could not send it to waste.');
+  return useMutation<
+    VoidOrderResponse,
+    Error,
+    WasteOrderItemRequest & { orderId: string; itemId: string; photo: Blob | null }
+  >({
+    mutationFn: async ({ orderId, itemId, photo, ...input }) => {
+      const form = new FormData();
+      if (photo) form.append('photo', photo, 'waste.jpg');
+      form.append('entry', JSON.stringify(wasteOrderItemRequestSchema.parse(input)));
+      return voidOrderResponseSchema.parse(
+        (await api.post(`/orders/${orderId}/items/${itemId}/waste`, form)).data,
+      );
+    },
+    onError: async (error) => {
+      showApiError(error);
+      await queryClient.invalidateQueries({ queryKey: [OrderQueryKey.Current] });
+    },
+    onSuccess: async (response) => {
+      toast.success('Sent to waste');
+      await refreshAfterVoid(queryClient, response);
+      await queryClient.invalidateQueries({ queryKey: [WASTE_QUERY_KEY] });
+    },
+  });
+}
+
+/** The captain's answer to a dish the kitchen wasted: remake it, or take it off the bill. */
+export function useSettleKitchenWaste(): UseMutationResult<
+  VoidOrderResponse,
+  Error,
+  SettleKitchenWasteRequest & { orderId: string; voidId: string }
+> {
+  const queryClient = useQueryClient();
+  const showApiError = useShowApiError('Could not update the order.');
+  return useMutation<
+    VoidOrderResponse,
+    Error,
+    SettleKitchenWasteRequest & { orderId: string; voidId: string }
+  >({
+    mutationFn: async ({ orderId, voidId, ...input }) =>
+      voidOrderResponseSchema.parse(
+        (
+          await api.post(
+            `/orders/${orderId}/kitchen-waste/${voidId}`,
+            settleKitchenWasteRequestSchema.parse(input),
+          )
+        ).data,
+      ),
+    onError: async (error) => {
+      showApiError(error);
+      await queryClient.invalidateQueries({ queryKey: [OrderQueryKey.Current] });
+    },
+    onSuccess: async (response, input) => {
+      toast.success(
+        input.decision === 'REMAKE' ? 'Sent to the kitchen again' : 'Taken off the bill',
+      );
+      await refreshAfterVoid(queryClient, response);
+    },
+  });
+}
+
 // ---- Station phone: resolving voids after cooking ------------------------------
 
 export function useItemVoid(id: string | null): UseQueryResult<ItemVoid> {
@@ -157,6 +251,21 @@ export function usePendingVoids(
 }
 
 /** Errors stay inline: a 409 means a teammate resolved it first, which the sheet shows. */
+/** Other tables' ticket lines a voided dish can be served to (REST-151). */
+export function useServeTargets(
+  voidId: string | null,
+  enabled: boolean,
+): UseQueryResult<ServeTarget[]> {
+  return useQuery({
+    queryKey: [VOID_QUERY_KEY, 'serve-targets', voidId],
+    queryFn: async ({ signal }) =>
+      serveTargetsResponseSchema.parse(
+        (await api.get(`/orders/voids/${voidId}/serve-targets`, { signal })).data,
+      ),
+    enabled: enabled && Boolean(voidId),
+  });
+}
+
 export function useResolveVoid(): UseMutationResult<
   ItemVoid,
   Error,
@@ -176,8 +285,11 @@ export function useResolveVoid(): UseMutationResult<
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: [VOID_QUERY_KEY, 'void', id] }),
         queryClient.invalidateQueries({ queryKey: [VOID_QUERY_KEY, 'pending'] }),
+        queryClient.invalidateQueries({ queryKey: [VOID_QUERY_KEY, 'serve-targets'] }),
         queryClient.invalidateQueries({ queryKey: ['inventory'] }),
         queryClient.invalidateQueries({ queryKey: [WASTE_QUERY_KEY] }),
+        // The covered ticket line shows "Covered by T12" on the displays.
+        queryClient.invalidateQueries({ queryKey: [KotQueryKey.Queue] }),
       ]);
     },
   });
@@ -237,6 +349,36 @@ export function useUpdateVoidReason(): UseMutationResult<
     onError: showApiError,
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: [VOID_QUERY_KEY] });
+    },
+  });
+}
+
+/**
+ * Log a dish voided after cooking as waste (REST-151): from the void dialog (photo required) or a
+ * kitchen / bar display (the photo may follow). Errors stay inline, like resolving.
+ */
+export function useWasteVoid(): UseMutationResult<
+  ItemVoid,
+  Error,
+  WasteVoidRequest & { id: string; photo: Blob | null }
+> {
+  const queryClient = useQueryClient();
+  return useMutation<ItemVoid, Error, WasteVoidRequest & { id: string; photo: Blob | null }>({
+    mutationFn: async ({ id, photo, ...input }) => {
+      const form = new FormData();
+      if (photo) form.append('photo', photo, 'waste.jpg');
+      form.append('entry', JSON.stringify(wasteVoidRequestSchema.parse(input)));
+      return itemVoidSchema.parse(
+        (await api.post(`/orders/voids/${id}/waste`, form, { errorDisplay: 'inline' })).data,
+      );
+    },
+    onSettled: async (_data, _error, { id }) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: [VOID_QUERY_KEY, 'void', id] }),
+        queryClient.invalidateQueries({ queryKey: [VOID_QUERY_KEY, 'pending'] }),
+        queryClient.invalidateQueries({ queryKey: ['inventory'] }),
+        queryClient.invalidateQueries({ queryKey: [WASTE_QUERY_KEY] }),
+      ]);
     },
   });
 }
