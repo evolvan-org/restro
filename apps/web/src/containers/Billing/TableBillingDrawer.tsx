@@ -294,7 +294,10 @@ function TableBillingContent({
                               >
                                 <span className={styles.drawerBillDot} aria-hidden="true" />
                                 <span className={styles.drawerBillInfo}>
-                                  <strong>{bill.billNumber}</strong>
+                                  <strong>
+                                    {bill.billNumber}
+                                    {bill.splitLabel && <span> · {bill.splitLabel}</span>}
+                                  </strong>
                                   <span className={styles.drawerMuted}>
                                     <time dateTime={date}>{displayDate}</time> · {detail}
                                   </span>
