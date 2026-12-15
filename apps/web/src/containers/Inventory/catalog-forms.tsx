@@ -46,7 +46,7 @@ const baseUnits = [
   { value: 'UNIT', label: 'Units' },
 ];
 
-function itemDefaults(item?: InventoryItem): DefaultValues<UpdateInventoryItem> {
+export function itemDefaults(item?: InventoryItem): DefaultValues<UpdateInventoryItem> {
   return {
     name: item?.name ?? '',
     sku: item?.sku ?? '',
@@ -315,11 +315,15 @@ export function OpeningForm({ item, onClose }: Close & { item: InventoryItem }):
   );
 }
 
-export function AdjustmentForm({ item, onClose }: Close & { item: InventoryItem }): ReactElement {
+export function AdjustmentForm({
+  item,
+  defaultReason = '',
+  onClose,
+}: Close & { item: InventoryItem; defaultReason?: string }): ReactElement {
   const { mutateAsync: adjustStock, isPending, isSuccess } = useInventoryCommand();
   const form = useForm<AdjustInventoryStock>({
     resolver: zodResolver(adjustInventoryStockSchema),
-    defaultValues: { quantity: '', reason: '' },
+    defaultValues: { quantity: '', reason: defaultReason },
     shouldUnregister: true,
   });
   const quantity = useWatch({ control: form.control, name: 'quantity' });
@@ -374,24 +378,36 @@ export function AdjustmentForm({ item, onClose }: Close & { item: InventoryItem 
 }
 
 /**
- * Batch waste goes through the waste log (REST-151): a reason and a photo, so it counts on the
- * waste meter, can need review and shows on the Waste page, like any other waste.
+ * Ingredient waste goes through the waste log (REST-151): a reason and a photo, so it counts on the
+ * waste meter, can need review and shows on the Waste page, like any other waste. With a batch it
+ * comes out of that batch; without one the stock ledger picks the batches.
  */
-export function WasteForm({ batch, onClose }: Close & { batch: InventoryBatch }): ReactElement {
+export function WasteForm({
+  item,
+  batch,
+  onClose,
+}: Close & {
+  item: Pick<InventoryItem, 'id' | 'name' | 'baseUnit' | 'currentStock'>;
+  batch?: InventoryBatch;
+}): ReactElement {
   const logWaste = useLogWaste();
   const photo = useWastePhoto();
   const [quantity, setQuantity] = useState('');
   const [reasonId, setReasonId] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const unit = batch.stockItem.baseUnit;
+  const unit = item.baseUnit;
   const busy = logWaste.isPending || photo.busy;
   const ready = Boolean(unit && reasonId && photo.photo && Number(quantity) > 0);
 
   return (
     <InventoryDialog
       title="Record waste"
-      description={`${batch.stockItem.name} · Batch ${batch.batchNumber} · ${withUnit(batch.quantityRemaining, batch.stockItem.baseUnit)} remaining`}
+      description={
+        batch
+          ? `${item.name} · Batch ${batch.batchNumber} · ${withUnit(batch.quantityRemaining, unit)} remaining`
+          : `${item.name} · ${withUnit(item.currentStock, unit)} on hand`
+      }
       onClose={onClose}
       isPending={logWaste.isPending}
       isSuccess={logWaste.isSuccess}
@@ -408,10 +424,10 @@ export function WasteForm({ batch, onClose }: Close & { batch: InventoryBatch })
               entry: {
                 item: {
                   subject: 'INGREDIENT',
-                  stockItemId: batch.stockItem.id,
+                  stockItemId: item.id,
                   quantity: quantity.trim(),
                   unit,
-                  batchId: batch.id,
+                  ...(batch && { batchId: batch.id }),
                 },
                 reasonId,
                 ...(note.trim() && { note: note.trim() }),
@@ -450,6 +466,53 @@ export function WasteForm({ batch, onClose }: Close & { batch: InventoryBatch })
           label="Log waste"
           onClose={onClose}
         />
+      </form>
+    </InventoryDialog>
+  );
+}
+
+/** Archiving keeps the ingredient's history; it leaves the active lists and can be restored. */
+export function ArchiveItemDialog({
+  item,
+  onClose,
+}: Close & {
+  item: InventoryItem & { baseUnit: NonNullable<InventoryItem['baseUnit']> };
+}): ReactElement {
+  const { mutateAsync: saveItem, isPending, isSuccess } = useInventoryCommand();
+  const defaults = itemDefaults(item);
+
+  return (
+    <InventoryDialog
+      title={`Archive ${item.name}?`}
+      description="It leaves the active ingredient lists and can't be added to new orders. You can restore it from the Archived filter."
+      {...{ onClose, isPending, isSuccess }}
+    >
+      <form
+        noValidate
+        onSubmit={async (event) => {
+          event.preventDefault();
+          try {
+            await saveItem({
+              type: 'updateItem',
+              id: item.id,
+              input: {
+                name: item.name,
+                sku: item.sku ?? '',
+                baseUnit: item.baseUnit,
+                reorderLevel: item.reorderLevel,
+                wasteBufferPct: defaults.wasteBufferPct ?? '0',
+                unitVolumeMl: defaults.unitVolumeMl ?? null,
+                storageArea: item.storageArea,
+                lossTolerancePct: defaults.lossTolerancePct ?? null,
+                isActive: false,
+              },
+            });
+          } catch {
+            /* Handled by the request hook. */
+          }
+        }}
+      >
+        <InventorySubmit pending={isPending} label="Archive" onClose={onClose} />
       </form>
     </InventoryDialog>
   );

@@ -388,7 +388,13 @@ export function BatchList(): ReactElement {
           </TableRow>
         )}
       />
-      {batch && <WasteForm batch={batch} onClose={close} />}
+      {batch && (
+        <WasteForm
+          item={{ ...batch.stockItem, currentStock: batch.quantityRemaining }}
+          batch={batch}
+          onClose={close}
+        />
+      )}
     </div>
   );
 }
