@@ -21,6 +21,9 @@ import type {
   InventoryItem,
   InventoryItemFilter,
   InventoryItemQuery,
+  InventoryItemSummary,
+  InventoryItemSummaryQuery,
+  InventoryListItem,
   InventoryMovement,
   InventoryMovementQuery,
   InventoryOptions,
@@ -52,9 +55,11 @@ import {
   InventoryWriteContext,
 } from './inventory.repository';
 import { inventoryCsvItems, inventoryCsvStockChange, inventoryCsvString } from './inventory-csv';
+import { expiringBy } from './inventory-filters';
 import {
   toInventoryBatch,
   toInventoryItem,
+  toInventoryListItem,
   toInventoryMovement,
   toInventoryPurchase,
   toInventoryReceipt,
@@ -118,11 +123,40 @@ export class InventoryService {
     };
   }
 
-  async items(actor: Actor, query: InventoryItemQuery): Promise<Paginated<InventoryItem>> {
-    return paginate(await this.repository.items(actor.restaurantId, query), query, toInventoryItem);
+  /** Last expiry date that counts as "expiring" today, in the restaurant's timezone. */
+  private async expiringBy(restaurantId: string): Promise<Date> {
+    const { timezone } = await this.repository.timezone(restaurantId);
+    return expiringBy(localDay(timezone));
+  }
+
+  async items(actor: Actor, query: InventoryItemQuery): Promise<Paginated<InventoryListItem>> {
+    const cutoff = await this.expiringBy(actor.restaurantId);
+    const [rows, total] = await this.repository.items(actor.restaurantId, query, cutoff);
+    const { expiring, suppliers } = await this.repository.itemListExtras(
+      actor.restaurantId,
+      rows.map(({ id }) => id),
+      cutoff,
+    );
+    return paginate([rows, total], query, (row) =>
+      toInventoryListItem(row, {
+        expiringSoon: expiring.has(row.id),
+        lastSupplier: suppliers.get(row.id) ?? null,
+      }),
+    );
+  }
+
+  async itemSummary(actor: Actor, query: InventoryItemSummaryQuery): Promise<InventoryItemSummary> {
+    const cutoff = await this.expiringBy(actor.restaurantId);
+    return this.repository.itemSummary(actor.restaurantId, query.q, cutoff);
   }
 
   async batches(actor: Actor, query: InventoryBatchQuery): Promise<Paginated<InventoryBatch>> {
+    if (
+      query.stockItemId &&
+      !(await this.repository.scopedItemId(actor.restaurantId, query.stockItemId))
+    ) {
+      throw new NotFoundException('Ingredient not found');
+    }
     const { timezone } = await this.repository.timezone(actor.restaurantId);
     const cutoff = localDay(timezone);
     return paginate(
@@ -186,7 +220,8 @@ export class InventoryService {
   }
 
   async exportCsv(actor: Actor, filters: InventoryItemFilter): Promise<string> {
-    const items = await this.repository.exportItems(actor.restaurantId, filters);
+    const cutoff = await this.expiringBy(actor.restaurantId);
+    const items = await this.repository.exportItems(actor.restaurantId, filters, cutoff);
     return inventoryCsvString(items.map(toInventoryItem));
   }
 
