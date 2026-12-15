@@ -286,7 +286,7 @@ model Restaurant {
   /// Master switch for guest QR ordering (REST-88). Off by default.
   qrOrderingEnabled       Boolean                         @default(false) @map("qr_ordering_enabled")
   /// Which Razorpay setup takes new online payments: the restaurant's own keys or Restro's Route.
-  razorpayPaymentMode     RazorpayPaymentMode             @default(OWN_ACCOUNT) @map("razorpay_payment_mode")
+  razorpayPaymentMode     RazorpayPaymentMode             @default(ROUTE) @map("razorpay_payment_mode")
   /// Minutes a guest round may wait for its captain before managers are alerted (1–15).
   qrEscalationMinutes     Int                             @default(3) @map("qr_escalation_minutes")
   /// Minutes a table stays Reserved after the booking time before the booking becomes a no-show (0–60).

@@ -29,7 +29,7 @@ export class RazorpaySettingsRepository {
       where: { id: restaurantId },
       select: { razorpayPaymentMode: true },
     });
-    return restaurant?.razorpayPaymentMode ?? 'OWN_ACCOUNT';
+    return restaurant?.razorpayPaymentMode ?? 'ROUTE';
   }
 
   async setMode(restaurantId: string, mode: RazorpayPaymentMode): Promise<void> {

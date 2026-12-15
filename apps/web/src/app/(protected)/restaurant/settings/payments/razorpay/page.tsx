@@ -204,13 +204,6 @@ export default function RazorpaySettingsPage() {
               className="grid gap-2 @xl:grid-cols-2"
             >
               <ModeOption
-                checked={ownKeys}
-                disabled={!saved.canEdit || saving}
-                onSelect={() => void chooseMode('OWN_ACCOUNT')}
-                title="Your Razorpay account"
-                description="Connect your own Razorpay keys. Money settles to your Razorpay account."
-              />
-              <ModeOption
                 checked={!ownKeys}
                 disabled={!saved.canEdit || saving || (ownKeys && !saved.route.available)}
                 onSelect={() => void chooseMode('ROUTE')}
@@ -220,6 +213,13 @@ export default function RazorpaySettingsPage() {
                     ? 'No Razorpay keys needed. Restro collects and Razorpay Route pays your bank account.'
                     : 'Not available yet. Contact your Restro administrator.'
                 }
+              />
+              <ModeOption
+                checked={ownKeys}
+                disabled={!saved.canEdit || saving}
+                onSelect={() => void chooseMode('OWN_ACCOUNT')}
+                title="Your Razorpay account"
+                description="Connect your own Razorpay keys. Money settles to your Razorpay account."
               />
             </div>
             {!ownKeys && formError && (

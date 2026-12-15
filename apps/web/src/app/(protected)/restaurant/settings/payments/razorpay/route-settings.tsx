@@ -38,7 +38,7 @@ type Props = {
 export default function RouteSettings({ settings, onChange }: Props): ReactElement {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
-  const [setup, setSetup] = useState<'link' | 'onboard'>('onboard');
+  const [setup, setSetup] = useState<'link' | 'onboard'>('link');
   const [resubmitting, setResubmitting] = useState(false);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const account = settings.route.account;
@@ -233,16 +233,16 @@ export default function RouteSettings({ settings, onChange }: Props): ReactEleme
         <div className="space-y-4">
           <div role="radiogroup" aria-label="How to connect" className="grid gap-2 @md:grid-cols-2">
             <SetupOption
-              checked={setup === 'onboard'}
-              onSelect={() => setSetup('onboard')}
-              title="Set up a new account"
-              description="Enter your business and bank details. Razorpay reviews them before payments start."
-            />
-            <SetupOption
               checked={setup === 'link'}
               onSelect={() => setSetup('link')}
               title="I already have a linked account"
               description="Restro created one for you in Razorpay. Enter its account ID."
+            />
+            <SetupOption
+              checked={setup === 'onboard'}
+              onSelect={() => setSetup('onboard')}
+              title="Set up a new account"
+              description="Enter your business and bank details. Razorpay reviews them before payments start."
             />
           </div>
 
