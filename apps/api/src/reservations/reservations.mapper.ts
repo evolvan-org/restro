@@ -9,7 +9,9 @@ import type { ReservationRecord } from './reservations.repository';
 export function toReservation(record: ReservationRecord, actor: Actor): Reservation {
   return {
     id: record.id,
-    billSummary: actorCan(actor, Permission.BILL_READ) ? (record.orders[0]?.bill ?? null) : null,
+    billSummary: actorCan(actor, Permission.BILL_READ)
+      ? (record.orders[0]?.bills[0] ?? null)
+      : null,
     guestId: record.guestId,
     tableId: record.tableId,
     captainUserId: record.captainUserId,

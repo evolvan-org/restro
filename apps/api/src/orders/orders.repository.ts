@@ -46,7 +46,12 @@ const orderSelect = {
   updatedAt: true,
   kots: { where: { voidedAt: null }, select: { status: true } },
   restaurant: { select: { defaultGstRate: true } },
-  bill: { select: { status: true, gstRate: true, discountAmount: true } },
+  /** The order's root bill; split guest bills hang off it (REST-132). */
+  bills: {
+    where: { parentBillId: null },
+    take: 1,
+    select: { status: true, gstRate: true, discountAmount: true },
+  },
   items: {
     select: {
       id: true,
@@ -171,7 +176,11 @@ const captainOrderSelect = {
       mergedTables: { select: { tableNumber: true }, orderBy: { tableNumber: 'asc' as const } },
     },
   },
-  bill: { select: { billNumber: true, status: true, totalAmount: true } },
+  bills: {
+    where: { parentBillId: null },
+    take: 1,
+    select: { billNumber: true, status: true, totalAmount: true },
+  },
   kots: { where: { voidedAt: null }, select: { status: true } },
   items: {
     select: {
@@ -919,7 +928,16 @@ export class OrdersRepository {
         id: orderId,
         restaurantId,
         status: 'COMPLETED',
-        bill: { status: 'PAID', payments: { some: { status: 'COMPLETED' } } },
+        // Paid in full, or split and every guest has paid (the order then completes).
+        bills: {
+          some: {
+            parentBillId: null,
+            OR: [
+              { status: 'PAID', payments: { some: { status: 'COMPLETED' } } },
+              { status: 'SPLIT' },
+            ],
+          },
+        },
       },
       select: orderSelect,
     });

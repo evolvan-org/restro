@@ -36,7 +36,8 @@ export class ReportsRepository {
       daily AS (
         SELECT (bill.paid_at AT TIME ZONE report_range.timezone)::date AS day,
           SUM(bill.total_amount) AS revenue,
-          COUNT(*)::integer AS orders,
+          -- A split order has several PAID child bills; it is still one order.
+          COUNT(DISTINCT bill.order_id)::integer AS orders,
           SUM(bill.subtotal - bill.discount_amount) AS taxable_value,
           SUM(bill.gst_amount) AS gst_collected
         FROM report_range

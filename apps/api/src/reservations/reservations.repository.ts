@@ -22,7 +22,13 @@ const reservationSelect = {
   orders: {
     orderBy: [{ openedAt: 'desc' as const }, { id: 'desc' as const }],
     take: 1,
-    select: { bill: { select: { id: true, billNumber: true, status: true } } },
+    select: {
+      bills: {
+        where: { parentBillId: null },
+        take: 1,
+        select: { id: true, billNumber: true, status: true },
+      },
+    },
   },
   tableId: true,
   captainUserId: true,

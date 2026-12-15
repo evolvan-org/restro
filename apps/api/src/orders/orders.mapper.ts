@@ -33,7 +33,8 @@ export function lineName(name: string, variantName: string | null | undefined): 
 }
 
 export function toOrder(record: OrderRecord): Order {
-  const { kots, restaurant, bill, ...order } = record;
+  const { kots, restaurant, bills, ...order } = record;
+  const bill = bills[0];
   const openBill = bill && bill.status !== 'CANCELLED' ? bill : null;
   return {
     ...order,
@@ -245,13 +246,14 @@ export function toCaptainOrderSummary(record: CaptainOrderRecord): CaptainOrderS
   const lineTotal = active
     .reduce((total, item) => total.plus(orderItemTotal(item)), new Prisma.Decimal(0))
     .toFixed(2);
-  const paidTotal = record.bill?.status === 'PAID' ? record.bill.totalAmount.toFixed(2) : null;
+  const bill = record.bills[0];
+  const paidTotal = bill?.status === 'PAID' ? bill.totalAmount.toFixed(2) : null;
 
   return {
     id: record.id,
     table: toTableRef(record.table),
     status: record.status,
-    bill: record.bill ? { billNumber: record.bill.billNumber, status: record.bill.status } : null,
+    bill: bill ? { billNumber: bill.billNumber, status: bill.status } : null,
     itemCount: active.reduce((count, item) => count + activeQuantity(item), 0),
     itemNames: [
       ...new Set(
