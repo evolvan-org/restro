@@ -19,6 +19,10 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { path: '/reservations', permissions: [Permission.RESERVATION_READ] },
   { path: '/qr-orders', permissions: [Permission.QR_ORDER_READ] },
   { path: '/qr-orders/alerts', permissions: [Permission.QR_ORDER_MANAGE] },
+  {
+    path: '/guest-feedback',
+    permissions: [Permission.QR_SETTINGS_WRITE, Permission.RESTAURANT_WRITE],
+  },
   { path: '/billing', permissions: [Permission.BILL_READ] },
   { path: '/menu', permissions: [Permission.MENU_READ] },
   { path: '/menu/import', permissions: [Permission.MENU_SCAN] },

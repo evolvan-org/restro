@@ -154,7 +154,7 @@ function SidebarNav({
   return (
     <nav
       aria-label={t('Primary')}
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-2"
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {visibleGroups.map((group, groupIdx) => {
         const groupKey = group.label ?? `group-${groupIdx}`;
