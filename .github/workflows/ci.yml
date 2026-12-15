@@ -78,7 +78,7 @@ jobs:
         run: |
           docker exec "${{ job.services.postgres.id }}" createdb -U postgres reservation_test
           yarn workspace @rms/db exec prisma migrate deploy
-          yarn workspace @rms/api test --runInBand --runTestsByPath src/reservations/reservation-lifecycle.integration.spec.ts src/table/tables.service.spec.ts src/assistant/assistant-usage.integration.spec.ts src/assistant/tools/assistant-tools.integration.spec.ts src/assistant/assistant.integration.spec.ts src/loss/engine/void-buckets.integration.spec.ts
+          yarn workspace @rms/api test --runInBand --runTestsByPath src/reservations/reservation-lifecycle.integration.spec.ts src/table/tables.service.spec.ts src/assistant/assistant-usage.integration.spec.ts src/assistant/tools/assistant-tools.integration.spec.ts src/assistant/assistant.integration.spec.ts src/loss/engine/void-buckets.integration.spec.ts src/assistant/eval/questions.integration.spec.ts
 
       - name: Secret scan (gitleaks)
         if: ${{ !cancelled() }}

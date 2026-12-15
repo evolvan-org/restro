@@ -140,7 +140,7 @@ export const sales = defineDataset({
   permission: Permission.REPORT_READ,
   domain: 'sales and billing',
   description:
-    'Bills and money: net sales, incl. GST, bills, covers, avg bill, discounts, payments collected and tips (by payment method), cancelled bills. Group by time (day, week, month, weekday, hour, service period), table, section, staff who opened the order, payment method or cancel reason.',
+    'Bills and money: net sales, incl. GST, bills, covers, avg bill, discounts, payments collected and tips, cancelled bills. Group by time (day, week, month, weekday, hour, service period), table, section or staff who opened the order. Money by payment method (cash, card, UPI) = measure "collected" grouped by paymentMethod; cancel reasons = "cancelledBills" grouped by cancelReason.',
   link: (range) => (range ? links.billing(range) : null),
   facts: [paidBills, payments, cancelledBills],
   defaultMeasures: ['netSales', 'bills', 'avgBill'],
