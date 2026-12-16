@@ -37,7 +37,6 @@ describe('visibleTourStops', () => {
       'reservations',
       'settings',
       'stations',
-      'checklist',
       'done',
     ]);
   });

@@ -376,3 +376,66 @@
 .driver-popover.rms-tour .driver-popover-arrow-side-bottom.driver-popover-arrow {
   border-bottom-color: var(--popover);
 }
+
+/* Getting-started checklist (driver.js `className: 'rms-checklist'`), themed with the app tokens. */
+.driver-checklist.rms-checklist {
+  /* Sit above the mobile bottom bar wherever it shows (same rule as the app shell). */
+  --driver-checklist-offset-y: calc(4.5625rem + 1px + 16px);
+  font-family: inherit;
+  color: var(--popover-foreground);
+}
+@media (min-width: 80rem) and (not (pointer: coarse)) {
+  .driver-checklist.rms-checklist {
+    --driver-checklist-offset-y: 20px;
+  }
+}
+.rms-checklist .driver-checklist-launcher {
+  background-color: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+  border-radius: calc(var(--radius) + 2px);
+}
+.rms-checklist .driver-checklist-launcher:hover {
+  background-color: color-mix(in srgb, var(--primary) 88%, black);
+}
+.rms-checklist .driver-checklist-launcher-count {
+  color: color-mix(in srgb, var(--primary-foreground) 75%, transparent);
+}
+.rms-checklist .driver-checklist-panel {
+  background-color: var(--popover);
+  border-color: var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.18);
+}
+.rms-checklist .driver-checklist-title {
+  font-weight: 600;
+}
+.rms-checklist .driver-checklist-description,
+.rms-checklist .driver-checklist-progress-text,
+.rms-checklist .driver-checklist-item-description,
+.rms-checklist .driver-checklist-item-done .driver-checklist-item-title {
+  color: var(--muted-foreground);
+}
+.rms-checklist .driver-checklist-close-btn {
+  color: var(--muted-foreground);
+}
+.rms-checklist .driver-checklist-close-btn:hover,
+.rms-checklist .driver-checklist-close-btn:focus-visible {
+  color: var(--popover-foreground);
+}
+.rms-checklist .driver-checklist-progress-bar {
+  background-color: var(--muted);
+}
+.rms-checklist {
+  --driver-checklist-color: var(--primary);
+}
+.rms-checklist .driver-checklist-check {
+  border-color: var(--border);
+}
+.rms-checklist
+  .driver-checklist-item:has(
+    button.driver-checklist-item-trigger:hover,
+    .driver-checklist-item-trigger:focus-visible
+  ) {
+  background-color: var(--muted);
+}

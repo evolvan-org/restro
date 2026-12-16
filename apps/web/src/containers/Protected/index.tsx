@@ -9,6 +9,7 @@ import AppSidebar from '@/components/AppSidebar';
 import EmailVerificationBanner from '@/components/EmailVerificationBanner';
 import MobileBottomNavigation from '@/components/MobileBottomNavigation';
 import navigationStyles from '@/components/MobileBottomNavigation/navigation.module.css';
+import OnboardingChecklist from '@/components/OnboardingChecklist';
 import ProductTourProvider from '@/components/ProductTour';
 import QrOrdersWatcher from '@/components/QrOrdersWatcher';
 import useAccessibleHome from '@/hooks/auth/useAccessibleHome';
@@ -104,6 +105,7 @@ export default function ProtectedLayout({
             <AppHeader onMenuClick={() => setMobileNavOpen(true)} />
             <EmailVerificationBanner />
             <QrOrdersWatcher />
+            <OnboardingChecklist />
             <main
               className={cn(
                 'flex-1',

@@ -14,8 +14,6 @@ export type TourStop = {
   group: TourGroup;
   href?: string;
   anchor?: string;
-  /** CSS selector to highlight instead of a `data-tour` anchor. */
-  selector?: string;
   /** The role must hold all of these to see the stop (on top of seeing its page). */
   requires?: readonly Permission[];
   title: string;
@@ -244,19 +242,11 @@ export const TOUR_STOPS: readonly TourStop[] = [
   },
   // ---- Finish ---------------------------------------------------------------------------------
   {
-    id: 'checklist',
-    group: 'finish',
-    selector: '.driver-checklist-launcher',
-    title: 'Your getting-started checklist',
-    description:
-      'Your next steps live here. Each item has a Show me guide, and it ticks itself off once you’ve done it.',
-  },
-  {
     id: 'done',
     group: 'finish',
     title: 'That’s the tour',
     description:
-      'You can take it again any time from the getting-started checklist. Enjoy your service!',
+      'Your next steps are in the Getting started checklist at the bottom right. Each item has a Show me guide and ticks itself off once you’ve done it. You can replay this tour from there too.',
   },
 ];
 
@@ -285,7 +275,7 @@ export function buildTourSteps(
   translate: (message: string) => string = (message) => message,
 ): DriveStep[] {
   return visibleTourStops(can).map((stop): DriveStep => {
-    const element = stop.selector ?? (stop.anchor ? `[data-tour="${stop.anchor}"]` : undefined);
+    const element = stop.anchor ? `[data-tour="${stop.anchor}"]` : undefined;
     const data: TourStepData = { stopId: stop.id, ...(stop.href && { href: stop.href }) };
     return {
       ...(element && { element }),
