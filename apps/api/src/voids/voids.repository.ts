@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, type VoidReasonScope, type VoidResolutionStatus } from '@rms/db';
 
+import type { BillAmounts } from '../bills/billing-calc';
 import { lockRestaurantInventory } from '../common/database/inventory-lock';
 import { lockOrderLifecycle, lockRestaurantPayments } from '../common/database/order-lifecycle';
 import { PrismaService } from '../common/database/prisma.service';
@@ -16,7 +17,18 @@ const voidOrderSelect = {
   reservationId: true,
   reservation: { select: { id: true, status: true } },
   table: { select: { tableNumber: true, captainUserId: true } },
-  bill: { select: { id: true, status: true, gstRate: true, discountAmount: true } },
+  bill: {
+    select: {
+      id: true,
+      status: true,
+      gstRate: true,
+      vatRate: true,
+      serviceChargeRate: true,
+      serviceChargeRemoved: true,
+      discountAmount: true,
+      discountApprovedById: true,
+    },
+  },
   kots: { select: { id: true, status: true, voidedAt: true } },
   items: {
     where: { status: 'ACTIVE' as const },
@@ -25,10 +37,12 @@ const voidOrderSelect = {
       menuItemId: true,
       nameSnapshot: true,
       variantName: true,
-      menuItem: { select: { name: true } },
+      menuItem: { select: { name: true, category: { select: { taxClass: true } } } },
       quantity: true,
       voidedQuantity: true,
       chargedVoidQuantity: true,
+      compedQuantity: true,
+      taxClassSnapshot: true,
       sentQuantity: true,
       unitPrice: true,
       selectionSnapshot: true,
@@ -152,6 +166,8 @@ export type LockedVoidContext = {
       quantity?: number;
       voidedQuantity?: number;
       chargedVoidQuantity?: number;
+      /** Absolute comped units, clamped to the billed units left (REST-133). */
+      compedQuantity?: number;
       cancel: boolean;
     },
   ) => Promise<void>;
@@ -172,10 +188,8 @@ export type LockedVoidContext = {
   ) => Promise<string[]>;
   /** Changes the bill and appends the matching history event (REST-94). */
   updateBill: (
-    data: Pick<
-      Prisma.BillUncheckedUpdateInput,
-      'subtotal' | 'discountAmount' | 'gstAmount' | 'totalAmount' | 'status' | 'cancellationReason'
-    >,
+    data: Partial<BillAmounts> &
+      Pick<Prisma.BillUncheckedUpdateInput, 'status' | 'cancellationReason'>,
     event: {
       kind: 'ITEM_VOIDED' | 'CANCELLED';
       actorId: string;
@@ -299,6 +313,9 @@ export class VoidsRepository {
                 }),
                 ...(change.chargedVoidQuantity && {
                   chargedVoidQuantity: { increment: change.chargedVoidQuantity },
+                }),
+                ...(change.compedQuantity !== undefined && {
+                  compedQuantity: change.compedQuantity,
                 }),
                 ...(change.cancel && { status: 'CANCELLED' }),
               },
