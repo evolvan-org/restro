@@ -32,6 +32,10 @@ export type SetupProgressRecord = {
   stockItems: number;
   teamMembers: number;
   missingRecipes: number;
+  reservations: number;
+  orders: number;
+  kots: number;
+  paidBills: number;
 };
 
 @Injectable()
@@ -107,8 +111,18 @@ export class OnboardingRepository {
   }
 
   async setupProgress(restaurantId: string): Promise<SetupProgressRecord> {
-    const [restaurant, tables, menuItems, stockItems, teamMembers, missingRecipes] =
-      await this.prisma.$transaction([
+    const [
+      restaurant,
+      tables,
+      menuItems,
+      stockItems,
+      teamMembers,
+      missingRecipes,
+      reservations,
+      orders,
+      kots,
+      paidBills,
+    ] = await this.prisma.$transaction([
         this.prisma.restaurant.findUniqueOrThrow({
           where: { id: restaurantId },
           select: { address: true, gstNumber: true },
@@ -124,6 +138,10 @@ export class OnboardingRepository {
             recipeItems: { none: { isActive: true } },
           },
         }),
+        this.prisma.reservation.count({ where: { restaurantId } }),
+        this.prisma.order.count({ where: { restaurantId } }),
+        this.prisma.kot.count({ where: { restaurantId } }),
+        this.prisma.bill.count({ where: { restaurantId, status: 'PAID' } }),
       ]);
     return {
       hasDetails: restaurant.address !== null || restaurant.gstNumber !== null,
@@ -132,6 +150,10 @@ export class OnboardingRepository {
       stockItems,
       teamMembers,
       missingRecipes,
+      reservations,
+      orders,
+      kots,
+      paidBills,
     };
   }
 }
