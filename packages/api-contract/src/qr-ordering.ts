@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { billMoneySchema, paymentMethodSchema } from './bills';
+import { API_ERROR_CODES, errorResponseSchema } from './common';
 import { kotDestinationSchema } from './orders';
 import {
   e164PhoneSchema,
@@ -556,9 +557,42 @@ export const qrApproveRoundRequestSchema = z
       .default([])
       .describe('Only lines that changed; quantity 0 removes a line, outOfStock flags it.'),
     note: z.string().trim().max(255).optional(),
+    /**
+     * Answers QR_ROUND_TABLE_HAS_OTHER_PARTY. `same-party`: these QR guests are the party staff
+     * seated, so the round joins that party's bill. `reservationId` names the party the captain saw
+     * in the conflict; if a different party is seated by now, a fresh conflict comes back instead.
+     * `move`: they're a different party, so their QR visit moves to `tableId` (an available table)
+     * and the round is approved on its own bill there.
+     */
+    partyResolution: z
+      .discriminatedUnion('kind', [
+        z.object({ kind: z.literal('same-party'), reservationId: z.string().uuid() }).strict(),
+        z.object({ kind: z.literal('move'), tableId: z.string().uuid() }).strict(),
+      ])
+      .optional(),
   })
   .strict();
 export type QrApproveRoundRequest = z.infer<typeof qrApproveRoundRequestSchema>;
+
+/** 409 body when a QR round's guests may not be the party staff seated at the table. */
+export const qrRoundOtherPartyErrorSchema = errorResponseSchema
+  .extend({
+    statusCode: z.literal(409),
+    code: z.literal(API_ERROR_CODES.QR_ROUND_TABLE_HAS_OTHER_PARTY),
+    seatedParties: z.array(
+      z
+        .object({
+          reservationId: z.string().uuid(),
+          guestName: z.string(),
+          phoneNumber: z.string(),
+          partySize: z.number().int(),
+        })
+        .strict(),
+    ),
+    qrGuests: z.array(z.object({ displayName: z.string(), phoneNumber: z.string() }).strict()),
+  })
+  .strict();
+export type QrRoundOtherPartyError = z.infer<typeof qrRoundOtherPartyErrorSchema>;
 
 /** Preset reasons on the reject sheet (C3c); the guest reads the free-text message. */
 export const QR_REJECT_REASONS = [
@@ -688,6 +722,8 @@ export type QrAlertsResponse = z.infer<typeof qrAlertsResponseSchema>;
 export const qrFloorTableSchema = z
   .object({
     tableId: z.string().uuid(),
+    /** The round awaiting approval; sent only to staff who can review QR orders. */
+    waitingRoundId: z.string().uuid().nullable().optional(),
     waitingSince: z.string().datetime().nullable(),
     escalated: z.boolean(),
     billRequested: z.boolean(),

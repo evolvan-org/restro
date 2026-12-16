@@ -6,9 +6,10 @@ import {
   paginatedResponseSchema,
   paginationQuerySchema,
 } from './common';
-import { servingTypeSchema } from './serving-types';
-import { kotStatusSchema, preparationSchema } from './preparation';
 import { orderSelectionSnapshotSchema } from './order-selections';
+import { kotStatusSchema, preparationSchema } from './preparation';
+import { servingTypeSchema } from './serving-types';
+import { openQrVisitSchema, tableActiveQrSessionSchema } from './tables';
 import { thermalTicketPrintStatusSchema } from './thermal-printing';
 
 export const orderStatusSchema = z.enum(['OPEN', 'SUBMITTED', 'COMPLETED', 'CANCELLED']);
@@ -66,6 +67,24 @@ export const orderItemSchema = z
   })
   .strict();
 
+export const orderGuestSummarySchema = z
+  .object({
+    id: z.string().uuid(),
+    guestName: z.string(),
+    phoneNumber: z.string(),
+  })
+  .strict();
+
+export const orderReservationSummarySchema = z
+  .object({
+    id: z.string().uuid(),
+    partySize: z.number().int(),
+    status: z.enum(['BOOKED', 'SEATED', 'COMPLETED', 'CANCELLED', 'NO_SHOW']),
+    reservationAt: z.string().datetime(),
+    guest: orderGuestSummarySchema,
+  })
+  .strict();
+
 export const orderSchema = z
   .object({
     id: z.string().uuid(),
@@ -79,6 +98,8 @@ export const orderSchema = z
       })
       .strict(),
     reservationId: z.string().uuid().nullable(),
+    reservation: orderReservationSummarySchema.nullable().default(null),
+    qrSession: tableActiveQrSessionSchema.nullable().default(null),
     createdByUserId: z.string().uuid(),
     guestCount: z.number().int().positive().nullable().default(null),
     status: orderStatusSchema,
@@ -103,6 +124,11 @@ export const createOrderRequestSchema = z
     reservationId: z.string().uuid('Select an active reservation'),
     /** Covers; defaults to the reservation's party size (REST-94 bill-per-cover checks). */
     guestCount: z.number().int().min(1, 'At least 1 guest').max(99).optional(),
+    /**
+     * Staff confirm the booking is the party already ordering at the table by QR (the visit from a
+     * `TABLE_HAS_OPEN_QR_VISIT` 409). Only allowed while no party is linked to that visit.
+     */
+    attachToOpenOrder: openQrVisitSchema.optional(),
   })
   .strict();
 
