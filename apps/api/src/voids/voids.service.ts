@@ -29,9 +29,9 @@ import { Permission } from '@rms/permissions';
 
 import { detectImageType } from '../ai/storage/scan-image.store';
 import {
+  type BillAmounts,
   billedUnits,
   billingSubtotal,
-  type BillAmounts,
   billRates,
   calculateBill,
   clampSavedDiscount,

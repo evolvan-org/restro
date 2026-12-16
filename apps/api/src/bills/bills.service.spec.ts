@@ -12,8 +12,8 @@ import type { LossFlagService } from '../loss/loss-flag.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import type { WhatsAppSettingsRepository } from '../restaurant/whatsapp-settings.repository';
 import type { WhatsAppService } from '../whatsapp/whatsapp.service';
-import { type BillsRepository, PaymentConflictError } from './bills.repository';
 import type { BillApprovalService } from './bill-approval.service';
+import { type BillsRepository, PaymentConflictError } from './bills.repository';
 import { BillsService } from './bills.service';
 
 const stubApproval = { approve: jest.fn() } as unknown as BillApprovalService;

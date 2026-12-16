@@ -9,7 +9,7 @@ import type {
 import { type BillEventKind, Prisma, type ReservationStatus } from '@rms/db';
 import { resolveDateRangePreset, todayInTimeZone } from '@rms/shared';
 
-import { roleAccessSelect, type RoleAccess } from '../common/auth/role-access';
+import { type RoleAccess, roleAccessSelect } from '../common/auth/role-access';
 import { lockOrderLifecycle, lockRestaurantPayments } from '../common/database/order-lifecycle';
 import { PrismaService } from '../common/database/prisma.service';
 import {

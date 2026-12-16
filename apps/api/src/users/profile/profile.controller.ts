@@ -21,7 +21,6 @@ import {
   type UpdateProfileRequest,
   updateProfileRequestSchema,
 } from '@rms/api-contract';
-
 import { Permission } from '@rms/permissions';
 
 import { AllowDuringSetup } from '../../common/auth/allow-during-setup.decorator';
