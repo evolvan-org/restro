@@ -309,7 +309,14 @@ export class QrStaffRepository {
         unitPrice: true,
         specialInstructions: true,
         menuItemId: true,
-        menuItem: { select: { ...recipeObservationSelect, name: true, itemType: true } },
+        menuItem: {
+          select: {
+            ...recipeObservationSelect,
+            name: true,
+            itemType: true,
+            category: { select: { taxClass: true } },
+          },
+        },
       },
       orderBy: { id: 'asc' },
     });
@@ -387,6 +394,7 @@ export class QrStaffRepository {
           quantity: line.quantity,
           unitPrice: line.unitPrice,
           specialInstructions: line.specialInstructions,
+          taxClassSnapshot: line.menuItem.category.taxClass,
           recipeSnapshot: {
             version: 1,
             menu: recipeObservation(line.menuItem),
