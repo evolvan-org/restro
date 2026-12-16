@@ -4,6 +4,7 @@ import { Menu } from 'lucide-react';
 import { type ReactElement, type ReactNode, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import HelpMenu from '@/components/HelpMenu';
 import NotificationBell from '@/components/NotificationBell';
 import { useStaffLanguage } from '@/components/StaffPreferences';
 import { Button } from '@/components/ui/button';
@@ -66,6 +67,7 @@ export default function AppHeader({ onMenuClick }: { onMenuClick: () => void }):
       />
 
       <nav aria-label={t('Account')} className="flex items-center gap-1">
+        <HelpMenu />
         <NotificationBell />
       </nav>
     </header>
