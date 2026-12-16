@@ -123,26 +123,26 @@ export class OnboardingRepository {
       kots,
       paidBills,
     ] = await this.prisma.$transaction([
-        this.prisma.restaurant.findUniqueOrThrow({
-          where: { id: restaurantId },
-          select: { address: true, gstNumber: true },
-        }),
-        this.prisma.restaurantTable.count({ where: { restaurantId, isActive: true } }),
-        this.prisma.menuItem.count({ where: { restaurantId, isActive: true } }),
-        this.prisma.stockItem.count({ where: { restaurantId, isActive: true } }),
-        this.prisma.user.count({ where: { restaurantId, role: { isOwner: false } } }),
-        this.prisma.menuItem.count({
-          where: {
-            restaurantId,
-            isActive: true,
-            recipeItems: { none: { isActive: true } },
-          },
-        }),
-        this.prisma.reservation.count({ where: { restaurantId } }),
-        this.prisma.order.count({ where: { restaurantId } }),
-        this.prisma.kot.count({ where: { restaurantId } }),
-        this.prisma.bill.count({ where: { restaurantId, status: 'PAID' } }),
-      ]);
+      this.prisma.restaurant.findUniqueOrThrow({
+        where: { id: restaurantId },
+        select: { address: true, gstNumber: true },
+      }),
+      this.prisma.restaurantTable.count({ where: { restaurantId, isActive: true } }),
+      this.prisma.menuItem.count({ where: { restaurantId, isActive: true } }),
+      this.prisma.stockItem.count({ where: { restaurantId, isActive: true } }),
+      this.prisma.user.count({ where: { restaurantId, role: { isOwner: false } } }),
+      this.prisma.menuItem.count({
+        where: {
+          restaurantId,
+          isActive: true,
+          recipeItems: { none: { isActive: true } },
+        },
+      }),
+      this.prisma.reservation.count({ where: { restaurantId } }),
+      this.prisma.order.count({ where: { restaurantId } }),
+      this.prisma.kot.count({ where: { restaurantId } }),
+      this.prisma.bill.count({ where: { restaurantId, status: 'PAID' } }),
+    ]);
     return {
       hasDetails: restaurant.address !== null || restaurant.gstNumber !== null,
       tables,
