@@ -484,6 +484,11 @@ export class TableMovesService {
         if (error.kind === 'reservation-not-active') {
           throw new ConflictException('Only booked or seated reservations can change tables');
         }
+        if (error.kind === 'unconfirmed-qr-party') {
+          throw new ConflictException(
+            'Confirm which party the QR guests belong to before moving the seated party.',
+          );
+        }
         throw new ConflictException('This party was moved or left. Refresh and try again.');
       }
       throw error;

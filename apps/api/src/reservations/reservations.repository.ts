@@ -1,6 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, ReservationStatus } from '@rms/db';
 
+import {
+  claimOpenVisit,
+  findOpenVisit,
+  type OpenVisit,
+  type VisitAttachment,
+} from '../common/database/open-visit';
 import { PrismaService } from '../common/database/prisma.service';
 import {
   findReservationGraceMinutes,
@@ -134,6 +140,11 @@ export type ReservationTableContext = {
   findOverlap: (
     filters: ReservationOverlapFilters,
   ) => Promise<{ id: string; reservationAt: Date } | null>;
+};
+
+export type WalkInTableContext = ReservationTableContext & {
+  /** The table's open order, its QR visit and whether a party is SEATED there (table locked). */
+  findOpenVisit: (tableId: string) => Promise<OpenVisit>;
 };
 
 export type ReservationEditContext = ReservationTableContext & {
@@ -449,13 +460,16 @@ export class ReservationsRepository {
     restaurantId: string,
     createdByUserId: string,
     details: WalkInDetails,
-    validate: (context: ReservationTableContext) => Promise<IntakeDecision>,
+    validate: (
+      context: WalkInTableContext,
+    ) => Promise<IntakeDecision & { attach: VisitAttachment | null }>,
   ): Promise<ReservationRecord> {
     return this.prisma.$transaction(async (tx) => {
       await lockTables(tx, restaurantId, [details.tableId, ...details.secondaryTableIds]);
-      const { captainUserId, phoneVerifiedAt } = await validate(
-        this.tableContext(tx, restaurantId),
-      );
+      const { captainUserId, attach, phoneVerifiedAt } = await validate({
+        ...this.tableContext(tx, restaurantId),
+        findOpenVisit: (tableId) => findOpenVisit(tx, restaurantId, tableId),
+      });
 
       const guest = await this.guests.findOrCreate(
         tx,
@@ -476,7 +490,7 @@ export class ReservationsRepository {
         await setTableLifecycleStatus(tx, restaurantId, tableId, 'OCCUPIED', createdByUserId);
       }
 
-      return tx.reservation.create({
+      const reservation = await tx.reservation.create({
         data: {
           restaurantId,
           guestId: guest.id,
@@ -493,6 +507,15 @@ export class ReservationsRepository {
         },
         select: reservationSelect,
       });
+      if (attach) {
+        await claimOpenVisit(tx, {
+          restaurantId,
+          tableId: details.tableId,
+          reservationId: reservation.id,
+          attach,
+        });
+      }
+      return reservation;
     });
   }
 

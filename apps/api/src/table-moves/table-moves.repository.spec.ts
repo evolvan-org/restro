@@ -29,7 +29,7 @@ function table(id: string, overrides: Record<string, unknown> = {}) {
 function setup(options: {
   reservation?: boolean;
   order?: { items: number } | null;
-  session?: { guests: number } | null;
+  session?: { guests: number; reservationId?: string | null } | null;
 }) {
   const reservation = options.reservation
     ? {
@@ -74,13 +74,15 @@ function setup(options: {
       update: jest.fn().mockResolvedValue({}),
     },
     qrSession: {
-      findFirst: jest
-        .fn()
-        .mockResolvedValue(
-          options.session
-            ? { id: 'qs1', _count: { guests: options.session.guests, rounds: 1 } }
-            : null,
-        ),
+      findFirst: jest.fn().mockResolvedValue(
+        options.session
+          ? {
+              id: 'qs1',
+              reservationId: options.session.reservationId ?? null,
+              _count: { guests: options.session.guests, rounds: 1 },
+            }
+          : null,
+      ),
       update: jest.fn().mockResolvedValue({}),
     },
     qrRound: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
@@ -111,7 +113,7 @@ describe('TableMovesRepository.moveSeated', () => {
     const { repository, tx } = setup({
       reservation: true,
       order: { items: 3 },
-      session: { guests: 3 },
+      session: { guests: 3, reservationId: 'res1' },
     });
     const check = jest.fn().mockResolvedValue(undefined);
 
@@ -161,6 +163,27 @@ describe('TableMovesRepository.moveSeated', () => {
     expect(result.sessionIds).toEqual(['qs1']);
     expect(result.qrGuestsMoved).toBe(3);
   });
+
+  it.each([null, 'res2'])(
+    'keeps the seated party separate from QR visit for %s',
+    async (reservationId) => {
+      const { repository, tx } = setup({
+        reservation: true,
+        order: { items: 3 },
+        session: { guests: 2, reservationId },
+      });
+
+      await expect(
+        repository.moveSeated(restaurantId, FROM, write(), jest.fn()),
+      ).rejects.toMatchObject({
+        kind: 'unconfirmed-qr-party',
+      });
+      expect(tx.reservation.update).not.toHaveBeenCalled();
+      expect(tx.order.update).not.toHaveBeenCalled();
+      expect(tx.qrSession.update).not.toHaveBeenCalled();
+      expect(tx.tableMoveLog.create).not.toHaveBeenCalled();
+    },
+  );
 
   it('marks the old table Needs cleaning once an order has items, and the new one Occupied', async () => {
     const { repository, tx } = setup({ reservation: true, order: { items: 2 }, session: null });
