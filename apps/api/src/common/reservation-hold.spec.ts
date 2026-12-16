@@ -79,7 +79,10 @@ describe('reservationGraceMinutes setting contract', () => {
     timezone: 'Asia/Kolkata',
     gstNumber: null,
     defaultGstRate: 5,
+    liquorVatRate: 0,
     maxDiscountPercent: 20,
+    serviceChargeEnabled: false,
+    serviceChargePercent: 0,
     address: null,
   };
 

@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { billMoneySchema, paymentMethodSchema } from './bills';
 import { kotDestinationSchema } from './orders';
+import { taxClassSchema } from './menu-categories';
 import {
   e164PhoneSchema,
   optionalE164PhoneSchema,
@@ -507,6 +508,8 @@ export const qrReviewItemSchema = z
     name: z.string(),
     isVeg: z.boolean().nullable(),
     destination: kotDestinationSchema,
+    /** How the dish is taxed, so the captain's edit preview totals like the bill (REST-133). */
+    taxClass: taxClassSchema,
     requestedQuantity: z.number().int().positive(),
     quantity: z.number().int().nonnegative(),
     unitPrice: billMoneySchema,
