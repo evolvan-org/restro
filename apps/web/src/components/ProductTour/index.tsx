@@ -66,7 +66,7 @@ export default function ProductTourProvider({ children }: { children: ReactNode 
 
   const startTour = useCallback((): void => {
     const { can: canNow, t: translate } = latest.current;
-    const steps = buildTourSteps(canNow, translate);
+    const steps = buildTourSteps(canNow, translate, window.innerWidth);
     if (steps.length === 0) return;
     tourRef.current?.destroy();
 
@@ -76,8 +76,12 @@ export default function ProductTourProvider({ children }: { children: ReactNode 
       closedByUser = true;
       tour.destroy();
     };
+    // While a step waits for its page, further Next/Back clicks are ignored: queued clicks would
+    // otherwise all land once the page renders and skip stops.
+    let moving = false;
     /** Opens the target step's page when it differs from the current one, then moves. */
     const move = (tour: Driver, direction: 1 | -1): void => {
+      if (moving) return;
       const index = tour.getActiveIndex() ?? 0;
       const target = steps[index + direction];
       if (!target) {
@@ -86,6 +90,7 @@ export default function ProductTourProvider({ children }: { children: ReactNode 
       }
       const { href } = (target.data ?? {}) as TourStepData;
       if (href && href !== latest.current.pathname) latest.current.router.push(href);
+      moving = true;
       if (direction === 1) tour.moveNext();
       else tour.movePrevious();
     };
@@ -106,6 +111,9 @@ export default function ProductTourProvider({ children }: { children: ReactNode 
       skipMissingElement: true,
       onNextClick: (_element, _step, { driver: active }) => move(active, 1),
       onPrevClick: (_element, _step, { driver: active }) => move(active, -1),
+      onHighlighted: () => {
+        moving = false;
+      },
       onDestroyStarted: (_element, _step, { driver: active }) => finish(active),
       onDestroyed: () => {
         if (tourRef.current === tour) tourRef.current = null;

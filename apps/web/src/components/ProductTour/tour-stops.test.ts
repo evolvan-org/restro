@@ -54,6 +54,16 @@ describe('visibleTourStops', () => {
     expect(ids(menuWriter)).not.toContain('menu-import');
   });
 
+  it('leaves out stops whose control the layout hides at this width', () => {
+    expect(ids(everything)).toContain('floor-attention');
+    const tablet = visibleTourStops(everything, 800).map((stop) => stop.id);
+    expect(tablet).not.toContain('floor-attention');
+    expect(tablet).toContain('stations');
+    const phone = visibleTourStops(everything, 375).map((stop) => stop.id);
+    expect(phone).not.toContain('floor-attention');
+    expect(phone).not.toContain('stations');
+  });
+
   it('has no tour for a role that sees no service or manage page', () => {
     expect(visibleTourStops(holds())).toEqual([]);
     expect(visibleTourStops(holds(Permission.KOT_READ))).toEqual([]);

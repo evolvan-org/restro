@@ -16,6 +16,8 @@ export type TourStop = {
   anchor?: string;
   /** The role must hold all of these to see the stop (on top of seeing its page). */
   requires?: readonly Permission[];
+  /** Left out below this viewport width (px), where its control is hidden by the layout. */
+  minWidth?: number;
   title: string;
   description: string;
 };
@@ -61,6 +63,8 @@ export const TOUR_STOPS: readonly TourStop[] = [
     group: 'service',
     href: '/dashboard',
     anchor: 'floor-attention',
+    // The rail only shows from the `lg` breakpoint; below it lives in a sheet.
+    minWidth: 1024,
     title: 'Needs attention',
     description:
       'Tables waiting too long, bills requested and reservations arriving soon, most urgent first. Clear this list and service runs smoothly.',
@@ -235,6 +239,8 @@ export const TOUR_STOPS: readonly TourStop[] = [
     id: 'stations',
     group: 'settings',
     anchor: 'nav-stations',
+    // In the sidebar, which is a drawer below the `md` breakpoint.
+    minWidth: 768,
     requires: [Permission.KOT_READ],
     title: 'Kitchen and bar displays',
     description:
@@ -261,10 +267,15 @@ function canSeePage(href: string | undefined, can: (permission: Permission) => b
  * The stops this role sees, in tour order. Empty when it sees no service or manage page (a
  * kitchen or bar station role): settings alone isn't worth a tour.
  */
-export function visibleTourStops(can: (permission: Permission) => boolean): TourStop[] {
+export function visibleTourStops(
+  can: (permission: Permission) => boolean,
+  viewportWidth: number = Number.POSITIVE_INFINITY,
+): TourStop[] {
   const stops = TOUR_STOPS.filter(
     (stop) =>
-      canSeePage(stop.href, can) && (stop.requires ?? []).every((permission) => can(permission)),
+      canSeePage(stop.href, can) &&
+      (stop.requires ?? []).every((permission) => can(permission)) &&
+      viewportWidth >= (stop.minWidth ?? 0),
   );
   return stops.some((stop) => stop.group === 'service' || stop.group === 'manage') ? stops : [];
 }
@@ -273,8 +284,9 @@ export function visibleTourStops(can: (permission: Permission) => boolean): Tour
 export function buildTourSteps(
   can: (permission: Permission) => boolean,
   translate: (message: string) => string = (message) => message,
+  viewportWidth: number = Number.POSITIVE_INFINITY,
 ): DriveStep[] {
-  return visibleTourStops(can).map((stop): DriveStep => {
+  return visibleTourStops(can, viewportWidth).map((stop): DriveStep => {
     const element = stop.anchor ? `[data-tour="${stop.anchor}"]` : undefined;
     const data: TourStepData = { stopId: stop.id, ...(stop.href && { href: stop.href }) };
     return {
