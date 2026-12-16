@@ -28,7 +28,7 @@ import { useRestaurantLogo } from '@/services/api/requests/restaurant-settings';
 import { useWasteReviewCount } from '@/services/api/requests/waste';
 import { useLogout } from '@/store/hooks/auth';
 
-import { NAV_GROUPS, type NavItem } from './navigation';
+import { isNavItemVisible, NAV_GROUPS } from './navigation';
 
 const COLLAPSED_STORAGE_KEY = 'rms-sidebar-collapsed';
 /** Phones and tablets (below the `xl` desktop breakpoint) start with the sidebar collapsed. */
@@ -143,12 +143,7 @@ function SidebarNav({
 
   const visibleGroups = NAV_GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter(
-      (item): item is NavItem & { href: string } =>
-        Boolean(item.href) &&
-        (!item.permission || can(item.permission)) &&
-        (!item.anyPermission || item.anyPermission.some((permission) => can(permission))),
-    ),
+    items: group.items.filter((item) => isNavItemVisible(item, can)),
   })).filter((group) => group.items.length > 0);
 
   return (
@@ -170,7 +165,7 @@ function SidebarNav({
               </div>
             ) : null}
             <div className="flex flex-col gap-1">
-              {group.items.map(({ label, icon: Icon, href, activePaths, badge }) => {
+              {group.items.map(({ label, icon: Icon, href, activePaths, badge, tour }) => {
                 const count =
                   badge === 'missing-recipes'
                     ? missingRecipes
@@ -190,6 +185,7 @@ function SidebarNav({
                     href={href}
                     onClick={onNavigate}
                     aria-current={active ? 'page' : undefined}
+                    data-tour={tour ? `nav-${tour}` : undefined}
                     title={collapsed ? t(label) : undefined}
                     className={cn(
                       'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-sidebar-ring/50',

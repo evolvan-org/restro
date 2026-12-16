@@ -1,6 +1,6 @@
 import { Permission } from '@rms/permissions';
 
-import { NAV_ITEMS } from '@/components/AppSidebar/navigation';
+import { isNavItemVisible, NAV_ITEMS } from '@/components/AppSidebar/navigation';
 import usePermissions from '@/hooks/auth/usePermissions';
 
 /**
@@ -11,11 +11,6 @@ import usePermissions from '@/hooks/auth/usePermissions';
 export default function useAccessibleHome(): string {
   const { can } = usePermissions();
   if (can(Permission.DASHBOARD_READ)) return '/dashboard';
-  const firstItem = NAV_ITEMS.find(
-    (item) =>
-      item.href &&
-      (!item.permission || can(item.permission)) &&
-      (!item.anyPermission || item.anyPermission.some((permission) => can(permission))),
-  );
+  const firstItem = NAV_ITEMS.find((item) => isNavItemVisible(item, can));
   return firstItem?.href ?? '/restaurant/settings/profile';
 }
