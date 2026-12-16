@@ -33,6 +33,13 @@ export class ProfileService {
     return this.toProfileResponse(updated);
   }
 
+  /** Marks the welcome tour finished or skipped; calling it again keeps the first time. */
+  async completeTour(userId: string): Promise<ProfileResponse> {
+    this.assertActive(await this.profileRepository.findById(userId));
+    await this.profileRepository.markTourCompleted(userId);
+    return this.getProfile(userId);
+  }
+
   async changePassword(
     userId: string,
     input: ChangePasswordRequest,
@@ -67,6 +74,7 @@ export class ProfileService {
       emailVerifiedAt: profile.emailVerifiedAt?.toISOString() ?? null,
       onboarding: profile.restaurant.onboardingCompletedAt ? 'COMPLETED' : 'PENDING',
       mustChangePassword: profile.mustChangePassword,
+      tourCompletedAt: profile.tourCompletedAt?.toISOString() ?? null,
     });
   }
 

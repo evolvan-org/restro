@@ -23,6 +23,8 @@ export const profileResponseSchema = z
     emailVerifiedAt: z.string().datetime().nullable(),
     onboarding: onboardingStateSchema,
     mustChangePassword: z.boolean(),
+    /** When the user finished or skipped the welcome tour; null = show it on their next visit. */
+    tourCompletedAt: z.string().datetime().nullable(),
   })
   .strict();
 
