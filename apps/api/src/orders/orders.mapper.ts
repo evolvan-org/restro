@@ -33,11 +33,34 @@ export function lineName(name: string, variantName: string | null | undefined): 
 }
 
 export function toOrder(record: OrderRecord): Order {
-  const { kots, restaurant, bill, ...order } = record;
+  const { kots, reservation, qrSessions, restaurant, bill, ...order } = record;
   const openBill = bill && bill.status !== 'CANCELLED' ? bill : null;
+  const qrSession = qrSessions?.[0] ?? null;
   return {
     ...order,
     table: toTableRef(order.table),
+    reservation: reservation
+      ? {
+          id: reservation.id,
+          partySize: reservation.partySize,
+          status: reservation.status,
+          reservationAt: reservation.reservationAt.toISOString(),
+          guest: reservation.guest,
+        }
+      : null,
+    qrSession: qrSession
+      ? {
+          id: qrSession.id,
+          reservationId: qrSession.reservationId,
+          startedAt: qrSession.createdAt.toISOString(),
+          guestCount: qrSession.guests.length,
+          guests: qrSession.guests.map((guest) => ({
+            id: guest.id,
+            displayName: guest.displayName,
+            phoneNumber: guest.guest.phoneNumber,
+          })),
+        }
+      : null,
     billing: {
       gstRate: (openBill?.gstRate ?? restaurant.defaultGstRate).toFixed(2),
       discountAmount: (openBill?.discountAmount ?? 0).toFixed(2),

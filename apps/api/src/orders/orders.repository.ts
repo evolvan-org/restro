@@ -36,6 +36,32 @@ const orderSelect = {
     },
   },
   reservationId: true,
+  reservation: {
+    select: {
+      id: true,
+      partySize: true,
+      status: true,
+      reservationAt: true,
+      guest: { select: { id: true, guestName: true, phoneNumber: true } },
+    },
+  },
+  qrSessions: {
+      select: {
+        id: true,
+        reservationId: true,
+        createdAt: true,
+        guests: {
+          select: {
+            id: true,
+            displayName: true,
+            guest: { select: { phoneNumber: true } },
+          },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        },
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: 1,
+    },
   createdByUserId: true,
   guestCount: true,
   status: true,
