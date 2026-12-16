@@ -84,6 +84,10 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
       { permission: Permission.BILL_GENERATE, label: 'Generate bill' },
       { permission: Permission.BILL_UPDATE, label: 'Edit bill' },
       { permission: Permission.BILL_DISCOUNT, label: 'Apply discount' },
+      {
+        permission: Permission.BILL_APPROVE_DISCOUNT,
+        label: 'Approve big discounts and comps',
+      },
       { permission: Permission.BILL_CANCEL, label: 'Cancel bill' },
     ],
   },
