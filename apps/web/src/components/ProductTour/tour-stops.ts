@@ -3,7 +3,41 @@ import type { DriveStep } from 'driver.js';
 
 import { isNavItemVisible, NAV_ITEMS } from '@/components/AppSidebar/navigation';
 
-export type TourGroup = 'welcome' | 'service' | 'manage' | 'settings' | 'finish';
+import { renderTourInstruction, renderTourPreview, type TourPreviewId } from './previews';
+
+/** The parts of the tour a user can take on their own; `finish` closes every tour. */
+export type TourSection = 'service' | 'manage' | 'settings';
+export type TourGroup = TourSection | 'finish';
+
+export const TOUR_SECTIONS: readonly { id: TourSection; label: string; description: string }[] = [
+  {
+    id: 'service',
+    label: 'Running service',
+    description: 'Floor, orders, QR orders, reservations, billing and waste',
+  },
+  {
+    id: 'manage',
+    label: 'Managing the restaurant',
+    description: 'Checks, menu, inventory, losses, margins and feedback',
+  },
+  { id: 'settings', label: 'Settings', description: 'Your restaurant setup and station displays' },
+];
+
+/** Rough reading time per stop, for the welcome screen's estimates. */
+const SECONDS_PER_STOP = 8;
+
+/**
+ * An interactive stop: the user clicks the real control, the panel it opens is explained, then the
+ * tour closes it again. Nothing is saved.
+ */
+export type TourInteraction = {
+  /** Selector of the panel the control opens. */
+  panel: string;
+  /** How the tour closes the panel: Escape, or a button inside it. */
+  close: 'escape' | { button: string };
+  title: string;
+  description: string;
+};
 
 /**
  * One stop of the product tour. A stop with an `href` opens that page first; one without stays on
@@ -20,10 +54,22 @@ export type TourStop = {
   minWidth?: number;
   title: string;
   description: string;
+  /** An animation shown above the text. */
+  preview?: TourPreviewId;
+  interaction?: TourInteraction;
 };
 
-/** What every step carries, read by the tour to open the right page before moving. */
-export type TourStepData = { stopId: string; href?: string };
+/**
+ * What every step carries, read by the tour: the page to open before moving, and for interactive
+ * stops whether this is the "click it" step (`action`) or the opened panel (`panel`).
+ */
+export type TourStepData = {
+  stopId: string;
+  href?: string;
+  kind?: 'action' | 'panel';
+  panel?: string;
+  close?: TourInteraction['close'];
+};
 
 /**
  * The product tour, in order: the service loop first, then running the restaurant, then settings.
@@ -31,16 +77,10 @@ export type TourStepData = { stopId: string; href?: string };
  * tiles, orders, bills) is explained in the text instead.
  */
 export const TOUR_STOPS: readonly TourStop[] = [
-  {
-    id: 'welcome',
-    group: 'welcome',
-    title: 'Welcome to Restro',
-    description:
-      'Let’s walk through the app page by page: running service first, then managing the restaurant. Use Next and Back, or press Esc to skip.',
-  },
   // ---- Service --------------------------------------------------------------------------------
   {
     id: 'floor',
+    preview: 'floor',
     group: 'service',
     href: '/dashboard',
     anchor: 'page-title',
@@ -50,6 +90,13 @@ export const TOUR_STOPS: readonly TourStop[] = [
   },
   {
     id: 'floor-walk-in',
+    interaction: {
+      panel: '[data-slot="sheet-content"]',
+      close: 'escape',
+      title: 'The walk-in panel',
+      description:
+        'Pick the table and the party size, then seat them. The table turns occupied and its timer starts. We’ll close this for you; nothing is saved.',
+    },
     group: 'service',
     href: '/dashboard',
     anchor: 'floor-seat-walk-in',
@@ -60,6 +107,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
   },
   {
     id: 'floor-attention',
+    preview: 'attention',
     group: 'service',
     href: '/dashboard',
     anchor: 'floor-attention',
@@ -71,6 +119,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
   },
   {
     id: 'orders',
+    preview: 'orders',
     group: 'service',
     href: '/orders',
     anchor: 'orders-title',
@@ -80,6 +129,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
   },
   {
     id: 'qr-orders',
+    preview: 'qr',
     group: 'service',
     href: '/qr-orders',
     anchor: 'qr-orders-title',
@@ -89,6 +139,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
   },
   {
     id: 'reservations',
+    preview: 'reservations',
     group: 'service',
     href: '/reservations',
     anchor: 'reservations-tabs',
@@ -98,6 +149,13 @@ export const TOUR_STOPS: readonly TourStop[] = [
   },
   {
     id: 'reservations-new',
+    interaction: {
+      panel: 'aside[aria-label="New reservation"]',
+      close: { button: '[aria-label="Close form"]' },
+      title: 'Booking a table',
+      description:
+        'Guest name, phone, party size, date and time, and a table if you want one. Book reservation saves it to that day’s list. We’ll close this for you; nothing is saved.',
+    },
     group: 'service',
     href: '/reservations',
     anchor: 'reservations-new',
@@ -107,6 +165,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
   },
   {
     id: 'billing',
+    preview: 'billing',
     group: 'service',
     href: '/billing',
     anchor: 'billing-title',
@@ -116,6 +175,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
   },
   {
     id: 'waste',
+    preview: 'waste',
     group: 'service',
     href: '/waste',
     anchor: 'waste-tabs',
@@ -135,6 +195,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
   // ---- Manage ---------------------------------------------------------------------------------
   {
     id: 'tasks',
+    preview: 'tasks',
     group: 'manage',
     href: '/operating-tasks',
     anchor: 'tasks-title',
@@ -144,6 +205,13 @@ export const TOUR_STOPS: readonly TourStop[] = [
   },
   {
     id: 'tasks-assign',
+    interaction: {
+      panel: '[data-slot="dialog-content"]',
+      close: 'escape',
+      title: 'Assigning a check',
+      description:
+        'Choose the type of check, who does it, when it’s due and any instructions. It then shows in their list of checks. We’ll close this for you; nothing is saved.',
+    },
     group: 'manage',
     href: '/operating-tasks',
     anchor: 'tasks-assign',
@@ -153,6 +221,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
   },
   {
     id: 'menu',
+    preview: 'menu',
     group: 'manage',
     href: '/menu/items',
     anchor: 'menu-categories',
@@ -162,6 +231,13 @@ export const TOUR_STOPS: readonly TourStop[] = [
   },
   {
     id: 'menu-add',
+    interaction: {
+      panel: '[data-slot="sheet-content"]',
+      close: 'escape',
+      title: 'A new dish',
+      description:
+        'Name, price, category and variants, plus the recipe that deducts stock as it sells. Once saved, the dish is live on orders and the QR menu. We’ll close this for you; nothing is saved.',
+    },
     group: 'manage',
     href: '/menu/items',
     anchor: 'menu-add',
@@ -181,6 +257,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
   },
   {
     id: 'inventory',
+    preview: 'inventory',
     group: 'manage',
     href: '/inventory',
     anchor: 'inventory-views',
@@ -200,6 +277,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
   },
   {
     id: 'loss',
+    preview: 'loss',
     group: 'manage',
     href: '/inventory/loss',
     anchor: 'loss-sections',
@@ -209,6 +287,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
   },
   {
     id: 'margins',
+    preview: 'margins',
     group: 'manage',
     href: '/margins',
     anchor: 'margins-title',
@@ -218,6 +297,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
   },
   {
     id: 'feedback',
+    preview: 'feedback',
     group: 'manage',
     href: '/guest-feedback',
     anchor: 'feedback-customize',
@@ -228,6 +308,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
   // ---- Settings -------------------------------------------------------------------------------
   {
     id: 'settings',
+    preview: 'settings',
     group: 'settings',
     href: '/restaurant/settings',
     anchor: 'settings-nav',
@@ -237,6 +318,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
   },
   {
     id: 'stations',
+    preview: 'stations',
     group: 'settings',
     anchor: 'nav-stations',
     // In the sidebar, which is a drawer below the `md` breakpoint.
@@ -249,19 +331,30 @@ export const TOUR_STOPS: readonly TourStop[] = [
   // ---- Finish ---------------------------------------------------------------------------------
   {
     id: 'done',
+    preview: 'done',
     group: 'finish',
-    title: 'That’s the tour',
+    title: 'You’re ready for service',
     description:
-      'Your next steps are in the Getting started checklist at the bottom right. Each item has a Show me guide and ticks itself off once you’ve done it. You can replay this tour from there too.',
+      'Your next steps are in the Getting started checklist at the bottom right; each item has a Show me guide. Replay this tour, or just one part of it, any time from the ? menu at the top.',
   },
 ];
 
 /** Whether the role can open the page a stop lives on (pages outside the sidebar are open). */
-function canSeePage(href: string | undefined, can: (permission: Permission) => boolean): boolean {
+export function canSeePage(
+  href: string | undefined,
+  can: (permission: Permission) => boolean,
+): boolean {
   if (!href) return true;
   const item = NAV_ITEMS.find((candidate) => candidate.href === href);
   return !item || isNavItemVisible(item, can);
 }
+
+export type TourOptions = {
+  /** Only these sections (plus the closing card); all of the role's sections when omitted. */
+  sections?: readonly TourSection[];
+  /** Viewport width in px: stops whose control the layout hides at this width are left out. */
+  viewportWidth?: number;
+};
 
 /**
  * The stops this role sees, in tour order. Empty when it sees no service or manage page (a
@@ -269,7 +362,7 @@ function canSeePage(href: string | undefined, can: (permission: Permission) => b
  */
 export function visibleTourStops(
   can: (permission: Permission) => boolean,
-  viewportWidth: number = Number.POSITIVE_INFINITY,
+  { sections, viewportWidth = Number.POSITIVE_INFINITY }: TourOptions = {},
 ): TourStop[] {
   const stops = TOUR_STOPS.filter(
     (stop) =>
@@ -277,25 +370,84 @@ export function visibleTourStops(
       (stop.requires ?? []).every((permission) => can(permission)) &&
       viewportWidth >= (stop.minWidth ?? 0),
   );
-  return stops.some((stop) => stop.group === 'service' || stop.group === 'manage') ? stops : [];
+  if (!stops.some((stop) => stop.group === 'service' || stop.group === 'manage')) return [];
+  return sections
+    ? stops.filter((stop) => stop.group === 'finish' || sections.includes(stop.group))
+    : stops;
 }
 
-/** driver.js steps for the role's stops. */
+export type TourSectionSummary = {
+  id: TourSection;
+  label: string;
+  description: string;
+  stops: number;
+  minutes: number;
+};
+
+/** The sections this role's tour has, with stop counts and a rough time each, for the welcome screen. */
+export function tourSections(
+  can: (permission: Permission) => boolean,
+  viewportWidth?: number,
+): TourSectionSummary[] {
+  const stops = visibleTourStops(can, { viewportWidth });
+  return TOUR_SECTIONS.flatMap((section) => {
+    const count = stops.filter((stop) => stop.group === section.id).length;
+    return count
+      ? [
+          {
+            ...section,
+            stops: count,
+            minutes: Math.max(1, Math.round((count * SECONDS_PER_STOP) / 60)),
+          },
+        ]
+      : [];
+  });
+}
+
+/**
+ * driver.js steps for the role's stops. An interactive stop becomes two steps: "click the real
+ * control" (it advances when clicked) and the panel that control opens.
+ */
 export function buildTourSteps(
   can: (permission: Permission) => boolean,
   translate: (message: string) => string = (message) => message,
-  viewportWidth: number = Number.POSITIVE_INFINITY,
+  options: TourOptions = {},
 ): DriveStep[] {
-  return visibleTourStops(can, viewportWidth).map((stop): DriveStep => {
+  return visibleTourStops(can, options).flatMap((stop): DriveStep[] => {
     const element = stop.anchor ? `[data-tour="${stop.anchor}"]` : undefined;
-    const data: TourStepData = { stopId: stop.id, ...(stop.href && { href: stop.href }) };
-    return {
+    const base: TourStepData = { stopId: stop.id, ...(stop.href && { href: stop.href }) };
+    const preview = stop.preview;
+    const instruction = stop.interaction
+      ? translate('Click the highlighted button to try it.')
+      : undefined;
+    const main: DriveStep = {
       ...(element && { element }),
-      data,
+      data: stop.interaction ? { ...base, kind: 'action' } : base,
       popover: {
         title: translate(stop.title),
         description: translate(stop.description),
+        onPopoverRender: (popover) => {
+          renderTourPreview(popover, preview);
+          renderTourInstruction(popover, instruction);
+        },
+        ...(stop.interaction && { nextBtnText: translate('Skip') }),
       },
     };
+    if (!stop.interaction) return [main];
+
+    const { panel, close, title, description } = stop.interaction;
+    const panelStep: DriveStep = {
+      element: panel,
+      data: { ...base, kind: 'panel', panel, close } satisfies TourStepData,
+      popover: {
+        title: translate(title),
+        description: translate(description),
+        onPopoverRender: (popover) => {
+          renderTourPreview(popover);
+          renderTourInstruction(popover);
+        },
+      },
+    };
+    return [main, panelStep];
   });
 }

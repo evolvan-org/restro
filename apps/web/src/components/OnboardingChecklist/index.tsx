@@ -47,7 +47,7 @@ export default function OnboardingChecklist(): null {
   const { can } = usePermissions();
   const t = useStaffLanguage();
   const profile = useProfile();
-  const { startTour, hasTour } = useProductTour();
+  const { startTour, hasTour, welcomeOpen } = useProductTour();
   const query = useSetupChecklist(Boolean(profile.data));
 
   const tourDone = profile.data ? profile.data.tourCompletedAt !== null : false;
@@ -131,6 +131,14 @@ export default function OnboardingChecklist(): null {
       if (widgetRef.current === widget) widgetRef.current = null;
     };
   }, [itemKey]);
+
+  // The welcome screen is a modal: the launcher would sit on top of it.
+  useEffect(() => {
+    const widget = widgetRef.current;
+    if (!widget) return;
+    if (welcomeOpen) widget.hide();
+    else if (!widget.isVisible()) widget.show();
+  }, [welcomeOpen, itemKey]);
 
   // The shell never remounts, so re-check progress as the user moves around (at most every 30 s).
   const { dataUpdatedAt, refetch } = query;
