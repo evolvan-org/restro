@@ -38,7 +38,8 @@ function waitForElement(selector: string, timeoutMs: number): Promise<Element | 
  * The floating "Getting started" checklist (driver.js), mounted in the app shell. Its items come
  * from the role's permissions and are ticked off from what exists in the restaurant (refetched as
  * the user returns to the tab), so progress is the same on every device. Each item's "Show me"
- * opens the page and points at the control to use; the last item replays the product tour. It
+ * opens the page and points at the control to use; the last item continues an unfinished product
+ * tour or replays it. It
  * disappears once every item is done.
  */
 export default function OnboardingChecklist(): null {
@@ -47,24 +48,26 @@ export default function OnboardingChecklist(): null {
   const { can } = usePermissions();
   const t = useStaffLanguage();
   const profile = useProfile();
-  const { startTour, hasTour, welcomeOpen } = useProductTour();
+  const { startTour, hasTour, welcomeOpen, progress } = useProductTour();
   const query = useSetupChecklist(Boolean(profile.data));
 
   const tourDone = profile.data ? profile.data.tourCompletedAt !== null : false;
   const entries = useMemo<ChecklistEntry[]>(
     () =>
       query.data
-        ? buildChecklistItems(can, query.data, { available: hasTour, done: tourDone })
+        ? buildChecklistItems(can, query.data, { available: hasTour, done: tourDone, progress })
         : [],
-    [can, query.data, hasTour, tourDone],
+    [can, query.data, hasTour, tourDone, progress],
   );
   const doneIds = useMemo(
     () => new Set(entries.filter((entry) => entry.done).map((entry) => entry.id)),
     [entries],
   );
   const allDone = entries.length > 0 && doneIds.size === entries.length;
-  // Rebuild the widget only when the set of items changes; progress updates go through refresh().
-  const itemKey = allDone ? '' : entries.map((entry) => entry.id).join(',');
+  // Rebuild the widget only when the items (or the tour item's resume point) change; progress
+  // updates go through refresh().
+  const resumeKey = progress ? `@${progress.step}/${progress.total}` : '';
+  const itemKey = allDone ? '' : entries.map((entry) => entry.id).join(',') + resumeKey;
 
   const latest = useRef({ entries, doneIds, pathname, router, t, startTour });
   useEffect(() => {
@@ -111,12 +114,14 @@ export default function OnboardingChecklist(): null {
       items: items.map((item) => ({
         id: item.id,
         title: translate(item.title),
-        description: translate(item.description),
+        description: item.resumeAt
+          ? `${translate(item.description)} ${translate('Step')} ${item.resumeAt.step} ${translate('of')} ${item.resumeAt.total}.`
+          : translate(item.description),
         completeWhen: () => latest.current.doneIds.has(item.id),
         action: () => {
           if (item.replaysTour) {
             widgetRef.current?.close();
-            latest.current.startTour();
+            latest.current.startTour(item.resumeAt ? { resume: true } : undefined);
           } else if (item.guide) {
             void showGuide(item.guide);
           }

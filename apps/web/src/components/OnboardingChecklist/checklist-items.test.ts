@@ -91,6 +91,28 @@ describe('buildChecklistItems', () => {
     ).toEqual([]);
   });
 
+  it('offers to continue a tour left halfway, and only ticks it once finished', () => {
+    const items = buildChecklistItems(everything, data(), {
+      available: true,
+      done: true,
+      progress: { step: 9, total: 27 },
+    });
+    const tour = items.find((item) => item.id === 'tour');
+    expect(tour).toMatchObject({
+      title: 'Continue the product tour',
+      resumeAt: { step: 9, total: 27 },
+      done: false,
+    });
+
+    const finished = buildChecklistItems(everything, data(), {
+      available: true,
+      done: true,
+      progress: null,
+    }).find((item) => item.id === 'tour');
+    expect(finished).toMatchObject({ title: 'Take the product tour', done: true });
+    expect(finished?.resumeAt).toBeUndefined();
+  });
+
   it('leaves the tour item out when the role has no tour', () => {
     const items = buildChecklistItems(holds(Permission.ORDER_WRITE), data(), {
       available: false,

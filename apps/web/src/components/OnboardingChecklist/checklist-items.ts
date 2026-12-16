@@ -18,6 +18,8 @@ export type ChecklistEntry = {
   done: boolean;
   /** Replays the product tour instead of showing a guide. */
   replaysTour?: true;
+  /** The tour was left halfway: this item continues it from that step. */
+  resumeAt?: { step: number; total: number };
   guide?: ChecklistGuide;
 };
 
@@ -196,12 +198,30 @@ const TOUR_ITEM = {
 export function buildChecklistItems(
   can: (permission: Permission) => boolean,
   data: SetupChecklistResponse,
-  tour: { available: boolean; done: boolean },
+  tour: {
+    available: boolean;
+    done: boolean;
+    /** Where the user left an unfinished tour, if they did. */
+    progress?: { step: number; total: number } | null;
+  },
 ): ChecklistEntry[] {
   const items: ChecklistEntry[] = DEFINITIONS.filter((item) =>
     item.requires.every((permission) => can(permission)),
   ).map(({ requires: _requires, isDone, ...item }) => ({ ...item, done: isDone(data) }));
-  if (tour.available) items.push({ ...TOUR_ITEM, done: tour.done });
+  if (tour.available) {
+    // Closing the tour halfway marks it seen, but the item only ticks once it's finished.
+    items.push(
+      tour.progress
+        ? {
+            ...TOUR_ITEM,
+            title: 'Continue the product tour',
+            description: 'Pick up where you stopped.',
+            resumeAt: { step: tour.progress.step, total: tour.progress.total },
+            done: false,
+          }
+        : { ...TOUR_ITEM, done: tour.done },
+    );
+  }
   // A lone tour item isn't a checklist: the tour itself already ran on the first visit.
   return items.some((item) => !item.replaysTour) ? items : [];
 }
