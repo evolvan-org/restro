@@ -57,12 +57,21 @@ const timezoneSchema = z
   .max(100, 'Timezone must be 100 characters or fewer')
   .refine(isValidTimezone, 'Enter a valid IANA timezone, e.g. Asia/Kolkata');
 
-const gstRateSchema = z
-  .number({ invalid_type_error: 'GST rate must be a number' })
-  .min(GST_RATE_MIN, `GST rate must be between ${GST_RATE_MIN} and ${GST_RATE_MAX}`)
-  .max(GST_RATE_MAX, `GST rate must be between ${GST_RATE_MIN} and ${GST_RATE_MAX}`)
-  .refine(hasAtMostTwoDecimals, 'GST rate can have at most 2 decimal places')
-  .describe('Default GST rate in percent (0-100, up to 2 decimal places)');
+/** A tax rate in percent (0-100, up to 2 decimal places). */
+function taxRateSchema(label: string, description: string) {
+  const range = `${label} must be between ${GST_RATE_MIN} and ${GST_RATE_MAX}`;
+  return z
+    .number({ invalid_type_error: `${label} must be a number` })
+    .min(GST_RATE_MIN, range)
+    .max(GST_RATE_MAX, range)
+    .refine(hasAtMostTwoDecimals, `${label} can have at most 2 decimal places`)
+    .describe(description);
+}
+
+const gstRateSchema = taxRateSchema(
+  'GST rate',
+  'Food GST rate in percent (0-100, up to 2 decimal places); CGST + SGST, split equally',
+);
 
 export const restaurantSettingsSchema = z
   .object({
@@ -77,12 +86,25 @@ export const restaurantSettingsSchema = z
       .transform((value) => value || null)
       .describe('Optional tax identifier; an empty value clears it'),
     defaultGstRate: gstRateSchema,
+    liquorVatRate: taxRateSchema(
+      'Liquor VAT rate',
+      'State VAT on liquor in percent (0-100, up to 2 decimal places); liquor is outside GST',
+    ),
     maxDiscountPercent: z
-      .number({ invalid_type_error: 'Maximum discount must be a number' })
-      .min(0, 'Maximum discount must be between 0 and 100')
-      .max(100, 'Maximum discount must be between 0 and 100')
-      .refine(hasAtMostTwoDecimals, 'Maximum discount can have at most 2 decimal places')
-      .describe('Maximum bill discount as a percentage of subtotal'),
+      .number({ invalid_type_error: 'Staff discount limit must be a number' })
+      .min(0, 'Staff discount limit must be between 0 and 100')
+      .max(100, 'Staff discount limit must be between 0 and 100')
+      .refine(hasAtMostTwoDecimals, 'Staff discount limit can have at most 2 decimal places')
+      .describe("Staff discount limit: above it needs a manager's approval"),
+    serviceChargeEnabled: z
+      .boolean()
+      .describe('Optional service charge on new bills; guests can ask for it to be removed'),
+    serviceChargePercent: z
+      .number({ invalid_type_error: 'Service charge must be a number' })
+      .min(0, 'Service charge must be between 0 and 100')
+      .max(100, 'Service charge must be between 0 and 100')
+      .refine(hasAtMostTwoDecimals, 'Service charge can have at most 2 decimal places')
+      .describe('Service charge in percent of (subtotal − discount); never taxed'),
     address: z
       .string()
       .trim()
@@ -169,7 +191,10 @@ export const restaurantSettingsResponseSchema = z
     timezone: z.string(),
     gstNumber: z.string().nullable(),
     defaultGstRate: z.number(),
+    liquorVatRate: z.number(),
     maxDiscountPercent: z.number(),
+    serviceChargeEnabled: z.boolean(),
+    serviceChargePercent: z.number(),
     address: z.string().nullable(),
     targetFoodCostMin: z.number(),
     targetFoodCostMax: z.number(),

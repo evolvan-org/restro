@@ -18,11 +18,17 @@ export const categoryTypeSchema = z.enum(servingTypeSchema.options, {
   errorMap: () => ({ message: 'Category type must be FOOD or BAR' }),
 });
 
+/** Mirrors the Prisma `TaxClass` enum: decides tax, not routing (REST-133). */
+export const taxClassSchema = z.enum(['GST', 'LIQUOR_VAT'], {
+  errorMap: () => ({ message: 'Tax class must be GST or LIQUOR_VAT' }),
+});
+
 export const menuCategorySchema = z
   .object({
     id: z.string().uuid(),
     name: z.string(),
     categoryType: categoryTypeSchema,
+    taxClass: taxClassSchema,
     sortOrder: z.number().int(),
     isActive: z.boolean(),
     createdAt: z.string().datetime(),
@@ -44,6 +50,9 @@ export const createMenuCategoryRequestSchema = z
   .object({
     name: categoryNameSchema,
     categoryType: categoryTypeSchema,
+    taxClass: taxClassSchema
+      .optional()
+      .describe('Omit to default from the category type: BAR ⇒ LIQUOR_VAT, FOOD ⇒ GST'),
     sortOrder: sortOrderSchema.optional().describe('Omit to place the category at the end'),
   })
   .strict();
@@ -52,6 +61,7 @@ export const updateMenuCategoryRequestSchema = z
   .object({
     name: categoryNameSchema.optional(),
     categoryType: categoryTypeSchema.optional(),
+    taxClass: taxClassSchema.optional(),
     sortOrder: sortOrderSchema.optional(),
     isActive: z.boolean().optional(),
   })
@@ -73,6 +83,7 @@ export const reorderMenuCategoriesRequestSchema = z
 export const reorderMenuCategoriesResponseSchema = menuCategoryListResponseSchema;
 
 export type CategoryType = z.infer<typeof categoryTypeSchema>;
+export type TaxClass = z.infer<typeof taxClassSchema>;
 export type MenuCategory = z.infer<typeof menuCategorySchema>;
 export type MenuCategoryListQuery = z.infer<typeof menuCategoryListQuerySchema>;
 export type MenuCategoryListResponse = z.infer<typeof menuCategoryListResponseSchema>;

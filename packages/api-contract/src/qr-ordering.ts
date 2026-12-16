@@ -130,6 +130,12 @@ const moneyTotalsSchema = z
     gstRate: z.string(),
     cgst: billMoneySchema,
     sgst: billMoneySchema,
+    /** Liquor VAT rate in percent and amount (REST-133); "0.00" when none. */
+    vatRate: z.string(),
+    vat: billMoneySchema,
+    /** Optional service charge rate and amount (REST-133); "0.00" when off or removed. */
+    serviceChargeRate: z.string(),
+    serviceCharge: billMoneySchema,
     /** Signed rounding to the nearest rupee, e.g. "0.50" or "-0.25". */
     roundOff: z.string().regex(/^-?\d{1,10}\.\d{2}$/),
     total: billMoneySchema,

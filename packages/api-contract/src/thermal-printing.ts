@@ -156,7 +156,10 @@ export function sampleThermalTicket(
   );
 }
 
-type ReceiptInvoice = Pick<BillInvoice, 'restaurant' | 'cgst' | 'sgst' | 'payment'> & {
+type ReceiptInvoice = Pick<
+  BillInvoice,
+  'restaurant' | 'cgst' | 'sgst' | 'vat' | 'serviceCharge' | 'payment'
+> & {
   bill: Pick<
     BillInvoice['bill'],
     | 'billNumber'
@@ -165,6 +168,8 @@ type ReceiptInvoice = Pick<BillInvoice, 'restaurant' | 'cgst' | 'sgst' | 'paymen
     | 'timezone'
     | 'subtotal'
     | 'discountAmount'
+    | 'compAmount'
+    | 'gstAmount'
     | 'currency'
     | 'totalAmount'
   > & {
@@ -177,7 +182,7 @@ type ReceiptInvoice = Pick<BillInvoice, 'restaurant' | 'cgst' | 'sgst' | 'paymen
 };
 
 export function formatThermalReceipt(
-  { bill, restaurant, cgst, sgst, payment }: ReceiptInvoice,
+  { bill, restaurant, cgst, sgst, vat, serviceCharge, payment }: ReceiptInvoice,
   layout: ThermalTicketLayout,
 ): Pick<ThermalDocument, 'title' | 'lines'> {
   const detailed = layout === 'DETAILED';
@@ -202,10 +207,15 @@ export function formatThermalReceipt(
       ),
       ...gap,
       'Subtotal ' + bill.subtotal,
+      ...(bill.compAmount === '0.00' ? [] : ['Complimentary ' + bill.compAmount]),
       'Discount ' + bill.discountAmount,
-      ...(detailed
-        ? ['CGST (' + cgst.rate + '%) ' + cgst.amount, 'SGST (' + sgst.rate + '%) ' + sgst.amount]
-        : ['CGST ' + cgst.amount + ' / SGST ' + sgst.amount]),
+      ...(bill.gstAmount === '0.00'
+        ? []
+        : detailed
+          ? ['CGST (' + cgst.rate + '%) ' + cgst.amount, 'SGST (' + sgst.rate + '%) ' + sgst.amount]
+          : ['CGST ' + cgst.amount + ' / SGST ' + sgst.amount]),
+      ...(vat ? ['VAT (' + vat.rate + '%) ' + vat.amount] : []),
+      ...(serviceCharge ? ['Service charge (optional) ' + serviceCharge.amount] : []),
       'Bill total ' + bill.currency + ' ' + bill.totalAmount,
       ...(payment
         ? [
@@ -248,6 +258,8 @@ export function sampleThermalReceipt(
         timezone: 'Asia/Kolkata',
         subtotal: '450.00',
         discountAmount: '50.00',
+        compAmount: '0.00',
+        gstAmount: '20.00',
         currency: 'INR',
         totalAmount: '420.00',
         lines: [
@@ -257,6 +269,8 @@ export function sampleThermalReceipt(
       },
       cgst: { rate: '2.50', amount: '10.00' },
       sgst: { rate: '2.50', amount: '10.00' },
+      vat: null,
+      serviceCharge: null,
       payment: {
         method: 'UPI',
         tipAmount: '20.00',
