@@ -5,6 +5,7 @@ export type PickerTable = Pick<
   RestaurantTable,
   'id' | 'tableNumber' | 'capacity' | 'section' | 'currentStatus' | 'mergeGroup'
 >;
+type TableSummary = Pick<PickerTable, 'id' | 'tableNumber' | 'capacity'>;
 
 /** Primary table (holds the order) plus the tables merged with it (REST-117). */
 export type TableSelection = { tableId: string; secondaryTableIds: string[] };
@@ -67,12 +68,12 @@ export function makePrimary(selection: TableSelection, tableId: string): TableSe
 
 export function seatSummary(
   ids: readonly string[],
-  tables: readonly PickerTable[],
+  tables: readonly TableSummary[],
   partySize: number,
 ): { seats: number; fits: boolean; shortBy: number; spare: number; label: string } {
   const picked = ids
     .map((id) => tables.find((table) => table.id === id))
-    .filter((table): table is PickerTable => table !== undefined);
+    .filter((table): table is TableSummary => table !== undefined);
   const seats = picked.reduce((sum, table) => sum + table.capacity, 0);
   return {
     seats,
@@ -83,7 +84,7 @@ export function seatSummary(
   };
 }
 
-export function selectionLabel(ids: readonly string[], tables: readonly PickerTable[]): string {
+export function selectionLabel(ids: readonly string[], tables: readonly TableSummary[]): string {
   const numbers = ids.map((id) => tables.find((table) => table.id === id)?.tableNumber ?? '');
   return formatTableLabel(numbers[0] ?? '', numbers.slice(1));
 }
