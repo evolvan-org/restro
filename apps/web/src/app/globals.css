@@ -874,6 +874,11 @@
     transform: translate(var(--dx), var(--dy)) scale(1);
   }
 }
+
+/* Feature tips (driver.js hints `beacon.className: 'rms-hint'`). */
+.driver-hint.rms-hint {
+  --driver-hint-color: var(--primary);
+}
 .driver-popover.rms-tour .rms-tour-instruction {
   display: flex;
   align-items: center;

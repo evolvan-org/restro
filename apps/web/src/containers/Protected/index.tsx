@@ -7,6 +7,7 @@ import { type ReactElement, type ReactNode, Suspense, useEffect, useState } from
 import AppHeader from '@/components/AppHeader';
 import AppSidebar from '@/components/AppSidebar';
 import EmailVerificationBanner from '@/components/EmailVerificationBanner';
+import FeatureHints from '@/components/FeatureHints';
 import MobileBottomNavigation from '@/components/MobileBottomNavigation';
 import navigationStyles from '@/components/MobileBottomNavigation/navigation.module.css';
 import OnboardingChecklist from '@/components/OnboardingChecklist';
@@ -106,6 +107,7 @@ export default function ProtectedLayout({
             <EmailVerificationBanner />
             <QrOrdersWatcher />
             <OnboardingChecklist />
+            <FeatureHints />
             <main
               className={cn(
                 'flex-1',
