@@ -61,6 +61,7 @@ export default function AppHeader({ onMenuClick }: { onMenuClick: () => void }):
       {/* On the narrowest phones the slot scrolls sideways rather than running under the actions. */}
       <div
         id={PAGE_TITLE_SLOT_ID}
+        data-tour="page-title"
         className="flex h-full min-w-0 flex-1 items-center gap-3 max-sm:overflow-x-auto max-sm:[scrollbar-width:none]"
       />
 

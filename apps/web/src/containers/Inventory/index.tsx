@@ -59,7 +59,11 @@ export default function Inventory(): ReactElement | null {
             </Link>
           )}
           {can(Permission.INVENTORY_SCAN_INVOICE) && (
-            <Link href="/inventory/scan-invoice" className={buttonVariants({ variant: 'outline' })}>
+            <Link
+              href="/inventory/scan-invoice"
+              className={buttonVariants({ variant: 'outline' })}
+              data-tour="inventory-scan"
+            >
               <Receipt aria-hidden />
               Scan invoice
             </Link>
@@ -67,6 +71,7 @@ export default function Inventory(): ReactElement | null {
         </div>
       </div>
       <nav
+        data-tour="inventory-views"
         aria-label="Inventory views"
         className="flex flex-wrap gap-1 rounded-xl border bg-card p-1.5"
       >
