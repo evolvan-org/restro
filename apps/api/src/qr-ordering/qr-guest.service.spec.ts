@@ -69,7 +69,7 @@ function setup(context: QrTableContext = table()) {
     }),
     withLockedSession: jest.fn(
       (_r: string, _s: string, run: (tx: unknown, s: unknown) => unknown) =>
-        run(tx, { id: 's1', status: 'OPEN' }),
+        run(tx, { id: 's1', status: 'OPEN', tableId: context.id }),
     ),
     findRoundByIdempotencyKey: jest.fn().mockResolvedValue(null),
     findCartForSubmit: jest.fn().mockResolvedValue([

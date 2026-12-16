@@ -304,6 +304,7 @@ export class QrGuestService {
       sessionId,
       async (tx, session) => {
         if (session?.status !== 'OPEN') throw new GoneException('This visit has ended');
+        if (session.tableId !== table.id) return 'moved' as const;
         // Double-tap safe: the same key returns the round already sent.
         if (await this.repository.findRoundByIdempotencyKey(tx, sessionId, input.idempotencyKey)) {
           return null;
@@ -357,8 +358,14 @@ export class QrGuestService {
           total: computeTotals({ subtotal, gstRate: table.restaurant.defaultGstRate }).payable,
         };
       },
+      table.id,
     );
 
+    if (result === 'moved') {
+      // Authentication can race a table move. Re-read it to return the new QR destination.
+      await this.authenticate(token, secret);
+      throw new ConflictException('This visit changed tables. Try again.');
+    }
     if (result) {
       await this.notifier.roundSubmitted({
         restaurantId,

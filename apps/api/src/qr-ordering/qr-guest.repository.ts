@@ -270,6 +270,9 @@ export class QrGuestRepository {
     return this.prisma.$transaction(async (tx) => {
       const phoneVerifiedAt = await input.verifyPhone(tx);
       await tx.$queryRaw`SELECT id FROM restaurant_tables WHERE id = ${tableId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
+      // A new visit starts unclaimed even when staff have seated a party here: scanning the table
+      // doesn't prove these guests are that party. Staff confirm it (walk-in or Start order "same
+      // party", or the captain at round approval) before any round joins a party's bill.
       const session =
         (await tx.qrSession.findFirst({
           where: { restaurantId, tableId, status: 'OPEN' },
@@ -358,12 +361,22 @@ export class QrGuestRepository {
   withLockedSession<T>(
     restaurantId: string,
     sessionId: string,
-    run: (tx: Tx, session: { id: string; status: 'OPEN' | 'CLOSED' } | null) => Promise<T>,
+    run: (
+      tx: Tx,
+      session: { id: string; status: 'OPEN' | 'CLOSED'; tableId: string } | null,
+    ) => Promise<T>,
+    /** Lock this table first (table → session), so a QR visit move can't race the write. */
+    tableId?: string,
   ): Promise<T> {
     return this.prisma.$transaction(
       async (tx) => {
-        const rows = await tx.$queryRaw<{ id: string; status: 'OPEN' | 'CLOSED' }[]>`
-          SELECT id, status FROM qr_sessions
+        if (tableId) {
+          await tx.$queryRaw`SELECT id FROM restaurant_tables WHERE id = ${tableId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR NO KEY UPDATE`;
+        }
+        const rows = await tx.$queryRaw<
+          { id: string; status: 'OPEN' | 'CLOSED'; tableId: string }[]
+        >`
+          SELECT id, status, table_id AS "tableId" FROM qr_sessions
           WHERE id = ${sessionId}::uuid AND restaurant_id = ${restaurantId}::uuid
           FOR UPDATE
         `;
