@@ -1134,6 +1134,7 @@ export class QrStaffRepository {
   ): Promise<{
     id: string;
     status: string;
+    orderId: string | null;
     table: { id: string; tableNumber: string; captainUserId: string | null };
   } | null> {
     return this.prisma.qrSession.findFirst({
@@ -1141,6 +1142,7 @@ export class QrStaffRepository {
       select: {
         id: true,
         status: true,
+        orderId: true,
         table: { select: { id: true, tableNumber: true, captainUserId: true } },
       },
     });

@@ -603,7 +603,11 @@ export class QrStaffService {
     }
   }
 
-  /** Payments on a table: its captain, or a manager. */
+  /**
+   * Payments on a table: its captain, or a manager. Any of them may settle the bill, so first make
+   * sure the order is linked to the seated party its QR visit belongs to (before the payment
+   * transaction, to keep the lock order).
+   */
   private async requireSessionActor(actor: Actor, sessionId: string): Promise<void> {
     const session = await this.repository.findSessionTable(actor.restaurantId, sessionId);
     if (!session) throw new NotFoundException('Bill not found');
@@ -611,6 +615,7 @@ export class QrStaffService {
     if (!this.canAct(actor, { ownerCaptainUserId: session.table.captainUserId })) {
       throw new ForbiddenException('Only this table’s captain or a manager can record payments');
     }
+    if (session.orderId) await this.bills.linkQrOrderParty(actor, session.orderId);
   }
 
   private positiveAmount(value: string): Prisma.Decimal {

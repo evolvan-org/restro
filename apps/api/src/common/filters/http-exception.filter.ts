@@ -9,6 +9,7 @@ import {
 import {
   aiQuotaErrorSchema,
   apiErrorCodeSchema,
+  billPartyUnconfirmedErrorSchema,
   type ErrorResponse,
   onboardingDraftConflictErrorSchema,
   onboardingIncompleteErrorSchema,
@@ -35,6 +36,7 @@ const ERROR_EXTENSIONS = [
   qrRoundOtherPartyErrorSchema,
   qrTableMovedErrorSchema,
   openQrVisitErrorSchema,
+  billPartyUnconfirmedErrorSchema,
 ] as const;
 
 /** Extra properties an exception body may carry for one of `ERROR_EXTENSIONS`. */

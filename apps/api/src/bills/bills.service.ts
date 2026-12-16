@@ -26,7 +26,7 @@ import type {
   UpdateBillRequest,
   WaPaymentExtension,
 } from '@rms/api-contract';
-import { paymentTendersSchema } from '@rms/api-contract';
+import { API_ERROR_CODES, paymentTendersSchema } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 import { Permission } from '@rms/permissions';
 import { buildPageMeta } from '@rms/shared';
@@ -258,6 +258,9 @@ export class BillsService {
     input: RecordPaymentRequest & WaPaymentExtension,
     qrSessionId?: string,
   ): Promise<RecordPaymentResponse> {
+    if (!qrSessionId) {
+      await this.confirmBillParty(actor, { billId }, input.billPartyReservationId, true);
+    }
     const { response, closedSessions } = await this.settle(actor, billId, input, qrSessionId);
     await this.announceClosedSessions(actor.restaurantId, response.bill.table.id, closedSessions);
 
@@ -421,6 +424,46 @@ export class BillsService {
   }
 
   /**
+   * Before a QR share payment that may settle the bill (outside its transaction): links the order
+   * to the seated party its QR visit is explicitly linked to. Never asks; an unclear bill is paid
+   * unlinked and the table stays occupied while its seated party remains.
+   */
+  async linkQrOrderParty(actor: Actor, orderId: string): Promise<void> {
+    await this.confirmBillParty(actor, { orderId }, undefined, false);
+  }
+
+  /**
+   * A bill's order must say which seated party it belongs to, or paying it leaves that party
+   * SEATED and the table stuck. Recovers the party from the order's explicitly linked QR visit;
+   * otherwise uses the staff answer (`confirmed`), or asks with BILL_PARTY_UNCONFIRMED when
+   * `mayAsk`. A bill at a table where nobody is seated (QR-only) pays as before.
+   */
+  private async confirmBillParty(
+    actor: Actor,
+    target: { orderId: string } | { billId: string },
+    confirmed: string | null | undefined,
+    mayAsk: boolean,
+  ): Promise<void> {
+    await this.repository.linkOrderParty(
+      actor.restaurantId,
+      target,
+      async ({ seatedIds, recovered, seatedParties }) => {
+        if (recovered) return recovered;
+        if (confirmed === null) return null;
+        if (confirmed && seatedIds.includes(confirmed)) return confirmed;
+        if (!mayAsk) return null;
+        throw new ConflictException({
+          message:
+            'A party is seated at this table, but this bill isn’t linked to them. Confirm whose bill it is before taking payment.',
+          error: 'Conflict',
+          code: API_ERROR_CODES.BILL_PARTY_UNCONFIRMED,
+          seatedParties: await seatedParties(),
+        });
+      },
+    );
+  }
+
+  /**
    * After a settlement commits: guest phones at a QR table move to "All paid", and staff screens
    * (floor board, QR orders) drop the table's "Bill requested" badge.
    */
@@ -551,7 +594,10 @@ export class BillsService {
           throw new ConflictException('Order status changed. Refresh the bill and try again.');
         }
         if (order.reservationId) await context.completeReservation(order.reservationId, 'SEATED');
-        await this.markTableForCleaning(context, order.table.id);
+        // Another party still seated here keeps the table occupied; it is cleaned after they pay.
+        if (!(await context.hasSeatedParty())) {
+          await this.markTableForCleaning(context, order.table.id);
+        }
         const closedSessions = await context.closeQrSessions(completedAt);
         return {
           response: {

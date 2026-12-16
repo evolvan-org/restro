@@ -1,4 +1,5 @@
 import {
+  API_ERROR_CODES,
   type Bill,
   type BillCancellationReasonsResponse,
   billCancellationReasonsResponseSchema,
@@ -36,6 +37,7 @@ import axios from 'axios';
 
 import useShowApiError from '@/hooks/api/useShowApiError';
 import { api } from '@/lib/api';
+import { getApiErrorCode } from '@/lib/api-error';
 
 import { OrderQueryKey } from '../types/OrderQueryKey';
 import { ReservationQueryKey } from '../types/ReservationQueryKey';
@@ -231,7 +233,11 @@ export function useRecordPayment(): UseMutationResult<
       );
       return recordPaymentResponseSchema.parse(response.data);
     },
-    onError: showApiError,
+    onError: (error) => {
+      // The payment form asks staff whose bill this is; no toast for that.
+      if (getApiErrorCode(error) === API_ERROR_CODES.BILL_PARTY_UNCONFIRMED) return;
+      showApiError(error);
+    },
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: [BILL_QUERY_KEY] }),

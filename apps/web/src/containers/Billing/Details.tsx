@@ -1,7 +1,12 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { type Bill } from '@rms/api-contract';
+import {
+  type Bill,
+  billPartyUnconfirmedErrorSchema,
+  type RecordPaymentRequest,
+  type SeatedParty,
+} from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 import { formatTableLabel } from '@rms/shared';
 import {
@@ -12,6 +17,7 @@ import {
   RefreshCw,
   RotateCcw,
   Tag,
+  Users,
   X,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -26,6 +32,7 @@ import { Input } from '@/components/ui/input';
 import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
+import { getApiErrorBody } from '@/lib/api-error';
 import {
   useBill,
   useBillCancellationReasons,
@@ -107,6 +114,32 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
     isSuccess: paymentRecorded,
   } = useRecordPayment();
   const [paymentConfirmation, setPaymentConfirmation] = useState<string | null>(null);
+  // Set when a party is seated at the table but this bill isn't linked to them yet.
+  const [billParty, setBillParty] = useState<{
+    input: RecordPaymentRequest;
+    parties: SeatedParty[];
+    message: string;
+  } | null>(null);
+  async function pay(input: RecordPaymentRequest): Promise<void> {
+    try {
+      await recordPayment({ id: bill.id, input });
+      setBillParty(null);
+    } catch (error) {
+      const conflict = getApiErrorBody(error, billPartyUnconfirmedErrorSchema);
+      setBillParty(
+        conflict
+          ? {
+              input,
+              parties: conflict.seatedParties,
+              message: Array.isArray(conflict.message)
+                ? conflict.message.join(' ')
+                : conflict.message,
+            }
+          : null,
+      );
+      /* The hook reports other failures; retain form values. */
+    }
+  }
   const paymentVersion = `${bill.id}:${bill.status}:${bill.updatedAt}:${bill.currency}:${bill.totalAmount}`;
   const confirmingPayment = paymentConfirmation === paymentVersion;
   const open = bill.status === 'OPEN';
@@ -284,11 +317,7 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
                   return;
                 }
                 setPaymentConfirmation(null);
-                try {
-                  await recordPayment({ id: bill.id, input: toPaymentRequest(values, total) });
-                } catch {
-                  /* Hook owns the error; retain form values. */
-                }
+                await pay(toPaymentRequest(values, total));
               })}
             >
               <h2 className={styles.sectionTitle}>
@@ -409,25 +438,74 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
                     ? 'Enter the amounts received using at least two methods.'
                     : null}
               </p>
-              <div className="flex gap-2">
-                <Button type="submit" className={`${styles.touchButton} flex-1`} disabled={busy}>
-                  {paying
-                    ? 'Recording…'
-                    : confirmingPayment
-                      ? 'Confirm payment'
-                      : t('Mark as paid')}
-                </Button>
-                {confirmingPayment && !paying && (
+              {billParty ? (
+                <div role="group" aria-labelledby="bill-party-title" className="space-y-2">
+                  <div className="flex items-start gap-3 rounded-lg bg-muted/60 p-3">
+                    <Users className="mt-0.5 size-4 shrink-0 text-amber-700" aria-hidden />
+                    <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+                      <p id="bill-party-title" className="font-semibold">
+                        Whose bill is this?
+                      </p>
+                      <p className="text-sm text-muted-foreground">{billParty.message}</p>
+                    </div>
+                  </div>
+                  {billParty.parties.map((party) => (
+                    <Button
+                      key={party.reservationId}
+                      type="button"
+                      className={`${styles.touchButton} w-full whitespace-normal`}
+                      disabled={busy}
+                      onClick={() =>
+                        void pay({
+                          ...billParty.input,
+                          billPartyReservationId: party.reservationId,
+                        })
+                      }
+                    >
+                      {party.guestName} ({party.phoneNumber}) · {party.partySize}{' '}
+                      {party.partySize === 1 ? 'guest' : 'guests'}
+                    </Button>
+                  ))}
                   <Button
                     type="button"
                     variant="outline"
-                    className={styles.touchButton}
-                    onClick={() => setPaymentConfirmation(null)}
+                    className={`${styles.touchButton} w-full whitespace-normal`}
+                    disabled={busy}
+                    onClick={() => void pay({ ...billParty.input, billPartyReservationId: null })}
+                  >
+                    Another party (they stay seated)
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className={`${styles.touchButton} w-full`}
+                    disabled={busy}
+                    onClick={() => setBillParty(null)}
                   >
                     Back
                   </Button>
-                )}
-              </div>
+                </div>
+              ) : (
+                <div className="flex gap-2">
+                  <Button type="submit" className={`${styles.touchButton} flex-1`} disabled={busy}>
+                    {paying
+                      ? 'Recording…'
+                      : confirmingPayment
+                        ? 'Confirm payment'
+                        : t('Mark as paid')}
+                  </Button>
+                  {confirmingPayment && !paying && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className={styles.touchButton}
+                      onClick={() => setPaymentConfirmation(null)}
+                    >
+                      Back
+                    </Button>
+                  )}
+                </div>
+              )}
             </form>
           )}
           {open && can(Permission.BILL_UPDATE) && can(Permission.BILL_DISCOUNT) && (

@@ -39,6 +39,12 @@ export const API_ERROR_CODES = {
    * `partyResolution`: `same-party` to join their bill, or `move` to another table.
    */
   QR_ROUND_TABLE_HAS_OTHER_PARTY: 'QR_ROUND_TABLE_HAS_OTHER_PARTY',
+  /**
+   * A party is seated at the bill's table but the bill's order isn't linked to them, and nothing
+   * on record says whose bill it is (409, `seatedParties` attached). Resend the payment with
+   * `billPartyReservationId`: the seated party it belongs to, or null if it's another party's.
+   */
+  BILL_PARTY_UNCONFIRMED: 'BILL_PARTY_UNCONFIRMED',
   /** The form needs a phone verified by a WhatsApp code, and no valid proof came with it (400). */
   PHONE_VERIFICATION_REQUIRED: 'PHONE_VERIFICATION_REQUIRED',
   /** The code is wrong, expired or already used (400); request or enter a new one. */
