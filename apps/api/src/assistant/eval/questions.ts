@@ -19,6 +19,8 @@ export type EvalQuestion = {
   input: Record<string, unknown>;
   /** Partial summary expected from the CI seed (questions.integration.spec.ts). */
   expect?: Record<string, unknown>;
+  /** Language the reply must be in; the live eval then runs the full answer and checks it. */
+  reply?: 'english' | 'hindi';
 };
 
 export const EVAL_QUESTIONS: readonly EvalQuestion[] = [
@@ -218,6 +220,26 @@ export const EVAL_QUESTIONS: readonly EvalQuestion[] = [
     question: 'Bookings by party size this month',
     tool: 'reservations',
     input: { ...THIS_MONTH, groupBy: 'partySize', measures: ['bookings'] },
+  },
+
+  // ─── Reply language ───────────────────────────────────────────────────────
+  {
+    question: 'sales today?',
+    tool: 'sales',
+    input: { from: EVAL_TODAY, to: EVAL_TODAY },
+    reply: 'english',
+  },
+  {
+    question: 'top dishes',
+    tool: 'dishes',
+    input: { ...THIS_MONTH, groupBy: 'dish' },
+    reply: 'english',
+  },
+  {
+    question: 'pichle mahine sabse zyada kaunsi dish void hui?',
+    tool: 'voidsAndLoss',
+    input: { ...LAST_MONTH, groupBy: 'dish', measures: ['voids'] },
+    reply: 'hindi',
   },
 
   // ─── Stock ────────────────────────────────────────────────────────────────

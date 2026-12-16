@@ -148,7 +148,9 @@ export const assistantThreadSummarySchema = z.object({
 export type AssistantThreadSummary = z.infer<typeof assistantThreadSummarySchema>;
 
 /** The caller's newest 50 threads. */
-export const assistantThreadListSchema = z.object({ threads: z.array(assistantThreadSummarySchema) });
+export const assistantThreadListSchema = z.object({
+  threads: z.array(assistantThreadSummarySchema),
+});
 export type AssistantThreadList = z.infer<typeof assistantThreadListSchema>;
 
 export const assistantBoardSchema = z

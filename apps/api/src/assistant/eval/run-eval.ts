@@ -9,6 +9,8 @@
  *   yarn workspace @rms/api chotu:eval --email=owner@x.com --only=void --pace=0
  *
  * The questions run against that user's restaurant (default: the first owner in the database).
+ * Questions with a `reply` language run the whole answer (tool call, then text) and also check
+ * the reply is in that language.
  */
 import type { ConfigService } from '@nestjs/config';
 import { generateText, type LanguageModel, stepCountIs } from 'ai';
@@ -21,6 +23,7 @@ import { assistantModel } from '../assistant-model';
 import { AssistantToolsRepository } from '../tools/assistant-tools.repository';
 import { allowedDomains, buildTools } from '../tools/index';
 import { EVAL_QUESTIONS, inputShape } from './questions';
+import { replyLanguage } from './reply-language';
 
 const TIMEOUT_MS = 60_000;
 /** Gap between questions; the default keeps a free-tier key under 15 requests a minute. */
@@ -135,20 +138,25 @@ async function main(): Promise<void> {
           system,
           messages: [{ role: 'user', content: q.question }],
           tools,
-          stopWhen: stepCountIs(1),
+          // The tool call is enough unless the reply language is checked too.
+          stopWhen: stepCountIs(q.reply ? 3 : 1),
           temperature: 0.2,
           maxOutputTokens: 2048,
           maxRetries: 0,
           abortSignal: AbortSignal.timeout(TIMEOUT_MS),
           providerOptions: { google: { thinkingConfig: { thinkingLevel: 'low' } } },
         });
-        const call = result.toolCalls[0];
+        const call = result.steps[0]?.toolCalls[0];
         const input = (call?.input ?? {}) as Record<string, unknown>;
         const misses = !call
           ? ['no tool call']
           : call.toolName !== q.tool
             ? [`tool=${call.toolName} (want ${q.tool})`]
             : matches(inputShape(q.input), inputShape(input));
+        if (q.reply) {
+          const got = result.text.trim() ? replyLanguage(result.text) : 'no reply';
+          if (got !== q.reply) misses.push(`reply in ${got} (want ${q.reply}): ${result.text}`);
+        }
         const ok = misses.length === 0;
         if (ok) passed++;
         const ms = Date.now() - startedAt;
