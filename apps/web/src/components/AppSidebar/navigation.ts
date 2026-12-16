@@ -32,8 +32,6 @@ export type NavItem = {
   badge?: 'missing-recipes' | 'qr-waiting' | 'waste-review';
   /** Shown when the role holds any of these (instead of a single `permission`). */
   anyPermission?: readonly Permission[];
-  /** Welcome-tour stop anchored on this item (`data-tour="nav-<stop>"`). */
-  tour?: 'floor' | 'orders' | 'menu';
 };
 
 export type NavGroup = {
@@ -53,7 +51,6 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         icon: LayoutDashboard,
         href: '/dashboard',
         permission: Permission.DASHBOARD_READ,
-        tour: 'floor',
       },
     ],
   },
@@ -65,7 +62,6 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         icon: ClipboardList,
         href: '/orders',
         permission: Permission.ORDER_READ,
-        tour: 'orders',
       },
       {
         label: 'QR orders',
@@ -111,7 +107,6 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         activePaths: ['/menu'],
         permission: Permission.MENU_READ,
         badge: 'missing-recipes',
-        tour: 'menu',
       },
       {
         label: 'Inventory',

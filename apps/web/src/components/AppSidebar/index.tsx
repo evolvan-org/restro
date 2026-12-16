@@ -165,7 +165,7 @@ function SidebarNav({
               </div>
             ) : null}
             <div className="flex flex-col gap-1">
-              {group.items.map(({ label, icon: Icon, href, activePaths, badge, tour }) => {
+              {group.items.map(({ label, icon: Icon, href, activePaths, badge }) => {
                 const count =
                   badge === 'missing-recipes'
                     ? missingRecipes
@@ -185,7 +185,6 @@ function SidebarNav({
                     href={href}
                     onClick={onNavigate}
                     aria-current={active ? 'page' : undefined}
-                    data-tour={tour ? `nav-${tour}` : undefined}
                     title={collapsed ? t(label) : undefined}
                     className={cn(
                       'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-sidebar-ring/50',
@@ -250,7 +249,10 @@ function StationDisplayLinks({ collapsed }: { collapsed?: boolean }): ReactEleme
   if (!can(Permission.KOT_READ)) return null;
 
   return (
-    <div className="flex flex-col gap-0.5 border-b border-sidebar-border pb-2">
+    <div
+      className="flex flex-col gap-0.5 border-b border-sidebar-border pb-2"
+      data-tour="nav-stations"
+    >
       {!collapsed && (
         <span className="px-3 pt-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-sidebar-foreground/60 select-none">
           {t('Station displays')}

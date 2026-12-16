@@ -9,8 +9,8 @@ import AppSidebar from '@/components/AppSidebar';
 import EmailVerificationBanner from '@/components/EmailVerificationBanner';
 import MobileBottomNavigation from '@/components/MobileBottomNavigation';
 import navigationStyles from '@/components/MobileBottomNavigation/navigation.module.css';
+import ProductTourProvider from '@/components/ProductTour';
 import QrOrdersWatcher from '@/components/QrOrdersWatcher';
-import WelcomeTour from '@/components/WelcomeTour';
 import useAccessibleHome from '@/hooks/auth/useAccessibleHome';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useAppLayout from '@/hooks/useAppLayout';
@@ -98,13 +98,12 @@ export default function ProtectedLayout({
           {children}
         </div>
       ) : (
-        <>
+        <ProductTourProvider>
           <AppSidebar mobileOpen={mobileNavOpen} onMobileOpenChange={setMobileNavOpen} />
           <div className="flex min-w-0 flex-1 flex-col">
             <AppHeader onMenuClick={() => setMobileNavOpen(true)} />
             <EmailVerificationBanner />
             <QrOrdersWatcher />
-            <WelcomeTour />
             <main
               className={cn(
                 'flex-1',
@@ -116,7 +115,7 @@ export default function ProtectedLayout({
               {children}
             </main>
           </div>
-        </>
+        </ProductTourProvider>
       )}
       <Suspense fallback={null}>
         <MobileBottomNavigation />
