@@ -4,6 +4,8 @@ import {
   changePasswordResponseSchema,
   type ProfileResponse,
   profileResponseSchema,
+  type SetApprovalPinRequest,
+  setApprovalPinRequestSchema,
   type UpdateProfileRequest,
 } from '@rms/api-contract';
 import {
@@ -64,6 +66,31 @@ export function useUpdateProfile(): UseMutationResult<
     },
     onSuccess: (profile) => {
       queryClient.setQueryData([ProfileQueryKey.Profile], profile);
+    },
+    onError: showApiError,
+  });
+}
+
+/** Sets or changes the manager approval PIN (REST-133); the session stays signed in. */
+export function useSetApprovalPin(): UseMutationResult<
+  ChangePasswordResponse,
+  Error,
+  SetApprovalPinRequest
+> {
+  const queryClient = useQueryClient();
+  const showApiError = useShowApiError('Unable to save the approval PIN.');
+
+  return useMutation<ChangePasswordResponse, Error, SetApprovalPinRequest>({
+    mutationFn: async (input: SetApprovalPinRequest): Promise<ChangePasswordResponse> => {
+      const response = await api.put(
+        '/users/profile/approval-pin',
+        setApprovalPinRequestSchema.parse(input),
+      );
+      return changePasswordResponseSchema.parse(response.data);
+    },
+    onSuccess: async ({ message }) => {
+      toast.success(message);
+      await queryClient.invalidateQueries({ queryKey: [ProfileQueryKey.Profile] });
     },
     onError: showApiError,
   });

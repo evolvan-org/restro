@@ -2,12 +2,16 @@ import {
   type Bill,
   type BillCancellationReasonsResponse,
   cancelBillRequestSchema,
+  type ManagerApproval,
   type RecordPaymentRequest,
   recordPaymentRequestSchema,
   type UpdateBillRequest,
   updateBillRequestSchema,
 } from '@rms/api-contract';
+import { discountToAmount } from '@rms/shared';
 import { z } from 'zod';
+
+export type { ManagerApproval };
 
 export const discountFormSchema = z.object({
   type: z.enum(['AMOUNT', 'PERCENT']),
@@ -21,8 +25,37 @@ export type DiscountFormValues = z.infer<typeof discountFormSchema>;
 export function discountDefaults(bill: Bill): DiscountFormValues {
   return { type: 'AMOUNT', value: bill.discountAmount, reason: '' };
 }
-export function toDiscountRequest({ reason, ...discount }: DiscountFormValues): UpdateBillRequest {
-  return updateBillRequestSchema.parse({ discount, ...(reason && { discountReason: reason }) });
+export function toDiscountRequest(
+  { reason, ...discount }: DiscountFormValues,
+  approval?: ManagerApproval,
+): UpdateBillRequest {
+  return updateBillRequestSchema.parse({
+    discount,
+    ...(reason && { discountReason: reason }),
+    ...(approval && { approval }),
+  });
+}
+
+/** The discount as ₹ (2dp), or null when it can't be resolved (e.g. over 100%). */
+export function discountAmountOf(values: DiscountFormValues, bill: Bill): string | null {
+  try {
+    return discountToAmount({ type: values.type, value: values.value }, bill.subtotal);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Mirrors the API (REST-133): above the staff limit, or the whole subtotal, needs
+ * bill:approve-discount or a manager's approval.
+ */
+export function discountNeedsApproval(values: DiscountFormValues, bill: Bill): boolean {
+  const amount = discountAmountOf(values, bill);
+  if (amount === null) return false;
+  const cap = discountToAmount({ type: 'PERCENT', value: bill.maxDiscountPercent }, bill.subtotal);
+  return (
+    Number(amount) > 0 && (Number(amount) >= Number(bill.subtotal) || Number(amount) > Number(cap))
+  );
 }
 export const CUSTOM_CANCELLATION_REASON = '__custom__';
 export const cancellationFormSchema = z.object({
