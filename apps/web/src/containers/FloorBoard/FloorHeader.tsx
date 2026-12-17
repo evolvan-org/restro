@@ -108,7 +108,11 @@ export default function FloorHeader(props: FloorHeaderProps): ReactElement {
         )}
 
         {props.canReserve && (
-          <Button className="h-11 gap-1.5 xl:h-9" onClick={props.onSeatWalkIn}>
+          <Button
+            className="h-11 gap-1.5 xl:h-9"
+            onClick={props.onSeatWalkIn}
+            data-tour="floor-seat-walk-in"
+          >
             <Plus className="size-4" aria-hidden />
             <span className="hidden sm:inline">Seat walk-in</span>
             <span className="sr-only sm:hidden">Seat walk-in</span>

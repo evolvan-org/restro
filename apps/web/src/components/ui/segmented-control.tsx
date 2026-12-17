@@ -11,6 +11,8 @@ type SegmentedControlProps<T extends string> = {
   onChange: (value: T) => void;
   'aria-label': string;
   className?: string;
+  /** Anchor id for the product tour (REST-107). */
+  'data-tour'?: string;
 };
 
 /** Id of the tab button for `value`, for `aria-labelledby` on its panel. */
@@ -75,6 +77,7 @@ export function SegmentedControl<T extends string>({
     <div
       role="tablist"
       aria-label={rest['aria-label']}
+      data-tour={rest['data-tour']}
       onKeyDown={onKeyDown}
       className={cn('inline-flex items-center gap-1 rounded-lg bg-muted p-1', className)}
     >

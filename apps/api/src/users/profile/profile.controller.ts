@@ -1,4 +1,13 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Patch, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -59,6 +68,18 @@ export class ProfileController {
     @Body(new ZodValidationPipe(updateProfileRequestSchema)) input: UpdateProfileRequest,
   ): Promise<ProfileResponse> {
     return this.profileService.updateProfile(userId, input);
+  }
+
+  @Post('tour')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Mark the welcome tour finished or skipped for the authenticated user' })
+  @ApiOkResponse({
+    description: 'The updated user profile',
+    schema: zodOpenApiSchema(profileResponseSchema),
+  })
+  @ApiUnauthorizedResponse(apiError('Authentication failed or the account is inactive'))
+  completeTour(@CurrentUserId() userId: string): Promise<ProfileResponse> {
+    return this.profileService.completeTour(userId);
   }
 
   @Patch('password')

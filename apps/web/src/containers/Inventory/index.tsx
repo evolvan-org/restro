@@ -221,7 +221,11 @@ export default function Inventory(): ReactElement | null {
             </Link>
           )}
           {can(Permission.INVENTORY_SCAN_INVOICE) && (
-            <Link href="/inventory/scan-invoice" className={buttonVariants({ variant: 'outline' })}>
+            <Link
+              href="/inventory/scan-invoice"
+              className={buttonVariants({ variant: 'outline' })}
+              data-tour="inventory-scan"
+            >
               <Receipt aria-hidden />
               Scan invoice
             </Link>
@@ -260,6 +264,7 @@ export default function Inventory(): ReactElement | null {
 
       <SegmentedControl
         idBase={idBase}
+        data-tour="inventory-views"
         aria-label="Inventory views"
         options={views}
         value={view}
