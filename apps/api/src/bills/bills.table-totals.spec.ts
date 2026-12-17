@@ -22,8 +22,6 @@ const actor = { userId: 'u1', restaurantId: 'r1', role: 'MANAGER' } as unknown a
 const range: ResolvedLocalRange = {
   from: '2026-01-04',
   to: '2026-11-30',
-  startAt: new Date('2026-01-03T18:30:00Z'),
-  endAt: new Date('2026-11-30T18:30:00Z'),
   timezone: 'Asia/Kolkata',
   currency: 'INR',
 };
