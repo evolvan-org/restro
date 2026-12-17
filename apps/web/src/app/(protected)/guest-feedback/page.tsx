@@ -83,7 +83,7 @@ export default function GuestFeedbackPage(): ReactElement | null {
             See how guests rate their visits and the team that serves them.
           </p>
         </div>
-        <Button variant="outline" onClick={() => setBuilder(true)}>
+        <Button variant="outline" onClick={() => setBuilder(true)} data-tour="feedback-customize">
           <SlidersHorizontal aria-hidden /> Customize form
         </Button>
       </header>

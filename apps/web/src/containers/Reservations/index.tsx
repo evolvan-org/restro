@@ -213,7 +213,7 @@ export default function Reservations(): ReactElement | null {
                 <Plus aria-hidden />
                 Walk-in
               </Button>
-              <Button type="button" onClick={() => openNew()}>
+              <Button type="button" onClick={() => openNew()} data-tour="reservations-new">
                 <Plus aria-hidden />
                 New reservation
               </Button>
@@ -222,7 +222,12 @@ export default function Reservations(): ReactElement | null {
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div role="tablist" aria-label="Reservation status" className="flex gap-5">
+          <div
+            role="tablist"
+            aria-label="Reservation status"
+            className="flex gap-5"
+            data-tour="reservations-tabs"
+          >
             {RESERVATION_TABS.map((option) => {
               const active = tab === option.value;
               return (

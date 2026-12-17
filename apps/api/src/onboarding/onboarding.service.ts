@@ -294,6 +294,10 @@ export class OnboardingService {
       inventory: progress.stockItems > 0,
       team: progress.teamMembers > 0,
       missingRecipeCount: progress.missingRecipes,
+      firstReservation: progress.reservations > 0,
+      firstOrder: progress.orders > 0,
+      firstKot: progress.kots > 0,
+      firstPaidBill: progress.paidBills > 0,
     };
   }
 

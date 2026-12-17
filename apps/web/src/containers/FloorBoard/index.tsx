@@ -570,6 +570,7 @@ export default function FloorBoard(): ReactElement | null {
         </div>
 
         <aside
+          data-tour="floor-attention"
           className={cn(
             // Sticky under the app header, full height; its lists scroll on their own.
             // Stops above the bottom nav where it shows (lg up to 80rem, and touch tablets).

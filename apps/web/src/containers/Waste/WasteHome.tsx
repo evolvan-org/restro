@@ -42,7 +42,11 @@ export function WasteTabs(): ReactElement {
     },
   ].filter((tab) => tab.show);
   return (
-    <nav aria-label="Waste views" className="flex flex-wrap gap-1 rounded-xl border bg-card p-1.5">
+    <nav
+      aria-label="Waste views"
+      className="flex flex-wrap gap-1 rounded-xl border bg-card p-1.5"
+      data-tour="waste-tabs"
+    >
       {tabs.map((tab) => {
         const active = pathname === tab.href;
         return (
@@ -68,7 +72,11 @@ export function WasteHeader({ subtitle }: { subtitle: string }): ReactElement {
         <h1 className="font-heading text-2xl font-semibold tracking-tight">Waste</h1>
         <p className="text-sm text-muted-foreground">{subtitle}</p>
       </div>
-      {can(Permission.WASTE_LOG) && <LogWasteButton />}
+      {can(Permission.WASTE_LOG) && (
+        <span className="inline-flex" data-tour="waste-log">
+          <LogWasteButton />
+        </span>
+      )}
     </div>
   );
 }

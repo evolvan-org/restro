@@ -438,6 +438,8 @@ model User {
   lastLoginAt                 DateTime?           @map("last_login_at") @db.Timestamptz(6)
   /// Last authenticated request (throttled to one write a minute). Drives captain availability.
   lastSeenAt                  DateTime?           @map("last_seen_at") @db.Timestamptz(6)
+  /// Set when the user finishes or skips the welcome tour; null = show it on their next visit.
+  tourCompletedAt             DateTime?           @map("tour_completed_at") @db.Timestamptz(6)
   /// Owner's WhatsApp number (E.164), separate from `phone`; only messaged once verified and opted in.
   waPhone                     String?             @map("wa_phone") @db.VarChar(30)
   waPhoneVerifiedAt           DateTime?           @map("wa_phone_verified_at") @db.Timestamptz(6)

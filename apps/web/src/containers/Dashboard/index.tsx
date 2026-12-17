@@ -24,7 +24,6 @@ import StationDashboard from '../StationDashboard';
 import DashboardAttention from './DashboardAttention';
 import ReportingPane from './ReportingPane';
 import Reports from './Reports';
-import SetupPrompts from './SetupPrompts';
 import TodaySummary from './TodaySummary';
 
 type DashboardView = 'live' | 'reporting';
@@ -71,7 +70,6 @@ function DashboardContent({ storageKey }: { storageKey: string }): ReactElement 
           <h1 className="truncate text-[15px] font-semibold">{t('Live floor')}</h1>
         )}
       </AppHeaderSlot>
-      <SetupPrompts />
 
       <div
         role="tabpanel"
