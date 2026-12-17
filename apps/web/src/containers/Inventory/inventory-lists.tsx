@@ -264,26 +264,31 @@ export function SupplierList(): ReactElement {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <form className="flex flex-wrap items-end gap-2" onSubmit={filters.applySearch}>
+        <form
+          className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:flex-wrap sm:items-end sm:gap-2"
+          onSubmit={filters.applySearch}
+        >
           <InventoryInput
             label="Find supplier"
             placeholder="Supplier name"
             maxLength={150}
             {...filters.search}
           />
-          <InventorySelect
-            label="Show"
-            options={[
-              { value: 'ACTIVE', label: 'Active suppliers' },
-              { value: 'ARCHIVED', label: 'Archived suppliers' },
-            ]}
-            {...filters.select}
-          />
-          <Button type="submit" variant="outline">
+          <div className="w-full sm:w-52">
+            <InventorySelect
+              label="Show"
+              options={[
+                { value: 'ACTIVE', label: 'Active suppliers' },
+                { value: 'ARCHIVED', label: 'Archived suppliers' },
+              ]}
+              {...filters.select}
+            />
+          </div>
+          <Button type="submit" variant="outline" className="w-full sm:w-auto">
             Search
           </Button>
         </form>
-        <Button onClick={() => setDialog({})}>
+        <Button className="w-full sm:w-auto" onClick={() => setDialog({})}>
           <Plus /> New supplier
         </Button>
       </div>
@@ -338,7 +343,7 @@ export function PurchaseList(): ReactElement {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="w-fit">
+        <div className="w-full sm:w-52">
           <InventorySelect
             label="Status"
             options={[
@@ -348,7 +353,7 @@ export function PurchaseList(): ReactElement {
             {...filters.select}
           />
         </div>
-        <Button onClick={() => setDialog({ type: 'create' })}>
+        <Button className="w-full sm:w-auto" onClick={() => setDialog({ type: 'create' })}>
           <Plus /> New purchase order
         </Button>
       </div>
