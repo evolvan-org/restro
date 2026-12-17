@@ -143,7 +143,9 @@ describeWithPostgres('Chotu question test set on seeded data', () => {
     await prisma.$disconnect();
   });
 
-  it.each(EVAL_QUESTIONS.map((q) => [q.question, q] as const))('%s', async (_question, q) => {
+  const runnable = EVAL_QUESTIONS.filter((q) => q.tool !== 'none' && !q.liveOnly);
+
+  it.each(runnable.map((q) => [q.question, q] as const))('%s', async (_question, q) => {
     const tool = ASSISTANT_TOOLS.find((def) => def.name === q.tool);
     expect(tool).toBeDefined();
     const result = await tool!.execute(ctx, tool!.inputSchema.parse(q.input));

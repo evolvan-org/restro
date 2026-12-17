@@ -21,7 +21,7 @@ import { PrismaService } from '../../common/database/prisma.service';
 import { buildSystemPrompt } from '../assistant.prompt';
 import { assistantModel } from '../assistant-model';
 import { AssistantToolsRepository } from '../tools/assistant-tools.repository';
-import { allowedDomains, buildTools } from '../tools/index';
+import { allowedDomains, ASSISTANT_TOOLS, buildTools } from '../tools/index';
 import { EVAL_QUESTIONS, inputShape } from './questions';
 import { replyLanguage } from './reply-language';
 
@@ -61,6 +61,14 @@ function matches(expected: Record<string, unknown>, actual: Record<string, unkno
     }
   }
   return misses;
+}
+
+/** A call that names no measures uses the data set's defaults; compare it as that. */
+function withDefaultMeasures(
+  input: Record<string, unknown>,
+  defaults: readonly string[] | undefined,
+): Record<string, unknown> {
+  return Array.isArray(input.measures) || !defaults ? input : { ...input, measures: [...defaults] };
 }
 
 async function main(): Promise<void> {
@@ -138,8 +146,8 @@ async function main(): Promise<void> {
           system,
           messages: [{ role: 'user', content: q.question }],
           tools,
-          // The tool call is enough unless the reply language is checked too.
-          stopWhen: stepCountIs(q.reply ? 3 : 1),
+          // The tool call is enough unless the reply (language, wording) is checked too.
+          stopWhen: stepCountIs(q.reply || q.tool === 'none' ? 3 : 1),
           temperature: 0.2,
           maxOutputTokens: 2048,
           maxRetries: 0,
@@ -148,11 +156,32 @@ async function main(): Promise<void> {
         });
         const call = result.steps[0]?.toolCalls[0];
         const input = (call?.input ?? {}) as Record<string, unknown>;
-        const misses = !call
-          ? ['no tool call']
-          : call.toolName !== q.tool
-            ? [`tool=${call.toolName} (want ${q.tool})`]
-            : matches(inputShape(q.input), inputShape(input));
+        const misses =
+          q.tool === 'none'
+            ? call
+              ? [`called ${call.toolName} (want no tool)`]
+              : []
+            : !call
+              ? ['no tool call']
+              : call.toolName !== q.tool
+                ? [`tool=${call.toolName} (want ${q.tool})`]
+                : matches(
+                    inputShape(q.input),
+                    inputShape(
+                      withDefaultMeasures(
+                        input,
+                        ASSISTANT_TOOLS.find((t) => t.name === call.toolName)?.defaultMeasuresFor?.(
+                          String(input.rankBy ?? 'value'),
+                        ),
+                      ),
+                    ),
+                  );
+        if (q.replyMatches && !q.replyMatches.test(result.text)) {
+          misses.push(`reply should match ${q.replyMatches}: ${result.text}`);
+        }
+        if (q.replyAvoids?.test(result.text)) {
+          misses.push(`reply should not match ${q.replyAvoids}: ${result.text}`);
+        }
         if (q.reply) {
           const got = result.text.trim() ? replyLanguage(result.text) : 'no reply';
           if (got !== q.reply) misses.push(`reply in ${got} (want ${q.reply}): ${result.text}`);
