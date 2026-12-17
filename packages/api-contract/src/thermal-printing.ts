@@ -5,7 +5,7 @@ import type { BillInvoice } from './bills';
 
 export const thermalDestinations = ['RECEIPT', 'KITCHEN', 'BAR'] as const;
 export const thermalDestinationSchema = z.enum(thermalDestinations);
-export const thermalKindSchema = z.enum(['receipt', 'ticket']);
+export const thermalKindSchema = z.enum(['receipt', 'ticket', 'day-closing']);
 export const thermalPaperSchema = z.enum(['58', '80']);
 export const thermalTransportSchema = z.enum(['network', 'usb']);
 export const thermalTicketLayoutSchema = z.enum(['STANDARD', 'COMPACT', 'DETAILED']);

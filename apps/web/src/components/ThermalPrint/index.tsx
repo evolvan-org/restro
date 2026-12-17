@@ -105,7 +105,9 @@ export default function ThermalPrint({
       />
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Thermal {kind === 'receipt' ? 'receipt' : 'ticket'}</DialogTitle>
+          <DialogTitle>
+            Thermal {{ receipt: 'receipt', ticket: 'ticket', 'day-closing': 'day summary' }[kind]}
+          </DialogTitle>
           <DialogDescription>Choose a paper width and print connection.</DialogDescription>
         </DialogHeader>
         {documentQuery.isPending && <p role="status">Loading print preview…</p>}

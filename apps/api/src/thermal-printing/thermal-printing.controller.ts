@@ -53,7 +53,7 @@ import { zodOpenApiSchema } from '../common/swagger/zod-openapi';
 import { ThermalPrintConnectorService } from './thermal-print-connector.service';
 import { ThermalPrintingService } from './thermal-printing.service';
 
-const kinds = { receipt: 'receipt', ticket: 'ticket' } as const;
+const kinds = { receipt: 'receipt', ticket: 'ticket', 'day-closing': 'day-closing' } as const;
 
 @ApiTags('thermal printing')
 @ApiBearerAuth()
@@ -166,7 +166,12 @@ export class ThermalPrintingController {
   }
 
   private requireRead(actor: Actor, kind: ThermalKind): void {
-    if (!actorCan(actor, kind === 'receipt' ? Permission.BILL_READ : Permission.KOT_READ)) {
+    const required = {
+      receipt: Permission.BILL_READ,
+      ticket: Permission.KOT_READ,
+      'day-closing': Permission.DAY_CLOSING_MANAGE,
+    }[kind];
+    if (!actorCan(actor, required)) {
       throw new ForbiddenException('Missing permission to print this document');
     }
   }
