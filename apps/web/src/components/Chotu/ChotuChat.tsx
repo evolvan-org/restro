@@ -1,10 +1,16 @@
 'use client';
 
 import { ASSISTANT_MAX_QUESTION_CHARS } from '@rms/api-contract';
-import { Permission } from '@rms/permissions';
 import { cn } from 'cn';
 import { ArrowUp, Check, Maximize2, Pin } from 'lucide-react';
-import { type KeyboardEvent, type ReactElement, useEffect, useLayoutEffect, useRef } from 'react';
+import {
+  type KeyboardEvent,
+  type ReactElement,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import usePermissions from '@/hooks/auth/usePermissions';
 
@@ -22,20 +28,7 @@ import {
   toolOutputs,
   unansweredQuestions,
 } from './messages';
-
-const EXAMPLES: { question: string; permission: Permission }[] = [
-  {
-    question: 'Which reservations were created on 25th December?',
-    permission: Permission.RESERVATION_READ,
-  },
-  {
-    question: 'Which table contributed the most revenue this month?',
-    permission: Permission.REPORT_READ,
-  },
-  { question: 'Which dishes are highly re-ordered?', permission: Permission.REPORT_READ },
-  { question: 'How much did we waste this week?', permission: Permission.WASTE_READ },
-  { question: 'Which dish was voided most last month?', permission: Permission.LOSS_READ },
-];
+import { pickStarters } from './starters';
 
 function Steps({ steps }: { steps: Step[] }): ReactElement | null {
   if (!steps.length) return null;
@@ -46,7 +39,7 @@ function Steps({ steps }: { steps: Step[] }): ReactElement | null {
           key={step.key}
           className={cn(
             styles.step,
-            'inline-flex h-[26px] items-center gap-1.5 rounded-full border bg-white px-2.5 text-xs',
+            'inline-flex min-h-[26px] max-w-full items-center gap-1.5 rounded-full border bg-white px-2.5 py-1 text-xs leading-snug',
             step.state === 'active'
               ? 'border-[#F59E0B] bg-[#FFF7E8] text-[#1C1410]'
               : 'border-[rgba(28,20,16,.11)] text-[#1C1410]',
@@ -66,7 +59,8 @@ function Steps({ steps }: { steps: Step[] }): ReactElement | null {
 
 function EmptyState({ onAsk }: { onAsk: (q: string) => void }): ReactElement {
   const { can } = usePermissions();
-  const chips = EXAMPLES.filter((example) => can(example.permission));
+  // A fresh draw each time a new chat opens; a few stay, the rest rotate.
+  const [chips] = useState(() => pickStarters(can));
   return (
     <div className="px-1 pt-6 pb-2">
       <div
@@ -84,15 +78,15 @@ function EmptyState({ onAsk }: { onAsk: (q: string) => void }): ReactElement {
       <div className="mt-4 flex flex-col items-start gap-2">
         {chips.map((chip) => (
           <button
-            key={chip.question}
+            key={chip}
             type="button"
-            onClick={() => onAsk(chip.question)}
+            onClick={() => onAsk(chip)}
             className={cn(
               styles.chip,
               'min-h-11 rounded-full border border-[rgba(28,20,16,.14)] bg-white px-3.5 py-2 text-left text-[13px] text-[#1C1410] lg:min-h-0',
             )}
           >
-            {chip.question}
+            {chip}
           </button>
         ))}
       </div>
@@ -103,11 +97,11 @@ function EmptyState({ onAsk }: { onAsk: (q: string) => void }): ReactElement {
 function AssistantMessage({
   message,
   streaming,
-  followUp,
+  followUps,
 }: {
   message: ChotuMessage;
   streaming: boolean;
-  followUp: string | null;
+  followUps: string[];
 }): ReactElement {
   const { mode, isDesktop, setMode, board, highlightMessage, send } = useChotu();
   const text = messageText(message);
@@ -147,18 +141,21 @@ function AssistantMessage({
           On the canvas · show me
         </button>
       )}
-      {followUp && (
-        <div className="mt-3">
-          <button
-            type="button"
-            onClick={() => send(followUp)}
-            className={cn(
-              styles.chip,
-              'min-h-11 rounded-full border border-[rgba(28,20,16,.14)] bg-white px-3.5 py-2 text-left text-[13px] text-[#1C1410] lg:min-h-0',
-            )}
-          >
-            {followUp}
-          </button>
+      {followUps.length > 0 && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {followUps.map((followUp) => (
+            <button
+              key={followUp}
+              type="button"
+              onClick={() => send(followUp)}
+              className={cn(
+                styles.chip,
+                'min-h-11 rounded-full border border-[rgba(28,20,16,.14)] bg-white px-3.5 py-2 text-left text-[13px] text-[#1C1410] lg:min-h-0',
+              )}
+            >
+              {followUp}
+            </button>
+          ))}
         </div>
       )}
     </>
@@ -259,11 +256,10 @@ export default function ChotuChat({
 
   // The follow-up chip belongs to the latest completed answer only.
   const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
-  const followUp =
+  const followUps =
     lastAssistant && !busy
-      ? ([...toolOutputs(lastAssistant)].reverse().find((o) => o.followUps.length)?.followUps[0] ??
-        null)
-      : null;
+      ? ([...toolOutputs(lastAssistant)].reverse().find((o) => o.followUps.length)?.followUps ?? [])
+      : [];
   const pending = status === 'submitted' && last?.role === 'user';
   // Late answers: nothing written yet after 5 s, or moved to the backup model.
   const waitingForText = busy && !(last?.role === 'assistant' && messageText(last).length > 0);
@@ -321,7 +317,7 @@ export default function ChotuChat({
                     <AssistantMessage
                       message={message}
                       streaming={busy && i === messages.length - 1}
-                      followUp={message === lastAssistant ? followUp : null}
+                      followUps={message === lastAssistant ? followUps : []}
                     />
                   )}
                 </div>
