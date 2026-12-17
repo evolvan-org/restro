@@ -321,7 +321,11 @@ export default function Inventory(): ReactElement | null {
         onOpenChange={setActionsOpen}
         title="Inventory actions"
         actions={[
-          { label: 'New ingredient', icon: <Plus />, onSelect: () => setDialog({ type: 'create' }) },
+          {
+            label: 'New ingredient',
+            icon: <Plus />,
+            onSelect: () => setDialog({ type: 'create' }),
+          },
           ...(can(Permission.STOCK_COUNT_WRITE)
             ? [
                 {

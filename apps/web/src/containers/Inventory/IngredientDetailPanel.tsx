@@ -299,71 +299,71 @@ export default function IngredientDetailPanel({
                   );
                 })}
               </ul>
-            <div className="overflow-x-auto max-lg:hidden">
-              <table className="w-full min-w-[32rem] text-sm" aria-label="Batches on hand">
-                <thead className="text-left text-xs font-semibold text-muted-foreground">
-                  <tr>
-                    <th scope="col" className="py-2.5 pr-4">
-                      Batch
-                    </th>
-                    <th scope="col" className="px-4 py-2.5">
-                      Received
-                    </th>
-                    <th scope="col" className="px-4 py-2.5 text-right">
-                      Remaining
-                    </th>
-                    <th scope="col" className="px-4 py-2.5">
-                      Expiry
-                    </th>
-                    <th scope="col" className="py-2.5 pl-4 text-right">
-                      Unit cost
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {batchRows.map((batch, index) => {
-                    const flag = batch.expired
-                      ? 'Expired'
-                      : index === 0 && item.expiringSoon
-                        ? 'Use first'
-                        : null;
-                    return (
-                      <tr key={batch.id} className="border-t">
-                        <td className="py-3 pr-4 font-medium break-all">{batch.batchNumber}</td>
-                        <td className="px-4 py-3 text-muted-foreground">
-                          {new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(
-                            new Date(batch.receivedAt),
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-right tabular-nums">
-                          {quantityText(batch.quantityRemaining, unit)}
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="inline-flex flex-wrap items-center gap-2">
-                            {batch.expiryDate ?? '—'}
-                            {flag && (
-                              <span
-                                className={cn(
-                                  'rounded-full px-2 py-px text-xs font-semibold',
-                                  batch.expired
-                                    ? 'bg-red-100 text-red-800'
-                                    : 'bg-orange-100 text-orange-800',
-                                )}
-                              >
-                                {flag}
-                              </span>
+              <div className="overflow-x-auto max-lg:hidden">
+                <table className="w-full min-w-[32rem] text-sm" aria-label="Batches on hand">
+                  <thead className="text-left text-xs font-semibold text-muted-foreground">
+                    <tr>
+                      <th scope="col" className="py-2.5 pr-4">
+                        Batch
+                      </th>
+                      <th scope="col" className="px-4 py-2.5">
+                        Received
+                      </th>
+                      <th scope="col" className="px-4 py-2.5 text-right">
+                        Remaining
+                      </th>
+                      <th scope="col" className="px-4 py-2.5">
+                        Expiry
+                      </th>
+                      <th scope="col" className="py-2.5 pl-4 text-right">
+                        Unit cost
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {batchRows.map((batch, index) => {
+                      const flag = batch.expired
+                        ? 'Expired'
+                        : index === 0 && item.expiringSoon
+                          ? 'Use first'
+                          : null;
+                      return (
+                        <tr key={batch.id} className="border-t">
+                          <td className="py-3 pr-4 font-medium break-all">{batch.batchNumber}</td>
+                          <td className="px-4 py-3 text-muted-foreground">
+                            {new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(
+                              new Date(batch.receivedAt),
                             )}
-                          </span>
-                        </td>
-                        <td className="py-3 pl-4 text-right tabular-nums">
-                          {formatCost(batch.unitCost)}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                          </td>
+                          <td className="px-4 py-3 text-right tabular-nums">
+                            {quantityText(batch.quantityRemaining, unit)}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className="inline-flex flex-wrap items-center gap-2">
+                              {batch.expiryDate ?? '—'}
+                              {flag && (
+                                <span
+                                  className={cn(
+                                    'rounded-full px-2 py-px text-xs font-semibold',
+                                    batch.expired
+                                      ? 'bg-red-100 text-red-800'
+                                      : 'bg-orange-100 text-orange-800',
+                                  )}
+                                >
+                                  {flag}
+                                </span>
+                              )}
+                            </span>
+                          </td>
+                          <td className="py-3 pl-4 text-right tabular-nums">
+                            {formatCost(batch.unitCost)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </>
           ))}
 
@@ -479,7 +479,10 @@ export default function IngredientDetailPanel({
                 { label: 'Log waste', onSelect: () => onAction('waste') },
               ]
             : []),
-          { label: item.baseUnit ? 'Edit ingredient' : 'Configure', onSelect: () => onAction('edit') },
+          {
+            label: item.baseUnit ? 'Edit ingredient' : 'Configure',
+            onSelect: () => onAction('edit'),
+          },
           ...(item.isActive && item.baseUnit
             ? [{ label: 'Archive', destructive: true, onSelect: () => onAction('archive') }]
             : []),

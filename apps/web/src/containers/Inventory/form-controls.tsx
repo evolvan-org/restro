@@ -186,7 +186,9 @@ export function InventoryDialog({
         if (!open && !isPending) onClose();
       }}
     >
-      <DialogContent className={`max-h-[calc(100dvh-2rem)] overflow-y-auto ${wide ? 'sm:max-w-5xl' : 'sm:max-w-xl'}`}>
+      <DialogContent
+        className={`max-h-[calc(100dvh-2rem)] overflow-y-auto ${wide ? 'sm:max-w-5xl' : 'sm:max-w-xl'}`}
+      >
         <DialogHeader>
           <DialogTitle className="text-lg">{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}

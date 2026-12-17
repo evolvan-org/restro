@@ -59,7 +59,10 @@ export function StockBar({
   return (
     <span
       aria-hidden
-      className={cn('block max-w-28 max-lg:max-w-none overflow-hidden rounded-full bg-muted', height)}
+      className={cn(
+        'block max-w-28 max-lg:max-w-none overflow-hidden rounded-full bg-muted',
+        height,
+      )}
     >
       <span
         className={cn('block h-full rounded-full', STATUS_META[itemStatus(item)].bar)}

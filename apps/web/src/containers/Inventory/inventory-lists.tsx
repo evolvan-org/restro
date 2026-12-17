@@ -181,7 +181,9 @@ function RecordCard({
       <span className="flex items-start justify-between gap-3">
         <span className="flex min-w-0 flex-col">
           <span className="text-[15px] font-semibold break-words">{title}</span>
-          {subtitle && <span className="text-xs break-words text-muted-foreground">{subtitle}</span>}
+          {subtitle && (
+            <span className="text-xs break-words text-muted-foreground">{subtitle}</span>
+          )}
         </span>
         {badge}
       </span>
