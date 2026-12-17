@@ -27,6 +27,7 @@ export * from './serving-types';
 export * from './orders';
 export * from './order-selections';
 export * from './bills';
+export * from './day-closing';
 export * from './bill-cancellation-reasons';
 export * from './bill-summary';
 export * from './dashboard';
