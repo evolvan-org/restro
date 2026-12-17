@@ -125,6 +125,10 @@ export class DayClosingRepository {
     });
   }
 
+  findById(db: DayClosingDb, restaurantId: string, id: string): Promise<DayClosingRow | null> {
+    return db.dayClosing.findFirst({ where: { id, restaurantId }, include: rowInclude });
+  }
+
   list(db: DayClosingDb, restaurantId: string, take: number): Promise<DayClosingRow[]> {
     return db.dayClosing.findMany({
       where: { restaurantId },

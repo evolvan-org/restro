@@ -2,6 +2,7 @@ import { Permission } from '@rms/permissions';
 import {
   Box,
   CalendarCheck,
+  ClipboardCheck,
   ClipboardList,
   LayoutDashboard,
   LayoutGrid,
@@ -81,6 +82,12 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         icon: Receipt,
         href: '/billing',
         permission: Permission.BILL_READ,
+      },
+      {
+        label: 'Day closing',
+        icon: ClipboardCheck,
+        href: '/day-closing',
+        permission: Permission.DAY_CLOSING_MANAGE,
       },
       {
         label: 'Waste',

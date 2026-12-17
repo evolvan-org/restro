@@ -56,6 +56,7 @@ function record(overrides: Partial<DayClosingRecord> = {}): DayClosingRecord {
     reopenedAt: null,
     reopenedBy: null,
     reopenReason: null,
+    restaurantName: 'Spice Garden',
     currency: 'INR',
     timezone: 'Asia/Kolkata',
     ...overrides,

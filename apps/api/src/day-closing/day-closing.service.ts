@@ -59,7 +59,8 @@ export class DayClosingService {
           blockers: { openOrders: [], openBills: [] },
           attention: closing.attention,
           canClose: false,
-          canOverride: false,
+          cashVarianceThreshold: restaurant.varianceAlert.toFixed(2),
+          canOverride: actor.isOwner,
           earlierUnclosed,
           closing,
         };
@@ -87,6 +88,7 @@ export class DayClosingService {
         blockers,
         attention,
         canClose: blockers.openOrders.length === 0 && blockers.openBills.length === 0,
+        cashVarianceThreshold: restaurant.varianceAlert.toFixed(2),
         canOverride: actor.isOwner,
         earlierUnclosed,
         closing,
@@ -223,6 +225,16 @@ export class DayClosingService {
       const restaurant = await this.requireRestaurant(db, actor.restaurantId);
       const row = await this.repository.findByDate(db, actor.restaurantId, date);
       if (!row) throw new NotFoundException('No closing for this business day');
+      return toRecord(row, restaurant);
+    });
+  }
+
+  /** The stored closing by record id, for the thermal printer. */
+  getById(actor: Actor, id: string): Promise<DayClosingRecord> {
+    return this.repository.read(async (db) => {
+      const restaurant = await this.requireRestaurant(db, actor.restaurantId);
+      const row = await this.repository.findById(db, actor.restaurantId, id);
+      if (!row) throw new NotFoundException('No closing found');
       return toRecord(row, restaurant);
     });
   }

@@ -114,7 +114,8 @@ export const dayClosingRecordSchema = z.object({
   reopenedAt: z.string().datetime().nullable(),
   reopenedBy: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
   reopenReason: z.string().nullable(),
-  /** Restaurant currency and timezone, so the stored snapshot prints without another request. */
+  /** Restaurant name, currency and timezone, so the stored snapshot prints without another request. */
+  restaurantName: z.string(),
   currency: z.string(),
   timezone: z.string(),
 });
@@ -135,7 +136,9 @@ export const dayClosingPreviewSchema = z.object({
   blockers: dayClosingBlockersSchema,
   attention: dayClosingAttentionSchema,
   canClose: z.boolean(),
-  /** Only the owner may close with open orders or bills still on the day. */
+  /** A cash variance above this, either way, needs a note to close. */
+  cashVarianceThreshold: billMoneySchema,
+  /** True for the owner: may close with open orders or bills still on the day, and reopen a closed day. */
   canOverride: z.boolean(),
   /** Earlier days with sales that were never closed. */
   earlierUnclosed: z.array(dateOnlySchema),
@@ -174,3 +177,69 @@ export type DayClosingPreviewQuery = z.infer<typeof dayClosingPreviewQuerySchema
 export type DayClosingPreview = z.infer<typeof dayClosingPreviewSchema>;
 export type CloseDayRequest = z.infer<typeof closeDayRequestSchema>;
 export type ReopenDayRequest = z.infer<typeof reopenDayRequestSchema>;
+
+// ---------------------------------------------------------------------------
+// Needs attention lines, shared by the screen, the printout and the thermal slip
+// ---------------------------------------------------------------------------
+
+export type AttentionItem = {
+  key: string;
+  label: string;
+  count: number;
+  /** Items that point at something wrong or unresolved. */
+  tone: 'warning' | 'info';
+};
+
+const LOSS_KIND_LABELS = {
+  VOID_AFTER_COOKING: 'Voided after cooking',
+  REPEATED_VOIDS: 'Repeated voids',
+  BILL_CANCELLED_AFTER_COOKING: 'Bill cancelled after cooking',
+  LARGE_DISCOUNT: 'Large discount',
+} as const satisfies Record<keyof DayClosingAttention['lossFlags']['byKind'], string>;
+
+/** The non-zero Needs attention lines, in the order the screen and printouts show them. */
+export function attentionItems(attention: DayClosingAttention): AttentionItem[] {
+  const kinds = (
+    Object.keys(LOSS_KIND_LABELS) as (keyof typeof LOSS_KIND_LABELS)[]
+  ).map<AttentionItem>((kind) => ({
+    key: `flag-${kind}`,
+    label: `Loss flag: ${LOSS_KIND_LABELS[kind]}`,
+    count: attention.lossFlags.byKind[kind],
+    tone: 'warning',
+  }));
+  const items: AttentionItem[] = [
+    ...kinds,
+    {
+      key: 'loss-cases',
+      label: 'Open loss cases',
+      count: attention.openLossCases,
+      tone: 'warning',
+    },
+    {
+      key: 'waste',
+      label: 'Waste entries needing review',
+      count: attention.wasteNeedsReview,
+      tone: 'warning',
+    },
+    {
+      key: 'incidents',
+      label: 'Unresolved food incidents',
+      count: attention.openFoodIncidents,
+      tone: 'warning',
+    },
+    { key: 'cancelled', label: 'Cancelled bills', count: attention.cancelledBills, tone: 'info' },
+    {
+      key: 'carried-orders',
+      label: 'Open orders carried to the next day',
+      count: attention.carriedOrders,
+      tone: 'warning',
+    },
+    {
+      key: 'carried-bills',
+      label: 'Unpaid bills carried to the next day',
+      count: attention.carriedBills,
+      tone: 'warning',
+    },
+  ];
+  return items.filter((item) => item.count > 0);
+}

@@ -47,7 +47,7 @@ export const EMPTY_ATTENTION: DayClosingAttention = {
 /** The stored snapshot as the contract shape. Legacy days carry none, so they read as zeros. */
 export function toRecord(
   row: DayClosingRow,
-  restaurant: Pick<RestaurantDayContext, 'currency' | 'timezone'>,
+  restaurant: Pick<RestaurantDayContext, 'name' | 'currency' | 'timezone'>,
 ): DayClosingRecord {
   const totals = dayClosingTotalsSchema.safeParse(row.expectedTotals);
   const attention = dayClosingAttentionSchema.safeParse(row.attention);
@@ -72,6 +72,7 @@ export function toRecord(
     reopenedAt: row.reopenedAt?.toISOString() ?? null,
     reopenedBy: row.reopenedBy,
     reopenReason: row.reopenReason,
+    restaurantName: restaurant.name,
     currency: restaurant.currency,
     timezone: restaurant.timezone,
   };

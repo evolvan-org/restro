@@ -1,4 +1,4 @@
-import { Permission } from '@rms/permissions';
+import { Permission, Role, roleHasPermission } from '@rms/permissions';
 
 import { actorCan } from './actor-permissions';
 import type { Actor } from './authenticated-request';
@@ -45,5 +45,18 @@ describe('role access', () => {
     const actor = { isOwner: true, permissions: [] } as unknown as Actor;
     expect(actorCan(actor, Permission.USER_DELETE)).toBe(true);
     expect(actorCan(actor, Permission.TABLE_BE_CAPTAIN)).toBe(false);
+  });
+});
+
+describe('day closing permission defaults (REST-131)', () => {
+  it('goes to Managers by default, and to no other seeded role', () => {
+    expect(roleHasPermission(Role.MANAGER, Permission.DAY_CLOSING_MANAGE)).toBe(true);
+    for (const role of [Role.CAPTAIN, Role.RECEPTION, Role.KITCHEN_STAFF, Role.BAR_STAFF]) {
+      expect(roleHasPermission(role, Permission.DAY_CLOSING_MANAGE)).toBe(false);
+    }
+  });
+
+  it('is held by the Owner through the bypass flag', () => {
+    expect(roleCan(owner, Permission.DAY_CLOSING_MANAGE)).toBe(true);
   });
 });
