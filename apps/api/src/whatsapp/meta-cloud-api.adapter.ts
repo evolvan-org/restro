@@ -232,7 +232,6 @@ export class MetaCloudApiAdapter implements WhatsAppAdapter {
             {
               type: 'body',
               parameters: [
-                v.restaurantName,
                 v.businessDate,
                 v.totalSales,
                 v.paidBills,

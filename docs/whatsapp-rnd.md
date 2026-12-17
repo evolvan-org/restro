@@ -85,15 +85,24 @@ fails, the guest gets `restro_bill_paid_fallback` instead, so nobody misses thei
 
 - **Category:** Utility. **Language:** English (`en`). **Name:** `restro_day_closing_summary`
 - **Header:** Text, `Day closing: {{1}}` (the restaurant name)
-- **Body** (10 variables, in this order: restaurant, date, total sales, paid bills, Cash, Card, UPI, GST, cash variance, flags line):
+- **Body** (9 variables, numbered from 1 separately from the header, in this order: date, total sales, paid bills, Cash, Card, UPI, GST, cash variance, flags line):
 
   ```
-  Business day {{2}} is closed.
-  Sales ₹{{3}} from {{4}} bills. Cash ₹{{5}}, Card ₹{{6}}, UPI ₹{{7}}. GST ₹{{8}}.
-  Cash variance: {{9}}. {{10}}
+  Business day {{1}} is closed.
+
+  Sales: ₹{{2}} from {{3}} paid bills.
+  Cash: ₹{{4}}
+  Card: ₹{{5}}
+  UPI: ₹{{6}}
+  GST collected: ₹{{7}}
+
+  Cash variance: {{8}}
+  Needs attention: {{9}}
+
+  Open Day Closing to see the full summary and print it.
   ```
 
-  Sample values: `Spice Garden`, `13 Dec 2026`, `48,250.00`, `62`, `21,400.00`, `9,850.00`, `17,000.00`, `2,297.62`, `₹120.00 short`, `3 flags need review (2 loss, 1 waste)`
+  Sample values: `13 Dec 2026`, `48,250.00`, `62`, `21,400.00`, `9,850.00`, `17,000.00`, `2,297.62`, `₹120.00 short`, `3 flags need review (2 loss, 1 waste)`
 
 - **Button:** URL, `Open Day Closing` (static link to the Day Closing page)
 
