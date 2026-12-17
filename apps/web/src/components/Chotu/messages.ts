@@ -19,8 +19,25 @@ export function toolOutputs(message: ChotuMessage): AssistantToolOutput[] {
   });
 }
 
+/**
+ * Every card of an answer, in order. Card ids are only unique within one tool call, so two calls
+ * of the same tool in one answer would both produce `sales:0`; the call's position is prefixed
+ * to keep each id (and React key) unique within the answer. An answer built from several calls
+ * ("which category dropped, and which dishes drove it") numbers its cards so the canvas reads as
+ * steps, in the order Chotu took them.
+ */
 export function messageCards(message: ChotuMessage): AssistantCard[] {
-  return toolOutputs(message).flatMap((output) => output.cards);
+  const outputs = toolOutputs(message);
+  const steps = outputs.filter((output) => output.cards.length).length;
+  let step = 0;
+  return outputs.flatMap((output, call) => {
+    if (output.cards.length) step += 1;
+    return output.cards.map((card) => ({
+      ...card,
+      id: `${call}.${card.id}`,
+      title: steps > 1 ? `${step}. ${card.title}` : card.title,
+    }));
+  });
 }
 
 export function messageText(message: ChotuMessage): string {

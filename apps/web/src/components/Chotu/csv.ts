@@ -29,8 +29,19 @@ export function cardRows(card: AssistantCard): Cell[][] {
   }
 }
 
+/**
+ * Spreadsheets run a text cell that starts with = + - @ (or a tab / carriage return) as a
+ * formula, and names come from guests and staff. Such text gets a leading apostrophe so it is
+ * shown as text; real numbers (including negative ones) are left as they are.
+ */
+function neutralize(cell: Cell): string {
+  if (typeof cell === 'number') return String(cell);
+  const text = String(cell ?? '');
+  return /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+}
+
 function quote(cell: Cell): string {
-  return `"${String(cell ?? '').replace(/"/g, '""')}"`;
+  return `"${neutralize(cell).replace(/"/g, '""')}"`;
 }
 
 /** Quoted CSV with a UTF-8 BOM so Excel reads ₹ and Hindi correctly. */

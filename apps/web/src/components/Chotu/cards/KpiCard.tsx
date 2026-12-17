@@ -12,9 +12,10 @@ export default function KpiCard({ card }: { card: KpiCardData }): ReactElement {
       }}
     >
       {card.tiles.map((tile) => (
-        <div key={tile.label} className="rounded-lg bg-[#FBF6EE] px-3 py-2.5">
+        <div key={tile.label} className="min-w-0 rounded-lg bg-[#FBF6EE] px-3 py-2.5">
           <div className="text-xs text-[#6B5D52]">{tile.label}</div>
-          <div className="text-[22px] font-bold tracking-[-.02em] tabular-nums">
+          {/* Long money values (₹73,80,672.00) wrap instead of being clipped in a narrow tile. */}
+          <div className="text-xl font-bold tracking-[-.02em] [overflow-wrap:anywhere] tabular-nums">
             {formatValue(tile.value, tile.unit)}
           </div>
           {tile.hint && <div className="text-[11px] text-[#6B5D52]">{tile.hint}</div>}
