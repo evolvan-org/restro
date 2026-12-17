@@ -5,6 +5,7 @@ import { PrismaService } from '../common/database/prisma.service';
 
 export const waSettingsSelect = {
   waGuestReceiptsEnabled: true,
+  waDayClosingSummaryEnabled: true,
 } satisfies Prisma.RestaurantSelect;
 
 export type WaSettingsRecord = Prisma.RestaurantGetPayload<{ select: typeof waSettingsSelect }>;

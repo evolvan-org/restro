@@ -39,10 +39,13 @@ export type WhatsAppSettings = z.infer<typeof whatsAppSettingsSchema>;
 
 export const updateWhatsAppSettingsSchema = z
   .object({
-    guestReceiptsEnabled: z.boolean(),
-    dayClosingSummaryEnabled: z.boolean(),
+    guestReceiptsEnabled: z.boolean().optional(),
+    dayClosingSummaryEnabled: z.boolean().optional(),
   })
-  .strict();
+  .strict()
+  .refine((value) => Object.values(value).some((entry) => entry !== undefined), {
+    message: 'Send at least one setting to change',
+  });
 
 export type UpdateWhatsAppSettingsRequest = z.infer<typeof updateWhatsAppSettingsSchema>;
 
