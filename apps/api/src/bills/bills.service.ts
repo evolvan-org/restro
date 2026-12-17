@@ -94,10 +94,13 @@ export class BillsService {
           maxDiscountPercent: restaurant.maxDiscountPercent,
         });
         if (context.bill) {
+          await context.assertDayOpen(context.bill.businessDate);
           const regenerated = await context.update({
             ...amounts,
             status: 'OPEN',
             cancellationReason: null,
+            // A cancelled bill that is billed again belongs to the day it is regenerated on.
+            businessDate: await context.resolveBusinessDate(new Date()),
           });
           await context.addEvent({
             kind: 'REGENERATED',
@@ -115,6 +118,7 @@ export class BillsService {
           gstRate,
           billNumber,
           generatedAt,
+          businessDate: await context.resolveBusinessDate(generatedAt),
           generatedByUserId: actor.userId,
         });
         await context.addEvent({
@@ -198,6 +202,7 @@ export class BillsService {
       { billId },
       async (context) => {
         const current = this.requireOpen(context.bill);
+        await context.assertDayOpen(current.businessDate);
         const restaurant = await context.restaurant();
         const amounts = calculateBill({
           subtotal: input.resyncItems ? billingSubtotal(current.order.items) : current.subtotal,
@@ -235,6 +240,7 @@ export class BillsService {
       { billId },
       async (context) => {
         const bill = this.requireOpen(context.bill);
+        await context.assertDayOpen(bill.businessDate);
         const updated = await context.update({
           status: 'CANCELLED',
           cancellationReason: input.reason || null,
@@ -451,6 +457,7 @@ export class BillsService {
         if (bill.status === 'PAID') throw new ConflictException('Bill is already paid');
         if (bill.status !== 'OPEN')
           throw new ConflictException('Payments can only be recorded against open bills');
+        await context.assertDayOpen(bill.businessDate);
         const { order } = context;
         if (order?.status !== 'SUBMITTED')
           throw new ConflictException('Only a submitted order can be settled');
@@ -521,6 +528,7 @@ export class BillsService {
           }
         }
         const paidAt = new Date();
+        const businessDate = await context.resolveBusinessDate(paidAt);
         let payment: RecordPaymentResponse['payment'];
         try {
           payment = toPayment(
@@ -534,13 +542,14 @@ export class BillsService {
               recordedByUserId: actor.userId,
               status: 'COMPLETED',
               paidAt,
+              businessDate,
             }),
           );
         } catch (error) {
           if (error instanceof PaymentConflictError) throw new ConflictException(error.message);
           throw error;
         }
-        const updated = await context.update({ status: 'PAID', paidAt });
+        const updated = await context.update({ status: 'PAID', paidAt, businessDate });
         await context.addEvent({
           kind: 'PAID',
           actorId: actor.userId,

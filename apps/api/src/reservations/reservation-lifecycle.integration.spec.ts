@@ -273,6 +273,7 @@ describeWithPostgres('Reservation lifecycle in PostgreSQL', () => {
         createdByUserId: actor.userId,
         status: 'SUBMITTED',
         openedAt: new Date(),
+        businessDate: new Date(),
       },
     });
     await tables.reconcileStatuses(actor.restaurantId);
@@ -303,6 +304,7 @@ describeWithPostgres('Reservation lifecycle in PostgreSQL', () => {
         createdByUserId: actor.userId,
         status: 'OPEN',
         openedAt: new Date(),
+        businessDate: new Date(),
       },
     });
     await tables.reconcileStatuses(actor.restaurantId);

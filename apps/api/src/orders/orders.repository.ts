@@ -15,6 +15,7 @@ import {
   INVENTORY_LOCK_WAITER_TIMEOUT_MS,
   lockRestaurantInventory,
 } from '../common/database/inventory-lock';
+import { resolveBusinessDate, toDateOnly } from '../common/database/business-day';
 import { createKotTickets } from '../common/database/kot-tickets';
 import { menuSetupSelect } from '../common/database/menu-setup';
 import { PrismaService } from '../common/database/prisma.service';
@@ -891,9 +892,16 @@ export class OrdersRepository {
         reservation,
         reservationGraceMinutes,
         existingOrder,
-        create: (details) =>
+        create: async (details) =>
           tx.order.create({
-            data: { restaurantId, tableId, ...details },
+            data: {
+              restaurantId,
+              tableId,
+              ...details,
+              businessDate: toDateOnly(
+                await resolveBusinessDate(tx, restaurantId, details.openedAt),
+              ),
+            },
             select: orderSelect,
           }),
         seatAndOccupy: async () => {

@@ -3,6 +3,7 @@ import { Prisma } from '@rms/db';
 
 import { roleAccessSelect } from '../common/auth/role-access';
 import { createKotTickets, groupByDestination } from '../common/database/kot-tickets';
+import { resolveBusinessDate, toDateOnly } from '../common/database/business-day';
 import { lockOrderLifecycle, lockRestaurantPayments } from '../common/database/order-lifecycle';
 import { PrismaService } from '../common/database/prisma.service';
 import { setTableLifecycleStatus } from '../common/database/table-lifecycle';
@@ -370,6 +371,7 @@ export class QrStaffRepository {
           createdByUserId: approverUserId,
           status: 'OPEN',
           openedAt: now,
+          businessDate: toDateOnly(await resolveBusinessDate(tx, restaurantId, now)),
         },
         select: { id: true },
       });

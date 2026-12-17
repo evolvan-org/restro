@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { recordPaymentRequestSchema } from '@rms/api-contract';
+import { API_ERROR_CODES, recordPaymentRequestSchema } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 
 import type { Actor } from '../common/auth/authenticated-request';
@@ -24,6 +24,12 @@ const stubWaRepo = {
 const actor = { userId: 'u1', restaurantId: 'r1', role: 'RECEPTION' } as unknown as Actor;
 const D = (v: string): Prisma.Decimal => new Prisma.Decimal(v);
 
+/** Business-day hooks of the locked billing context: an open day dated 2026-12-13. */
+const dayStubs = {
+  resolveBusinessDate: jest.fn().mockResolvedValue(new Date('2026-12-13T00:00:00.000Z')),
+  assertDayOpen: jest.fn().mockResolvedValue(undefined),
+};
+
 function setup(
   bill: { status: string; subtotal: Prisma.Decimal; totalAmount: Prisma.Decimal } | null,
   orderStatus = 'SUBMITTED',
@@ -41,6 +47,7 @@ function setup(
         },
         createPayment,
         paidQrShares,
+        ...dayStubs,
       }),
   } as unknown as BillsRepository;
   const qrRealtime = { publish: jest.fn() } as unknown as QrRealtimePublisher;
@@ -186,6 +193,7 @@ describe('BillsService.settleQrSession', () => {
           },
           createPayment,
           paidQrShares: jest.fn().mockResolvedValue(shares),
+          ...dayStubs,
         }),
     );
     const service = new BillsService(
@@ -283,5 +291,155 @@ describe('recordPaymentRequestSchema', () => {
     expect(
       recordPaymentRequestSchema.safeParse({ paymentMethod: 'CHEQUE', amount: '1.00' }).success,
     ).toBe(false);
+  });
+});
+
+describe('BillsService business day (REST-131)', () => {
+  const day = new Date('2026-12-13T00:00:00.000Z');
+  const closedError = new ConflictException({
+    message: 'closed',
+    code: API_ERROR_CODES.BUSINESS_DAY_CLOSED,
+  });
+  const order = {
+    status: 'SUBMITTED',
+    items: [{ quantity: 1, unitPrice: D('100.00'), kotItems: [{ quantity: 1 }] }],
+    kots: [{ status: 'COMPLETED' }],
+  };
+  const restaurant = {
+    defaultGstRate: D('5.00'),
+    maxDiscountPercent: D('20.00'),
+    timezone: 'Asia/Kolkata',
+  };
+  const bill = {
+    status: 'OPEN',
+    subtotal: D('100.00'),
+    totalAmount: D('105.00'),
+    discountAmount: D('0.00'),
+    gstRate: D('5.00'),
+    businessDate: day,
+    order,
+  };
+
+  function build(context: Record<string, unknown>) {
+    const repository = {
+      withLockedOrder: (_r: string, _t: unknown, run: (c: unknown) => unknown) => run(context),
+    } as unknown as BillsRepository;
+    return new BillsService(
+      repository,
+      { publish: jest.fn() } as unknown as QrRealtimePublisher,
+      { onBillCancelled: jest.fn(), onDiscount: jest.fn() } as unknown as LossFlagService,
+      stubWa,
+      stubWaRepo,
+    );
+  }
+
+  const stop = new Error('stop here');
+
+  it('stamps a new bill with the business date of its generation time', async () => {
+    const create = jest.fn().mockRejectedValue(stop);
+    const resolveBusinessDate = jest.fn().mockResolvedValue(day);
+    const service = build({
+      bill: null,
+      order,
+      restaurant: async () => restaurant,
+      nextNumber: async () => 'INV-2026-000001',
+      resolveBusinessDate,
+      assertDayOpen: jest.fn(),
+      create,
+    });
+    await expect(service.generate(actor, 'o1')).rejects.toBe(stop);
+    expect(resolveBusinessDate).toHaveBeenCalledWith(expect.any(Date));
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ businessDate: day }));
+  });
+
+  it('re-dates a regenerated bill to the current business day', async () => {
+    const update = jest.fn().mockRejectedValue(stop);
+    const assertDayOpen = jest.fn().mockResolvedValue(undefined);
+    const service = build({
+      bill: { ...bill, status: 'CANCELLED', businessDate: new Date('2026-12-10T00:00:00.000Z') },
+      order,
+      restaurant: async () => restaurant,
+      resolveBusinessDate: jest.fn().mockResolvedValue(day),
+      assertDayOpen,
+      update,
+    });
+    await expect(service.generate(actor, 'o1')).rejects.toBe(stop);
+    expect(assertDayOpen).toHaveBeenCalledWith(new Date('2026-12-10T00:00:00.000Z'));
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'OPEN', businessDate: day }),
+    );
+  });
+
+  it('stamps a payment and its bill with the business day, not the calendar day', async () => {
+    // Paid at 01:10 on the 14th: the day before, because the cutoff is 04:00.
+    const createPayment = jest.fn().mockResolvedValue({
+      id: 'p1',
+      billId: 'b1',
+      recordedByUserId: 'u1',
+      paymentMethod: 'CASH',
+      tenders: null,
+      amount: D('105.00'),
+      tipAmount: D('0.00'),
+      status: 'COMPLETED',
+      referenceNumber: null,
+      paidAt: new Date(),
+    });
+    const update = jest.fn().mockRejectedValue(stop);
+    const service = build({
+      bill,
+      order,
+      createPayment,
+      update,
+      paidQrShares: jest.fn().mockResolvedValue([]),
+      resolveBusinessDate: jest.fn().mockResolvedValue(day),
+      assertDayOpen: jest.fn().mockResolvedValue(undefined),
+    });
+    await expect(
+      service.recordPayment(actor, 'b1', { paymentMethod: 'CASH', amount: '105.00' }),
+    ).rejects.toBe(stop);
+    expect(createPayment).toHaveBeenCalledWith(expect.objectContaining({ businessDate: day }));
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'PAID', businessDate: day }),
+    );
+  });
+
+  it.each([
+    ['update', (service: BillsService) => service.update(actor, 'b1', { resyncItems: true })],
+    ['cancel', (service: BillsService) => service.cancel(actor, 'b1', { reason: 'Mistake' })],
+    [
+      'settle',
+      (service: BillsService) =>
+        service.recordPayment(actor, 'b1', { paymentMethod: 'CASH', amount: '105.00' }),
+    ],
+  ])('returns 409 BUSINESS_DAY_CLOSED when you %s a bill on a closed day', async (_name, act) => {
+    const createPayment = jest.fn();
+    const update = jest.fn();
+    const service = build({
+      bill,
+      order,
+      createPayment,
+      update,
+      restaurant: async () => restaurant,
+      paidQrShares: jest.fn().mockResolvedValue([]),
+      resolveBusinessDate: jest.fn().mockResolvedValue(day),
+      assertDayOpen: jest.fn().mockRejectedValue(closedError),
+    });
+    await expect(act(service)).rejects.toBe(closedError);
+    expect(createPayment).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('returns 409 when a cancelled bill on a closed day is regenerated', async () => {
+    const update = jest.fn();
+    const service = build({
+      bill: { ...bill, status: 'CANCELLED' },
+      order,
+      restaurant: async () => restaurant,
+      resolveBusinessDate: jest.fn().mockResolvedValue(day),
+      assertDayOpen: jest.fn().mockRejectedValue(closedError),
+      update,
+    });
+    await expect(service.generate(actor, 'o1')).rejects.toBe(closedError);
+    expect(update).not.toHaveBeenCalled();
   });
 });

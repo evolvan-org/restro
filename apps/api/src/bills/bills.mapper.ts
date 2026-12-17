@@ -12,6 +12,7 @@ export function toBill(record: BillRecord): Bill {
     billNumber: record.billNumber,
     generatedByUserId: record.generatedByUserId,
     generatedAt: record.generatedAt.toISOString(),
+    businessDate: record.businessDate.toISOString().slice(0, 10),
     paidAt: record.paidAt?.toISOString() ?? null,
     updatedAt: record.updatedAt.toISOString(),
     status: record.status,

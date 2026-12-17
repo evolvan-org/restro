@@ -9,6 +9,11 @@ import type {
 import { type BillEventKind, Prisma, type ReservationStatus } from '@rms/db';
 import { resolveDateRangePreset, todayInTimeZone } from '@rms/shared';
 
+import {
+  assertBusinessDayOpen,
+  resolveBusinessDate,
+  toDateOnly,
+} from '../common/database/business-day';
 import { lockOrderLifecycle, lockRestaurantPayments } from '../common/database/order-lifecycle';
 import { PrismaService } from '../common/database/prisma.service';
 import {
@@ -84,9 +89,14 @@ type BillAmounts = Pick<
   'subtotal' | 'discountAmount' | 'gstRate' | 'gstAmount' | 'totalAmount'
 >;
 type NewBill = BillAmounts &
-  Pick<Prisma.BillUncheckedCreateInput, 'generatedByUserId' | 'generatedAt' | 'billNumber'>;
+  Pick<
+    Prisma.BillUncheckedCreateInput,
+    'generatedByUserId' | 'generatedAt' | 'billNumber' | 'businessDate'
+  >;
 type BillChanges = Partial<BillAmounts> &
-  Pick<Prisma.BillUpdateInput, 'status' | 'cancellationReason' | 'paidAt'>;
+  Pick<Prisma.BillUpdateInput, 'status' | 'cancellationReason' | 'paidAt'> & {
+    businessDate?: Date;
+  };
 
 export type PaymentRecord = Prisma.PaymentGetPayload<object>;
 export type NewPayment = Pick<
@@ -99,6 +109,7 @@ export type NewPayment = Pick<
   | 'recordedByUserId'
   | 'status'
   | 'paidAt'
+  | 'businessDate'
 >;
 
 /** An inclusive restaurant-local date range and its half-open UTC bounds. */
@@ -168,6 +179,10 @@ export type LockedBillingContext = {
   bill: BillRecord | null;
   restaurant: () => Promise<RestaurantRecord>;
   nextNumber: (year: number) => Promise<string>;
+  /** The business day `at` belongs to (REST-131), never on or before the latest closed day. */
+  resolveBusinessDate: (at: Date) => Promise<Date>;
+  /** Throws 409 `BUSINESS_DAY_CLOSED` when `date` is a closed business day. */
+  assertDayOpen: (date: Date) => Promise<void>;
   create: (data: NewBill) => Promise<BillRecord>;
   update: (data: BillChanges) => Promise<BillRecord>;
   /** Appends to the bill's history (REST-94); `billId` defaults to the locked bill. */
@@ -257,6 +272,9 @@ export class BillsRepository {
         >`SELECT (COALESCE(MAX(SUBSTRING(bill_number FROM ${prefix.length + 1}::integer)::numeric), 0) + 1)::text AS next FROM bills WHERE restaurant_id = ${restaurantId}::uuid AND bill_number ~ ${pattern}`;
         return `${prefix}${(numbers[0]?.next ?? '1').padStart(6, '0')}`;
       },
+      resolveBusinessDate: async (at) =>
+        toDateOnly(await resolveBusinessDate(tx, restaurantId, at)),
+      assertDayOpen: (date) => assertBusinessDayOpen(tx, restaurantId, date),
       create: (data) =>
         tx.bill.create({
           data: { ...data, restaurantId, orderId: orderId!, status: 'OPEN' },
