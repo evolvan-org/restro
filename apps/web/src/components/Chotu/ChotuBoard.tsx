@@ -46,6 +46,8 @@ function BoardItem({ item }: { item: Item }): ReactElement {
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn(
         styles.boardCard,
+        // As wide as its content needs (not the whole row), never narrower than 340px.
+        'w-fit min-w-[min(340px,100%)] max-w-full',
         highlight?.messageId === item.messageId && highlight.target === 'board' && styles.hl,
         landingId === item.messageId && styles.land,
         isDragging && styles.dragging,
@@ -193,7 +195,7 @@ export default function ChotuBoard(): ReactElement {
         ) : (
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
             <SortableContext items={items.map((i) => i.messageId)} strategy={rectSortingStrategy}>
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] items-start gap-5">
+              <div className="flex flex-wrap items-start gap-5">
                 {items.map((item) => (
                   <BoardItem key={item.messageId} item={item} />
                 ))}
