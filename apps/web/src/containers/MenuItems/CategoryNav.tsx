@@ -33,6 +33,7 @@ export default function CategoryNav({
 
   return (
     <nav
+      data-tour="menu-categories"
       aria-label="Categories"
       className="flex gap-1 overflow-x-auto pb-1 md:flex-col md:overflow-visible md:pb-0"
     >

@@ -8,8 +8,11 @@ import AppHeader from '@/components/AppHeader';
 import AppSidebar from '@/components/AppSidebar';
 import ChotuProvider from '@/components/Chotu/ChotuProvider';
 import EmailVerificationBanner from '@/components/EmailVerificationBanner';
+import FeatureHints from '@/components/FeatureHints';
 import MobileBottomNavigation from '@/components/MobileBottomNavigation';
 import navigationStyles from '@/components/MobileBottomNavigation/navigation.module.css';
+import OnboardingChecklist from '@/components/OnboardingChecklist';
+import ProductTourProvider from '@/components/ProductTour';
 import QrOrdersWatcher from '@/components/QrOrdersWatcher';
 import useAccessibleHome from '@/hooks/auth/useAccessibleHome';
 import usePermissions from '@/hooks/auth/usePermissions';
@@ -99,22 +102,26 @@ export default function ProtectedLayout({
         </div>
       ) : (
         <ChotuProvider>
-          <AppSidebar mobileOpen={mobileNavOpen} onMobileOpenChange={setMobileNavOpen} />
-          <div className="flex min-w-0 flex-1 flex-col">
-            <AppHeader onMenuClick={() => setMobileNavOpen(true)} />
-            <EmailVerificationBanner />
-            <QrOrdersWatcher />
-            <main
-              className={cn(
-                'flex-1',
-                tableOrder &&
-                  'min-h-0 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
-                navigationStyles.contentWithBottomBar,
-              )}
-            >
-              {children}
-            </main>
-          </div>
+          <ProductTourProvider>
+            <AppSidebar mobileOpen={mobileNavOpen} onMobileOpenChange={setMobileNavOpen} />
+            <div className="flex min-w-0 flex-1 flex-col">
+              <AppHeader onMenuClick={() => setMobileNavOpen(true)} />
+              <EmailVerificationBanner />
+              <QrOrdersWatcher />
+              <OnboardingChecklist />
+              <FeatureHints />
+              <main
+                className={cn(
+                  'flex-1',
+                  tableOrder &&
+                    'min-h-0 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+                  navigationStyles.contentWithBottomBar,
+                )}
+              >
+                {children}
+              </main>
+            </div>
+          </ProductTourProvider>
         </ChotuProvider>
       )}
       <Suspense fallback={null}>

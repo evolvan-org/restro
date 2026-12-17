@@ -1012,7 +1012,7 @@ export const completeOnboardingResponseSchema = z
   })
   .strict();
 
-/** Dashboard "Finish setting up" card, derived from what exists rather than from the draft. */
+/** Onboarding checklist, derived from what exists rather than from the draft. Readable by every role. */
 export const setupChecklistResponseSchema = z
   .object({
     details: z.boolean(),
@@ -1022,6 +1022,11 @@ export const setupChecklistResponseSchema = z
     team: z.boolean(),
     /** Active menu items with no recipe that aren't marked "No recipe needed". */
     missingRecipeCount: z.number().int().nonnegative(),
+    /** First-service milestones for the onboarding checklist, restaurant-wide. */
+    firstReservation: z.boolean(),
+    firstOrder: z.boolean(),
+    firstKot: z.boolean(),
+    firstPaidBill: z.boolean(),
   })
   .strict();
 

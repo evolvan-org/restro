@@ -59,7 +59,7 @@ export default function SettingsLayoutClient({ children }: { children: ReactNode
             </div>
           </div>
         )}
-        <nav className="space-y-5" aria-label="Settings sections">
+        <nav className="space-y-5" aria-label="Settings sections" data-tour="settings-nav">
           {groups.map((group) => (
             <div key={group.label}>
               <h2 className="mb-1 px-2 text-xs font-medium text-muted-foreground">{group.label}</h2>

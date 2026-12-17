@@ -13,6 +13,7 @@ const profileSelect = {
   status: true,
   emailVerifiedAt: true,
   mustChangePassword: true,
+  tourCompletedAt: true,
   restaurant: { select: { onboardingCompletedAt: true } },
   role: { select: roleAccessSelect },
 } satisfies Prisma.UserSelect;
@@ -41,6 +42,14 @@ export class ProfileRepository {
       where: { id: userId },
       data,
       select: profileSelect,
+    });
+  }
+
+  /** Idempotent: keeps the first completion time. */
+  async markTourCompleted(userId: string): Promise<void> {
+    await this.prisma.user.updateMany({
+      where: { id: userId, tourCompletedAt: null },
+      data: { tourCompletedAt: new Date() },
     });
   }
 

@@ -46,7 +46,9 @@ function BillingScreen(): ReactElement | null {
     <section className={styles.screen} aria-label="Billing">
       <header className={styles.overviewHeader}>
         <div className={styles.heading}>
-          <h1 className={styles.title}>Billing</h1>
+          <h1 className={styles.title} data-tour="billing-title">
+            Billing
+          </h1>
           <p className={styles.subtitle}>
             Tables shaded by paid revenue in the selected period. Select a table for its breakdown.
           </p>
