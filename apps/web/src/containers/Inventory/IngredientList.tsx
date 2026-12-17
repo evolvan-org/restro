@@ -59,7 +59,7 @@ export function StockBar({
   return (
     <span
       aria-hidden
-      className={cn('block max-w-28 overflow-hidden rounded-full bg-muted', height)}
+      className={cn('block max-w-28 max-lg:max-w-none overflow-hidden rounded-full bg-muted', height)}
     >
       <span
         className={cn('block h-full rounded-full', STATUS_META[itemStatus(item)].bar)}
@@ -101,7 +101,7 @@ export default function IngredientList({
       className="min-w-0 overflow-hidden rounded-xl border bg-card text-card-foreground"
     >
       <div className="flex flex-col gap-3 border-b p-4">
-        <label className="flex h-10 items-center gap-2 rounded-md border border-input bg-card px-3 focus-within:ring-3 focus-within:ring-ring/50">
+        <label className="flex h-11 items-center gap-2 rounded-md border border-input bg-card px-3 lg:h-10 focus-within:ring-3 focus-within:ring-ring/50">
           <Search aria-hidden className="size-4 text-muted-foreground" />
           <span className="sr-only">Find ingredient</span>
           <input
@@ -110,10 +110,14 @@ export default function IngredientList({
             maxLength={150}
             placeholder="Search by name or SKU"
             onChange={(event) => onSearch(event.target.value)}
-            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+            className="min-w-0 flex-1 bg-transparent text-base outline-none lg:text-sm placeholder:text-muted-foreground"
           />
         </label>
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by status">
+        <div
+          className="-mx-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0"
+          role="group"
+          aria-label="Filter by status"
+        >
           {ITEM_FILTERS.map(({ value, label }) => {
             const pressed = filter === value;
             const count = summary?.counts[value];
@@ -124,7 +128,7 @@ export default function IngredientList({
                 aria-pressed={pressed}
                 onClick={() => onFilter(value)}
                 className={cn(
-                  'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50',
+                  'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full lg:h-8 border px-3 text-[13px] font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50',
                   pressed
                     ? 'border-foreground bg-foreground text-background'
                     : 'border-input bg-card text-foreground/80 hover:bg-muted',
@@ -159,7 +163,48 @@ export default function IngredientList({
       )}
       {query.data && !query.isError && (
         <>
-          <table className="w-full table-fixed text-sm" aria-label="Ingredients">
+          <ul className="flex flex-col gap-2 p-3 lg:hidden" aria-label="Ingredients">
+            {rows.map((item) => {
+              const selected = item.id === selectedId;
+              return (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    aria-current={selected ? 'true' : undefined}
+                    onClick={() => onSelect(item)}
+                    className={cn(
+                      'flex w-full min-w-0 flex-col gap-2 rounded-xl border bg-card p-3.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
+                      selected && 'border-primary shadow-[inset_3px_0_0_var(--ember)]',
+                    )}
+                  >
+                    <span className="flex items-start justify-between gap-3">
+                      <span className="flex min-w-0 flex-col">
+                        <span className="truncate text-[15px] font-semibold">{item.name}</span>
+                        <span className="truncate text-xs text-muted-foreground">
+                          {item.baseUnit
+                            ? [item.storageArea, item.sku].filter(Boolean).join(' · ') || '—'
+                            : 'Not set up yet'}
+                        </span>
+                      </span>
+                      <StatusChip item={item} />
+                    </span>
+                    {item.openedAt && (
+                      <span className="flex items-center justify-between gap-3">
+                        <span className="font-semibold tabular-nums">
+                          {quantityText(item.currentStock, item.baseUnit)}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          Reorder at {quantityText(item.reorderLevel, item.baseUnit)}
+                        </span>
+                      </span>
+                    )}
+                    {item.openedAt && <StockBar item={item} height="h-1.5" />}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <table className="hidden w-full table-fixed text-sm lg:table" aria-label="Ingredients">
             <thead className="bg-muted/60 text-left text-xs font-semibold text-muted-foreground">
               <tr>
                 <th scope="col" className="w-1/2 px-4 py-2.5">

@@ -62,6 +62,7 @@ function InventoryTable<T>({
   query,
   columns,
   render,
+  renderCard,
   empty,
   caption,
   setPage,
@@ -69,6 +70,8 @@ function InventoryTable<T>({
   query: UseQueryResult<Paginated<T>>;
   columns: string[];
   render: (row: T) => ReactElement;
+  /** Phones and tablets: one card per row instead of a table row. */
+  renderCard: (row: T) => ReactElement;
   empty: string;
   caption: string;
   setPage: (page: number) => void;
@@ -99,7 +102,13 @@ function InventoryTable<T>({
       )}
       {query.data && !query.isError && (
         <>
-          <Table aria-label={caption}>
+          <ul className="flex flex-col gap-2 p-3 lg:hidden" aria-label={caption}>
+            {query.data.data.map((row) => renderCard(row))}
+            {query.data.data.length === 0 && (
+              <li className="p-3 text-sm text-muted-foreground">{empty}</li>
+            )}
+          </ul>
+          <Table aria-label={caption} className="hidden lg:table">
             <TableHeader className="bg-muted/50">
               <TableRow>
                 {columns.map((column) => (
@@ -147,6 +156,68 @@ function InventoryTable<T>({
           )}
         </>
       )}
+    </div>
+  );
+}
+
+/** One row of a list as a phone card: title and status on top, labelled values below. */
+function RecordCard({
+  title,
+  subtitle,
+  badge,
+  fields,
+  onOpen,
+  children,
+}: {
+  title: ReactNode;
+  subtitle?: ReactNode;
+  badge?: ReactNode;
+  fields: readonly (readonly [string, ReactNode])[];
+  onOpen?: () => void;
+  children?: ReactNode;
+}): ReactElement {
+  const body = (
+    <>
+      <span className="flex items-start justify-between gap-3">
+        <span className="flex min-w-0 flex-col">
+          <span className="text-[15px] font-semibold break-words">{title}</span>
+          {subtitle && <span className="text-xs break-words text-muted-foreground">{subtitle}</span>}
+        </span>
+        {badge}
+      </span>
+      <span className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+        {fields.map(([label, value]) => (
+          <span key={label} className="flex min-w-0 flex-col">
+            <span className="text-muted-foreground">{label}</span>
+            <span className="text-[13px] font-semibold break-words tabular-nums">{value}</span>
+          </span>
+        ))}
+      </span>
+    </>
+  );
+  return (
+    <li className="flex flex-col gap-2 rounded-xl border bg-card p-3.5">
+      {onOpen ? (
+        <button
+          type="button"
+          onClick={onOpen}
+          className="flex w-full flex-col gap-2 rounded text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          {body}
+        </button>
+      ) : (
+        <div className="flex flex-col gap-2">{body}</div>
+      )}
+      {children}
+    </li>
+  );
+}
+
+/** Phones: pins the list's main action above the bottom navigation. Desktop: no wrapper. */
+function StickyAction({ children }: { children: ReactNode }): ReactElement {
+  return (
+    <div className="fixed inset-x-0 bottom-[var(--mobile-bottom-bar-height,0px)] z-30 border-t bg-card p-3 lg:contents [&>button]:w-full lg:[&>button]:w-auto">
+      {children}
     </div>
   );
 }
@@ -224,6 +295,23 @@ export function MovementList({
           'Reason',
           'Recorded by',
         ]}
+        renderCard={(movement) => (
+          <RecordCard
+            key={movement.id}
+            title={movement.stockItem.name}
+            subtitle={`${localDate(movement.createdAt)} · ${movement.actorName}`}
+            badge={<Badge>{MOVEMENT_LABELS[movement.kind]}</Badge>}
+            fields={[
+              [
+                'Change',
+                `${Number(movement.quantity) > 0 ? '+' : ''}${withUnit(movement.quantity, movement.stockItem.baseUnit)}`,
+              ],
+              ['Unit cost', movement.unitCost ?? '—'],
+              ['Batch', movement.batchNumber ?? '—'],
+              ['Reason', movement.reason],
+            ]}
+          />
+        )}
         render={(movement) => (
           <TableRow key={movement.id}>
             <TableCell className="px-4">{localDate(movement.createdAt)}</TableCell>
@@ -262,7 +350,7 @@ export function SupplierList(): ReactElement {
   const close = useCallback(() => setDialog(undefined), []);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 max-lg:pb-20">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <form
           className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:flex-wrap sm:items-end sm:gap-2"
@@ -271,6 +359,7 @@ export function SupplierList(): ReactElement {
           <InventoryInput
             label="Find supplier"
             placeholder="Supplier name"
+            enterKeyHint="search"
             maxLength={150}
             {...filters.search}
           />
@@ -288,9 +377,11 @@ export function SupplierList(): ReactElement {
             Search
           </Button>
         </form>
-        <Button className="w-full sm:w-auto" onClick={() => setDialog({})}>
-          <Plus /> New supplier
-        </Button>
+        <StickyAction>
+          <Button onClick={() => setDialog({})}>
+            <Plus /> New supplier
+          </Button>
+        </StickyAction>
       </div>
       <InventoryTable
         query={query}
@@ -298,6 +389,19 @@ export function SupplierList(): ReactElement {
         caption="Suppliers"
         empty="No suppliers found."
         columns={['Supplier', 'Contact', 'Email', 'Phone', 'Status', 'Actions']}
+        renderCard={(supplier) => (
+          <RecordCard
+            key={supplier.id}
+            title={supplier.name}
+            subtitle={supplier.contactName || undefined}
+            badge={<Badge>{supplier.isActive ? 'Active' : 'Archived'}</Badge>}
+            onOpen={() => setDialog({ supplier })}
+            fields={[
+              ['Phone', supplier.phone || '—'],
+              ['Email', supplier.email || '—'],
+            ]}
+          />
+        )}
         render={(supplier) => (
           <TableRow key={supplier.id}>
             <TableCell className="px-4 font-medium">{supplier.name}</TableCell>
@@ -341,7 +445,7 @@ export function PurchaseList(): ReactElement {
   const close = useCallback(() => setDialog(undefined), []);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 max-lg:pb-20">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="w-full sm:w-52">
           <InventorySelect
@@ -353,9 +457,11 @@ export function PurchaseList(): ReactElement {
             {...filters.select}
           />
         </div>
-        <Button className="w-full sm:w-auto" onClick={() => setDialog({ type: 'create' })}>
-          <Plus /> New purchase order
-        </Button>
+        <StickyAction>
+          <Button onClick={() => setDialog({ type: 'create' })}>
+            <Plus /> New purchase order
+          </Button>
+        </StickyAction>
       </div>
       <InventoryTable
         query={query}
@@ -363,6 +469,19 @@ export function PurchaseList(): ReactElement {
         caption="Purchase orders"
         empty="No purchase orders found."
         columns={['Order', 'Supplier', 'Status', 'Expected delivery', 'Created', 'Actions']}
+        renderCard={(purchase) => (
+          <RecordCard
+            key={purchase.id}
+            title={`PO-${purchase.number}`}
+            subtitle={purchase.supplier.name}
+            badge={<Badge>{purchaseLabels[purchase.status]}</Badge>}
+            onOpen={() => setDialog({ type: 'details', purchase })}
+            fields={[
+              ['Expected', purchase.expectedDate ?? '—'],
+              ['Created', localDate(purchase.createdAt)],
+            ]}
+          />
+        )}
         render={(purchase) => (
           <TableRow key={purchase.id}>
             <TableCell className="px-4 font-medium">PO-{purchase.number}</TableCell>
@@ -406,11 +525,13 @@ export function ReceiptList(): ReactElement {
   const close = useCallback(() => setDialog(undefined), []);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 max-lg:pb-20">
       <div className="flex flex-wrap justify-end">
-        <Button onClick={() => setDialog({})}>
-          <Plus /> Record direct receipt
-        </Button>
+        <StickyAction>
+          <Button onClick={() => setDialog({})}>
+            <Plus /> Record direct receipt
+          </Button>
+        </StickyAction>
       </div>
       <InventoryTable
         query={query}
@@ -418,6 +539,21 @@ export function ReceiptList(): ReactElement {
         caption="Goods receipts"
         empty="No goods receipts found."
         columns={['Receipt', 'Supplier', 'Purchase order', 'Received', 'Actions']}
+        renderCard={(receipt) => (
+          <RecordCard
+            key={receipt.id}
+            title={`GRN-${receipt.number}`}
+            subtitle={receipt.supplier.name}
+            onOpen={() => setDialog({ receipt })}
+            fields={[
+              [
+                'Purchase order',
+                receipt.purchaseOrder ? `PO-${receipt.purchaseOrder.number}` : 'Direct',
+              ],
+              ['Received', localDate(receipt.createdAt)],
+            ]}
+          />
+        )}
         render={(receipt) => (
           <TableRow key={receipt.id}>
             <TableCell className="px-4 font-medium">GRN-{receipt.number}</TableCell>

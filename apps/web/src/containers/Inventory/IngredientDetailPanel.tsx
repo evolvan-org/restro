@@ -3,7 +3,7 @@
 import type { InventoryBatch, InventoryListItem } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 import { cn } from 'cn';
-import { AlertTriangle, MoreHorizontal } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, MoreHorizontal } from 'lucide-react';
 import { type ReactElement, type ReactNode, useEffect, useId, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -22,6 +22,7 @@ import usePermissions from '@/hooks/auth/usePermissions';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useInventoryBatches, useInventoryMovements } from '@/services/api/requests/inventory';
 
+import ActionSheet from './ActionSheet';
 import { localDate, unitLabel } from './form-controls';
 import { StatusChip, StockBar } from './IngredientList';
 import {
@@ -78,10 +79,14 @@ function Loading({ label }: { label: string }): ReactElement {
 export default function IngredientDetailPanel({
   item,
   onAction,
+  onBack,
 }: {
   item: InventoryListItem;
   onAction: (action: PanelAction, batch?: InventoryBatch) => void;
+  /** Phones only: returns to the ingredient list. */
+  onBack?: () => void;
 }): ReactElement {
+  const [moreOpen, setMoreOpen] = useState(false);
   const { can } = usePermissions();
   const idBase = useId();
   const [tab, setTab] = useState<DetailTab>('batches');
@@ -113,9 +118,18 @@ export default function IngredientDetailPanel({
   return (
     <section
       aria-label="Ingredient details"
-      className="flex min-w-0 flex-col rounded-xl border bg-card text-card-foreground shadow-[0_1px_2px_rgb(28_20_16/0.04),0_8px_24px_-12px_rgb(28_20_16/0.12)]"
+      className="flex min-w-0 flex-col rounded-xl border bg-card pb-20 text-card-foreground shadow-[0_1px_2px_rgb(28_20_16/0.04),0_8px_24px_-12px_rgb(28_20_16/0.12)] lg:pb-0"
     >
-      <div className="flex flex-col gap-4 border-b p-5 sm:px-6">
+      <div className="flex flex-col gap-4 border-b p-4 sm:px-6 sm:py-5">
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            className="-ml-1 inline-flex h-10 items-center gap-1 self-start rounded-md px-1 text-sm font-semibold text-primary outline-none focus-visible:ring-3 focus-visible:ring-ring/50 lg:hidden"
+          >
+            <ChevronLeft aria-hidden className="size-5" /> Stock
+          </button>
+        )}
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex min-w-0 flex-col gap-1.5">
             <div className="flex flex-wrap items-center gap-2.5">
@@ -126,7 +140,7 @@ export default function IngredientDetailPanel({
               {unit ? meta.join('  ·  ') : 'No base unit or storage area yet'}
             </span>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 max-lg:hidden">
             <Button
               onClick={() =>
                 onAction('primary', action === 'waste' && earliest ? earliest : undefined)
@@ -205,13 +219,14 @@ export default function IngredientDetailPanel({
         </div>
       </div>
 
-      <div className="border-b px-5 py-3 sm:px-6">
+      <div className="border-b px-4 py-3 sm:px-6">
         <SegmentedControl
           idBase={idBase}
           aria-label="Ingredient detail"
           options={TABS}
           value={tab}
           onChange={setTab}
+          className="max-lg:w-full max-lg:[&>button]:flex-1 max-lg:[&>button]:justify-center"
         />
       </div>
 
@@ -219,7 +234,7 @@ export default function IngredientDetailPanel({
         role="tabpanel"
         id={segmentedPanelId(idBase, tab)}
         aria-labelledby={segmentedTabId(idBase, tab)}
-        className="px-5 pt-2 pb-6 sm:px-6"
+        className="px-4 pt-2 pb-6 sm:px-6"
       >
         {tab === 'batches' &&
           (!opened ? (
@@ -237,7 +252,54 @@ export default function IngredientDetailPanel({
               No stock on hand in any batch. Batches appear when you receive goods.
             </p>
           ) : (
-            <div className="overflow-x-auto">
+            <>
+              <ul className="flex flex-col gap-2 py-2 lg:hidden" aria-label="Batches on hand">
+                {batchRows.map((batch, index) => {
+                  const flag = batch.expired
+                    ? 'Expired'
+                    : index === 0 && item.expiringSoon
+                      ? 'Use first'
+                      : null;
+                  return (
+                    <li key={batch.id} className="flex flex-col gap-2 rounded-xl border p-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <span className="min-w-0 font-semibold break-all">{batch.batchNumber}</span>
+                        {flag && (
+                          <span
+                            className={cn(
+                              'shrink-0 rounded-full px-2 py-px text-xs font-semibold',
+                              batch.expired
+                                ? 'bg-red-100 text-red-800'
+                                : 'bg-orange-100 text-orange-800',
+                            )}
+                          >
+                            {flag}
+                          </span>
+                        )}
+                      </div>
+                      <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                        {[
+                          [
+                            'Received',
+                            new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(
+                              new Date(batch.receivedAt),
+                            ),
+                          ],
+                          ['Remaining', quantityText(batch.quantityRemaining, unit)],
+                          ['Expiry', batch.expiryDate ?? '—'],
+                          ['Unit cost', formatCost(batch.unitCost)],
+                        ].map(([label, value]) => (
+                          <div key={label}>
+                            <dt className="text-muted-foreground">{label}</dt>
+                            <dd className="text-[13px] font-semibold tabular-nums">{value}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </li>
+                  );
+                })}
+              </ul>
+            <div className="overflow-x-auto max-lg:hidden">
               <table className="w-full min-w-[32rem] text-sm" aria-label="Batches on hand">
                 <thead className="text-left text-xs font-semibold text-muted-foreground">
                   <tr>
@@ -302,6 +364,7 @@ export default function IngredientDetailPanel({
                 </tbody>
               </table>
             </div>
+            </>
           ))}
 
         {tab === 'history' &&
@@ -325,7 +388,7 @@ export default function IngredientDetailPanel({
                     <li key={movement.id} className="flex items-center gap-3.5 border-b py-3">
                       <span
                         className={cn(
-                          'w-28 shrink-0 rounded-full py-0.5 text-center text-xs font-semibold',
+                          'w-24 shrink-0 rounded-full py-0.5 text-center lg:w-28 text-xs font-semibold',
                           MOVEMENT_TONE[movement.kind],
                         )}
                       >
@@ -387,6 +450,41 @@ export default function IngredientDetailPanel({
           </dl>
         )}
       </div>
+      <div className="fixed inset-x-0 bottom-[var(--mobile-bottom-bar-height,0px)] z-30 flex gap-2 border-t bg-card p-3 lg:hidden">
+        <Button
+          size="lg"
+          className="h-11 flex-1"
+          onClick={() => onAction('primary', action === 'waste' && earliest ? earliest : undefined)}
+        >
+          {PRIMARY_LABELS[action]}
+        </Button>
+        <Button
+          variant="outline"
+          className="size-11"
+          aria-label="More actions"
+          onClick={() => setMoreOpen(true)}
+        >
+          <MoreHorizontal />
+        </Button>
+      </div>
+      <ActionSheet
+        open={moreOpen}
+        onOpenChange={setMoreOpen}
+        title={item.name}
+        description="Actions"
+        actions={[
+          ...(opened
+            ? [
+                { label: 'Adjust stock', onSelect: () => onAction('adjust') },
+                { label: 'Log waste', onSelect: () => onAction('waste') },
+              ]
+            : []),
+          { label: item.baseUnit ? 'Edit ingredient' : 'Configure', onSelect: () => onAction('edit') },
+          ...(item.isActive && item.baseUnit
+            ? [{ label: 'Archive', destructive: true, onSelect: () => onAction('archive') }]
+            : []),
+        ]}
+      />
     </section>
   );
 }

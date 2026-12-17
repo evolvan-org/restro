@@ -6,18 +6,13 @@ import type {
   InventoryListItem,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
-import { ClipboardCheck, Download, Plus, Receipt, Upload } from 'lucide-react';
+import { cn } from 'cn';
+import { ClipboardCheck, Download, MoreHorizontal, Plus, Receipt, Upload } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { type ReactElement, useCallback, useEffect, useId, useState } from 'react';
 
 import { Button, buttonVariants } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -38,6 +33,7 @@ import {
   useInventoryItemSummary,
 } from '@/services/api/requests/inventory';
 
+import ActionSheet from './ActionSheet';
 import {
   AdjustmentForm,
   ArchiveItemDialog,
@@ -46,6 +42,7 @@ import {
   WasteForm,
 } from './catalog-forms';
 import CsvImportForm from './csv-import-form';
+import { InventoryDialog } from './form-controls';
 import IngredientDetailPanel, { type PanelAction } from './IngredientDetailPanel';
 import IngredientList from './IngredientList';
 import { MovementList, PurchaseList, ReceiptList, SupplierList } from './inventory-lists';
@@ -83,6 +80,8 @@ function StockView({
 }): ReactElement {
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<InventoryListItem | null>(null);
+  // Below `lg` the list and the detail are separate screens; this says which one is showing.
+  const [detailOpen, setDetailOpen] = useState(false);
   const query = useInventoryItems({ page, pageSize: PAGE_SIZE, q: search, status: filter });
   const summary = useInventoryItemSummary(search);
   const rows = query.data?.data;
@@ -131,20 +130,33 @@ function StockView({
 
   return (
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
-      <IngredientList
-        filter={filter}
-        onFilter={onFilter}
-        q={q}
-        onSearch={onSearch}
-        onPage={setPage}
-        query={query}
-        summary={summary.data}
-        selectedId={selected?.id ?? null}
-        onSelect={setSelected}
-      />
-      <div className={WIDE_RAIL}>
+      <div className={cn('min-w-0', detailOpen && 'max-lg:hidden')}>
+        <IngredientList
+          filter={filter}
+          onFilter={onFilter}
+          q={q}
+          onSearch={onSearch}
+          onPage={setPage}
+          query={query}
+          summary={summary.data}
+          selectedId={selected?.id ?? null}
+          onSelect={(item) => {
+            setSelected(item);
+            setDetailOpen(true);
+            window.scrollTo({ top: 0 });
+          }}
+        />
+      </div>
+      <div className={cn(WIDE_RAIL, !detailOpen && 'max-lg:hidden')}>
         {selected ? (
-          <IngredientDetailPanel item={selected} onAction={onAction} />
+          <IngredientDetailPanel
+            item={selected}
+            onAction={onAction}
+            onBack={() => {
+              setDetailOpen(false);
+              window.scrollTo({ top: 0 });
+            }}
+          />
         ) : (
           query.data && (
             <p className="rounded-xl border bg-card p-6 text-sm text-muted-foreground">
@@ -161,6 +173,8 @@ export default function Inventory(): ReactElement | null {
   const allowed = usePermissionGuard([Permission.INVENTORY_MANAGE]);
   const { can } = usePermissions();
   const idBase = useId();
+  const router = useRouter();
+  const [actionsOpen, setActionsOpen] = useState(false);
   const [view, setView] = useState<View>('stock');
   const [filter, setFilter] = useState<InventoryItemStatusFilter>('ACTIVE');
   const [q, setQ] = useState('');
@@ -183,15 +197,23 @@ export default function Inventory(): ReactElement | null {
   ] as const;
 
   return (
-    <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-5 px-4 py-6 sm:px-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-4 px-4 py-4 sm:px-6 lg:gap-5 lg:py-6">
+      <div className="flex items-end justify-between gap-4 lg:flex-wrap">
         <div className="flex flex-col gap-1">
           <h1 className="font-heading text-2xl font-semibold tracking-tight">Inventory</h1>
           <p className="text-sm text-muted-foreground">
             Track ingredients, batches and stock movement across your kitchen.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <Button
+          variant="outline"
+          className="size-11 lg:hidden"
+          aria-label="Inventory actions"
+          onClick={() => setActionsOpen(true)}
+        >
+          <MoreHorizontal aria-hidden />
+        </Button>
+        <div className="flex flex-wrap gap-2 max-lg:hidden">
           {can(Permission.STOCK_COUNT_WRITE) && (
             <Link href="/inventory/stock-count" className={buttonVariants({ variant: 'outline' })}>
               <ClipboardCheck aria-hidden />
@@ -242,7 +264,7 @@ export default function Inventory(): ReactElement | null {
         options={views}
         value={view}
         onChange={setView}
-        className="flex-wrap self-start"
+        className="self-start max-lg:w-full max-lg:overflow-x-auto max-lg:[scrollbar-width:none] lg:flex-wrap"
       />
 
       <div
@@ -285,16 +307,52 @@ export default function Inventory(): ReactElement | null {
         <DocumentForm mode="purchase" initialStockItemId={dialog.item.id} onClose={close} />
       )}
       {dialog?.type === 'history' && (
-        <Dialog open onOpenChange={(open) => !open && close()}>
-          <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-5xl">
-            <DialogHeader>
-              <DialogTitle className="text-lg">Movement history</DialogTitle>
-              <DialogDescription>{dialog.item.name}</DialogDescription>
-            </DialogHeader>
-            <MovementList item={dialog.item} />
-          </DialogContent>
-        </Dialog>
+        <InventoryDialog
+          wide
+          title="Movement history"
+          description={dialog.item.name}
+          onClose={close}
+        >
+          <MovementList item={dialog.item} />
+        </InventoryDialog>
       )}
+      <ActionSheet
+        open={actionsOpen}
+        onOpenChange={setActionsOpen}
+        title="Inventory actions"
+        actions={[
+          { label: 'New ingredient', icon: <Plus />, onSelect: () => setDialog({ type: 'create' }) },
+          ...(can(Permission.STOCK_COUNT_WRITE)
+            ? [
+                {
+                  label: 'Stock count',
+                  icon: <ClipboardCheck />,
+                  onSelect: () => router.push('/inventory/stock-count'),
+                },
+              ]
+            : []),
+          ...(can(Permission.INVENTORY_SCAN_INVOICE)
+            ? [
+                {
+                  label: 'Scan invoice',
+                  icon: <Receipt />,
+                  onSelect: () => router.push('/inventory/scan-invoice'),
+                },
+              ]
+            : []),
+          { label: 'Import CSV', icon: <Upload />, onSelect: () => setDialog({ type: 'import' }) },
+          {
+            label: exporting ? 'Exporting…' : 'Export CSV (current filter)',
+            icon: <Download />,
+            disabled: exporting,
+            onSelect: () => {
+              exportCsv({ q: search, status: filter }).catch(() => {
+                // The request hook displays the error.
+              });
+            },
+          },
+        ]}
+      />
     </div>
   );
 }
