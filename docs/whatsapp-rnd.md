@@ -49,12 +49,13 @@ WhatsAppMessage (DB)
 
 All templates live on Restro's WABA and must be approved in WhatsApp Manager:
 
-| Template                    | Trigger                                         |
-| --------------------------- | ----------------------------------------------- |
-| `restro_onboarding_welcome` | Onboarding complete                             |
-| `restro_bill_receipt`       | Payment recorded: receipt with the itemized PDF |
-| `restro_bill_paid_fallback` | Payment recorded: text-only receipt (fallback)  |
-| `restro_verify_code`        | Phone verification code                         |
+| Template                     | Trigger                                         |
+| ---------------------------- | ----------------------------------------------- |
+| `restro_onboarding_welcome`  | Onboarding complete                             |
+| `restro_bill_receipt`        | Payment recorded: receipt with the itemized PDF |
+| `restro_bill_paid_fallback`  | Payment recorded: text-only receipt (fallback)  |
+| `restro_verify_code`         | Phone verification code                         |
+| `restro_day_closing_summary` | Business day closed: end-of-day summary         |
 
 ### `restro_bill_receipt` (submit this one in WhatsApp Manager)
 
@@ -79,6 +80,29 @@ The API renders the PDF (`apps/api/src/bills/receipt-pdf.ts`), uploads it privat
 fails, the guest gets `restro_bill_paid_fallback` instead, so nobody misses their receipt.
 
 `restro_bill_paid_fallback` takes the restaurant name as its header and six body variables: guest, restaurant, bill number, amount, payment method, date/time. Its footer says "Sent by Restro on behalf of [restaurant]". (The name keeps "fallback" from when restaurants could also send from their own number.)
+
+### `restro_day_closing_summary` (submit in WhatsApp Manager)
+
+- **Category:** Utility. **Language:** English (`en`). **Name:** `restro_day_closing_summary`
+- **Header:** Text, `Day closing: {{1}}` (the restaurant name)
+- **Body** (10 variables, in this order: restaurant, date, total sales, paid bills, Cash, Card, UPI, GST, cash variance, flags line):
+
+  ```
+  Business day {{2}} is closed.
+  Sales ₹{{3}} from {{4}} bills. Cash ₹{{5}}, Card ₹{{6}}, UPI ₹{{7}}. GST ₹{{8}}.
+  Cash variance: {{9}}. {{10}}
+  ```
+
+  Sample values: `Spice Garden`, `13 Dec 2026`, `48,250.00`, `62`, `21,400.00`, `9,850.00`, `17,000.00`, `2,297.62`, `₹120.00 short`, `3 flags need review (2 loss, 1 waste)`
+
+- **Button:** URL, `Open Day Closing` (static link to the Day Closing page)
+
+Sent once per close to each active owner or manager (a role with `day-closing:manage`) who verified
+their WhatsApp number and opted in, when the restaurant's "Send the Day Closing summary on WhatsApp"
+switch is on. It carries no staff names. Variables must be single-line. A re-close after a reopen
+sends a new summary; a retry of the same close does not. Until Meta approves it (error 132001) the
+message is logged as failed with "Template not approved yet" and the in-app notification still goes
+out.
 
 ### Who gets the receipt
 

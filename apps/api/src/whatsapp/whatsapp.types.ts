@@ -23,6 +23,8 @@ export const WA_TEMPLATE = {
   BILL_RECEIPT: 'restro_bill_receipt',
   /** Authentication template (copy-code button) that verifies an owner's WhatsApp number. */
   VERIFY_CODE: 'restro_verify_code',
+  /** End-of-day summary to owners and managers when a business day is closed (REST-131). */
+  DAY_CLOSING_SUMMARY: 'restro_day_closing_summary',
 } as const;
 
 export type WaTemplateName = (typeof WA_TEMPLATE)[keyof typeof WA_TEMPLATE];
@@ -55,6 +57,20 @@ export type BillReceiptVariables = BillPaidVariables & {
 
 export type VerifyCodeVariables = {
   code: string;
+};
+
+/** Every value is single-line text: Meta rejects newlines in template variables. */
+export type DayClosingSummaryVariables = {
+  restaurantName: string;
+  businessDate: string; // e.g. "13 Dec 2026"
+  totalSales: string; // e.g. "48,250.00"
+  paidBills: string;
+  cash: string;
+  card: string;
+  upi: string;
+  gst: string;
+  cashVariance: string; // e.g. "-120.00" or "No difference"
+  attentionLine: string; // "No flags" or "3 flags need review (2 loss, 1 waste)"
 };
 
 // ---------------------------------------------------------------------------
@@ -91,6 +107,14 @@ export type WaRequest =
       toPhone: string;
       template: typeof WA_TEMPLATE.VERIFY_CODE;
       variables: VerifyCodeVariables;
+      idempotencyKey: string;
+      phoneNumberId: string;
+      accessToken: string;
+    }
+  | {
+      toPhone: string;
+      template: typeof WA_TEMPLATE.DAY_CLOSING_SUMMARY;
+      variables: DayClosingSummaryVariables;
       idempotencyKey: string;
       phoneNumberId: string;
       accessToken: string;
