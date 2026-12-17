@@ -38,10 +38,59 @@ export function rangeLabel(from: string, to: string, short = false): string {
   return `${a.d} ${MONTHS[a.m - 1]} ${a.y} – ${b.d} ${MONTHS[b.m - 1]} ${b.y}`;
 }
 
-type StepInput = { from?: unknown; to?: unknown; dateField?: unknown } | undefined;
+type StepInput =
+  | {
+      from?: unknown;
+      to?: unknown;
+      dateField?: unknown;
+      groupBy?: unknown;
+      compareTo?: unknown;
+      compareWithPrevious?: unknown;
+      filters?: unknown;
+    }
+  | undefined;
 
-/** The step chip shown while Chotu runs a tool, e.g. "Reading bills · 1–11 Dec 2026". */
+const COMPARE_LABELS: Record<string, string> = {
+  previous: 'vs the days before',
+  lastMonth: 'vs last month',
+  lastYear: 'vs last year',
+};
+
+/** What makes one step different from the next: the grouping, the filter and the comparison. */
+function stepExtras(input: StepInput): string[] {
+  const extras: string[] = [];
+  if (typeof input?.groupBy === 'string') {
+    extras.push(`by ${input.groupBy.replace(/([A-Z])/g, ' $1').toLowerCase()}`);
+  }
+  if (input?.filters && typeof input.filters === 'object') {
+    const named = Object.values(input.filters).filter(
+      (value): value is string => typeof value === 'string',
+    );
+    if (named.length) extras.push(named.join(', '));
+  }
+  const compare =
+    typeof input?.compareTo === 'string'
+      ? input.compareTo
+      : input?.compareWithPrevious === true
+        ? 'previous'
+        : null;
+  if (compare) extras.push(COMPARE_LABELS[compare] ?? 'vs before');
+  return extras;
+}
+
+/**
+ * The step chip shown while Chotu runs a tool, e.g. "Reading bills · 1–11 Dec 2026" or
+ * "Comparing orders · 1–17 Dec 2026 · by category · vs last month".
+ */
 export function stepLabel(toolName: string, input: StepInput): string {
+  const base = baseStepLabel(toolName, input);
+  const extras = stepExtras(input);
+  if (!extras.length) return base;
+  const compared = extras.some((e) => e.startsWith('vs '));
+  return `${compared ? base.replace(/^Reading/, 'Comparing') : base} · ${extras.join(' · ')}`;
+}
+
+function baseStepLabel(toolName: string, input: StepInput): string {
   const from = typeof input?.from === 'string' ? input.from : null;
   const to = typeof input?.to === 'string' ? input.to : null;
   const range = from && to ? rangeLabel(from, to) : null;

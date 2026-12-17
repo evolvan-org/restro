@@ -3,10 +3,15 @@ import { Prisma } from '@rms/db';
 import type { Permission } from '@rms/permissions';
 import { z } from 'zod';
 
+import { suggestFollowUps } from './follow-ups';
 import {
   addDays,
   type AssistantToolDef,
   checkRange,
+  COMPARE_TO,
+  compareLabel,
+  type CompareTo,
+  comparisonRange,
   csvName,
   dayLabel,
   defineTool,
@@ -14,10 +19,8 @@ import {
   isoDay,
   isRangeError,
   kpi,
-  previousRange,
   rangeInput,
   rangeLabel,
-  round2,
   spanDays,
   type ToolContext,
   type ToolResult,
@@ -102,6 +105,8 @@ export type DatasetInput = {
   limit: number;
   mode: 'summary' | 'list';
   compareWithPrevious: boolean;
+  compareTo?: CompareTo;
+  rankBy: 'value' | 'change';
   [extra: string]: unknown;
 };
 
@@ -151,10 +156,17 @@ export type Dataset = {
   /** Measures fetched but not shown (e.g. covers for the revenue-by-table insight). */
   hiddenMeasures?: (input: DatasetInput) => string[];
   insight?: (groups: Group[], input: DatasetInput) => string | null;
-  followUps?: readonly string[];
+  /** A rise is bad news here (waste, voids), so the comparison colours it red. */
+  lowerIsBetter?: boolean;
 };
 
-export type Group = { key: string | null; label: string; values: Record<string, number | null> };
+export type Group = {
+  key: string | null;
+  label: string;
+  values: Record<string, number | null>;
+  /** The same measures over the comparison window, when the request compares a grouped result. */
+  previous?: Record<string, number | null>;
+};
 
 const TIME_DIMENSIONS = ['day', 'week', 'month', 'weekday', 'hour', 'servicePeriod'] as const;
 type TimeDimension = (typeof TIME_DIMENSIONS)[number];
@@ -205,6 +217,16 @@ function filterSchema(filter: Filter): z.ZodTypeAny {
     case 'text':
       return z.string().trim().min(1).max(80).describe(filter.describe);
   }
+}
+
+/**
+ * The measures shown when the model names none. Ranking by change is about money unless the
+ * question says units, so net sales leads then (the first measure is the one compared).
+ */
+function defaultMeasures(ds: Dataset, rankBy: string | undefined): readonly string[] {
+  const defaults = ds.defaultMeasures;
+  if (rankBy !== 'change' || !defaults.includes('netSales')) return defaults;
+  return ['netSales', ...defaults.filter((m) => m !== 'netSales')];
 }
 
 function groupByOptions(ds: Dataset): string[] {
@@ -263,7 +285,19 @@ export function datasetInputSchema(ds: Dataset): z.ZodObject<z.ZodRawShape> {
           compareWithPrevious: z
             .boolean()
             .default(false)
-            .describe('Also compare totals with the previous period of the same length'),
+            .describe('Also compare with the previous period of the same length'),
+          compareTo: z
+            .enum(COMPARE_TO)
+            .optional()
+            .describe(
+              'What to compare with (this turns comparing on): previous = the same number of days right before; lastMonth = the same calendar days last month ("vs last month"); lastYear = the same days last year. With groupBy, every group gets its previous value and change.',
+            ),
+          rankBy: z
+            .enum(['value', 'change'])
+            .default('value')
+            .describe(
+              'value = order groups by the first measure; change = order by how much each group changed vs the comparison (needs compareTo and a groupBy that is not a time period). top = biggest rise first, bottom = biggest drop first: "which category dropped most" = rankBy change, sort bottom.',
+            ),
         }),
   });
 }
@@ -507,12 +541,14 @@ export function defineDataset(ds: Dataset): AssistantToolDef {
     domain: ds.domain,
     description: ds.description,
     inputSchema: datasetInputSchema(ds),
+    defaultMeasuresFor: (rankBy) => defaultMeasures(ds, rankBy),
     async execute(ctx, rawInput) {
       const input = {
         sort: 'top',
         limit: 10,
         mode: ds.defaultMode ?? 'summary',
         compareWithPrevious: false,
+        rankBy: 'value',
         ...(rawInput as Record<string, unknown>),
       } as DatasetInput;
 
@@ -553,7 +589,9 @@ async function summarise(
 ): Promise<ToolResult> {
   const rid = ctx.actor.restaurantId;
   const tz = ctx.timezone;
-  const shown = [...new Set(input.measures?.length ? input.measures : ds.defaultMeasures)];
+  const shown = [
+    ...new Set(input.measures?.length ? input.measures : defaultMeasures(ds, input.rankBy)),
+  ];
   const hidden = (ds.hiddenMeasures?.(input) ?? []).filter((m) => !shown.includes(m));
   const all = [...shown, ...hidden];
 
@@ -601,7 +639,17 @@ async function summarise(
   const totals: Record<string, number | null> = {};
   const previousTotals: Record<string, number | null> = {};
   const groups = new Map<string, Group>();
-  const previous = range && input.compareWithPrevious ? previousRange(range) : null;
+  const compareTo: CompareTo | null =
+    input.compareTo ?? (input.compareWithPrevious ? 'previous' : null);
+  const previous = range && compareTo ? comparisonRange(range, compareTo) : null;
+  // Per-group comparison only for plain dimensions: day, week and month buckets of the two
+  // windows don't line up, and weekday / hour / period lists keep their own order.
+  const compareGroups = Boolean(previous && groupBy && !isTime(groupBy));
+  if (input.rankBy === 'change' && !compareGroups) {
+    return errorResult('RANK_BY_CHANGE_NEEDS_COMPARISON', {
+      hint: 'Set compareTo (previous, lastMonth or lastYear) and groupBy to a category, dish, table or similar, not a time period.',
+    });
+  }
 
   await Promise.all(
     [...byFact].map(async ([fact, names]) => {
@@ -609,19 +657,19 @@ async function summarise(
       const totalsQuery = (r: DayRange | null) =>
         ctx.repo.query<Row>(Prisma.sql`
           SELECT ${selectMeasures(names, fact)} FROM ${from} WHERE ${helpers.whereFor(fact, r)}`);
-      const [current, before, grouped] = await Promise.all([
+      const groupedQuery = (r: DayRange | null) => {
+        const { key, join } = groupKey(ds, fact, groupBy!, input, rid, tz);
+        return ctx.repo.query<Row>(Prisma.sql`
+          SELECT ${key} AS key, ${selectMeasures(names, fact)}
+          FROM ${from} ${join}
+          WHERE ${helpers.whereFor(fact, r)}
+          GROUP BY 1`);
+      };
+      const [current, before, grouped, groupedBefore] = await Promise.all([
         totalsQuery(range),
         previous ? totalsQuery(previous) : Promise.resolve([]),
-        groupBy
-          ? (() => {
-              const { key, join } = groupKey(ds, fact, groupBy, input, rid, tz);
-              return ctx.repo.query<Row>(Prisma.sql`
-                SELECT ${key} AS key, ${selectMeasures(names, fact)}
-                FROM ${from} ${join}
-                WHERE ${helpers.whereFor(fact, range)}
-                GROUP BY 1`);
-            })()
-          : Promise.resolve([]),
+        groupBy ? groupedQuery(range) : Promise.resolve([]),
+        compareGroups ? groupedQuery(previous) : Promise.resolve([]),
       ]);
       for (const name of names) {
         totals[name] = (current[0]?.[name] as number | null) ?? null;
@@ -634,8 +682,20 @@ async function summarise(
         for (const name of names) group.values[name] = (row[name] as number | null) ?? null;
         groups.set(id, group);
       }
+      for (const row of groupedBefore) {
+        const key = row.key === null ? null : String(row.key);
+        const id = key ?? '\u0000';
+        // A group that sold nothing this time but did before is a full drop, so it stays in.
+        const group = groups.get(id) ?? { key, label: '', values: emptyValues(all, ds) };
+        group.previous ??= emptyValues(all, ds);
+        for (const name of names) group.previous[name] = (row[name] as number | null) ?? null;
+        groups.set(id, group);
+      }
     }),
   );
+  if (compareGroups) {
+    for (const group of groups.values()) group.previous ??= emptyValues(all, ds);
+  }
   for (const name of all) {
     if (totals[name] === null && measureOf(ds, name).measure.additive) totals[name] = 0;
   }
@@ -680,9 +740,12 @@ async function summarise(
       } else {
         const first = shown[0]!;
         const direction = input.sort === 'bottom' ? -1 : 1;
+        // rankBy change orders by (now − before), so "bottom" is the biggest drop.
+        const metric = (g: Group): number | null =>
+          input.rankBy === 'change' ? changeOf(g, first) : (g.values[first] ?? null);
         list.sort(
           (a, b) =>
-            compareValues(b.values[first] ?? null, a.values[first] ?? null, direction) ||
+            compareValues(metric(b), metric(a), direction) ||
             (a.key ?? '').localeCompare(b.key ?? ''),
         );
       }
@@ -698,16 +761,25 @@ async function summarise(
     shown,
     groupBy,
     totals,
-    previous: previous ? { range: previous, totals: previousTotals } : null,
+    previous: previous && compareTo ? { range: previous, totals: previousTotals, compareTo } : null,
     groups: ordered,
     groupCount,
     insight,
+    rankedBy: input.rankBy,
   });
+}
+
+/** now − before for one measure of a group; null when either side is missing. */
+function changeOf(group: Group, measure: string): number | null {
+  const now = group.values[measure] ?? null;
+  const before = group.previous?.[measure] ?? null;
+  return now === null || before === null ? null : Math.round((now - before) * 100) / 100;
 }
 
 function changePct(now: number | null, before: number | null): number | null {
   if (now === null || before === null || before === 0) return null;
-  return round2(((now - before) / Math.abs(before)) * 100);
+  // One decimal, like the cards, so the chat sentence and the card show the same percentage.
+  return Math.round(((now - before) / Math.abs(before)) * 1000) / 10;
 }
 
 function buildResult(
@@ -720,10 +792,15 @@ function buildResult(
     shown: string[];
     groupBy: string | undefined;
     totals: Record<string, number | null>;
-    previous: { range: DayRange; totals: Record<string, number | null> } | null;
+    previous: {
+      range: DayRange;
+      totals: Record<string, number | null>;
+      compareTo: CompareTo;
+    } | null;
     groups: Group[];
     groupCount: number;
     insight: string | null;
+    rankedBy: 'value' | 'change';
   },
 ): ToolResult {
   const measures = r.shown.map((name) => ({ name, ...measureOf(ds, name) }));
@@ -735,6 +812,9 @@ function buildResult(
     ...facts.map((f) => f.timeNote(ctx.timezone, input)),
     ...measures.map((m) => m.measure.note).filter(Boolean),
     appliedText ? `Filtered to ${appliedText}.` : '',
+    r.previous
+      ? `Compared with ${rangeLabel(r.previous.range.from, r.previous.range.to)} (${compareLabel(r.previous.compareTo)}).`
+      : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -750,25 +830,30 @@ function buildResult(
     csvName: range ? csvName(slug, range) : `chotu-${slug}-${ctx.today}`,
   };
 
-  const cards: AssistantCard[] = [
-    kpi(
-      { ...base, id: `${ds.name}:0` },
-      measures.slice(0, 4).map((m) => {
-        const before = r.previous?.totals[m.name] ?? null;
-        const change = r.previous ? changePct(r.totals[m.name] ?? null, before) : null;
-        return {
-          label: m.measure.label,
-          value: r.totals[m.name] ?? null,
-          unit: m.measure.unit,
-          hint: r.previous
-            ? change === null
-              ? `Nothing to compare in ${rangeLabel(r.previous.range.from, r.previous.range.to)}`
-              : `${change > 0 ? '+' : ''}${change}% vs ${rangeLabel(r.previous.range.from, r.previous.range.to)}`
-            : null,
-        };
-      }),
-    ),
-  ];
+  // A compared breakdown is one table whose footer already holds the totals and their change,
+  // so a separate overall card would only repeat it.
+  const compared = Boolean(r.previous && r.groupBy && r.groups.some((g) => g.previous));
+  const cards: AssistantCard[] = compared
+    ? []
+    : [
+        kpi(
+          { ...base, id: `${ds.name}:0`, ...(r.groupBy ? { title: `${ds.title} overall` } : {}) },
+          measures.slice(0, 4).map((m) => {
+            const before = r.previous?.totals[m.name] ?? null;
+            const change = r.previous ? changePct(r.totals[m.name] ?? null, before) : null;
+            return {
+              label: m.measure.label,
+              value: r.totals[m.name] ?? null,
+              unit: m.measure.unit,
+              hint: r.previous
+                ? change === null
+                  ? `Nothing to compare in ${rangeLabel(r.previous.range.from, r.previous.range.to)}`
+                  : `${change > 0 ? '+' : ''}${change}% vs ${rangeLabel(r.previous.range.from, r.previous.range.to)}`
+                : null,
+            };
+          }),
+        ),
+      ];
 
   if (r.groupBy) {
     const dimLabel = isTime(r.groupBy)
@@ -779,7 +864,58 @@ function buildResult(
     const more =
       r.groupCount > r.groups.length ? ` · top ${r.groups.length} of ${r.groupCount}` : '';
     const card = { ...base, id: `${ds.name}:1`, title, subtitle: `${subtitle}${more}` };
-    if (SERIES.includes(r.groupBy) && measures.length === 1) {
+    if (compared && r.previous) {
+      const prevLabel = rangeLabel(r.previous.range.from, r.previous.range.to);
+      const unit = first.measure.unit;
+      const goodWhen = ds.lowerIsBetter ? ('down' as const) : ('up' as const);
+      const ranked =
+        r.rankedBy === 'change'
+          ? input.sort === 'bottom'
+            ? ' · biggest drops first'
+            : ' · biggest gains first'
+          : '';
+      const pct = (now: number | null, before: number | null): number | null =>
+        changePct(now, before);
+      cards.push({
+        ...card,
+        kind: 'table',
+        title: `${title}: ${rangeLabel(range!.from, range!.to)} vs ${prevLabel}`,
+        subtitle: `${subtitle}${more}${ranked}`,
+        columns: [
+          { key: 'group', label: dimLabel, type: 'text', sortable: true },
+          {
+            key: 'now',
+            label: 'Now',
+            type: columnType(unit),
+            sortable: true,
+          },
+          { key: 'before', label: 'Before', type: columnType(unit), sortable: true },
+          { key: 'change', label: 'Change', type: 'change', unit, sortable: true, goodWhen },
+          { key: 'changePct', label: '%', type: 'percent', sortable: true, goodWhen },
+        ],
+        rows: r.groups.map((g) => ({
+          group: g.label,
+          now: g.values[first.name] ?? null,
+          before: g.previous?.[first.name] ?? null,
+          change: changeOf(g, first.name),
+          changePct: pct(g.values[first.name] ?? null, g.previous?.[first.name] ?? null),
+        })),
+        footer: first.measure.additive
+          ? {
+              group: 'All',
+              now: r.totals[first.name] ?? null,
+              before: r.previous.totals[first.name] ?? null,
+              change:
+                r.totals[first.name] == null || r.previous.totals[first.name] == null
+                  ? null
+                  : Math.round(
+                      ((r.totals[first.name] ?? 0) - (r.previous.totals[first.name] ?? 0)) * 100,
+                    ) / 100,
+              changePct: pct(r.totals[first.name] ?? null, r.previous.totals[first.name] ?? null),
+            }
+          : null,
+      });
+    } else if (SERIES.includes(r.groupBy) && measures.length === 1) {
       cards.push({
         ...card,
         kind: 'line',
@@ -827,7 +963,15 @@ function buildResult(
   );
   return {
     cards,
-    followUps: [...(ds.followUps ?? [])],
+    followUps: suggestFollowUps({
+      dataset: ds.name,
+      groupBy: r.groupBy,
+      compared: Boolean(r.previous),
+      mode: input.mode,
+      range,
+      topLabel: r.groups[0]?.label,
+      fromBottom: input.sort === 'bottom',
+    }),
     summary: {
       dataset: ds.name,
       ...(range ? { range: { from: range.from, to: range.to } } : { asOf: 'now' }),
@@ -838,6 +982,7 @@ function buildResult(
       ...(r.previous
         ? {
             previous: {
+              comparedWith: compareLabel(r.previous.compareTo),
               range: { from: r.previous.range.from, to: r.previous.range.to },
               totals: Object.fromEntries(r.shown.map((n) => [n, r.previous!.totals[n] ?? null])),
               changePct: Object.fromEntries(
@@ -851,10 +996,24 @@ function buildResult(
         : {}),
       ...(r.groupBy
         ? {
-            groups: r.groups.slice(0, SUMMARY_GROUPS).map((g) => ({
-              label: g.label,
-              ...Object.fromEntries(r.shown.map((n) => [n, g.values[n] ?? null])),
-            })),
+            // The rows are ordered by this measure; "top" and "most" mean the first row by it.
+            sortedBy: r.shown[0] ?? null,
+            ...(r.rankedBy === 'change' ? { rankedBy: 'change' } : {}),
+            groups: r.groups.slice(0, SUMMARY_GROUPS).map((g) => {
+              const lead = r.shown[0] ?? '';
+              return {
+                label: g.label,
+                ...Object.fromEntries(r.shown.map((n) => [n, g.values[n] ?? null])),
+                // For the first measure: the comparison window's value, the difference and the %.
+                ...(g.previous
+                  ? {
+                      previous: g.previous[lead] ?? null,
+                      change: changeOf(g, lead),
+                      changePct: changePct(g.values[lead] ?? null, g.previous[lead] ?? null),
+                    }
+                  : {}),
+              };
+            }),
             groupCount: r.groupCount,
           }
         : {}),

@@ -318,5 +318,4 @@ export const reservations = defineDataset({
   },
   custom: byGuest,
   list,
-  followUps: ['and last month?'],
 });

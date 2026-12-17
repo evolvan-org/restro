@@ -106,7 +106,6 @@ export const dishes = defineDataset({
     },
     ...ORDER_FILTERS,
   },
-  followUps: ['and last month?'],
   async custom(ctx, range, input) {
     if (!input.reorder || !range) return null;
     const rid = ctx.actor.restaurantId;

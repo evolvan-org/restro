@@ -141,6 +141,7 @@ async function list(
 
 export const waste = defineDataset({
   name: 'waste',
+  lowerIsBetter: true,
   title: 'Waste',
   permission: Permission.WASTE_READ,
   domain: 'waste',
@@ -211,5 +212,4 @@ export const waste = defineDataset({
         }
       : null,
   list,
-  followUps: ['and last month?'],
 });

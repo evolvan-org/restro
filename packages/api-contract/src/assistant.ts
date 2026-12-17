@@ -18,7 +18,14 @@ export const assistantChatRequestSchema = z.object({
       .array(
         z.object({
           type: z.literal('text'),
-          text: z.string().trim().min(1).max(ASSISTANT_MAX_QUESTION_CHARS),
+          text: z
+            .string()
+            .trim()
+            .min(1, 'Invalid question')
+            .max(
+              ASSISTANT_MAX_QUESTION_CHARS,
+              `Questions can be up to ${ASSISTANT_MAX_QUESTION_CHARS} characters`,
+            ),
         }),
       )
       .length(1),
@@ -78,8 +85,16 @@ export const tableCardSchema = z.object({
     z.object({
       key: z.string(),
       label: z.string(),
-      type: z.enum(['text', 'number', 'money', 'datetime', 'status']),
+      /**
+       * `change` = a signed difference (shown +/−, coloured, formatted as `unit`); `percent` = a
+       * signed percentage change, coloured the same way.
+       */
+      type: z.enum(['text', 'number', 'money', 'datetime', 'status', 'change', 'percent']),
       sortable: z.boolean(),
+      /** How a `change` column is formatted. */
+      unit: assistantUnitSchema.optional(),
+      /** Which direction is good news for `change` / `percent` columns; omit = up is good. */
+      goodWhen: z.enum(['up', 'down']).optional(),
     }),
   ),
   rows: z.array(z.record(cellSchema)).max(200),

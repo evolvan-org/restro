@@ -180,5 +180,4 @@ export const sales = defineDataset({
       ? `${top.label} brought ${netShare}% of revenue`
       : `${top.label} brought ${netShare}% of revenue from ${coverShare}% of covers`;
   },
-  followUps: ['and last month?'],
 });

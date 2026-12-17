@@ -24,9 +24,34 @@ function statusClass(label: string): string {
   return 'bg-[#FFF4E0] text-[#8A3A06]';
 }
 
+/** Whole amounts read better without ".00" in a narrow table. */
+const compact = (text: string): string => text.replace(/\.00$/, '');
+
+/** A signed change: "+₹1,200.00" / "−12.3%", green when it is good news and red when it is not. */
+function renderChange(column: Column, value: number): ReactElement {
+  const down = column.goodWhen === 'down';
+  const tone =
+    value === 0 ? 'text-[#54483F]' : value > 0 !== down ? 'text-[#1A5E37]' : 'text-[#9B2C1A]';
+  const text =
+    column.type === 'percent'
+      ? `${value.toLocaleString('en-IN', { maximumFractionDigits: 1 })}%`
+      : compact(formatValue(value, column.unit === 'money' ? 'money' : 'count'));
+  return (
+    <span className={`font-semibold ${tone}`}>
+      {value > 0 ? '+' : ''}
+      {text}
+    </span>
+  );
+}
+
 function render(column: Column, value: Cell): ReactElement | string {
   if (value === null || value === '') return '—';
-  if (column.type === 'money' && typeof value === 'number') return formatValue(value, 'money');
+  if ((column.type === 'change' || column.type === 'percent') && typeof value === 'number') {
+    return renderChange(column, value);
+  }
+  if (column.type === 'money' && typeof value === 'number') {
+    return compact(formatValue(value, 'money'));
+  }
   if (column.type === 'number' && typeof value === 'number') return formatValue(value, 'count');
   if (column.type === 'datetime' && typeof value === 'string') return formatLocalDateTime(value);
   if (column.type === 'status') {
@@ -42,7 +67,8 @@ function render(column: Column, value: Cell): ReactElement | string {
   return String(value);
 }
 
-const numeric = (column: Column): boolean => column.type === 'money' || column.type === 'number';
+const numeric = (column: Column): boolean =>
+  ['money', 'number', 'change', 'percent'].includes(column.type);
 
 export default function TableCard({ card }: { card: TableCardData }): ReactElement {
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
@@ -84,12 +110,12 @@ export default function TableCard({ card }: { card: TableCardData }): ReactEleme
                       onClick={() =>
                         setSort({ key: column.key, dir: active && sort.dir > 0 ? -1 : 1 })
                       }
-                      className={`w-full px-2.5 py-2 hover:text-[#1C1410] focus-visible:outline-2 focus-visible:outline-[#F59E0B] ${numeric(column) ? 'text-right' : 'text-left'}`}
+                      className={`w-full px-2 py-2 hover:text-[#1C1410] focus-visible:outline-2 focus-visible:outline-[#F59E0B] ${numeric(column) ? 'text-right' : 'text-left'}`}
                     >
                       {column.label} {active ? (sort.dir > 0 ? '↑' : '↓') : ''}
                     </button>
                   ) : (
-                    <span className={`block px-2.5 py-2 ${numeric(column) ? 'text-right' : ''}`}>
+                    <span className={`block px-2 py-2 ${numeric(column) ? 'text-right' : ''}`}>
                       {column.label}
                     </span>
                   )}
@@ -104,7 +130,7 @@ export default function TableCard({ card }: { card: TableCardData }): ReactEleme
               {first && (
                 <th
                   scope="row"
-                  className="border-b border-[rgba(28,20,16,.11)] px-2.5 py-2 text-left font-medium whitespace-nowrap"
+                  className="border-b border-[rgba(28,20,16,.11)] px-2 py-2 text-left font-medium"
                 >
                   {render(first, row[first.key] ?? null)}
                 </th>
@@ -112,7 +138,7 @@ export default function TableCard({ card }: { card: TableCardData }): ReactEleme
               {rest.map((column) => (
                 <td
                   key={column.key}
-                  className={`border-b border-[rgba(28,20,16,.11)] px-2.5 py-2 whitespace-nowrap ${numeric(column) ? 'text-right tabular-nums' : ''}`}
+                  className={`border-b border-[rgba(28,20,16,.11)] px-2 py-2 whitespace-nowrap ${numeric(column) ? 'text-right tabular-nums' : ''}`}
                 >
                   {render(column, row[column.key] ?? null)}
                 </td>
@@ -126,7 +152,7 @@ export default function TableCard({ card }: { card: TableCardData }): ReactEleme
               {card.columns.map((column) => (
                 <td
                   key={column.key}
-                  className={`border-t border-[rgba(28,20,16,.11)] px-2.5 py-2 font-bold whitespace-nowrap ${numeric(column) ? 'text-right tabular-nums' : ''}`}
+                  className={`border-t border-[rgba(28,20,16,.11)] px-2 py-2 font-bold whitespace-nowrap ${numeric(column) ? 'text-right tabular-nums' : ''}`}
                 >
                   {card.footer?.[column.key] === null || card.footer?.[column.key] === undefined
                     ? ''

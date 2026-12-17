@@ -108,6 +108,118 @@ describeWithPostgres('Chotu data sets in PostgreSQL', () => {
 
   afterAll(() => prisma.$disconnect());
 
+  describe('comparing with an earlier period', () => {
+    const compareInput = {
+      ...DECEMBER,
+      groupBy: 'dish',
+      measures: ['netSales'],
+      compareTo: 'lastMonth',
+      rankBy: 'change',
+      sort: 'bottom',
+    };
+
+    beforeEach(async () => {
+      await a.paidOrder({
+        paidAt: ist('2026-11-05T13:00:00'),
+        lines: [
+          { dish: 'Dal Makhani', quantity: 4, price: 250 },
+          { dish: 'Butter Naan', quantity: 10, price: 50 },
+          { dish: 'Paneer Tikka', quantity: 1, price: 300 },
+        ],
+      });
+      // Outside the 1–11 Nov window that "last month" means for 1–11 Dec.
+      await a.paidOrder({
+        paidAt: ist('2026-11-20T13:00:00'),
+        lines: [{ dish: 'Dal Makhani', quantity: 9, price: 250 }],
+      });
+      await a.paidOrder({
+        paidAt: ist('2026-12-05T13:00:00'),
+        lines: [
+          { dish: 'Dal Makhani', quantity: 1, price: 250 },
+          { dish: 'Butter Naan', quantity: 12, price: 50 },
+        ],
+      });
+    });
+
+    it('compares each group with the same calendar days last month, biggest drop first', async () => {
+      const result = await run(dishes, a, compareInput);
+      expect(result.summary).toMatchObject({
+        rankedBy: 'change',
+        sortedBy: 'netSales',
+        previous: { range: { from: '2026-11-01', to: '2026-11-11' } },
+      });
+      expect(result.summary.groups).toEqual([
+        { label: 'Dal Makhani', netSales: 250, previous: 1000, change: -750, changePct: -75 },
+        // Sold last month and not at all this month: a full drop, still listed.
+        { label: 'Paneer Tikka', netSales: 0, previous: 300, change: -300, changePct: -100 },
+        { label: 'Butter Naan', netSales: 600, previous: 500, change: 100, changePct: 20 },
+      ]);
+    });
+
+    it('ranks the biggest gain first with sort top', async () => {
+      const result = await run(dishes, a, { ...compareInput, sort: 'top' });
+      const labels = (result.summary.groups as { label: string }[]).map((g) => g.label);
+      expect(labels).toEqual(['Butter Naan', 'Paneer Tikka', 'Dal Makhani']);
+    });
+
+    it('answers with one comparison table whose footer holds the totals and their change', async () => {
+      const { cards } = await run(dishes, a, compareInput);
+      expect(cards).toHaveLength(1);
+      const table = cards[0]!;
+      expect(table.kind).toBe('table');
+      if (table.kind !== 'table') return;
+      expect(table.title).toContain('1–11 Dec 2026 vs 1–11 Nov 2026');
+      expect(table.columns.map((c) => [c.key, c.type])).toEqual([
+        ['group', 'text'],
+        ['now', 'money'],
+        ['before', 'money'],
+        ['change', 'change'],
+        ['changePct', 'percent'],
+      ]);
+      expect(table.columns.find((c) => c.key === 'change')).toMatchObject({
+        unit: 'money',
+        goodWhen: 'up',
+      });
+      expect(table.footer).toEqual({
+        group: 'All',
+        now: 850,
+        before: 1800,
+        change: -950,
+        changePct: -52.8,
+      });
+    });
+
+    it('compareTo previous is the same number of days right before, not last month', async () => {
+      const result = await run(dishes, a, { ...compareInput, compareTo: 'previous' });
+      expect(result.summary).toMatchObject({
+        previous: { range: { from: '2026-11-20', to: '2026-11-30' } },
+      });
+      const dal = (result.summary.groups as { label: string; previous: number }[]).find(
+        (g) => g.label === 'Dal Makhani',
+      );
+      expect(dal?.previous).toBe(2250);
+    });
+
+    it('refuses rankBy change without a comparison or with a time grouping', async () => {
+      const noCompare = await run(dishes, a, { ...DECEMBER, groupBy: 'dish', rankBy: 'change' });
+      expect(noCompare.summary).toMatchObject({ error: 'RANK_BY_CHANGE_NEEDS_COMPARISON' });
+      const byDay = await run(dishes, a, { ...compareInput, groupBy: 'day' });
+      expect(byDay.summary).toMatchObject({ error: 'RANK_BY_CHANGE_NEEDS_COMPARISON' });
+    });
+
+    it('never mixes in another restaurant’s numbers', async () => {
+      await b.paidOrder({
+        paidAt: ist('2026-11-05T13:00:00'),
+        lines: [{ dish: 'Dal Makhani', quantity: 100, price: 250 }],
+      });
+      const result = await run(dishes, a, compareInput);
+      const dal = (result.summary.groups as { label: string; previous: number }[]).find(
+        (g) => g.label === 'Dal Makhani',
+      );
+      expect(dal?.previous).toBe(1000);
+    });
+  });
+
   it('only ever returns the caller restaurant’s data', async () => {
     const line = [{ dish: 'Dal Makhani', quantity: 2, price: 250 }];
     await a.paidOrder({ paidAt: ist('2026-12-05T13:00:00'), lines: line });

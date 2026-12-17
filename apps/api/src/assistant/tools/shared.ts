@@ -26,6 +26,8 @@ export type AssistantToolDef<S extends z.ZodTypeAny = z.ZodTypeAny> = {
   domain: string;
   description: string;
   inputSchema: S;
+  /** Measures used when the model names none (data sets only); the live eval reads this. */
+  defaultMeasuresFor?: (rankBy: string) => readonly string[];
   execute(ctx: ToolContext, input: z.infer<S>): Promise<ToolResult>;
 };
 
@@ -87,6 +89,43 @@ export function errorResult(error: string, detail: Record<string, unknown> = {})
 export function previousRange(r: DayRange): DayRange {
   const days = spanDays(r.from, r.to);
   return { from: addDays(r.from, -days), to: addDays(r.from, -1), tz: r.tz };
+}
+
+/** What a range is compared with: the days right before it, the same days a month or a year ago. */
+export const COMPARE_TO = ['previous', 'lastMonth', 'lastYear'] as const;
+export type CompareTo = (typeof COMPARE_TO)[number];
+
+/** `day` moved back `months` calendar months, clamped to the target month's last day. */
+function shiftMonths(day: string, months: number): string {
+  const [y = 0, m = 1, d = 1] = day.split('-').map(Number);
+  const index = y * 12 + (m - 1) - months;
+  const year = Math.floor(index / 12);
+  const month = (index % 12) + 1;
+  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`;
+}
+
+/**
+ * The window a range is compared with. `previous` is the same number of days directly before.
+ * `lastMonth` / `lastYear` are the same calendar days one month / year earlier, so 1–17 Dec is
+ * compared with 1–17 Nov, not with the 17 days before 1 Dec; a full month stays a full month.
+ */
+export function comparisonRange(r: DayRange, compareTo: CompareTo): DayRange {
+  if (compareTo === 'previous') return previousRange(r);
+  const back = compareTo === 'lastMonth' ? 1 : 12;
+  const fullMonth = r.from.slice(8) === '01' && addDays(r.to, 1).slice(8) === '01';
+  const from = shiftMonths(r.from, back);
+  const to = fullMonth ? addDays(shiftMonths(addDays(r.to, 1), back), -1) : shiftMonths(r.to, back);
+  return { from, to, tz: r.tz };
+}
+
+/** "the same days last month", for the model and "How I read this". */
+export function compareLabel(compareTo: CompareTo): string {
+  return compareTo === 'previous'
+    ? 'the same number of days right before'
+    : compareTo === 'lastMonth'
+      ? 'the same days last month'
+      : 'the same days last year';
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

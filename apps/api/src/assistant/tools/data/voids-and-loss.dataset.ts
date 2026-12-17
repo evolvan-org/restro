@@ -259,6 +259,7 @@ async function list(
 
 export const voidsAndLoss = defineDataset({
   name: 'voidsAndLoss',
+  lowerIsBetter: true,
   title: 'Voids',
   permission: Permission.LOSS_READ,
   domain: 'voids and loss',
