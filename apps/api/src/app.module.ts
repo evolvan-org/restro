@@ -6,6 +6,7 @@ import { AuthModule } from './auth/auth.module';
 import { BillsModule } from './bills/bills.module';
 import { validateEnv } from './config/env.validation';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { DayClosingModule } from './day-closing/day-closing.module';
 import { DemoRequestsModule } from './demo-requests/demo-requests.module';
 import { LossModule } from './loss/loss.module';
 import { MenuModule } from './menu/menu.module';
@@ -50,6 +51,7 @@ import { WasteModule } from './waste/waste.module';
     OrdersModule,
     OperatingTasksModule,
     BillsModule,
+    DayClosingModule,
     ThermalPrintingModule,
     StockModule,
     WasteModule,
