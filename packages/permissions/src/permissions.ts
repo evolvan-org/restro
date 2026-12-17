@@ -90,6 +90,9 @@ export const Permission = {
   PAYMENT_READ: 'payment:read',
   PAYMENT_WRITE: 'payment:write',
 
+  // Day closing
+  DAY_CLOSING_MANAGE: 'day-closing:manage',
+
   // QR table ordering (guest orders that go through captain approval)
   /** See the QR orders queue (all guest orders are visible; notifications stay targeted). */
   QR_ORDER_READ: 'qr-order:read',

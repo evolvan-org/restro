@@ -95,6 +95,15 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
     ],
   },
   {
+    label: 'Day closing',
+    items: [
+      {
+        permission: Permission.DAY_CLOSING_MANAGE,
+        label: 'Close the business day and print the summary',
+      },
+    ],
+  },
+  {
     label: 'Menu',
     items: [
       { permission: Permission.MENU_READ, label: 'View menu' },
