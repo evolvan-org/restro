@@ -4,6 +4,7 @@ import { Menu } from 'lucide-react';
 import { type ReactElement, type ReactNode, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
+import HelpMenu from '@/components/HelpMenu';
 import NotificationBell from '@/components/NotificationBell';
 import { useStaffLanguage } from '@/components/StaffPreferences';
 import { Button } from '@/components/ui/button';
@@ -61,10 +62,12 @@ export default function AppHeader({ onMenuClick }: { onMenuClick: () => void }):
       {/* On the narrowest phones the slot scrolls sideways rather than running under the actions. */}
       <div
         id={PAGE_TITLE_SLOT_ID}
+        data-tour="page-title"
         className="flex h-full min-w-0 flex-1 items-center gap-3 max-sm:overflow-x-auto max-sm:[scrollbar-width:none]"
       />
 
       <nav aria-label={t('Account')} className="flex items-center gap-1">
+        <HelpMenu />
         <NotificationBell />
       </nav>
     </header>

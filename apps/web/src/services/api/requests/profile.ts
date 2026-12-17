@@ -96,6 +96,31 @@ export function useSetApprovalPin(): UseMutationResult<
   });
 }
 
+/**
+ * Marks the welcome tour finished or skipped. The cached profile updates first so the tour never
+ * restarts; if the request fails the tour simply shows again on the next visit, so no error toast.
+ */
+export function useCompleteTour(): UseMutationResult<ProfileResponse, Error, void> {
+  const queryClient = useQueryClient();
+
+  return useMutation<ProfileResponse, Error, void>({
+    mutationFn: async (): Promise<ProfileResponse> => {
+      const response = await api.post('/users/profile/tour', undefined, {
+        errorDisplay: 'inline',
+      });
+      return profileResponseSchema.parse(response.data);
+    },
+    onMutate: () => {
+      queryClient.setQueryData<ProfileResponse>([ProfileQueryKey.Profile], (profile) =>
+        profile ? { ...profile, tourCompletedAt: new Date().toISOString() } : profile,
+      );
+    },
+    onSuccess: (profile) => {
+      queryClient.setQueryData([ProfileQueryKey.Profile], profile);
+    },
+  });
+}
+
 export function useChangePassword(): UseMutationResult<
   ChangePasswordResponse,
   Error,

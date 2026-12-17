@@ -130,7 +130,9 @@ export default function Orders(): ReactElement | null {
     <main className="mx-auto w-full max-w-6xl px-6 py-10 sm:py-14">
       <div className="mb-8 max-w-2xl">
         <p className="text-sm font-medium text-muted-foreground">Service flow</p>
-        <h1 className="mt-1 text-3xl font-semibold tracking-tight">Orders</h1>
+        <h1 className="mt-1 text-3xl font-semibold tracking-tight" data-tour="orders-title">
+          Orders
+        </h1>
         <p className="mt-2 text-sm text-muted-foreground">
           {canSeeAll
             ? 'Every order across the restaurant.'

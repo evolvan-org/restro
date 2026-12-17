@@ -192,6 +192,7 @@ export default function LossDetectiveOverview(): ReactElement | null {
       </header>
 
       <nav
+        data-tour="loss-sections"
         aria-label="Loss Detective sections"
         className="flex flex-wrap items-center gap-1 rounded-xl border bg-card p-1.5"
       >

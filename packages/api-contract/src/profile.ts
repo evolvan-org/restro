@@ -25,6 +25,8 @@ export const profileResponseSchema = z
     mustChangePassword: z.boolean(),
     /** Whether a manager approval PIN is set (REST-133). The hash is never exposed. */
     hasApprovalPin: z.boolean(),
+    /** When the user finished or skipped the welcome tour; null = show it on their next visit. */
+    tourCompletedAt: z.string().datetime().nullable(),
   })
   .strict();
 
