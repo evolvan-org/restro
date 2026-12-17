@@ -29,12 +29,28 @@ const floorBoardRecord = {
   reservationGraceMinutes: 15,
 };
 
+const dayClosingRecord = {
+  dayClosingCutoffMinute: 240,
+  dayClosingVarianceAlert: new Prisma.Decimal(100),
+};
+
 function setup() {
   const repository = {
     findById: jest.fn().mockResolvedValue(record),
     findFloorBoardSettings: jest.fn().mockResolvedValue(floorBoardRecord),
     updateFloorBoardSettings: jest.fn((_id: string, settings: typeof floorBoardRecord) =>
       Promise.resolve(settings),
+    ),
+    findDayClosingSettings: jest.fn().mockResolvedValue(dayClosingRecord),
+    updateDayClosingSettings: jest.fn(
+      (
+        _id: string,
+        settings: { dayClosingCutoffMinute: number; dayClosingVarianceAlert: string },
+      ): Promise<typeof dayClosingRecord | null> =>
+        Promise.resolve({
+          dayClosingCutoffMinute: settings.dayClosingCutoffMinute,
+          dayClosingVarianceAlert: new Prisma.Decimal(settings.dayClosingVarianceAlert),
+        }),
     ),
     // Like the database: the stored row comes back, with the new grace when one was sent.
     update: jest.fn((_id: string, details: { reservationGraceMinutes?: number }) =>
@@ -116,5 +132,37 @@ describe('RestaurantSettingsService floor board thresholds (REST-150)', () => {
     const { service, repository } = setup();
     repository.findFloorBoardSettings.mockResolvedValueOnce(null);
     await expect(service.floorBoard(actor)).rejects.toThrow('Restaurant not found');
+  });
+});
+
+describe('RestaurantSettingsService day closing (REST-131)', () => {
+  it('returns the cutoff and the alert level as a 2-decimal string', async () => {
+    const { service, repository } = setup();
+    await expect(service.dayClosing(actor)).resolves.toEqual({
+      cutoffMinute: 240,
+      cashVarianceAlert: '100.00',
+    });
+    expect(repository.findDayClosingSettings).toHaveBeenCalledWith('r1');
+  });
+
+  it('saves the cutoff and alert for the caller’s restaurant', async () => {
+    const { service, repository } = setup();
+    await expect(
+      service.updateDayClosing(actor, { cutoffMinute: 180, cashVarianceAlert: '250.50' }),
+    ).resolves.toEqual({ cutoffMinute: 180, cashVarianceAlert: '250.50' });
+    expect(repository.updateDayClosingSettings).toHaveBeenCalledWith('r1', {
+      dayClosingCutoffMinute: 180,
+      dayClosingVarianceAlert: '250.50',
+    });
+  });
+
+  it('reports a missing restaurant as not found', async () => {
+    const { service, repository } = setup();
+    repository.findDayClosingSettings.mockResolvedValueOnce(null);
+    await expect(service.dayClosing(actor)).rejects.toThrow('Restaurant not found');
+    repository.updateDayClosingSettings.mockResolvedValueOnce(null);
+    await expect(
+      service.updateDayClosing(actor, { cutoffMinute: 0, cashVarianceAlert: '0.00' }),
+    ).rejects.toThrow('Restaurant not found');
   });
 });

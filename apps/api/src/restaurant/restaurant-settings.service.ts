@@ -1,14 +1,17 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type {
+  DayClosingSettingsResponse,
   FloorBoardSettingsResponse,
   RestaurantLogoResponse,
   RestaurantSettingsResponse,
+  UpdateDayClosingSettingsRequest,
   UpdateFloorBoardSettingsRequest,
   UpdateRestaurantSettingsRequest,
 } from '@rms/api-contract';
 
 import type { Actor } from '../common/auth/authenticated-request';
 import {
+  type DayClosingSettingsRecord,
   type RestaurantSettingsRecord,
   RestaurantSettingsRepository,
 } from './restaurant-settings.repository';
@@ -74,6 +77,25 @@ export class RestaurantSettingsService {
     return settings;
   }
 
+  /** REST-131: when the business day rolls over and the cash-variance alert level. */
+  async dayClosing(actor: Actor): Promise<DayClosingSettingsResponse> {
+    const settings = await this.repository.findDayClosingSettings(actor.restaurantId);
+    if (!settings) throw new NotFoundException('Restaurant not found');
+    return toDayClosingResponse(settings);
+  }
+
+  async updateDayClosing(
+    actor: Actor,
+    input: UpdateDayClosingSettingsRequest,
+  ): Promise<DayClosingSettingsResponse> {
+    const settings = await this.repository.updateDayClosingSettings(actor.restaurantId, {
+      dayClosingCutoffMinute: input.cutoffMinute,
+      dayClosingVarianceAlert: input.cashVarianceAlert,
+    });
+    if (!settings) throw new NotFoundException('Restaurant not found');
+    return toDayClosingResponse(settings);
+  }
+
   async update(
     actor: Actor,
     input: UpdateRestaurantSettingsRequest,
@@ -89,6 +111,13 @@ export class RestaurantSettingsService {
     const settings = await this.repository.update(actor.restaurantId, input);
     return toResponse(settings);
   }
+}
+
+function toDayClosingResponse(settings: DayClosingSettingsRecord): DayClosingSettingsResponse {
+  return {
+    cutoffMinute: settings.dayClosingCutoffMinute,
+    cashVarianceAlert: settings.dayClosingVarianceAlert.toFixed(2),
+  };
 }
 
 function toResponse(settings: RestaurantSettingsRecord | null): RestaurantSettingsResponse {

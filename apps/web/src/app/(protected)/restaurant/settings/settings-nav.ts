@@ -71,6 +71,7 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
         segment: 'cancellation-reasons',
         permission: Permission.SETTINGS_READ,
       },
+      { label: 'Day closing', segment: 'day-closing', permission: Permission.SETTINGS_READ },
     ],
   },
   {

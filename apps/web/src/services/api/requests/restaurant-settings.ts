@@ -1,10 +1,13 @@
 import {
+  type DayClosingSettingsResponse,
+  dayClosingSettingsResponseSchema,
   type FloorBoardSettingsResponse,
   floorBoardSettingsResponseSchema,
   type RestaurantLogoResponse,
   restaurantLogoResponseSchema,
   type RestaurantSettingsResponse,
   restaurantSettingsResponseSchema,
+  type UpdateDayClosingSettingsRequest,
   type UpdateFloorBoardSettingsRequest,
   type UpdateRestaurantSettingsRequest,
 } from '@rms/api-contract';
@@ -126,6 +129,41 @@ export function useUpdateFloorBoardSettings(): UseMutationResult<
         (current) => (current ? { ...current, ...saved } : current),
       );
       toast.success('Floor board settings saved.');
+    },
+  });
+}
+
+/** REST-131: the business-day cutoff and cash-variance alert level. */
+export function useDayClosingSettings(): UseQueryResult<DayClosingSettingsResponse> {
+  const accessToken = useAccessToken();
+
+  return useQuery({
+    queryKey: [RestaurantQueryKey.DayClosingSettings],
+    queryFn: async ({ signal }): Promise<DayClosingSettingsResponse> => {
+      const response = await api.get('/restaurant/settings/day-closing', { signal });
+      return dayClosingSettingsResponseSchema.parse(response.data);
+    },
+    enabled: Boolean(accessToken),
+  });
+}
+
+export function useUpdateDayClosingSettings(): UseMutationResult<
+  DayClosingSettingsResponse,
+  Error,
+  UpdateDayClosingSettingsRequest
+> {
+  const queryClient = useQueryClient();
+  const showApiError = useShowApiError('Unable to save day closing settings.');
+
+  return useMutation<DayClosingSettingsResponse, Error, UpdateDayClosingSettingsRequest>({
+    mutationFn: async (input): Promise<DayClosingSettingsResponse> => {
+      const response = await api.put('/restaurant/settings/day-closing', input);
+      return dayClosingSettingsResponseSchema.parse(response.data);
+    },
+    onError: showApiError,
+    onSuccess: (saved) => {
+      queryClient.setQueryData([RestaurantQueryKey.DayClosingSettings], saved);
+      toast.success('Day closing settings saved.');
     },
   });
 }
