@@ -40,6 +40,7 @@ import { AssistantMissesRepository, findMisses } from './assistant-misses';
 import type { AssistantModel } from './assistant-model';
 import { AssistantThreadsRepository, type StoredMessage } from './assistant-threads.repository';
 import { AssistantUsageService } from './assistant-usage.service';
+import { verifyReplyTransform } from './assistant-verify';
 import { CircuitBreaker, createResilientModel } from './resilient-model';
 import { allowedDomains, buildTools, type ToolContext } from './tools';
 import { AssistantToolsRepository } from './tools/assistant-tools.repository';
@@ -47,6 +48,8 @@ import { AssistantToolsRepository } from './tools/assistant-tools.repository';
 export const ASSISTANT_MODEL = Symbol('ASSISTANT_MODEL');
 
 const HISTORY_MESSAGES = 20;
+/** Model calls per question (tool rounds plus the final text step). */
+const MAX_STEPS = 6;
 const TIMEOUT_MS = 60_000;
 const TITLE_CHARS = 80;
 /** The only error text the client ever sees from the stream; the web maps it to its error state. */
@@ -55,6 +58,32 @@ export const CHOTU_UNAVAILABLE = 'CHOTU_UNAVAILABLE';
 export function threadTitle(question: string): string {
   const text = question.trim().replace(/\s+/g, ' ');
   return text.length > TITLE_CHARS ? `${text.slice(0, TITLE_CHARS).trimEnd()}…` : text;
+}
+
+/**
+ * The history window is the newest N messages, so it can begin with an answer whose question was
+ * cut off. Models reject a conversation that opens on a model turn (Gemini: "function call turn
+ * comes immediately after a user turn"), which made every later question in a long chat fail.
+ * Drops the leading answers so the window always opens on a question.
+ */
+export function startAtQuestion<T extends { role: string }>(messages: T[]): T[] {
+  const first = messages.findIndex((m) => m.role === 'user');
+  return first <= 0 ? messages : messages.slice(first);
+}
+
+/**
+ * How hard the model thinks about a question. Most are one lookup and answered fast at "low";
+ * a comparison, a "why", or a question with two parts ("which dropped, and which dishes drove
+ * it") needs several calls that depend on each other, so it gets more thinking.
+ */
+export function thinkingFor(question: string): 'low' | 'medium' {
+  const text = question.toLowerCase();
+  const twoParts = /\b(and|then|also)\s+(which|what|who|why|how|show|list)\b/.test(text);
+  const reasoning =
+    /\b(why|drove|driver|reason for|explain|compare|compared|versus|vs\.?|dropped|declined|fell|grew|increase[ds]?|improv\w+|trend)\b/.test(
+      text,
+    );
+  return twoParts || reasoning ? 'medium' : 'low';
 }
 
 /** "Friday, 11 Dec 2026" in the restaurant zone. */
@@ -265,14 +294,24 @@ export class AssistantService {
       system,
       messages: modelMessages,
       tools,
-      stopWhen: stepCountIs(6),
+      experimental_transform: verifyReplyTransform((issues, reply) =>
+        this.logger.warn(
+          `${tag} reply not shown, it did not match the data: ` +
+            `${issues.map((i) => `${i.kind} ${i.detail}`).join('; ')} | reply: ${reply.slice(0, 300)}`,
+        ),
+      ),
+      stopWhen: stepCountIs(MAX_STEPS),
+      // The last step may not call a tool: a model that keeps querying would otherwise use every
+      // step on tools and end with no text, saved as a blank COMPLETED answer.
+      prepareStep: ({ stepNumber }) =>
+        stepNumber >= MAX_STEPS - 1 ? { toolChoice: 'none' as const } : undefined,
       temperature: 0.2,
       // Thinking tokens count against this, so leave room for the answer.
       maxOutputTokens: 2048,
       // A retry of a stuck request only adds waiting; the fallback handles that.
       maxRetries: resilient ? 0 : 1,
       abortSignal: abort.signal,
-      providerOptions: { google: { thinkingConfig: { thinkingLevel: 'low' } } },
+      providerOptions: { google: { thinkingConfig: { thinkingLevel: thinkingFor(question) } } },
       onChunk: () => {
         if (firstOutput) return;
         firstOutput = true;
@@ -406,9 +445,11 @@ export class AssistantService {
     const stored = await this.threads.messages(actor.restaurantId, thread.id, HISTORY_MESSAGES);
     // History ends at this question (a retry drops the answers after it) and skips failed answers.
     const end = stored.findIndex((m) => m.id === body.message.id);
-    const history = (end >= 0 ? stored.slice(0, end + 1) : stored)
-      .filter((m) => m.status !== 'FAILED')
-      .map(toUiMessage);
+    const history = startAtQuestion(
+      (end >= 0 ? stored.slice(0, end + 1) : stored)
+        .filter((m) => m.status !== 'FAILED')
+        .map(toUiMessage),
+    );
     const todayIso = usageDay(now, restaurant.timezone).toISOString().slice(0, 10);
     const ctx: ToolContext = {
       actor,

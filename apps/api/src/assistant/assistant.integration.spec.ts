@@ -226,7 +226,9 @@ describeWithPostgres('AssistantService in PostgreSQL', () => {
     const response = await ask(question('stock please'), seed.actor, controller.signal);
     const reader = response.body!.getReader();
     let seen = '';
-    while (!seen.includes('text-delta')) {
+    // Reply text is held until it has been checked against the data, so the stop comes once the
+    // tool result has streamed, while the model is still writing the answer.
+    while (!seen.includes('tool-output-available')) {
       const { value } = await reader.read();
       seen += new TextDecoder().decode(value);
     }
