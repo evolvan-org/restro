@@ -8,6 +8,7 @@ import type {
   OrderSelectionSnapshot,
   PreparationHistoryQuery,
   ServingType,
+  TaxClass,
 } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 
@@ -45,8 +46,24 @@ const orderSelect = {
   createdAt: true,
   updatedAt: true,
   kots: { where: { voidedAt: null }, select: { status: true } },
-  restaurant: { select: { defaultGstRate: true } },
-  bill: { select: { status: true, gstRate: true, discountAmount: true } },
+  restaurant: {
+    select: {
+      defaultGstRate: true,
+      liquorVatRate: true,
+      serviceChargeEnabled: true,
+      serviceChargePercent: true,
+    },
+  },
+  bill: {
+    select: {
+      status: true,
+      gstRate: true,
+      vatRate: true,
+      serviceChargeRate: true,
+      serviceChargeRemoved: true,
+      discountAmount: true,
+    },
+  },
   items: {
     select: {
       id: true,
@@ -63,10 +80,14 @@ const orderSelect = {
         },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       },
-      menuItem: { select: { name: true, itemType: true } },
+      menuItem: {
+        select: { name: true, itemType: true, category: { select: { taxClass: true } } },
+      },
       quantity: true,
       voidedQuantity: true,
       chargedVoidQuantity: true,
+      compedQuantity: true,
+      taxClassSnapshot: true,
       // Dishes the kitchen wasted, waiting for the captain's Remake / Take off bill (REST-151).
       voids: {
         where: { stationWaste: 'AWAITING_CAPTAIN' as const },
@@ -226,6 +247,7 @@ const orderingMenuSelect = {
   price: true,
   itemType: true,
   isAvailable: true,
+  category: { select: { taxClass: true } },
   ...menuSetupSelect,
   recipeItems: {
     where: { isActive: true },
@@ -262,6 +284,8 @@ export type NewOrderLine = {
   unitPrice: Prisma.Decimal;
   nameSnapshot: string;
   itemTypeSnapshot: ServingType;
+  /** Category tax class at ordering time (REST-133). */
+  taxClassSnapshot: TaxClass;
   selectionSnapshot: OrderSelectionSnapshot;
   recipeSnapshot: Prisma.InputJsonValue;
   configurationKey: string;

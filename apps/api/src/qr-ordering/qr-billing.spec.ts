@@ -11,10 +11,19 @@ import {
 } from './qr-billing';
 
 const d = (value: string | number): Prisma.Decimal => new Prisma.Decimal(value);
+/** One GST line worth `subtotal`, as before tax classes existed. */
+const gstLines = (subtotal: Prisma.Decimal) => [
+  { unitPrice: subtotal, quantity: 1, taxClass: 'GST' as const },
+];
+const gstRates = (gstRate: Prisma.Decimal, vatRate = d(0), serviceChargeRate = d(0)) => ({
+  gstRate,
+  vatRate,
+  serviceChargeRate,
+});
 
 describe('QR bill maths', () => {
   it('matches the designed bill: 5% GST as CGST/SGST halves, payable to the paisa', () => {
-    const totals = computeTotals({ subtotal: d('1870'), gstRate: d('5') });
+    const totals = computeTotals({ lines: gstLines(d('1870')), rates: gstRates(d('5')) });
     expect(totals.cgst.toFixed(2)).toBe('46.75');
     expect(totals.sgst.toFixed(2)).toBe('46.75');
     expect(totals.exactTotal.toFixed(2)).toBe('1963.50');
@@ -23,7 +32,7 @@ describe('QR bill maths', () => {
   });
 
   it('keeps CGST + SGST equal to the GST and never rounds to the rupee', () => {
-    const totals = computeTotals({ subtotal: d('101'), gstRate: d('5') });
+    const totals = computeTotals({ lines: gstLines(d('101')), rates: gstRates(d('5')) });
     // GST 5.05 → CGST 2.53 (half up) + SGST 2.52
     expect(totals.cgst.plus(totals.sgst).toFixed(2)).toBe('5.05');
     expect(totals.payable.toFixed(2)).toBe('106.05');
@@ -39,12 +48,15 @@ describe('QR bill maths', () => {
   ])(
     'equals the staff bill total (calculateBill) to the paisa: ₹%s at %s%% less ₹%s',
     (subtotal, rate, discount, expected) => {
-      const qr = computeTotals({ subtotal: d(subtotal), gstRate: d(rate), discount: d(discount) });
+      const qr = computeTotals({
+        lines: gstLines(d(subtotal)),
+        rates: gstRates(d(rate)),
+        discount: d(discount),
+      });
       const staff = calculateBill({
-        subtotal: d(subtotal),
-        gstRate: d(rate),
-        savedDiscount: d(discount),
-        maxDiscountPercent: d('100'),
+        lines: [{ unitPrice: d(subtotal), quantity: 1, taxClassSnapshot: 'GST' }],
+        rates: gstRates(d(rate)),
+        discountAmount: d(discount),
       });
       expect(qr.payable.toFixed(2)).toBe(expected);
       expect(qr.payable.equals(staff.totalAmount)).toBe(true);
@@ -52,9 +64,38 @@ describe('QR bill maths', () => {
   );
 
   it('applies GST after a discount, like the staff bill', () => {
-    const totals = computeTotals({ subtotal: d('1000'), gstRate: d('5'), discount: d('100') });
+    const totals = computeTotals({
+      lines: gstLines(d('1000')),
+      rates: gstRates(d('5')),
+      discount: d('100'),
+    });
     expect(totals.cgst.plus(totals.sgst).toFixed(2)).toBe('45.00');
     expect(totals.payable.toFixed(2)).toBe('945.00');
+  });
+
+  it('equals the staff bill for a mixed food and liquor bill with a service charge (REST-133)', () => {
+    const rates = gstRates(d('5'), d('20'), d('10'));
+    const qr = computeTotals({
+      lines: [
+        { unitPrice: d('1000'), quantity: 1, taxClass: 'GST' },
+        { unitPrice: d('500'), quantity: 2, taxClass: 'LIQUOR_VAT' },
+      ],
+      rates,
+      discount: d('150'),
+    });
+    const staff = calculateBill({
+      lines: [
+        { unitPrice: d('1000'), quantity: 1, taxClassSnapshot: 'GST' },
+        { unitPrice: d('500'), quantity: 2, taxClassSnapshot: 'LIQUOR_VAT' },
+      ],
+      rates,
+      discountAmount: d('150'),
+    });
+    // 2000 − 150 = 1850; GST 5% of 925 = 46.25; VAT 20% of 925 = 185; service 10% of 1850 = 185.
+    expect(qr.vat.toFixed(2)).toBe('185.00');
+    expect(qr.serviceCharge.toFixed(2)).toBe('185.00');
+    expect(qr.payable.toFixed(2)).toBe('2266.25');
+    expect(qr.payable.equals(staff.totalAmount)).toBe(true);
   });
 
   it('sums line subtotals from snapshot prices', () => {
@@ -85,10 +126,10 @@ describe('QR bill maths', () => {
   });
 
   it('scales a by-item share so it carries its part of GST, to the paisa', () => {
-    const totals = computeTotals({ subtotal: d('1000'), gstRate: d('5') });
+    const totals = computeTotals({ lines: gstLines(d('1000')), rates: gstRates(d('5')) });
     expect(itemShareAmount(d('500'), totals).toFixed(2)).toBe('525.00');
     expect(itemShareAmount(d('0'), totals).toString()).toBe('0');
-    const paise = computeTotals({ subtotal: d('250'), gstRate: d('5') });
+    const paise = computeTotals({ lines: gstLines(d('250')), rates: gstRates(d('5')) });
     expect(itemShareAmount(d('125'), paise).toFixed(2)).toBe('131.25');
     expect(itemShareAmount(d('100'), paise).toFixed(2)).toBe('105.00');
   });

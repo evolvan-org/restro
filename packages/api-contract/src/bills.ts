@@ -3,12 +3,17 @@ import { z } from 'zod';
 
 import { billStatusSchema } from './bill-summary';
 import { dateOnlySchema, paginatedResponseSchema, paginationQuerySchema } from './common';
+import { taxClassSchema } from './menu-categories';
 import { billWhatsAppChipSchema, whatsAppMessageSchema } from './whatsapp';
 
 /** Decimal wire values; never transport billing money through binary floats. */
 export const billMoneySchema = z.string().regex(/^\d{1,10}\.\d{2}$/);
 export { billStatusSchema } from './bill-summary';
+/** Methods staff record by hand (and guests ask for at the table). */
 export const paymentMethodSchema = z.enum(['CASH', 'CARD', 'UPI']);
+/** Every method a settled payment can carry: the manual ones plus the online gateway. */
+export const settledPaymentMethodSchema = z.enum(['CASH', 'CARD', 'UPI', 'RAZORPAY']);
+export type SettledPaymentMethod = z.infer<typeof settledPaymentMethodSchema>;
 export const generateBillRequestSchema = z.object({}).strict();
 
 /**
@@ -192,7 +197,12 @@ export const billLineSchema = z
     amount: z
       .string()
       .regex(/^\d+\.\d{2}$/)
-      .describe('Live order line amount; it can exceed the stored bill total range before resync'),
+      .describe(
+        'Chargeable units × unit price (comped units excluded); it can exceed the stored bill total range before resync',
+      ),
+    taxClass: taxClassSchema,
+    /** Billed units given free (REST-133). */
+    compedQuantity: z.number().int().min(0),
   })
   .strict();
 
@@ -218,10 +228,22 @@ export const billSchema = z
     discountAmount: billMoneySchema,
     gstRate: z.string().regex(/^\d{1,3}\.\d{2}$/),
     gstAmount: billMoneySchema,
+    /** REST-133: comped value (information only), GST/VAT bases, liquor VAT and service charge. */
+    compAmount: billMoneySchema,
+    gstTaxableAmount: billMoneySchema,
+    vatRate: z.string().regex(/^\d{1,3}\.\d{2}$/),
+    vatTaxableAmount: billMoneySchema,
+    vatAmount: billMoneySchema,
+    serviceChargeRate: z.string().regex(/^\d{1,3}\.\d{2}$/),
+    serviceChargeAmount: billMoneySchema,
+    serviceChargeRemoved: z.boolean(),
+    /** Who approved a discount above the staff limit, when one did. */
+    discountApprovedById: z.string().uuid().nullable(),
     totalAmount: billMoneySchema,
     cancellationReason: z.string().nullable(),
     currency: z.string(),
     timezone: z.string(),
+    /** Staff discount limit: above it needs bill:approve-discount or a manager's approval. */
     maxDiscountPercent: z.string().regex(/^\d{1,3}\.\d{2}$/),
     lines: z.array(billLineSchema),
   })
@@ -229,11 +251,19 @@ export const billSchema = z
 
 export const billListResponseSchema = paginatedResponseSchema(
   billSchema.extend({
-    paymentMethod: paymentMethodSchema.nullable().optional(),
+    paymentMethod: settledPaymentMethodSchema.nullable().optional(),
     /** Latest WhatsApp message status for this bill, for the list-row chip. */
     waChip: billWhatsAppChipSchema.optional(),
   }),
 );
+/** A manager's email + approval PIN, entered on the actor's screen (REST-133). */
+export const managerApprovalSchema = z
+  .object({
+    email: z.string().trim().toLowerCase().email('Enter a valid email'),
+    pin: z.string().regex(/^\d{4,6}$/, 'PIN is 4–6 digits'),
+  })
+  .strict();
+
 export const updateBillRequestSchema = z
   .object({
     discount: z
@@ -248,11 +278,34 @@ export const updateBillRequestSchema = z
     resyncItems: z.literal(true).optional(),
     /** Why the discount was given (optional); kept in the bill's history (REST-94). */
     discountReason: z.string().trim().max(255).optional(),
+    /** Needed for a discount above the staff limit unless the actor holds bill:approve-discount. */
+    approval: managerApprovalSchema.optional(),
   })
   .strict()
   .refine((input) => input.discount !== undefined || input.resyncItems === true, {
     message: 'Provide a discount or request an item resync',
   });
+
+/** Remove (guest declined) or restore the optional service charge (REST-133). */
+export const updateServiceChargeRequestSchema = z
+  .object({
+    applied: z.boolean(),
+    reason: z.string().trim().max(255).optional(),
+  })
+  .strict()
+  .refine((value) => value.applied || !!value.reason, {
+    message: 'Give a reason for removing the service charge',
+    path: ['reason'],
+  });
+
+/** Sets how many billed units of a line are free; an increase needs approval (REST-133). */
+export const compBillLineRequestSchema = z
+  .object({
+    quantity: z.number().int().min(0).max(9999),
+    reason: z.string().trim().min(1, 'Reason is required').max(255),
+    approval: managerApprovalSchema.optional(),
+  })
+  .strict();
 export const cancelBillRequestSchema = z
   .object({ reason: z.string().trim().max(255).optional() })
   .strict();
@@ -277,6 +330,10 @@ export const paymentTenderInputSchema = z
 
 export const paymentTenderSchema = paymentTenderInputSchema
   .extend({
+    method: settledPaymentMethodSchema,
+    /** Includes this tender's tip, if any. */
+    amount: billMoneySchema,
+    tipAmount: billMoneySchema.optional(),
     referenceNumber: z.string().nullable(),
     recordedByUserId: z.string().uuid().optional(),
     paidAt: z.string().datetime().optional(),
@@ -302,18 +359,33 @@ export const recordPaymentRequestSchema = z
   })
   .strict();
 
+/** Who received which tip: one row per waiter (null user = not attributed). */
+export const tipBreakdownEntrySchema = z
+  .object({
+    userId: z.string().uuid().nullable(),
+    name: z.string().nullable(),
+    amount: billMoneySchema,
+    qrShareId: z.string().uuid().optional(),
+    razorpayPaymentId: z.string().optional(),
+  })
+  .strict();
+export const tipBreakdownSchema = z.array(tipBreakdownEntrySchema);
+export type TipBreakdownEntry = z.infer<typeof tipBreakdownEntrySchema>;
+
 export const paymentSchema = z
   .object({
     id: z.string().uuid(),
     billId: z.string().uuid(),
-    recordedByUserId: z.string().uuid(),
-    paymentMethod: paymentMethodSchema,
+    /** Null when a guest paid online or the gateway webhook settled the bill. */
+    recordedByUserId: z.string().uuid().nullable(),
+    paymentMethod: settledPaymentMethodSchema,
     amount: billMoneySchema,
     tipAmount: billMoneySchema,
     status: z.enum(['PENDING', 'COMPLETED', 'FAILED']),
     referenceNumber: z.string().nullable(),
     paidAt: z.string().datetime().nullable(),
     tenders: paymentTendersSchema.optional(),
+    tipBreakdown: tipBreakdownSchema.optional(),
   })
   .strict();
 
@@ -345,15 +417,20 @@ export const billInvoiceSchema = z
       .strict(),
     cgst: z.object({ rate: z.string(), amount: billMoneySchema }).strict(),
     sgst: z.object({ rate: z.string(), amount: billMoneySchema }).strict(),
+    /** Liquor VAT, when charged (REST-133). */
+    vat: z.object({ rate: z.string(), amount: billMoneySchema }).strict().nullable(),
+    /** Optional service charge, when charged (REST-133). */
+    serviceCharge: z.object({ rate: z.string(), amount: billMoneySchema }).strict().nullable(),
     // Read-only invoice summary, not a payment-recording request contract.
     payment: z
       .object({
-        method: paymentMethodSchema,
+        method: settledPaymentMethodSchema,
         tipAmount: billMoneySchema,
         amount: billMoneySchema,
         referenceNumber: z.string().nullable(),
         paidAt: z.string().datetime().nullable(),
         tenders: paymentTendersSchema.optional(),
+        tipBreakdown: tipBreakdownSchema.optional(),
       })
       .strict()
       .nullable(),
@@ -369,6 +446,9 @@ export type BillSectionTotals = z.infer<typeof billSectionTotalsSchema>;
 export type BillTableTotalsResponse = z.infer<typeof billTableTotalsResponseSchema>;
 export type BillListResponse = z.infer<typeof billListResponseSchema>;
 export type UpdateBillRequest = z.infer<typeof updateBillRequestSchema>;
+export type ManagerApproval = z.infer<typeof managerApprovalSchema>;
+export type UpdateServiceChargeRequest = z.infer<typeof updateServiceChargeRequestSchema>;
+export type CompBillLineRequest = z.infer<typeof compBillLineRequestSchema>;
 export type CancelBillRequest = z.infer<typeof cancelBillRequestSchema>;
 export type BillInvoice = z.infer<typeof billInvoiceSchema>;
 

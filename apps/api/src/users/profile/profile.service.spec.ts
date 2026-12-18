@@ -1,5 +1,6 @@
 import { UnauthorizedException } from '@nestjs/common';
 
+import { RateLimitService } from '../../common/rate-limit/rate-limit.service';
 import type { ProfileRecord, ProfileRepository } from './profile.repository';
 import { ProfileService } from './profile.service';
 
@@ -13,6 +14,7 @@ function record(overrides: Partial<ProfileRecord> = {}): ProfileRecord {
     status: 'ACTIVE',
     emailVerifiedAt: null,
     mustChangePassword: false,
+    approvalPinHash: null,
     tourCompletedAt: null,
     restaurant: { onboardingCompletedAt: new Date('2026-12-16T09:00:00.000Z') },
     role: { name: 'Captain', isOwner: false, permissions: [{ permissionKey: 'order:read' }] },
@@ -24,7 +26,10 @@ function setup(...records: ProfileRecord[]) {
   const findById = jest.fn();
   for (const next of records) findById.mockResolvedValueOnce(next);
   const repository = { findById, markTourCompleted: jest.fn() };
-  const service = new ProfileService(repository as unknown as ProfileRepository);
+  const service = new ProfileService(
+    repository as unknown as ProfileRepository,
+    {} as unknown as RateLimitService,
+  );
   return { service, repository };
 }
 

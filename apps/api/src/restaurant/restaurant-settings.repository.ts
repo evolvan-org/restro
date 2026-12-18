@@ -9,7 +9,10 @@ const restaurantSettingsSelect = {
   timezone: true,
   gstNumber: true,
   defaultGstRate: true,
+  liquorVatRate: true,
   maxDiscountPercent: true,
+  serviceChargeEnabled: true,
+  serviceChargePercent: true,
   address: true,
   targetFoodCostMin: true,
   targetFoodCostMax: true,
@@ -40,7 +43,10 @@ export type RestaurantSettingsDetails = {
   timezone: string;
   gstNumber: string | null;
   defaultGstRate: number;
+  liquorVatRate: number;
   maxDiscountPercent: number;
+  serviceChargeEnabled: boolean;
+  serviceChargePercent: number;
   address: string | null;
   targetFoodCostMin?: number;
   targetFoodCostMax?: number;
