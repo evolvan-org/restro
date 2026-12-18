@@ -807,6 +807,8 @@ export async function seedServiceHistory(
       subtotal,
       discountAmount,
       gstRate: input.gstRate,
+      // Seeded bills are all-GST (REST-133): the GST report reads this taxable value.
+      gstTaxableAmount: base,
       gstAmount,
       totalAmount,
       status: bill.status,

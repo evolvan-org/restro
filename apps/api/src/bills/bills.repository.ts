@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import type {
   BillCancellationReasonsResponse,
   BillListQuery,
@@ -9,6 +9,7 @@ import type {
 import { type BillEventKind, Prisma, type ReservationStatus } from '@rms/db';
 import { resolveDateRangePreset, todayInTimeZone } from '@rms/shared';
 
+import { type RoleAccess, roleAccessSelect } from '../common/auth/role-access';
 import { lockOrderLifecycle, lockRestaurantPayments } from '../common/database/order-lifecycle';
 import { PrismaService } from '../common/database/prisma.service';
 import {
@@ -21,6 +22,9 @@ const restaurantSelect = {
   address: true,
   gstNumber: true,
   defaultGstRate: true,
+  liquorVatRate: true,
+  serviceChargeEnabled: true,
+  serviceChargePercent: true,
   maxDiscountPercent: true,
   currency: true,
   timezone: true,
@@ -43,12 +47,14 @@ const orderSelect = {
       quantity: true,
       voidedQuantity: true,
       chargedVoidQuantity: true,
+      compedQuantity: true,
+      taxClassSnapshot: true,
       sentQuantity: true,
       nameSnapshot: true,
       kotItems: { select: { quantity: true } },
       unitPrice: true,
       variantName: true,
-      menuItem: { select: { name: true } },
+      menuItem: { select: { name: true, category: { select: { taxClass: true } } } },
     },
     orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
   },
@@ -81,7 +87,20 @@ type OrderRecord = Prisma.OrderGetPayload<{ select: typeof orderSelect }>;
 type RestaurantRecord = Prisma.RestaurantGetPayload<{ select: typeof restaurantSelect }>;
 type BillAmounts = Pick<
   Prisma.BillUncheckedCreateInput,
-  'subtotal' | 'discountAmount' | 'gstRate' | 'gstAmount' | 'totalAmount'
+  | 'subtotal'
+  | 'compAmount'
+  | 'discountAmount'
+  | 'gstRate'
+  | 'gstTaxableAmount'
+  | 'gstAmount'
+  | 'vatRate'
+  | 'vatTaxableAmount'
+  | 'vatAmount'
+  | 'serviceChargeRate'
+  | 'serviceChargeAmount'
+  | 'serviceChargeRemoved'
+  | 'discountApprovedById'
+  | 'totalAmount'
 >;
 type NewBill = BillAmounts &
   Pick<Prisma.BillUncheckedCreateInput, 'generatedByUserId' | 'generatedAt' | 'billNumber'>;
@@ -174,10 +193,21 @@ export type LockedBillingContext = {
   addEvent: (event: {
     kind: BillEventKind;
     actorId: string;
+    /** Manager who approved a big discount or a comp (REST-133). */
+    approvedById?: string | null;
     reason?: string | null;
-    data?: Record<string, string | null>;
+    data?: Record<string, string | number | null>;
     billId?: string;
   }) => Promise<void>;
+  /** Sets how many billed units of an active line on the locked order are free (REST-133). */
+  setCompedQuantity: (orderItemId: string, quantity: number) => Promise<void>;
+};
+
+/** A possible approver for a big discount or comp (REST-133). */
+export type ApproverRecord = {
+  id: string;
+  approvalPinHash: string | null;
+  role: RoleAccess;
 };
 
 @Injectable()
@@ -361,6 +391,21 @@ export class BillsRepository {
           },
         });
       },
+      setCompedQuantity: async (orderItemId, quantity) => {
+        const { count } = await tx.orderItem.updateMany({
+          where: { id: orderItemId, orderId: orderId!, status: 'ACTIVE' },
+          data: { compedQuantity: quantity },
+        });
+        if (count === 0) throw new NotFoundException('Bill line not found');
+      },
+    });
+  }
+
+  /** An active user of this restaurant, by email, with what's needed to check their PIN. */
+  findApprover(restaurantId: string, email: string): Promise<ApproverRecord | null> {
+    return this.prisma.user.findFirst({
+      where: { restaurantId, email, status: 'ACTIVE' },
+      select: { id: true, approvalPinHash: true, role: { select: roleAccessSelect } },
     });
   }
 

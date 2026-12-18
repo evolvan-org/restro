@@ -58,7 +58,7 @@ export default function VoidItemDialog({ order, item, canVoidSent, onClose }: Pr
       ? 'Kitchen stops, but the dish stays on the bill at full price'
       : `Kitchen stops; the ${plan.started} already started stay on the bill at full price`;
   const before = billFor(order);
-  const after = billFor(order, removed);
+  const after = billFor(order, [{ itemId: item.id, units: quantity - charged }]);
   const chip = kitchenChip(item);
   const name = `${quantity} × ${item.name}`;
 
@@ -237,7 +237,7 @@ export default function VoidItemDialog({ order, item, canVoidSent, onClose }: Pr
         {before.discount > 0 && (
           <PreviewRow label="Discount" was={-before.discount} now={-after.discount} />
         )}
-        {Number(order.billing?.gstRate ?? 0) > 0 && (
+        {(before.cgst + before.sgst > 0 || after.cgst + after.sgst > 0) && (
           <>
             <PreviewRow
               label={`CGST ${Number(order.billing?.gstRate) / 2}%`}
@@ -250,6 +250,20 @@ export default function VoidItemDialog({ order, item, canVoidSent, onClose }: Pr
               now={after.sgst}
             />
           </>
+        )}
+        {(before.vat > 0 || after.vat > 0) && (
+          <PreviewRow
+            label={`VAT ${Number(order.billing?.vatRate)}%`}
+            was={before.vat}
+            now={after.vat}
+          />
+        )}
+        {(before.serviceCharge > 0 || after.serviceCharge > 0) && (
+          <PreviewRow
+            label="Service charge (optional)"
+            was={before.serviceCharge}
+            now={after.serviceCharge}
+          />
         )}
         <div className="my-1 h-px bg-border" />
         <div className="flex items-baseline justify-between gap-2">
