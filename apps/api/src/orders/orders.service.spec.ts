@@ -1,14 +1,22 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import { orderListQuerySchema } from '@rms/api-contract';
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { API_ERROR_CODES, type CreateOrderRequest, orderListQuerySchema } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 import { Permission } from '@rms/permissions';
 
 import type { Actor } from '../common/auth/authenticated-request';
+import type { OpenVisit } from '../common/database/open-visit';
 import type { NotificationsService } from '../notifications/notifications.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import type { StockConsumptionService } from '../stock/stock-consumption.service';
 import type { ThermalPrintingService } from '../thermal-printing/thermal-printing.service';
-import type { CaptainOrderRecord, OrderListRecord, OrdersRepository } from './orders.repository';
+import * as mapper from './orders.mapper';
+import type {
+  CaptainOrderRecord,
+  OrderListRecord,
+  OrderOpeningContext,
+  OrderRecord,
+  OrdersRepository,
+} from './orders.repository';
 import { OrdersService } from './orders.service';
 
 const actor = { userId: 'captain-1', restaurantId: 'r1' } as unknown as Actor;
@@ -335,5 +343,148 @@ describe('OrdersService.updateKotStatus · sales deduction (REST-102)', () => {
     const { service, consumeKot } = setupConsumption('PREPARING');
     await service.updateKotStatus(actor, 'k1', { status: 'READY', expectedStatus: 'PREPARING' });
     expect(consumeKot).not.toHaveBeenCalled();
+  });
+});
+
+describe('OrdersService.create · QR visit at the table', () => {
+  const TABLE = '5b1c8a0e-2f4d-4c1a-9b7e-1f2d3c4b5a60';
+  const BOOKING = '7d2e9b1f-3a5c-4d2b-8c8f-2a3b4c5d6e70';
+  const SESSION = '9e3f0c2a-4b6d-4e3c-9d9a-3b4c5d6e7f80';
+  const QR_ORDER = 'af4a1d3b-5c7e-4f4d-8eab-4c5d6e7f8091';
+  const input: CreateOrderRequest = { tableId: TABLE, reservationId: BOOKING };
+  const asha = { displayName: 'Asha', phoneNumber: '+919876543210' };
+  const nobody: OpenVisit = { order: null, qrSession: null, hasSeatedParty: false };
+  const qrWaiting: OpenVisit = {
+    order: null,
+    qrSession: { id: SESSION, reservationId: null, guests: [asha] },
+    hasSeatedParty: false,
+  };
+  const qrApproved: OpenVisit = {
+    order: { id: QR_ORDER, reservationId: null },
+    qrSession: { id: SESSION, reservationId: null, guests: [asha] },
+    hasSeatedParty: false,
+  };
+
+  beforeEach(() => {
+    jest.spyOn(mapper, 'toOrder').mockImplementation((order) => order as never);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  function setupCreate(visit: OpenVisit, existingOrder: { id: string } | null = null) {
+    const created = { id: 'new-order' } as OrderRecord;
+    const claimed = { id: QR_ORDER } as OrderRecord;
+    const create = jest.fn().mockResolvedValue(created);
+    const claimVisit = jest.fn(async (attach: { orderId: string | null }) =>
+      attach.orderId ? claimed : null,
+    );
+    const seatAndOccupy = jest.fn().mockResolvedValue(undefined);
+    const context: OrderOpeningContext = {
+      table: {
+        id: TABLE,
+        isActive: true,
+        mergedIntoTableId: null,
+        currentStatus: { code: 'RESERVED' },
+      },
+      secondaryTables: [],
+      reservation: {
+        id: BOOKING,
+        tableId: TABLE,
+        status: 'BOOKED',
+        partySize: 2,
+        reservationAt: new Date(),
+      },
+      reservationGraceMinutes: 15,
+      existingOrder: existingOrder as OrderRecord | null,
+      findOpenVisit: jest.fn().mockResolvedValue(visit),
+      claimVisit,
+      create,
+      seatAndOccupy,
+    };
+    const repository = {
+      withLockedTable: jest.fn(
+        (_r: string, _t: string, _res: string, open: (c: OrderOpeningContext) => unknown) =>
+          open(context),
+      ),
+    } as unknown as OrdersRepository;
+    const service = new OrdersService(
+      repository,
+      {} as NotificationsService,
+      { publish: jest.fn() } as unknown as QrRealtimePublisher,
+      {} as ThermalPrintingService,
+      {} as StockConsumptionService,
+    );
+    return { service, create, claimVisit, seatAndOccupy };
+  }
+
+  async function conflictBody(promise: Promise<unknown>): Promise<Record<string, unknown>> {
+    const error = await promise.catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ConflictException);
+    return (error as ConflictException).getResponse() as Record<string, unknown>;
+  }
+
+  it('asks whether a booking is the party already ordering by QR', async () => {
+    const { service, create, claimVisit } = setupCreate(qrWaiting);
+    const body = await conflictBody(service.create(actor, input));
+    expect(body).toMatchObject({
+      code: API_ERROR_CODES.TABLE_HAS_OPEN_QR_VISIT,
+      openVisit: { kind: 'qr-session', id: SESSION },
+    });
+    expect(claimVisit).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('links the QR visit and opens a new order once staff confirm the same party', async () => {
+    const { service, create, claimVisit, seatAndOccupy } = setupCreate(qrWaiting);
+    await expect(
+      service.create(actor, { ...input, attachToOpenOrder: { kind: 'qr-session', id: SESSION } }),
+    ).resolves.toMatchObject({ id: 'new-order' });
+    expect(claimVisit).toHaveBeenCalledWith({ orderId: null, qrSessionId: SESSION });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(seatAndOccupy).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns the approved QR order, linked, instead of opening a second one', async () => {
+    const { service, create, claimVisit, seatAndOccupy } = setupCreate(qrApproved, {
+      id: QR_ORDER,
+    });
+    await expect(
+      service.create(actor, { ...input, attachToOpenOrder: { kind: 'qr-session', id: SESSION } }),
+    ).resolves.toMatchObject({ id: QR_ORDER });
+    expect(claimVisit).toHaveBeenCalledWith({ orderId: QR_ORDER, qrSessionId: SESSION });
+    expect(create).not.toHaveBeenCalled();
+    expect(seatAndOccupy).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a confirmation for a different visit', async () => {
+    const { service, create } = setupCreate(qrWaiting);
+    const body = await conflictBody(
+      service.create(actor, { ...input, attachToOpenOrder: { kind: 'qr-session', id: QR_ORDER } }),
+    );
+    expect(body).toMatchObject({ code: API_ERROR_CODES.TABLE_HAS_OPEN_QR_VISIT });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('refuses a confirmation when nobody is ordering by QR', async () => {
+    const { service, create } = setupCreate(nobody);
+    await expect(
+      service.create(actor, { ...input, attachToOpenOrder: { kind: 'qr-session', id: SESSION } }),
+    ).rejects.toThrow('There are no QR guests at this table to attach to');
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('does not prompt when a party is already seated at the table', async () => {
+    const { service, create } = setupCreate({ ...qrWaiting, hasSeatedParty: true });
+    await expect(service.create(actor, input)).resolves.toMatchObject({ id: 'new-order' });
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it("still refuses another party's open order", async () => {
+    const { service, create } = setupCreate(
+      { ...nobody, order: { id: QR_ORDER, reservationId: 'someone-else' } },
+      { id: QR_ORDER },
+    );
+    const body = await conflictBody(service.create(actor, input));
+    expect(body).toMatchObject({ existingOrder: { id: QR_ORDER } });
+    expect(create).not.toHaveBeenCalled();
   });
 });

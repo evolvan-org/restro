@@ -19,6 +19,12 @@ import {
 } from '../common/database/inventory-lock';
 import { createKotTickets } from '../common/database/kot-tickets';
 import { menuSetupSelect } from '../common/database/menu-setup';
+import {
+  claimOpenVisit,
+  findOpenVisit,
+  type OpenVisit,
+  type VisitAttachment,
+} from '../common/database/open-visit';
 import { PrismaService } from '../common/database/prisma.service';
 import { findReservationGraceMinutes } from '../common/database/reservation-scope';
 import {
@@ -38,6 +44,32 @@ const orderSelect = {
     },
   },
   reservationId: true,
+  reservation: {
+    select: {
+      id: true,
+      partySize: true,
+      status: true,
+      reservationAt: true,
+      guest: { select: { id: true, guestName: true, phoneNumber: true } },
+    },
+  },
+  qrSessions: {
+    select: {
+      id: true,
+      reservationId: true,
+      createdAt: true,
+      guests: {
+        select: {
+          id: true,
+          displayName: true,
+          guest: { select: { phoneNumber: true } },
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      },
+    },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    take: 1,
+  },
   createdByUserId: true,
   guestCount: true,
   status: true,
@@ -339,6 +371,13 @@ export type OrderOpeningContext = {
   /** The restaurant's late-arrival grace, to tell a live booking from an overdue one (REST-144). */
   reservationGraceMinutes: number;
   existingOrder: OrderRecord | null;
+  /** The table's open order, its QR visit and whether a party is SEATED there (table locked). */
+  findOpenVisit: (tableId: string) => Promise<OpenVisit>;
+  /**
+   * Links the table's unclaimed QR visit (and its order, if any) to this reservation. Returns that
+   * order, or null when the visit has no order yet. Throws `OpenVisitChangedError` if it changed.
+   */
+  claimVisit: (attach: VisitAttachment) => Promise<OrderRecord | null>;
   create: (details: NewOrder) => Promise<OrderRecord>;
   seatAndOccupy: () => Promise<void>;
 };
@@ -923,6 +962,16 @@ export class OrdersRepository {
         reservation,
         reservationGraceMinutes,
         existingOrder,
+        findOpenVisit: (openVisitTableId) => findOpenVisit(tx, restaurantId, openVisitTableId),
+        claimVisit: async (attach) => {
+          await claimOpenVisit(tx, { restaurantId, tableId, reservationId, attach });
+          return attach.orderId
+            ? tx.order.findFirstOrThrow({
+                where: { id: attach.orderId, restaurantId },
+                select: orderSelect,
+              })
+            : null;
+        },
         create: async (details) =>
           tx.order.create({
             data: {

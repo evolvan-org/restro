@@ -3,7 +3,11 @@ import type { Prisma } from '@rms/db';
 import type { Actor } from '../common/auth/authenticated-request';
 import type { NotificationsService } from '../notifications/notifications.service';
 import type { PhoneVerificationService } from '../phone-verification/phone-verification.service';
-import type { ReservationsRepository, ReservationTableContext } from './reservations.repository';
+import type {
+  ReservationsRepository,
+  ReservationTableContext,
+  WalkInTableContext,
+} from './reservations.repository';
 import { ReservationsService } from './reservations.service';
 import { WalkInsService } from './walk-ins/walk-ins.service';
 
@@ -77,9 +81,18 @@ function setup(guest: { phoneVerifiedAt: Date | null } | null) {
         _r: string,
         _u: string,
         _d: unknown,
-        validate: (c: ReservationTableContext) => Promise<unknown>,
+        validate: (c: WalkInTableContext) => Promise<unknown>,
       ) => {
-        decisions.push(await validate(ctx));
+        decisions.push(
+          await validate({
+            ...ctx,
+            findOpenVisit: jest.fn().mockResolvedValue({
+              order: null,
+              qrSession: null,
+              hasSeatedParty: false,
+            }),
+          }),
+        );
         throw new Error('stop-after-validate');
       },
     ),
@@ -158,7 +171,7 @@ describe('guest phone verification for reservations and walk-ins (REST-116)', ()
       }),
     ).rejects.toThrow('stop-after-validate');
     expect(phoneVerification.consumeIn).not.toHaveBeenCalled();
-    expect(decisions[0]).toEqual({ captainUserId: 'cap', phoneVerifiedAt: null });
+    expect(decisions[0]).toEqual({ captainUserId: 'cap', attach: null, phoneVerifiedAt: null });
   });
 
   it('does not save when the proof is refused', async () => {

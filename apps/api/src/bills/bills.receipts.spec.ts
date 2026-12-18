@@ -18,6 +18,7 @@ const noContacts: ReceiptContacts = { reservationGuest: null, qrPayers: [], qrGu
 function setup(contacts: ReceiptContacts, receiptsEnabled = true) {
   const repository = {
     receiptContacts: jest.fn().mockResolvedValue(contacts),
+    linkOrderParty: jest.fn().mockResolvedValue(undefined),
   } as unknown as BillsRepository;
   const whatsApp = {
     sendingAvailable: true,

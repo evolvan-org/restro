@@ -1,6 +1,7 @@
 import {
   type AddOrderItemRequest,
   addOrderItemRequestSchema,
+  API_ERROR_CODES,
   type CaptainOrderListResponse,
   captainOrderListResponseSchema,
   type CaptainOrderView,
@@ -43,6 +44,7 @@ import axios from 'axios';
 
 import useShowApiError from '@/hooks/api/useShowApiError';
 import { api } from '@/lib/api';
+import { getApiErrorCode } from '@/lib/api-error';
 import { BOARD_REFRESH_MS } from '@/lib/board-refresh';
 
 import { OrderQueryKey } from '../types/OrderQueryKey';
@@ -111,7 +113,11 @@ export function useOpenOrder(): UseMutationResult<Order, Error, CreateOrderReque
       queryClient.setQueryData(queryKey, order);
       await queryClient.invalidateQueries({ queryKey: [TableQueryKey.Tables] });
     },
-    onError: showApiError,
+    onError: (error) => {
+      // The Start order form asks staff whether this is the party already ordering by QR.
+      if (getApiErrorCode(error) === API_ERROR_CODES.TABLE_HAS_OPEN_QR_VISIT) return;
+      showApiError(error);
+    },
   });
 }
 

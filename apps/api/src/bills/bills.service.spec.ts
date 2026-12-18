@@ -159,6 +159,7 @@ function setup(
     addEvent: jest.fn().mockResolvedValue(undefined),
     completeOrder: jest.fn().mockResolvedValue(true),
     completeReservation: jest.fn().mockResolvedValue(undefined),
+    hasSeatedParty: jest.fn().mockResolvedValue(false),
     getTableStatus: jest.fn().mockResolvedValue(null),
     updateTableStatus: jest.fn().mockResolvedValue(true),
     releaseMergedTables: jest.fn().mockResolvedValue([]),
@@ -167,6 +168,7 @@ function setup(
     ...dayStubs,
   };
   const repository = {
+    linkOrderParty: jest.fn().mockResolvedValue(undefined),
     withLockedOrder: jest.fn((_r: string, _t: unknown, run: (c: unknown) => unknown) =>
       run(context),
     ),
@@ -578,6 +580,7 @@ describe('BillsService split, unsplit and split again', () => {
     let numbers = 1;
     let payments = 0;
     const repository = {
+      linkOrderParty: jest.fn().mockResolvedValue(undefined),
       withLockedOrder: jest.fn(
         async (_r: string, target: { billId: string }, run: (c: unknown) => unknown) => {
           const bill = bills.get(target.billId)!;
@@ -634,6 +637,7 @@ describe('BillsService split, unsplit and split again', () => {
               await change();
               return null;
             }),
+            hasSeatedParty: jest.fn().mockResolvedValue(false),
             getTableStatus: jest.fn().mockResolvedValue(null),
             closeQrSessions: jest.fn().mockResolvedValue([]),
           });
@@ -1271,6 +1275,81 @@ describe('recordPaymentRequestSchema', () => {
   });
 });
 
+describe('BillsService.recordPayment · whose bill is it (REST-157)', () => {
+  const PARTY = '3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b';
+  const seatedParty = {
+    reservationId: PARTY,
+    guestName: 'Ravi',
+    phoneNumber: '+919800000001',
+    partySize: 2,
+  };
+  const input = { paymentMethod: 'CASH' as const, amount: '118.00' };
+
+  /** Runs only the party decision; `withLockedOrder` stops the payment right after it. */
+  function partySetup(recovered: string | null) {
+    const chosen: (string | null)[] = [];
+    const repository = {
+      linkOrderParty: jest.fn(
+        async (_r: string, _t: unknown, choose: (state: unknown) => unknown) => {
+          chosen.push(
+            (await choose({
+              seatedIds: [PARTY],
+              recovered,
+              seatedParties: () => Promise.resolve([seatedParty]),
+            })) as string | null,
+          );
+        },
+      ),
+      withLockedOrder: jest.fn(() => Promise.reject(new Error('stop after the party check'))),
+    } as unknown as BillsRepository;
+    const service = new BillsService(
+      repository,
+      { publish: jest.fn() } as unknown as QrRealtimePublisher,
+      {} as LossFlagService,
+      stubWa,
+      stubWaRepo,
+      stubApproval,
+    );
+    return { service, chosen };
+  }
+
+  it('asks staff when nothing on record says whose bill it is', async () => {
+    const { service } = partySetup(null);
+    const error = await service.recordPayment(actor, 'b1', input).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ConflictException);
+    expect((error as ConflictException).getResponse()).toMatchObject({
+      code: API_ERROR_CODES.BILL_PARTY_UNCONFIRMED,
+      seatedParties: [seatedParty],
+    });
+  });
+
+  it("uses the party the order's QR visit is explicitly linked to", async () => {
+    const { service, chosen } = partySetup(PARTY);
+    await expect(service.recordPayment(actor, 'b1', input)).rejects.toThrow('stop after');
+    expect(chosen).toEqual([PARTY]);
+  });
+
+  it('links the party staff confirmed, or none when it is another party', async () => {
+    const confirmed = partySetup(null);
+    await expect(
+      confirmed.service.recordPayment(actor, 'b1', { ...input, billPartyReservationId: PARTY }),
+    ).rejects.toThrow('stop after');
+    expect(confirmed.chosen).toEqual([PARTY]);
+
+    const other = partySetup(null);
+    await expect(
+      other.service.recordPayment(actor, 'b1', { ...input, billPartyReservationId: null }),
+    ).rejects.toThrow('stop after');
+    expect(other.chosen).toEqual([null]);
+  });
+
+  it('never asks on the QR share path', async () => {
+    const { service, chosen } = partySetup(null);
+    await service.linkQrOrderParty(actor, 'o1');
+    expect(chosen).toEqual([null]);
+  });
+});
+
 describe('BillsService business day (REST-131)', () => {
   const day = new Date('2026-12-13T00:00:00.000Z');
   const closedError = new ConflictException({
@@ -1312,6 +1391,7 @@ describe('BillsService business day (REST-131)', () => {
 
   function build(context: Record<string, unknown>) {
     const repository = {
+      linkOrderParty: jest.fn().mockResolvedValue(undefined),
       withLockedOrder: (_r: string, _t: unknown, run: (c: unknown) => unknown) => run(context),
     } as unknown as BillsRepository;
     return new BillsService(

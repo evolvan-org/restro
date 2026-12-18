@@ -1,4 +1,5 @@
 import {
+  API_ERROR_CODES,
   type PushConfigResponse,
   pushConfigResponseSchema,
   type QrAlertsResponse,
@@ -55,9 +56,12 @@ import {
 
 import useShowApiError from '@/hooks/api/useShowApiError';
 import { api } from '@/lib/api';
+import { getApiErrorCode } from '@/lib/api-error';
 import { useAccessToken } from '@/store/hooks/auth';
 
+import { OrderQueryKey } from '../types/OrderQueryKey';
 import { QrQueryKey } from '../types/QrQueryKey';
+import { TableQueryKey } from '../types/TableQueryKey';
 
 /** Live updates arrive over Pusher; this slower poll is the automatic fallback. */
 export const QR_FALLBACK_REFRESH_MS = 15_000;
@@ -167,8 +171,8 @@ export function useQrCaptains(tableId: string | null): UseQueryResult<QrCaptainO
 function useInvalidateQr(): () => Promise<void> {
   const queryClient = useQueryClient();
   return async () => {
-    await Promise.all(
-      [
+    await Promise.all([
+      ...[
         QrQueryKey.Queue,
         QrQueryKey.Summary,
         QrQueryKey.Round,
@@ -176,7 +180,11 @@ function useInvalidateQr(): () => Promise<void> {
         QrQueryKey.Alerts,
         QrQueryKey.Floor,
       ].map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
-    );
+      queryClient.invalidateQueries({ queryKey: [TableQueryKey.Tables] }),
+      queryClient.invalidateQueries({ queryKey: [OrderQueryKey.Current] }),
+      queryClient.invalidateQueries({ queryKey: [OrderQueryKey.Captain] }),
+      queryClient.invalidateQueries({ queryKey: [OrderQueryKey.List] }),
+    ]);
   };
 }
 
@@ -197,7 +205,10 @@ export function useApproveQrRound(
       ),
     onSuccess: invalidate,
     onError: async (error) => {
-      showApiError(error);
+      // The review screen asks the captain whose guests these are; no toast for that.
+      if (getApiErrorCode(error) !== API_ERROR_CODES.QR_ROUND_TABLE_HAS_OTHER_PARTY) {
+        showApiError(error);
+      }
       await invalidate();
     },
   });

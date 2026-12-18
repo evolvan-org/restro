@@ -5,6 +5,7 @@ import type {
   BillTimeline,
   BillTimelineQuery,
   BillTotalsQuery,
+  SeatedParty,
 } from '@rms/api-contract';
 import { type BillEventKind, Prisma, type ReservationStatus } from '@rms/db';
 import { businessDateFor, resolveDateRangePreset } from '@rms/shared';
@@ -15,8 +16,13 @@ import {
   resolveBusinessDate,
   toDateOnly,
 } from '../common/database/business-day';
-import { lockOrderLifecycle, lockRestaurantPayments } from '../common/database/order-lifecycle';
+import {
+  lockOrderLifecycle,
+  lockRestaurantPayments,
+  retryOnOrderLifecycleChange,
+} from '../common/database/order-lifecycle';
 import { PrismaService } from '../common/database/prisma.service';
+import { lockSeatedParties } from '../common/database/seated-party';
 import {
   releaseMergedTables,
   updateTableStatusIfCurrent,
@@ -233,8 +239,10 @@ export type LockedBillingContext = {
   /** Dissolves the order table's merged group (REST-117); returns the tables that were linked. */
   releaseMergedTables: () => Promise<string[]>;
   withTableStatusSavepoint: (change: () => Promise<void>) => Promise<{ error: unknown } | null>;
-  /** Ends the QR visits on this order's table (bill paid). Returns their ids. */
+  /** Ends this party's QR visits on the order's table (bill paid). Returns their ids. */
   closeQrSessions: (closedAt: Date) => Promise<string[]>;
+  /** Whether a party is still SEATED at the order's table (e.g. another party's visit). */
+  hasSeatedParty: () => Promise<boolean>;
   order: OrderRecord | null;
   bill: BillRecord | null;
   restaurant: () => Promise<RestaurantRecord>;
@@ -307,6 +315,80 @@ export class BillsRepository {
     return this.prisma.$transaction(
       (tx) => this.runLocked(tx, restaurantId, target, run, settlement),
       { timeout: 15_000 },
+    );
+  }
+
+  /**
+   * Makes sure a bill's order says which seated party it belongs to before payment, so paying it
+   * completes that party's visit. Does nothing when the order is already linked or nobody is
+   * seated at its table (a QR-only visit). Otherwise `choose` picks the party: `recovered` is the
+   * party the order's own QR visit is explicitly linked to (never inferred from the table), or
+   * null. Its answer is saved on the order and its unlinked QR visits; null leaves them as they
+   * are. Lock order: seated parties → table → order, like every other opening path.
+   */
+  linkOrderParty(
+    restaurantId: string,
+    target: { orderId: string } | { billId: string },
+    choose: (state: {
+      seatedIds: string[];
+      recovered: string | null;
+      seatedParties: () => Promise<SeatedParty[]>;
+    }) => Promise<string | null> | string | null,
+  ): Promise<void> {
+    return retryOnOrderLifecycleChange(() =>
+      this.prisma.$transaction(async (tx) => {
+        const order = await tx.order.findFirst({
+          where:
+            'orderId' in target
+              ? { id: target.orderId, restaurantId }
+              : { restaurantId, bills: { some: { id: target.billId } } },
+          select: { id: true, tableId: true, reservationId: true },
+        });
+        if (!order || order.reservationId) return;
+        const seated = await lockSeatedParties(tx, restaurantId, order.tableId);
+        const locked = await lockOrderLifecycle(tx, restaurantId, order.id);
+        if (!locked || locked.reservationId) return;
+        const seatedIds = await seated.resolve();
+        if (seatedIds.length === 0) return;
+
+        const claimed = await tx.qrSession.findMany({
+          where: { restaurantId, orderId: order.id, reservationId: { in: seatedIds } },
+          select: { reservationId: true },
+          distinct: ['reservationId'],
+        });
+        const [only] = claimed;
+        const partyId = await choose({
+          seatedIds,
+          recovered: claimed.length === 1 && only?.reservationId ? only.reservationId : null,
+          seatedParties: async () =>
+            (
+              await tx.reservation.findMany({
+                where: { id: { in: seatedIds }, restaurantId },
+                select: {
+                  id: true,
+                  partySize: true,
+                  guest: { select: { guestName: true, phoneNumber: true } },
+                },
+                orderBy: { id: 'asc' },
+              })
+            ).map((party) => ({
+              reservationId: party.id,
+              guestName: party.guest.guestName,
+              phoneNumber: party.guest.phoneNumber,
+              partySize: party.partySize,
+            })),
+        });
+        if (!partyId) return;
+        if (!seatedIds.includes(partyId)) throw new Error('Chosen party is not seated here');
+        await tx.order.updateMany({
+          where: { id: order.id, restaurantId, reservationId: null },
+          data: { reservationId: partyId },
+        });
+        await tx.qrSession.updateMany({
+          where: { restaurantId, orderId: order.id, reservationId: null },
+          data: { reservationId: partyId },
+        });
+      }),
     );
   }
 
@@ -431,20 +513,38 @@ export class BillsRepository {
         );
       },
       releaseMergedTables: () => releaseMergedTables(tx, restaurantId, lockedOrder!.tableId),
+      hasSeatedParty: async () =>
+        (await tx.reservation.findFirst({
+          where: { restaurantId, tableId: lockedOrder!.tableId, status: 'SEATED' },
+          select: { id: true },
+        })) !== null,
       withTableStatusSavepoint: (change) => this.withTableStatusSavepoint(tx, change),
       closeQrSessions: async (closedAt) => {
-        // Every open QR visit on the table ends with the bill, including guests who only
+        // This party's QR visits on the table end with the bill, including guests who only
         // joined while staff took the order (their visit is never linked to it); otherwise the
-        // next party would join the same visit and see the previous guests.
+        // next party would join the same visit and see the previous guests. A visit that may be
+        // another party's stays open: one claimed by someone else, one with its own open order,
+        // or one with a round still awaiting approval (the captain hasn't decided whose it is).
         // Visits on any table whose order is already paid (this one, or one an earlier
         // settlement left open) end too, so no table stays on "Bill requested" once paid.
+        const partyId = lockedOrder!.reservationId;
         const sessions = await tx.qrSession.findMany({
           where: {
             restaurantId,
             status: 'OPEN',
             OR: [
               { orderId: orderId! },
-              { tableId: lockedOrder!.tableId },
+              {
+                tableId: lockedOrder!.tableId,
+                OR: [
+                  ...(partyId ? [{ reservationId: partyId }] : []),
+                  {
+                    reservationId: null,
+                    orderId: null,
+                    rounds: { none: { status: 'AWAITING_APPROVAL' } },
+                  },
+                ],
+              },
               { order: { is: { status: 'COMPLETED' } } },
             ],
           },

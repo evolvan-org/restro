@@ -2,7 +2,14 @@
 
 import { Dialog as SheetPrimitive } from '@base-ui/react/dialog';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { currentOrderQuerySchema, type MenuItem } from '@rms/api-contract';
+import {
+  API_ERROR_CODES,
+  type CreateOrderRequest,
+  currentOrderQuerySchema,
+  errorResponseSchema,
+  type MenuItem,
+  openQrVisitErrorSchema,
+} from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 import { formatTableLabel } from '@rms/shared';
 import {
@@ -10,14 +17,17 @@ import {
   ArrowRightLeft,
   Flame,
   Plus,
+  QrCode,
   ShoppingCart,
   Trash2,
+  Users,
   Utensils,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { type ReactElement, useCallback, useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
+import { toast } from 'sonner';
 
 import AddOrderItemDialog from '@/components/AddOrderItemDialog';
 import OrderingMenu from '@/components/OrderingMenu';
@@ -35,7 +45,7 @@ import VoidOrderDialog from '@/components/VoidDialogs/VoidOrderDialog';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useMobileLayout from '@/hooks/useMobileLayout';
-import { getApiErrorMessage } from '@/lib/api-error';
+import { getApiErrorBody, getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/utils';
 import {
   activeUnits,
@@ -168,12 +178,52 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
     defaultValues: getOpenOrderFormDefaults(searchParams.get('reservationId') ?? ''),
   });
 
+  // Set when guests at this table are already ordering by QR and no party is linked to them yet.
+  const [openVisit, setOpenVisit] = useState<{
+    input: CreateOrderRequest | null;
+    message: string;
+  } | null>(null);
+  const openVisitPromptRef = useRef<HTMLDivElement>(null);
+  const selectedReservationId = watch('reservationId');
+  useEffect(() => {
+    setOpenVisit(null);
+  }, [selectedReservationId]);
+  useEffect(() => {
+    if (openVisit) openVisitPromptRef.current?.focus();
+  }, [openVisit]);
+
+  function showOpenVisit(input: CreateOrderRequest, error: unknown): void {
+    const body = getApiErrorBody(error, errorResponseSchema);
+    if (body?.code !== API_ERROR_CODES.TABLE_HAS_OPEN_QR_VISIT) {
+      setOpenVisit(null);
+      return;
+    }
+    const conflict = getApiErrorBody(error, openQrVisitErrorSchema);
+    setOpenVisit({
+      input: conflict ? { ...input, attachToOpenOrder: conflict.openVisit } : null,
+      message: Array.isArray(body.message) ? body.message.join(' ') : body.message,
+    });
+  }
+
   async function onSubmit(values: OpenOrderFormValues): Promise<void> {
-    if (needsCleaning) return;
+    if (needsCleaning || openVisit) return;
+    const input = toCreateOrderRequest(tableId, values);
     try {
-      await openOrder(toCreateOrderRequest(tableId, values));
-    } catch {
-      // useOpenOrder reports the API failure; retain the reservation choice for correction/retry.
+      await openOrder(input);
+    } catch (error) {
+      // useOpenOrder reports other API failures; retain the reservation choice for correction/retry.
+      showOpenVisit(input, error);
+    }
+  }
+
+  async function attachToOpenVisit(): Promise<void> {
+    const input = openVisit?.input;
+    if (!input) return;
+    try {
+      await openOrder(input);
+      setOpenVisit(null);
+    } catch (error) {
+      showOpenVisit(input, error);
     }
   }
 
@@ -239,6 +289,16 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
   const tableNumber = order
     ? formatTableLabel(order.table.tableNumber, order.table.mergedTableNumbers)
     : table.data?.tableNumber;
+  const orderQrGuests = order?.qrSession?.guests ?? [];
+  const orderGuestNames = order?.reservation
+    ? order.reservation.guest.guestName
+    : orderQrGuests.length <= 2
+      ? orderQrGuests.map((guest) => guest.displayName).join(', ')
+      : `${orderQrGuests[0]?.displayName}, ${orderQrGuests[1]?.displayName} +${orderQrGuests.length - 2}`;
+  const orderGuestPhone =
+    order?.reservation?.guest.phoneNumber ?? orderQrGuests[0]?.phoneNumber ?? null;
+  const orderGuestCount = order?.reservation?.partySize ?? order?.qrSession?.guestCount ?? null;
+  const isQrOrder = Boolean(order?.qrSession);
 
   return (
     <section className={styles.screen}>
@@ -262,7 +322,16 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
                 Opened{' '}
                 <time dateTime={order.openedAt}>{new Date(order.openedAt).toLocaleString()}</time>
               </span>
-              {order.reservationId && <span>Reservation linked</span>}
+              {isQrOrder && <Badge variant="secondary">QR order</Badge>}
+              {orderGuestNames && (
+                <span>
+                  {orderGuestNames}
+                  {orderGuestCount
+                    ? ` · ${orderGuestCount} ${orderGuestCount === 1 ? 'guest' : 'guests'}`
+                    : ''}
+                  {orderGuestPhone ? ` · ${orderGuestPhone}` : ''}
+                </span>
+              )}
             </div>
           )}
         </div>
@@ -400,12 +469,68 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
                   Mark the table available on the floor board before starting an order.
                 </p>
               )}
-              <Button
-                type="submit"
-                disabled={isOpening || current.isFetching || !table.data?.isActive || needsCleaning}
-              >
-                {isOpening ? 'Opening order...' : 'Start order'}
-              </Button>
+              {openVisit ? (
+                <div className="space-y-2">
+                  <div
+                    ref={openVisitPromptRef}
+                    role="group"
+                    tabIndex={-1}
+                    aria-labelledby="start-order-visit-title"
+                    aria-describedby="start-order-visit-description"
+                    className="flex items-start gap-3 rounded-lg bg-muted/60 p-3"
+                  >
+                    <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-amber-100 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300">
+                      <QrCode className="size-4" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+                      <p id="start-order-visit-title" className="font-semibold">
+                        {openVisit.input ? 'Is this the same party?' : 'QR visit in progress'}
+                      </p>
+                      <p
+                        id="start-order-visit-description"
+                        className="text-sm text-muted-foreground"
+                      >
+                        {openVisit.message}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {openVisit.input && (
+                      <Button
+                        type="button"
+                        className="min-h-11 whitespace-normal"
+                        disabled={isOpening}
+                        onClick={() => void attachToOpenVisit()}
+                      >
+                        {isOpening ? 'Attaching…' : 'Yes, attach to QR visit'}
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      className="min-h-11 whitespace-normal"
+                      variant="outline"
+                      disabled={isOpening}
+                      onClick={() => {
+                        setOpenVisit(null);
+                        if (openVisit.input) {
+                          toast.info('Change this booking’s table, or review the QR order first.');
+                        }
+                      }}
+                    >
+                      {openVisit.input ? 'No, different party' : 'Back'}
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <Button
+                  type="submit"
+                  disabled={
+                    isOpening || current.isFetching || !table.data?.isActive || needsCleaning
+                  }
+                >
+                  {isOpening ? 'Opening order...' : 'Start order'}
+                </Button>
+              )}
             </form>
           ) : (
             <p className="text-sm text-muted-foreground">There is no open order for this table.</p>
@@ -439,15 +564,29 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
                   <div className="shrink-0 space-y-4">
                     <div className="flex items-center justify-between gap-3">
                       <span className="rounded-full border bg-muted px-5 py-1 text-sm font-medium">
-                        Dine-in
+                        {isQrOrder && !order.reservation ? 'QR Dine-in' : 'Dine-in'}
                       </span>
                       <SheetTitle className="text-sm text-muted-foreground">
                         Current order
                       </SheetTitle>
                     </div>
-                    <div className="flex items-center gap-2 rounded-xl border bg-muted/40 px-3 py-2 text-sm">
-                      <Utensils className="size-4 text-muted-foreground" aria-hidden />
-                      <span>{tableNumber ? `Table ${tableNumber}` : 'Table order'}</span>
+                    <div className="space-y-1.5 rounded-xl border bg-muted/40 px-3 py-2 text-sm">
+                      <div className="flex items-center gap-2">
+                        <Utensils className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                        <span>{tableNumber ? `Table ${tableNumber}` : 'Table order'}</span>
+                      </div>
+                      {orderGuestNames && (
+                        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                          <Users className="size-3.5 shrink-0" aria-hidden />
+                          <span className="truncate">
+                            {orderGuestNames}
+                            {orderGuestCount
+                              ? ` · ${orderGuestCount} ${orderGuestCount === 1 ? 'guest' : 'guests'}`
+                              : ''}
+                            {orderGuestPhone ? ` · ${orderGuestPhone}` : ''}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
                   <div className={styles.cartItems}>

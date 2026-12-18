@@ -1,5 +1,6 @@
 'use client';
 
+import type { QrFloorTable } from '@rms/api-contract';
 import { QrCode } from 'lucide-react';
 import type { CSSProperties, ReactElement } from 'react';
 
@@ -7,12 +8,7 @@ import useNow from '@/hooks/useNow';
 import { formatWaiting } from '@/lib/qr';
 
 /** QR ordering state of one table on the floor board (C5a/C5b). */
-export type QrTileMarker = {
-  waitingSince: string | null;
-  escalated: boolean;
-  billRequested: boolean;
-  noCaptain: boolean;
-};
+export type QrTileMarker = Omit<QrFloorTable, 'tableId'>;
 
 /** Tile overrides: amber pulse for a waiting QR order, dashed red when QR ordering is off. */
 export function qrTileStyle(marker: QrTileMarker | undefined): CSSProperties | undefined {
