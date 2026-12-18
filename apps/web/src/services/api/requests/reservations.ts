@@ -1,4 +1,5 @@
 import {
+  API_ERROR_CODES,
   type AssignReservationTableRequest,
   type AssignReservationTableResponse,
   assignReservationTableResponseSchema,
@@ -28,6 +29,7 @@ import {
 
 import useShowApiError from '@/hooks/api/useShowApiError';
 import { api } from '@/lib/api';
+import { getApiErrorCode } from '@/lib/api-error';
 
 import { ReservationQueryKey } from '../types/ReservationQueryKey';
 import { refreshTableStatusQueries } from './dashboard';
@@ -252,7 +254,11 @@ export function useCreateWalkIn(): UseMutationResult<Reservation, Error, CreateW
         queryClient.invalidateQueries({ queryKey: [ReservationQueryKey.Reservations] }),
         refreshTableStatusQueries(queryClient),
       ]),
-    onError: showApiError,
+    onError: (error) => {
+      // The intake pane asks staff whether this is the party already ordering by QR.
+      if (getApiErrorCode(error) === API_ERROR_CODES.TABLE_HAS_OPEN_QR_VISIT) return;
+      showApiError(error);
+    },
   });
 }
 
