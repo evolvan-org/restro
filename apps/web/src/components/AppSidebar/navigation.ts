@@ -14,6 +14,7 @@ import {
   SearchCheck,
   Soup,
   Trash2,
+  Users,
 } from 'lucide-react';
 
 export type NavItem = {
@@ -132,6 +133,12 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         icon: PieChart,
         href: '/margins',
         permission: Permission.REPORT_READ,
+      },
+      {
+        label: 'Guests',
+        icon: Users,
+        href: '/guests',
+        permission: Permission.GUEST_READ,
       },
       {
         label: 'Guest feedback',

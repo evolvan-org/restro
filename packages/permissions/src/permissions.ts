@@ -64,6 +64,9 @@ export const Permission = {
   /** Move booked or seated guests, with their order and QR session, to another table (REST-118). */
   RESERVATION_MOVE_TABLE: 'reservation:move-table',
 
+  // Guest statistics (top spenders, lapsed regulars, no-shows; shows phone numbers)
+  GUEST_READ: 'guest:read',
+
   // Orders
   ORDER_READ: 'order:read',
   ORDER_WRITE: 'order:write',
