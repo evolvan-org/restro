@@ -305,6 +305,8 @@ export function datasetInputSchema(ds: Dataset): z.ZodObject<z.ZodRawShape> {
 
 // ─── Filters ──────────────────────────────────────────────────────────────────
 
+const MIN_SUGGESTION_SCORE = 0.3;
+
 function bigrams(value: string): string[] {
   const s = ` ${value.toLowerCase()} `;
   return Array.from({ length: Math.max(s.length - 1, 0) }, (_, i) => s.slice(i, i + 2));
@@ -331,9 +333,11 @@ function similarity(a: string, b: string): number {
   return (2 * shared) / Math.max(x.length + y.length, 1) + wordBonus * 0.3;
 }
 
+/** Names that look like `value`. A name that resembles nothing gets no suggestions at all. */
 export function closestNames(value: string, names: readonly string[], count = 8): string[] {
   return [...names]
     .map((name) => ({ name, score: similarity(value, name) }))
+    .filter((s) => s.score >= MIN_SUGGESTION_SCORE)
     .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
     .slice(0, count)
     .map((s) => s.name);
@@ -367,12 +371,15 @@ async function resolveFilters(
         const names = rows.map((r) => r.name).filter((n): n is string => Boolean(n));
         const matched = matchNames(text, names);
         if (!matched.length) {
+          const suggestions = closestNames(text, names);
           return {
             error: 'FILTER_NO_MATCH',
             filter: key,
             value: text,
-            suggestions: closestNames(text, names),
-            hint: 'Retry with one of the suggestions, or omit the filter.',
+            suggestions,
+            hint: suggestions.length
+              ? 'Retry with one of the suggestions, or omit the filter.'
+              : 'Nothing with a similar name exists. Say so; do not offer other names or guess one.',
           };
         }
         resolved.applied[key] =
@@ -809,6 +816,7 @@ function buildResult(
   const appliedText = Object.entries(filters.applied)
     .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`)
     .join('; ');
+  const caveats = range ? comparisonCaveats(range, r.previous?.range ?? null, ctx.today) : [];
   const interpretation = [
     ...facts.map((f) => f.timeNote(ctx.timezone, input)),
     ...measures.map((m) => m.measure.note).filter(Boolean),
@@ -816,7 +824,7 @@ function buildResult(
     r.previous
       ? `Compared with ${rangeLabel(r.previous.range.from, r.previous.range.to)} (${compareLabel(r.previous.compareTo)}).`
       : '',
-  const caveats = range ? comparisonCaveats(range, r.previous?.range ?? null, ctx.today) : [];
+    ...caveats,
   ]
     .filter(Boolean)
     .join(' ');
@@ -824,7 +832,6 @@ function buildResult(
     .filter(Boolean)
     .join(' · ');
   const slug = `${ds.name}-${r.groupBy ?? 'totals'}`;
-    ...caveats,
   const base = {
     title: ds.title,
     subtitle,
@@ -982,6 +989,7 @@ function buildResult(
       ...(r.groupBy ? { groupBy: r.groupBy } : {}),
       ...(Object.keys(filters.applied).length ? { filters: filters.applied } : {}),
       totals: Object.fromEntries(r.shown.map((n) => [n, r.totals[n] ?? null])),
+      ...(caveats.length ? { caveats } : {}),
       ...(r.previous
         ? {
             previous: {
@@ -989,7 +997,6 @@ function buildResult(
               range: { from: r.previous.range.from, to: r.previous.range.to },
               totals: Object.fromEntries(r.shown.map((n) => [n, r.previous!.totals[n] ?? null])),
               changePct: Object.fromEntries(
-      ...(caveats.length ? { caveats } : {}),
                 r.shown.map((n) => [
                   n,
                   changePct(r.totals[n] ?? null, r.previous!.totals[n] ?? null),

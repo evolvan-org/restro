@@ -47,6 +47,13 @@ const soldLines: Fact = {
       sql: Prisma.sql`COUNT(DISTINCT oi.order_id)`,
       note: 'Orders = paid visits that had the dish.',
     },
+    menuPrice: {
+      label: 'Menu price',
+      unit: 'money',
+      additive: false,
+      sql: Prisma.sql`MAX(mi.price)`,
+      note: 'Menu price = the dish’s current price on the menu (meaningful per dish, not per category). Only dishes sold in the range appear.',
+    },
     share: {
       label: 'Share of sales',
       unit: 'percent',

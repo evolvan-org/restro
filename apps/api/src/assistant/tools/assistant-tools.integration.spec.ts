@@ -37,6 +37,16 @@ describe('name filters', () => {
     expect(matchNames('biryni', names)).toEqual([]);
   });
 
+  it('suggests nothing for a name that resembles nothing', () => {
+    expect(closestNames('dish name that doesn’t exist at all', names)).toEqual([]);
+    expect(closestNames('zzzz', names)).toEqual([]);
+  });
+
+  it('still finds a badly misspelled name', () => {
+    expect(closestNames('chikn biriyni', names)[0]).toBe('Chicken Biryani');
+    expect(closestNames('buttr nan', names)[0]).toBe('Butter Naan');
+  });
+
   it('suggests the closest names for a typo', () => {
     expect(closestNames('chiken biryni', names, 2)).toEqual(['Chicken Biryani', 'Veg Dum Biryani']);
   });

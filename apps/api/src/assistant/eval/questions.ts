@@ -211,6 +211,17 @@ export const EVAL_QUESTIONS: readonly EvalQuestion[] = [
 
   // ─── Dishes ───────────────────────────────────────────────────────────────
   {
+    question: 'What is the price of Dal Makhani?',
+    tool: 'dishes',
+    input: {
+      ...THIS_MONTH,
+      groupBy: 'dish',
+      filters: { dish: 'Dal Makhani' },
+      measures: ['menuPrice'],
+    },
+    expect: { groups: [{ label: 'Dal Makhani', menuPrice: 100 }] },
+  },
+  {
     question: 'Top 5 dishes last month',
     tool: 'dishes',
     input: { ...LAST_MONTH, groupBy: 'dish', limit: 5 },
