@@ -89,12 +89,34 @@ export default function Invoice({
             <dl className={`${layout.totals} ${styles.totals}`}>
               <dt>Subtotal</dt>
               <dd className="text-right">{bill.subtotal}</dd>
+              {bill.compAmount !== '0.00' && (
+                <>
+                  <dt>Complimentary</dt>
+                  <dd className="text-right">{bill.compAmount}</dd>
+                </>
+              )}
               <dt>Discount</dt>
               <dd className="text-right">{bill.discountAmount}</dd>
-              <dt>CGST ({invoice.cgst.rate}%)</dt>
-              <dd className="text-right">{invoice.cgst.amount}</dd>
-              <dt>SGST ({invoice.sgst.rate}%)</dt>
-              <dd className="text-right">{invoice.sgst.amount}</dd>
+              {bill.gstAmount !== '0.00' && (
+                <>
+                  <dt>CGST ({invoice.cgst.rate}%)</dt>
+                  <dd className="text-right">{invoice.cgst.amount}</dd>
+                  <dt>SGST ({invoice.sgst.rate}%)</dt>
+                  <dd className="text-right">{invoice.sgst.amount}</dd>
+                </>
+              )}
+              {invoice.vat && (
+                <>
+                  <dt>VAT ({invoice.vat.rate}%)</dt>
+                  <dd className="text-right">{invoice.vat.amount}</dd>
+                </>
+              )}
+              {invoice.serviceCharge && (
+                <>
+                  <dt>Service charge (optional) ({invoice.serviceCharge.rate}%)</dt>
+                  <dd className="text-right">{invoice.serviceCharge.amount}</dd>
+                </>
+              )}
               <dt className={layout.totalLabel}>Total</dt>
               <dd className={layout.totalValue}>
                 {bill.currency} {bill.totalAmount}

@@ -42,6 +42,9 @@ function setup(round: { status: string; ownerCaptainUserId: string | null }) {
       qrOrderingEnabled: true,
       qrEscalationMinutes: 3,
       defaultGstRate: new Prisma.Decimal(5),
+      liquorVatRate: new Prisma.Decimal(0),
+      serviceChargeEnabled: false,
+      serviceChargePercent: new Prisma.Decimal(0),
     }),
     withLockedRound: jest.fn((_r: string, _id: string, run: (c: unknown) => unknown) =>
       run({
@@ -188,8 +191,10 @@ describe('QrStaffService payments', () => {
           id: 'oi1',
           quantity: 1,
           voidedQuantity: 0,
+          compedQuantity: 0,
+          taxClassSnapshot: 'GST',
           unitPrice: new Prisma.Decimal(380),
-          menuItem: { name: 'Dish' },
+          menuItem: { name: 'Dish', category: { taxClass: 'GST' } },
           qrRoundItems: [],
         },
       ],

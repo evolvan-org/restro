@@ -181,14 +181,32 @@ export default function CartView({
                   <span className="gm">Subtotal</span>
                   <span>{formatRupees(cart.totals.subtotal)}</span>
                 </div>
-                <div className="row" style={{ justifyContent: 'space-between' }}>
-                  <span className="gm">CGST {Number(cart.totals.gstRate) / 2}%</span>
-                  <span>{formatRupees(cart.totals.cgst, { paise: 'always' })}</span>
-                </div>
-                <div className="row" style={{ justifyContent: 'space-between' }}>
-                  <span className="gm">SGST {Number(cart.totals.gstRate) / 2}%</span>
-                  <span>{formatRupees(cart.totals.sgst, { paise: 'always' })}</span>
-                </div>
+                {Number(cart.totals.cgst) + Number(cart.totals.sgst) > 0 && (
+                  <>
+                    <div className="row" style={{ justifyContent: 'space-between' }}>
+                      <span className="gm">CGST {Number(cart.totals.gstRate) / 2}%</span>
+                      <span>{formatRupees(cart.totals.cgst, { paise: 'always' })}</span>
+                    </div>
+                    <div className="row" style={{ justifyContent: 'space-between' }}>
+                      <span className="gm">SGST {Number(cart.totals.gstRate) / 2}%</span>
+                      <span>{formatRupees(cart.totals.sgst, { paise: 'always' })}</span>
+                    </div>
+                  </>
+                )}
+                {Number(cart.totals.vat) > 0 && (
+                  <div className="row" style={{ justifyContent: 'space-between' }}>
+                    <span className="gm">VAT {Number(cart.totals.vatRate)}%</span>
+                    <span>{formatRupees(cart.totals.vat, { paise: 'always' })}</span>
+                  </div>
+                )}
+                {Number(cart.totals.serviceCharge) > 0 && (
+                  <div className="row" style={{ justifyContent: 'space-between' }}>
+                    <span className="gm">
+                      Service charge (optional) {Number(cart.totals.serviceChargeRate)}%
+                    </span>
+                    <span>{formatRupees(cart.totals.serviceCharge, { paise: 'always' })}</span>
+                  </div>
+                )}
                 {Number(cart.totals.roundOff) !== 0 && (
                   <div className="row" style={{ justifyContent: 'space-between' }}>
                     <span className="gm">Round off</span>

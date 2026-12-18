@@ -153,12 +153,24 @@ export class PaymentGatewayRepository {
     });
   }
 
-  findRestaurant(
-    restaurantId: string,
-  ): Promise<{ name: string; currency: string; defaultGstRate: Prisma.Decimal } | null> {
+  findRestaurant(restaurantId: string): Promise<{
+    name: string;
+    currency: string;
+    defaultGstRate: Prisma.Decimal;
+    liquorVatRate: Prisma.Decimal;
+    serviceChargeEnabled: boolean;
+    serviceChargePercent: Prisma.Decimal;
+  } | null> {
     return this.prisma.restaurant.findUnique({
       where: { id: restaurantId },
-      select: { name: true, currency: true, defaultGstRate: true },
+      select: {
+        name: true,
+        currency: true,
+        defaultGstRate: true,
+        liquorVatRate: true,
+        serviceChargeEnabled: true,
+        serviceChargePercent: true,
+      },
     });
   }
 

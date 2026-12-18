@@ -1,11 +1,7 @@
 'use client';
 
 import type {
-  InventoryBatch,
-  InventoryBatchQuery,
   InventoryItem,
-  InventoryItemQuery,
-  InventoryMovement,
   InventoryMovementQuery,
   InventoryPurchase,
   InventoryPurchaseQuery,
@@ -15,7 +11,7 @@ import type {
 } from '@rms/api-contract';
 import type { Paginated } from '@rms/shared';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { Download, Plus, Upload } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { type ReactElement, type ReactNode, useCallback, useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 
@@ -30,18 +26,15 @@ import {
 } from '@/components/ui/table';
 import { getApiErrorMessage } from '@/lib/api-error';
 import {
-  useExportInventoryCsv,
-  useInventoryBatches,
-  useInventoryItems,
   useInventoryMovements,
   useInventoryPurchases,
   useInventoryReceipts,
   useInventorySuppliers,
 } from '@/services/api/requests/inventory';
 
-import { AdjustmentForm, ItemForm, OpeningForm, SupplierForm, WasteForm } from './catalog-forms';
-import CsvImportForm from './csv-import-form';
-import { InventoryInput, InventorySelect, localDate, unitLabel, withUnit } from './form-controls';
+import { SupplierForm } from './catalog-forms';
+import { InventoryInput, InventorySelect, localDate, withUnit } from './form-controls';
+import { MOVEMENT_LABELS } from './inventory-view';
 import { DocumentForm, PurchaseDetails, ReceiptDetails } from './purchase-forms';
 
 const PAGE_SIZE = 20;
@@ -69,6 +62,7 @@ function InventoryTable<T>({
   query,
   columns,
   render,
+  renderCard,
   empty,
   caption,
   setPage,
@@ -76,6 +70,8 @@ function InventoryTable<T>({
   query: UseQueryResult<Paginated<T>>;
   columns: string[];
   render: (row: T) => ReactElement;
+  /** Phones and tablets: one card per row instead of a table row. */
+  renderCard: (row: T) => ReactElement;
   empty: string;
   caption: string;
   setPage: (page: number) => void;
@@ -106,7 +102,13 @@ function InventoryTable<T>({
       )}
       {query.data && !query.isError && (
         <>
-          <Table aria-label={caption}>
+          <ul className="flex flex-col gap-2 p-3 lg:hidden" aria-label={caption}>
+            {query.data.data.map((row) => renderCard(row))}
+            {query.data.data.length === 0 && (
+              <li className="p-3 text-sm text-muted-foreground">{empty}</li>
+            )}
+          </ul>
+          <Table aria-label={caption} className="hidden lg:table">
             <TableHeader className="bg-muted/50">
               <TableRow>
                 {columns.map((column) => (
@@ -158,6 +160,70 @@ function InventoryTable<T>({
   );
 }
 
+/** One row of a list as a phone card: title and status on top, labelled values below. */
+function RecordCard({
+  title,
+  subtitle,
+  badge,
+  fields,
+  onOpen,
+  children,
+}: {
+  title: ReactNode;
+  subtitle?: ReactNode;
+  badge?: ReactNode;
+  fields: readonly (readonly [string, ReactNode])[];
+  onOpen?: () => void;
+  children?: ReactNode;
+}): ReactElement {
+  const body = (
+    <>
+      <span className="flex items-start justify-between gap-3">
+        <span className="flex min-w-0 flex-col">
+          <span className="text-[15px] font-semibold break-words">{title}</span>
+          {subtitle && (
+            <span className="text-xs break-words text-muted-foreground">{subtitle}</span>
+          )}
+        </span>
+        {badge}
+      </span>
+      <span className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+        {fields.map(([label, value]) => (
+          <span key={label} className="flex min-w-0 flex-col">
+            <span className="text-muted-foreground">{label}</span>
+            <span className="text-[13px] font-semibold break-words tabular-nums">{value}</span>
+          </span>
+        ))}
+      </span>
+    </>
+  );
+  return (
+    <li className="flex flex-col gap-2 rounded-xl border bg-card p-3.5">
+      {onOpen ? (
+        <button
+          type="button"
+          onClick={onOpen}
+          className="flex w-full flex-col gap-2 rounded text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          {body}
+        </button>
+      ) : (
+        <div className="flex flex-col gap-2">{body}</div>
+      )}
+      {children}
+    </li>
+  );
+}
+
+/** Phones: pins the list's main action above the bottom navigation. Desktop: no wrapper. */
+function StickyAction({ children }: { children: ReactNode }): ReactElement {
+  return (
+    <div className="fixed inset-x-0 bottom-[var(--mobile-bottom-bar-height,0px)] z-30 border-t bg-card p-3 lg:contents [&>button]:w-full lg:[&>button]:w-auto">
+      {children}
+    </div>
+  );
+}
+
 function Badge({
   children,
   attention = false,
@@ -178,237 +244,13 @@ function Badge({
   );
 }
 
-type ItemDialog =
-  { type: 'create' | 'import' } | { type: 'edit' | 'open' | 'adjust'; item: InventoryItem };
-
-export function ItemList({
-  onHistory,
-}: {
-  onHistory: (item: InventoryItem) => void;
-}): ReactElement {
-  const filters = useListFilters<InventoryItemQuery['status']>('ACTIVE');
-  const { mutateAsync: exportCsv, isPending: exporting } = useExportInventoryCsv();
-  const query = useInventoryItems({
-    page: filters.page,
-    pageSize: PAGE_SIZE,
-    q: filters.q,
-    status: filters.status,
-  });
-  const [dialog, setDialog] = useState<ItemDialog>();
-  const close = useCallback(() => setDialog(undefined), []);
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <form className="flex flex-wrap items-end gap-2" onSubmit={filters.applySearch}>
-          <InventoryInput
-            label="Find ingredient"
-            placeholder="Name or SKU"
-            maxLength={150}
-            {...filters.search}
-          />
-          <InventorySelect
-            label="Show"
-            options={[
-              { value: 'ACTIVE', label: 'Active ingredients' },
-              { value: 'LOW_STOCK', label: 'Low stock' },
-              { value: 'ARCHIVED', label: 'Archived ingredients' },
-            ]}
-            {...filters.select}
-          />
-          <Button type="submit" variant="outline">
-            Search
-          </Button>
-        </form>
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" onClick={() => setDialog({ type: 'import' })}>
-            <Upload /> Import CSV
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={exporting}
-            title="Export ingredients matching the current search and filter"
-            onClick={async () => {
-              try {
-                await exportCsv({ q: filters.q, status: filters.status });
-              } catch {
-                // The request hook displays the error.
-              }
-            }}
-          >
-            <Download /> {exporting ? 'Exporting…' : 'Export CSV'}
-          </Button>
-          <Button onClick={() => setDialog({ type: 'create' })}>
-            <Plus /> New ingredient
-          </Button>
-        </div>
-      </div>
-      <InventoryTable
-        query={query}
-        setPage={filters.setPage}
-        caption="Ingredients"
-        empty="No ingredients found."
-        columns={[
-          'Ingredient',
-          'On hand',
-          'Reorder level',
-          'Average unit cost',
-          'Status',
-          'Actions',
-        ]}
-        render={(item) => (
-          <TableRow key={item.id}>
-            <TableCell className="px-4 font-medium">
-              {item.name}
-              {item.sku && (
-                <div className="text-xs font-normal text-muted-foreground">{item.sku}</div>
-              )}
-            </TableCell>
-            <TableCell className="px-4 tabular-nums">
-              {item.openedAt ? withUnit(item.currentStock, item.baseUnit) : '—'}
-            </TableCell>
-            <TableCell className="px-4 tabular-nums">
-              {item.baseUnit ? withUnit(item.reorderLevel, item.baseUnit) : '—'}
-            </TableCell>
-            <TableCell className="px-4 tabular-nums">{item.averageUnitCost ?? '—'}</TableCell>
-            <TableCell className="px-4">
-              <Badge attention={!item.openedAt || item.lowStock || item.recountNeeded}>
-                {!item.isActive
-                  ? 'Archived'
-                  : !item.baseUnit
-                    ? 'Needs setup'
-                    : !item.openedAt
-                      ? 'Opening count due'
-                      : item.recountNeeded
-                        ? 'Recount needed'
-                        : item.lowStock
-                          ? 'Low stock'
-                          : 'In stock'}
-              </Badge>
-            </TableCell>
-            <TableCell className="px-4">
-              <div className="flex flex-wrap gap-1">
-                <Button variant="ghost" size="sm" onClick={() => setDialog({ type: 'edit', item })}>
-                  {item.baseUnit ? 'Edit' : 'Configure'}
-                </Button>
-                {item.isActive && item.baseUnit && !item.openedAt && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setDialog({ type: 'open', item })}
-                  >
-                    Record count
-                  </Button>
-                )}
-                {item.isActive && item.openedAt && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setDialog({ type: 'adjust', item })}
-                  >
-                    Adjust
-                  </Button>
-                )}
-                <Button variant="ghost" size="sm" onClick={() => onHistory(item)}>
-                  History
-                </Button>
-              </div>
-            </TableCell>
-          </TableRow>
-        )}
-      />
-      {dialog?.type === 'create' && <ItemForm onClose={close} />}
-      {dialog?.type === 'import' && <CsvImportForm onClose={close} />}
-      {dialog?.type === 'edit' && <ItemForm item={dialog.item} onClose={close} />}
-      {dialog?.type === 'open' && <OpeningForm item={dialog.item} onClose={close} />}
-      {dialog?.type === 'adjust' && <AdjustmentForm item={dialog.item} onClose={close} />}
-    </div>
-  );
-}
-
-export function BatchList(): ReactElement {
-  const filters = useListFilters<InventoryBatchQuery['status']>('ON_HAND');
-  const query = useInventoryBatches({
-    page: filters.page,
-    pageSize: PAGE_SIZE,
-    status: filters.status,
-  });
-  const [batch, setBatch] = useState<InventoryBatch>();
-  const close = useCallback(() => setBatch(undefined), []);
-
-  return (
-    <div className="space-y-4">
-      <div className="w-fit">
-        <InventorySelect
-          label="Show"
-          options={[
-            { value: 'ON_HAND', label: 'On hand' },
-            { value: 'EXPIRED', label: 'Expired stock' },
-            { value: 'ALL', label: 'All batches' },
-          ]}
-          {...filters.select}
-        />
-      </div>
-      <InventoryTable
-        query={query}
-        setPage={filters.setPage}
-        caption="Stock batches"
-        empty="No batches found."
-        columns={[
-          'Ingredient',
-          'Batch',
-          'Received',
-          'Remaining',
-          'Unit cost',
-          'Expiry date',
-          'Actions',
-        ]}
-        render={(lot) => (
-          <TableRow key={lot.id}>
-            <TableCell className="px-4 font-medium">{lot.stockItem.name}</TableCell>
-            <TableCell className="px-4 whitespace-normal break-all">{lot.batchNumber}</TableCell>
-            <TableCell className="px-4 tabular-nums">
-              {withUnit(lot.quantityReceived, lot.stockItem.baseUnit)}
-            </TableCell>
-            <TableCell className="px-4 tabular-nums">
-              {withUnit(lot.quantityRemaining, lot.stockItem.baseUnit)}
-            </TableCell>
-            <TableCell className="px-4 tabular-nums">{lot.unitCost}</TableCell>
-            <TableCell className="px-4">
-              {lot.expiryDate ?? '—'} {lot.expired && <Badge attention>Expired</Badge>}
-            </TableCell>
-            <TableCell className="px-4">
-              {Number(lot.quantityRemaining) > 0 && (
-                <Button size="sm" variant="outline" onClick={() => setBatch(lot)}>
-                  Record waste
-                </Button>
-              )}
-            </TableCell>
-          </TableRow>
-        )}
-      />
-      {batch && <WasteForm batch={batch} onClose={close} />}
-    </div>
-  );
-}
-
-const movementLabels: Record<InventoryMovement['kind'], string> = {
-  OPENING: 'Opening count',
-  ADJUSTMENT: 'Adjustment',
-  RECEIPT: 'Receipt',
-  WASTE: 'Waste',
-  USAGE: 'Recipe usage',
-  SALE: 'Sale',
-  SALE_REVERSAL: 'Sale reversed',
-};
-
 export function MovementList({
   item,
   onClear,
 }: {
   item?: InventoryItem;
-  onClear: () => void;
+  /** Shows a button that drops the ingredient filter; leave out to keep it fixed. */
+  onClear?: () => void;
 }): ReactElement {
   const filters = useListFilters<NonNullable<InventoryMovementQuery['kind']> | ''>('');
   const query = useInventoryMovements({
@@ -424,11 +266,11 @@ export function MovementList({
           label="Movement type"
           options={[
             { value: '', label: 'All movements' },
-            ...Object.entries(movementLabels).map(([value, label]) => ({ value, label })),
+            ...Object.entries(MOVEMENT_LABELS).map(([value, label]) => ({ value, label })),
           ]}
           {...filters.select}
         />
-        {item && (
+        {item && onClear && (
           <Button
             variant="outline"
             onClick={() => {
@@ -455,12 +297,29 @@ export function MovementList({
           'Reason',
           'Recorded by',
         ]}
+        renderCard={(movement) => (
+          <RecordCard
+            key={movement.id}
+            title={movement.stockItem.name}
+            subtitle={`${localDate(movement.createdAt)} · ${movement.actorName}`}
+            badge={<Badge>{MOVEMENT_LABELS[movement.kind]}</Badge>}
+            fields={[
+              [
+                'Change',
+                `${Number(movement.quantity) > 0 ? '+' : ''}${withUnit(movement.quantity, movement.stockItem.baseUnit)}`,
+              ],
+              ['Unit cost', movement.unitCost ?? '—'],
+              ['Batch', movement.batchNumber ?? '—'],
+              ['Reason', movement.reason],
+            ]}
+          />
+        )}
         render={(movement) => (
           <TableRow key={movement.id}>
             <TableCell className="px-4">{localDate(movement.createdAt)}</TableCell>
             <TableCell className="px-4 font-medium">{movement.stockItem.name}</TableCell>
             <TableCell className="px-4">
-              <Badge>{movementLabels[movement.kind]}</Badge>
+              <Badge>{MOVEMENT_LABELS[movement.kind]}</Badge>
             </TableCell>
             <TableCell className="px-4 tabular-nums">
               {Number(movement.quantity) > 0 && '+'}
@@ -493,30 +352,38 @@ export function SupplierList(): ReactElement {
   const close = useCallback(() => setDialog(undefined), []);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 max-lg:pb-20">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <form className="flex flex-wrap items-end gap-2" onSubmit={filters.applySearch}>
+        <form
+          className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:flex-wrap sm:items-end sm:gap-2"
+          onSubmit={filters.applySearch}
+        >
           <InventoryInput
             label="Find supplier"
             placeholder="Supplier name"
+            enterKeyHint="search"
             maxLength={150}
             {...filters.search}
           />
-          <InventorySelect
-            label="Show"
-            options={[
-              { value: 'ACTIVE', label: 'Active suppliers' },
-              { value: 'ARCHIVED', label: 'Archived suppliers' },
-            ]}
-            {...filters.select}
-          />
-          <Button type="submit" variant="outline">
+          <div className="w-full sm:w-52">
+            <InventorySelect
+              label="Show"
+              options={[
+                { value: 'ACTIVE', label: 'Active suppliers' },
+                { value: 'ARCHIVED', label: 'Archived suppliers' },
+              ]}
+              {...filters.select}
+            />
+          </div>
+          <Button type="submit" variant="outline" className="w-full sm:w-auto">
             Search
           </Button>
         </form>
-        <Button onClick={() => setDialog({})}>
-          <Plus /> New supplier
-        </Button>
+        <StickyAction>
+          <Button onClick={() => setDialog({})}>
+            <Plus /> New supplier
+          </Button>
+        </StickyAction>
       </div>
       <InventoryTable
         query={query}
@@ -524,6 +391,19 @@ export function SupplierList(): ReactElement {
         caption="Suppliers"
         empty="No suppliers found."
         columns={['Supplier', 'Contact', 'Email', 'Phone', 'Status', 'Actions']}
+        renderCard={(supplier) => (
+          <RecordCard
+            key={supplier.id}
+            title={supplier.name}
+            subtitle={supplier.contactName || undefined}
+            badge={<Badge>{supplier.isActive ? 'Active' : 'Archived'}</Badge>}
+            onOpen={() => setDialog({ supplier })}
+            fields={[
+              ['Phone', supplier.phone || '—'],
+              ['Email', supplier.email || '—'],
+            ]}
+          />
+        )}
         render={(supplier) => (
           <TableRow key={supplier.id}>
             <TableCell className="px-4 font-medium">{supplier.name}</TableCell>
@@ -567,9 +447,9 @@ export function PurchaseList(): ReactElement {
   const close = useCallback(() => setDialog(undefined), []);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 max-lg:pb-20">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="w-fit">
+        <div className="w-full sm:w-52">
           <InventorySelect
             label="Status"
             options={[
@@ -579,9 +459,11 @@ export function PurchaseList(): ReactElement {
             {...filters.select}
           />
         </div>
-        <Button onClick={() => setDialog({ type: 'create' })}>
-          <Plus /> New purchase order
-        </Button>
+        <StickyAction>
+          <Button onClick={() => setDialog({ type: 'create' })}>
+            <Plus /> New purchase order
+          </Button>
+        </StickyAction>
       </div>
       <InventoryTable
         query={query}
@@ -589,6 +471,19 @@ export function PurchaseList(): ReactElement {
         caption="Purchase orders"
         empty="No purchase orders found."
         columns={['Order', 'Supplier', 'Status', 'Expected delivery', 'Created', 'Actions']}
+        renderCard={(purchase) => (
+          <RecordCard
+            key={purchase.id}
+            title={`PO-${purchase.number}`}
+            subtitle={purchase.supplier.name}
+            badge={<Badge>{purchaseLabels[purchase.status]}</Badge>}
+            onOpen={() => setDialog({ type: 'details', purchase })}
+            fields={[
+              ['Expected', purchase.expectedDate ?? '—'],
+              ['Created', localDate(purchase.createdAt)],
+            ]}
+          />
+        )}
         render={(purchase) => (
           <TableRow key={purchase.id}>
             <TableCell className="px-4 font-medium">PO-{purchase.number}</TableCell>
@@ -632,11 +527,13 @@ export function ReceiptList(): ReactElement {
   const close = useCallback(() => setDialog(undefined), []);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 max-lg:pb-20">
       <div className="flex flex-wrap justify-end">
-        <Button onClick={() => setDialog({})}>
-          <Plus /> Record direct receipt
-        </Button>
+        <StickyAction>
+          <Button onClick={() => setDialog({})}>
+            <Plus /> Record direct receipt
+          </Button>
+        </StickyAction>
       </div>
       <InventoryTable
         query={query}
@@ -644,6 +541,21 @@ export function ReceiptList(): ReactElement {
         caption="Goods receipts"
         empty="No goods receipts found."
         columns={['Receipt', 'Supplier', 'Purchase order', 'Received', 'Actions']}
+        renderCard={(receipt) => (
+          <RecordCard
+            key={receipt.id}
+            title={`GRN-${receipt.number}`}
+            subtitle={receipt.supplier.name}
+            onOpen={() => setDialog({ receipt })}
+            fields={[
+              [
+                'Purchase order',
+                receipt.purchaseOrder ? `PO-${receipt.purchaseOrder.number}` : 'Direct',
+              ],
+              ['Received', localDate(receipt.createdAt)],
+            ]}
+          />
+        )}
         render={(receipt) => (
           <TableRow key={receipt.id}>
             <TableCell className="px-4 font-medium">GRN-{receipt.number}</TableCell>

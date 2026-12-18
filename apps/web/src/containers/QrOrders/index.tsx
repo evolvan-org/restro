@@ -42,7 +42,9 @@ export default function QrOrdersQueue(): ReactElement {
   return (
     <div className="mx-auto w-full max-w-6xl px-4 pb-10 md:px-5">
       <div className="flex min-h-14 flex-wrap items-center gap-2.5 py-3">
-        <h1 className="text-lg font-bold md:text-xl">QR orders</h1>
+        <h1 className="text-lg font-bold md:text-xl" data-tour="qr-orders-title">
+          QR orders
+        </h1>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <PushToggle />
           {canManage && (

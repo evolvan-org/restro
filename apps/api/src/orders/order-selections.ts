@@ -184,6 +184,7 @@ export async function buildOrderLine(
     unitPrice: price,
     nameSnapshot: names.join(' · '),
     itemTypeSnapshot: menuItem.itemType,
+    taxClassSnapshot: menuItem.category.taxClass,
     selectionSnapshot,
     recipeSnapshot,
     configurationKey: createHash('sha256')

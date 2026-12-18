@@ -4,6 +4,8 @@ import {
   changePasswordResponseSchema,
   type ProfileResponse,
   profileResponseSchema,
+  type SetApprovalPinRequest,
+  setApprovalPinRequestSchema,
   type UpdateProfileRequest,
 } from '@rms/api-contract';
 import {
@@ -66,6 +68,56 @@ export function useUpdateProfile(): UseMutationResult<
       queryClient.setQueryData([ProfileQueryKey.Profile], profile);
     },
     onError: showApiError,
+  });
+}
+
+/** Sets or changes the manager approval PIN (REST-133); the session stays signed in. */
+export function useSetApprovalPin(): UseMutationResult<
+  ChangePasswordResponse,
+  Error,
+  SetApprovalPinRequest
+> {
+  const queryClient = useQueryClient();
+  const showApiError = useShowApiError('Unable to save the approval PIN.');
+
+  return useMutation<ChangePasswordResponse, Error, SetApprovalPinRequest>({
+    mutationFn: async (input: SetApprovalPinRequest): Promise<ChangePasswordResponse> => {
+      const response = await api.put(
+        '/users/profile/approval-pin',
+        setApprovalPinRequestSchema.parse(input),
+      );
+      return changePasswordResponseSchema.parse(response.data);
+    },
+    onSuccess: async ({ message }) => {
+      toast.success(message);
+      await queryClient.invalidateQueries({ queryKey: [ProfileQueryKey.Profile] });
+    },
+    onError: showApiError,
+  });
+}
+
+/**
+ * Marks the welcome tour finished or skipped. The cached profile updates first so the tour never
+ * restarts; if the request fails the tour simply shows again on the next visit, so no error toast.
+ */
+export function useCompleteTour(): UseMutationResult<ProfileResponse, Error, void> {
+  const queryClient = useQueryClient();
+
+  return useMutation<ProfileResponse, Error, void>({
+    mutationFn: async (): Promise<ProfileResponse> => {
+      const response = await api.post('/users/profile/tour', undefined, {
+        errorDisplay: 'inline',
+      });
+      return profileResponseSchema.parse(response.data);
+    },
+    onMutate: () => {
+      queryClient.setQueryData<ProfileResponse>([ProfileQueryKey.Profile], (profile) =>
+        profile ? { ...profile, tourCompletedAt: new Date().toISOString() } : profile,
+      );
+    },
+    onSuccess: (profile) => {
+      queryClient.setQueryData([ProfileQueryKey.Profile], profile);
+    },
   });
 }
 

@@ -61,6 +61,7 @@ export class MenuImportService {
                 restaurantId,
                 name: row.category.trim(),
                 categoryType: row.itemType,
+                taxClass: row.itemType === 'BAR' ? 'LIQUOR_VAT' : 'GST',
                 sortOrder: nextSort++,
               },
               select: { id: true },

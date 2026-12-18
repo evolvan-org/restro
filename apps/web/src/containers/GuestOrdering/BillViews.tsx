@@ -153,14 +153,30 @@ export function BillView({
           {Number(bill.totals.discount) > 0 && (
             <Row label="Discount" value={`−${formatRupees(bill.totals.discount)}`} />
           )}
-          <Row
-            label={`CGST ${Number(bill.totals.gstRate) / 2}%`}
-            value={formatRupees(bill.totals.cgst, { paise: 'always' })}
-          />
-          <Row
-            label={`SGST ${Number(bill.totals.gstRate) / 2}%`}
-            value={formatRupees(bill.totals.sgst, { paise: 'always' })}
-          />
+          {Number(bill.totals.cgst) + Number(bill.totals.sgst) > 0 && (
+            <>
+              <Row
+                label={`CGST ${Number(bill.totals.gstRate) / 2}%`}
+                value={formatRupees(bill.totals.cgst, { paise: 'always' })}
+              />
+              <Row
+                label={`SGST ${Number(bill.totals.gstRate) / 2}%`}
+                value={formatRupees(bill.totals.sgst, { paise: 'always' })}
+              />
+            </>
+          )}
+          {Number(bill.totals.vat) > 0 && (
+            <Row
+              label={`VAT ${Number(bill.totals.vatRate)}%`}
+              value={formatRupees(bill.totals.vat, { paise: 'always' })}
+            />
+          )}
+          {Number(bill.totals.serviceCharge) > 0 && (
+            <Row
+              label={`Service charge (optional) ${Number(bill.totals.serviceChargeRate)}%`}
+              value={formatRupees(bill.totals.serviceCharge, { paise: 'always' })}
+            />
+          )}
           {Number(bill.totals.roundOff) !== 0 && (
             <Row label="Round off" value={signed(bill.totals.roundOff)} />
           )}
@@ -824,10 +840,26 @@ export function PaidView({
       ),
       '',
       'Subtotal'.padEnd(32) + formatRupees(bill.totals.subtotal),
-      `CGST ${Number(bill.totals.gstRate) / 2}%`.padEnd(32) +
-        formatRupees(bill.totals.cgst, { paise: 'always' }),
-      `SGST ${Number(bill.totals.gstRate) / 2}%`.padEnd(32) +
-        formatRupees(bill.totals.sgst, { paise: 'always' }),
+      ...(Number(bill.totals.cgst) + Number(bill.totals.sgst) > 0
+        ? [
+            `CGST ${Number(bill.totals.gstRate) / 2}%`.padEnd(32) +
+              formatRupees(bill.totals.cgst, { paise: 'always' }),
+            `SGST ${Number(bill.totals.gstRate) / 2}%`.padEnd(32) +
+              formatRupees(bill.totals.sgst, { paise: 'always' }),
+          ]
+        : []),
+      ...(Number(bill.totals.vat) > 0
+        ? [
+            `VAT ${Number(bill.totals.vatRate)}%`.padEnd(32) +
+              formatRupees(bill.totals.vat, { paise: 'always' }),
+          ]
+        : []),
+      ...(Number(bill.totals.serviceCharge) > 0
+        ? [
+            'Service charge (optional)'.padEnd(32) +
+              formatRupees(bill.totals.serviceCharge, { paise: 'always' }),
+          ]
+        : []),
       ...(Number(bill.totals.roundOff) !== 0
         ? ['Round off'.padEnd(32) + signed(bill.totals.roundOff)]
         : []),

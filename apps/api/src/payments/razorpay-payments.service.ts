@@ -36,6 +36,7 @@ import {
 import { Prisma } from '@rms/db';
 import { formatRupees } from '@rms/shared';
 
+import { type BillRates, restaurantBillRates } from '../bills/billing-calc';
 import { BillsService } from '../bills/bills.service';
 import type { Actor } from '../common/auth/authenticated-request';
 import { errorDiagnostics } from '../common/logging/error-diagnostics';
@@ -76,7 +77,8 @@ export type GuestPaymentContext = {
   captainUserId: string | null;
   restaurantName: string;
   currency: string;
-  defaultGstRate: Prisma.Decimal;
+  /** The restaurant's current rates, for a visit whose bill isn't generated yet. */
+  rates: BillRates;
 };
 
 /** A payment Razorpay reports as paid, from `/verify`, a webhook or a status refresh. */
@@ -202,7 +204,7 @@ export class RazorpayPaymentsService implements OnModuleInit {
           context.sessionId,
         );
         if (!session?.order) throw new ConflictException('There is no bill yet');
-        const bill = computeSessionBill(session, context.defaultGstRate);
+        const bill = computeSessionBill(session, context.rates);
         if (bill.settled || bill.remaining.lte(0)) {
           throw new ConflictException('This bill is already paid');
         }
@@ -408,7 +410,7 @@ export class RazorpayPaymentsService implements OnModuleInit {
           context.sessionId,
         );
         if (!session?.order) throw new ConflictException('There is no bill yet');
-        const bill = computeSessionBill(session, context.defaultGstRate);
+        const bill = computeSessionBill(session, context.rates);
         if (bill.settled || bill.remaining.lte(0)) {
           throw new ConflictException('This bill is already paid');
         }
@@ -736,7 +738,7 @@ export class RazorpayPaymentsService implements OnModuleInit {
       this.repository.findRestaurant(transaction.restaurantId),
     ]);
     if (!session?.order || !restaurant) return refund;
-    const { remaining, settled } = computeSessionBill(session, restaurant.defaultGstRate);
+    const { remaining, settled } = computeSessionBill(session, restaurantBillRates(restaurant));
     if (settled || remaining.lte(0)) return refund;
     if (transaction.baseAmount.gt(remaining)) {
       return 'This payment exceeded the remaining balance and was not applied. Refund the full payment from the Razorpay dashboard.';
@@ -775,7 +777,7 @@ export class RazorpayPaymentsService implements OnModuleInit {
       this.repository.findRestaurant(restaurantId),
     ]);
     if (!session || !restaurant) return;
-    const computed = computeSessionBill(session, restaurant.defaultGstRate);
+    const computed = computeSessionBill(session, restaurantBillRates(restaurant));
     await this.realtime.publish(restaurantId, [sessionId], {
       kind: 'bill.changed',
       tableId: session.tableId,
@@ -798,7 +800,7 @@ export class RazorpayPaymentsService implements OnModuleInit {
       await this.bills.sendQrSettlementReceipts({ restaurantId }, settlement.billId);
     } catch (error) {
       const latest = await this.qrGuests.findSessionView(restaurantId, sessionId);
-      if (latest && computeSessionBill(latest, restaurant.defaultGstRate).settled) return;
+      if (latest && computeSessionBill(latest, restaurantBillRates(restaurant)).settled) return;
       // The money is safe on the shares; staff can retry with "Close paid bill" in QR orders.
       this.logger.warn('Online-paid QR bill could not be settled', errorDiagnostics(error));
     }

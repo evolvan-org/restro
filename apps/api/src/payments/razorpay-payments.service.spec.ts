@@ -35,7 +35,7 @@ const context: GuestPaymentContext = {
   captainUserId: WAITER_ID,
   restaurantName: 'The Spice Room',
   currency: 'INR',
-  defaultGstRate: D('0.00'),
+  rates: { gstRate: D('0.00'), vatRate: D('0.00'), serviceChargeRate: D('0.00') },
 };
 
 function transaction(over: Partial<GatewayTransaction> = {}): GatewayTransaction {
@@ -90,7 +90,8 @@ function sessionView(shares: { status: string; paidAmount: Prisma.Decimal | null
           id: 'i1',
           quantity: 1,
           unitPrice: D('2560.00'),
-          menuItem: { name: 'Thali' },
+          taxClassSnapshot: 'GST',
+          menuItem: { name: 'Thali', category: { taxClass: 'GST' } },
           qrRoundItems: [],
         },
       ],
@@ -114,7 +115,12 @@ function setup(
       id === WAITER_ID ? { id, name: 'Ravi Kumar' } : null,
     ),
     findSettlementUserId: jest.fn().mockResolvedValue('u-captain'),
-    findRestaurant: jest.fn().mockResolvedValue({ defaultGstRate: D('0.00') }),
+    findRestaurant: jest.fn().mockResolvedValue({
+      defaultGstRate: D('0.00'),
+      liquorVatRate: D('0.00'),
+      serviceChargeEnabled: false,
+      serviceChargePercent: D('0.00'),
+    }),
     findGuestPhone: jest.fn().mockResolvedValue('9876543210'),
     findReusableGuestOrder: jest.fn().mockResolvedValue(null),
     findByOrderId: jest.fn(async (restaurantId: string, id: string) =>
@@ -569,7 +575,14 @@ describe('RazorpayPaymentsService', () => {
         ...view,
         order: {
           ...view.order,
-          bill: { status: 'OPEN', discountAmount: D('2000.00'), gstRate: D('0.00') },
+          bill: {
+            status: 'OPEN',
+            discountAmount: D('2000.00'),
+            gstRate: D('0.00'),
+            vatRate: D('0.00'),
+            serviceChargeRate: D('0.00'),
+            serviceChargeRemoved: false,
+          },
         },
       });
       await service.verifyGuestPayment(context, signed);

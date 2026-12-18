@@ -95,8 +95,18 @@ export default function QrBillView({ sessionId }: { sessionId: string }): ReactE
             </div>
             <div className="mt-4 flex items-end justify-between gap-3 border-t pt-3.5">
               <span className="text-[13px] text-muted-foreground">
-                Total · CGST {formatRupees(data.totals.cgst, { paise: 'always' })} · SGST{' '}
-                {formatRupees(data.totals.sgst, { paise: 'always' })}
+                Total
+                {Number(data.totals.cgst) + Number(data.totals.sgst) > 0 && (
+                  <>
+                    {' '}
+                    · CGST {formatRupees(data.totals.cgst, { paise: 'always' })} · SGST{' '}
+                    {formatRupees(data.totals.sgst, { paise: 'always' })}
+                  </>
+                )}
+                {Number(data.totals.vat) > 0 &&
+                  ` · VAT ${formatRupees(data.totals.vat, { paise: 'always' })}`}
+                {Number(data.totals.serviceCharge) > 0 &&
+                  ` · Service charge (optional) ${formatRupees(data.totals.serviceCharge, { paise: 'always' })}`}
                 {Number(data.totals.roundOff) !== 0 && ` · round off ${data.totals.roundOff}`}
               </span>
               <b className="text-[22px]">{formatRupees(data.payable)}</b>
