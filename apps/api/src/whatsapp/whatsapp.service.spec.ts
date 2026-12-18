@@ -162,3 +162,83 @@ describe('WhatsAppService.sendTestMessage', () => {
     ).rejects.toBeInstanceOf(WhatsAppDeliveryError);
   });
 });
+
+describe('WhatsAppService.sendDayClosingSummary', () => {
+  const summary = {
+    restaurantId: 'r1',
+    userId: 'u1',
+    toPhone: '+919800000001',
+    businessDate: '2026-12-13',
+    closedAt: new Date('2026-12-13T23:00:00.000Z'),
+    variables: {
+      restaurantName: 'Spice Garden',
+      businessDate: '13 Dec 2026',
+      totalSales: '48,250.00',
+      paidBills: '62',
+      cash: '21,400.00',
+      card: '9,850.00',
+      upi: '17,000.00',
+      gst: '2,297.62',
+      cashVariance: 'No difference',
+      attentionLine: 'No flags',
+    },
+  };
+
+  it("sends the summary from Restro's number with a key per close and recipient", async () => {
+    const ctx = setup();
+    await expect(ctx.service.sendDayClosingSummary(summary)).resolves.toEqual({
+      metaMessageId: 'wamid.1',
+      senderReason: null,
+      templateName: WA_TEMPLATE.DAY_CLOSING_SUMMARY,
+    });
+    expect(ctx.adapter.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        template: WA_TEMPLATE.DAY_CLOSING_SUMMARY,
+        toPhone: '+919800000001',
+        phoneNumberId: 'pn-restro',
+        variables: summary.variables,
+        idempotencyKey: `day_closing_r1_2026-12-13_${summary.closedAt.getTime()}_u1`,
+      }),
+    );
+  });
+
+  it('uses a new key when the day is closed again after a reopen', async () => {
+    const ctx = setup();
+    await ctx.service.sendDayClosingSummary(summary);
+    await ctx.service.sendDayClosingSummary({
+      ...summary,
+      closedAt: new Date('2026-12-14T00:30:00.000Z'),
+    });
+    const keys = ctx.adapter.send.mock.calls.map(
+      ([request]: [{ idempotencyKey: string }]) => request.idempotencyKey,
+    );
+    expect(new Set(keys).size).toBe(2);
+  });
+
+  it("skips with a reason, without throwing, when Restro's number isn't configured", async () => {
+    const ctx = setup({ WA_PROVIDER: 'meta' });
+    const result = await ctx.service.sendDayClosingSummary(summary);
+    expect(result.metaMessageId).toBeNull();
+    expect(result.senderReason).toMatch(/isn't set up/);
+    expect(ctx.adapter.send).not.toHaveBeenCalled();
+  });
+
+  it('reports a template Meta has not approved yet', async () => {
+    const ctx = setup();
+    ctx.adapter.send.mockRejectedValue(new WhatsAppDeliveryError(132001, META_TEMPLATE_MISSING));
+    await expect(ctx.service.sendDayClosingSummary(summary)).resolves.toEqual({
+      metaMessageId: null,
+      senderReason: 'Template not approved yet',
+      templateName: WA_TEMPLATE.DAY_CLOSING_SUMMARY,
+    });
+  });
+
+  it('reports any other delivery failure without throwing', async () => {
+    const ctx = setup();
+    ctx.adapter.send.mockRejectedValue(new WhatsAppDeliveryError(131026, '131026'));
+    await expect(ctx.service.sendDayClosingSummary(summary)).resolves.toMatchObject({
+      metaMessageId: null,
+      senderReason: 'WhatsApp did not accept the message',
+    });
+  });
+});

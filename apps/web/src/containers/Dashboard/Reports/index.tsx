@@ -56,7 +56,9 @@ export default function Reports(): ReactElement {
             Sales &amp; GST reports
           </h2>
           <ContextualHelp topic="Sales and GST report dates">
-            {'The selected range uses the restaurant’s local calendar dates.'}
+            {
+              'Dates are business days. Sales after midnight count toward the day they started, until the restaurant’s cutoff time.'
+            }
           </ContextualHelp>
           <p className="flex items-start gap-2 text-sm text-muted-foreground" role="status">
             {range && (

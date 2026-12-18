@@ -122,6 +122,13 @@ export default function WhatsAppSettings(): ReactElement {
     );
   };
 
+  const handleToggleDayClosing = (enabled: boolean) => {
+    updateSettings.mutate(
+      { dayClosingSummaryEnabled: enabled },
+      { onError: (err) => toast.error(getApiErrorMessage(err, 'Failed to update settings')) },
+    );
+  };
+
   if (settings.isError) {
     return (
       <div className="space-y-6 max-w-2xl">
@@ -199,6 +206,24 @@ export default function WhatsAppSettings(): ReactElement {
             checked={data.guestReceiptsEnabled}
             onChange={handleToggleReceipts}
             label="Guest receipts on WhatsApp"
+            disabled={!canEdit || updateSettings.isPending}
+          />
+        </div>
+      </div>
+
+      {/* Day closing summary */}
+      <div className="rounded-lg border bg-card p-5">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <p className="font-medium text-sm">Send the Day Closing summary on WhatsApp</p>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Goes to owners and managers who verified and opted in on WhatsApp.
+            </p>
+          </div>
+          <Switch
+            checked={data.dayClosingSummaryEnabled}
+            onChange={handleToggleDayClosing}
+            label="Day Closing summary on WhatsApp"
             disabled={!canEdit || updateSettings.isPending}
           />
         </div>

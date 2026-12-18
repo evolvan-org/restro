@@ -8,10 +8,14 @@ import type {
   SeatedParty,
 } from '@rms/api-contract';
 import { type BillEventKind, Prisma, type ReservationStatus } from '@rms/db';
-import { resolveDateRangePreset, todayInTimeZone } from '@rms/shared';
+import { businessDateFor, resolveDateRangePreset } from '@rms/shared';
 
 import { type RoleAccess, roleAccessSelect } from '../common/auth/role-access';
-import { type ResolvedLocalRange, resolveLocalRange } from '../common/database/local-range';
+import {
+  assertBusinessDayOpen,
+  resolveBusinessDate,
+  toDateOnly,
+} from '../common/database/business-day';
 import {
   lockOrderLifecycle,
   lockRestaurantPayments,
@@ -143,14 +147,19 @@ type BillAmounts = Pick<
   | 'totalAmount'
 >;
 type NewBill = BillAmounts &
-  Pick<Prisma.BillUncheckedCreateInput, 'generatedByUserId' | 'generatedAt' | 'billNumber'>;
+  Pick<
+    Prisma.BillUncheckedCreateInput,
+    'generatedByUserId' | 'generatedAt' | 'billNumber' | 'businessDate'
+  >;
 /** A split child: a new bill under the root, with its own claim when split by item. */
 export type NewChildBill = NewBill & {
   splitLabel: string;
   claimedItems?: Prisma.InputJsonValue;
 };
 type BillChanges = Partial<BillAmounts> &
-  Pick<Prisma.BillUpdateInput, 'status' | 'cancellationReason' | 'paidAt'>;
+  Pick<Prisma.BillUpdateInput, 'status' | 'cancellationReason' | 'paidAt'> & {
+    businessDate?: Date;
+  };
 
 export type PaymentRecord = Prisma.PaymentGetPayload<object>;
 export type NewPayment = Pick<
@@ -164,11 +173,18 @@ export type NewPayment = Pick<
   | 'recordedByUserId'
   | 'status'
   | 'paidAt'
+  | 'businessDate'
   | 'idempotencyKey'
   | 'failureReason'
 >;
 
-export type { ResolvedLocalRange };
+/** An inclusive range of business dates (REST-131). */
+export type ResolvedLocalRange = {
+  from: string;
+  to: string;
+  timezone: string;
+  currency: string;
+};
 
 /** One table's aggregated bills for a range. Money is a 2-decimal string. */
 export type TableTotalsRow = {
@@ -231,6 +247,10 @@ export type LockedBillingContext = {
   bill: BillRecord | null;
   restaurant: () => Promise<RestaurantRecord>;
   nextNumber: (year: number) => Promise<string>;
+  /** The business day `at` belongs to (REST-131), never on or before the latest closed day. */
+  resolveBusinessDate: (at: Date) => Promise<Date>;
+  /** Throws 409 `BUSINESS_DAY_CLOSED` when `date` is a closed business day. */
+  assertDayOpen: (date: Date) => Promise<void>;
   create: (data: NewBill) => Promise<BillRecord>;
   /** Updates the locked bill: the root, or the child the request was made for. */
   update: (data: BillChanges) => Promise<BillRecord>;
@@ -426,6 +446,9 @@ export class BillsRepository {
         >`SELECT (COALESCE(MAX(SUBSTRING(bill_number FROM ${prefix.length + 1}::integer)::numeric), 0) + 1)::text AS next FROM bills WHERE restaurant_id = ${restaurantId}::uuid AND bill_number ~ ${pattern}`;
         return `${prefix}${(numbers[0]?.next ?? '1').padStart(6, '0')}`;
       },
+      resolveBusinessDate: async (at) =>
+        toDateOnly(await resolveBusinessDate(tx, restaurantId, at)),
+      assertDayOpen: (date) => assertBusinessDayOpen(tx, restaurantId, date),
       create: (data) =>
         tx.bill.create({
           data: { ...data, restaurantId, orderId: orderId!, status: 'OPEN' },
@@ -647,13 +670,9 @@ export class BillsRepository {
         };
         if (query.tableId) where.order = { tableId: query.tableId };
         if (query.from !== undefined && query.to !== undefined) {
-          const range = await resolveLocalRange(tx, restaurantId, query.from, query.to);
-          const window = { gte: range.startAt, lt: range.endAt };
-          // Same dating rule as tableTotals: PAID by paidAt, everything else by generatedAt.
-          where.OR = [
-            { status: 'PAID', paidAt: window },
-            { status: { not: 'PAID' }, generatedAt: window },
-          ];
+          const range = await this.resolveLocalRange(tx, restaurantId, query.from, query.to);
+          // Same dating rule as tableTotals: the bill's business date.
+          where.businessDate = { gte: toDateOnly(range.from), lte: toDateOnly(range.to) };
         }
         const total = await tx.bill.count({ where });
         const items = await tx.bill.findMany({
@@ -684,15 +703,19 @@ export class BillsRepository {
       async (tx) => {
         let { from, to } = query;
         if (query.preset) {
-          const { timezone } = await tx.restaurant.findUniqueOrThrow({
+          const { timezone, dayClosingCutoffMinute } = await tx.restaurant.findUniqueOrThrow({
             where: { id: restaurantId },
-            select: { timezone: true },
+            select: { timezone: true, dayClosingCutoffMinute: true },
           });
-          const resolved = resolveDateRangePreset(query.preset, todayInTimeZone(timezone));
+          // "Today" is the current business day, so a preset at 01:10 still shows the evening's sales.
+          const resolved = resolveDateRangePreset(
+            query.preset,
+            businessDateFor(new Date(), timezone, dayClosingCutoffMinute),
+          );
           from = resolved?.from;
           to = resolved?.to;
         }
-        const range = await resolveLocalRange(tx, restaurantId, from, to);
+        const range = await this.resolveLocalRange(tx, restaurantId, from, to);
         const tableId = query.tableId ?? null;
         const rows = await tx.$queryRaw<TableTotalsRow[]>`
           WITH bill_totals AS (
@@ -712,11 +735,7 @@ export class BillsRepository {
             ) applied
             WHERE b.restaurant_id = ${restaurantId}::uuid
               AND (${tableId}::uuid IS NULL OR o.table_id = ${tableId}::uuid)
-              AND (
-                (b.status = 'PAID' AND b.paid_at >= ${range.startAt} AND b.paid_at < ${range.endAt})
-                OR (b.status IN ('OPEN', 'CANCELLED') AND b.generated_at >= ${range.startAt}
-                  AND b.generated_at < ${range.endAt})
-              )
+              AND b.business_date BETWEEN ${range.from}::date AND ${range.to}::date
             GROUP BY o.table_id
           )
           SELECT t.id AS "tableId",
@@ -757,7 +776,7 @@ export class BillsRepository {
           ${unit}::text AS bucket_unit, ('1 ' || ${unit}::text)::interval AS bucket_size
         FROM restaurants WHERE id = ${restaurantId}::uuid
       ), revenue AS (
-        SELECT date_trunc(bounds.bucket_unit, b.paid_at AT TIME ZONE bounds.timezone) AS bucket_start,
+        SELECT date_trunc(bounds.bucket_unit, b.business_date::timestamp) AS bucket_start,
           SUM(b.total_amount) AS paid_total
         FROM bills b CROSS JOIN bounds
         WHERE b.restaurant_id = ${restaurantId}::uuid AND b.status = 'PAID'
@@ -766,8 +785,7 @@ export class BillsRepository {
             WHERE o.id = b.order_id AND o.restaurant_id = b.restaurant_id
               AND o.table_id = ${tableId ?? null}::uuid
           ))
-          AND b.paid_at >= (bounds.start_day::timestamp AT TIME ZONE bounds.timezone)
-          AND b.paid_at < ((bounds.last_day + 1)::timestamp AT TIME ZONE bounds.timezone)
+          AND b.business_date BETWEEN bounds.start_day AND bounds.last_day
         GROUP BY 1
       )
       SELECT bounds.currency,
@@ -791,6 +809,44 @@ export class BillsRepository {
       currency: first.currency,
       buckets: rows.map(({ from, to, paidTotal }) => ({ from, to, paidTotal })),
     };
+  }
+
+  /**
+   * Resolves an inclusive range of business dates. Missing dates fall back to the first bill's
+   * business date and to the current business day.
+   */
+  private async resolveLocalRange(
+    tx: Prisma.TransactionClient,
+    restaurantId: string,
+    from: string | undefined,
+    to: string | undefined,
+  ): Promise<ResolvedLocalRange> {
+    const [range] = await tx.$queryRaw<ResolvedLocalRange[]>`
+      WITH ctx AS (
+        SELECT r.timezone, r.currency,
+          ((CURRENT_TIMESTAMP AT TIME ZONE r.timezone) - make_interval(mins => r.day_closing_cutoff_minute))::date AS today,
+          (
+            SELECT MIN(b.business_date)
+            FROM bills b
+            WHERE b.restaurant_id = r.id
+          ) AS first_bill_day
+        FROM restaurants r
+        WHERE r.id = ${restaurantId}::uuid
+      ),
+      bounds AS (
+        SELECT timezone, currency,
+          COALESCE(${from ?? null}::date, LEAST(first_bill_day, today), today) AS first_day,
+          COALESCE(${to ?? null}::date, today) AS last_day
+        FROM ctx
+      )
+      SELECT TO_CHAR(first_day, 'YYYY-MM-DD') AS "from",
+        TO_CHAR(last_day, 'YYYY-MM-DD') AS "to",
+        timezone,
+        currency
+      FROM bounds
+    `;
+    if (!range) throw new Error(`Restaurant ${restaurantId} not found`);
+    return range;
   }
 
   invoice(restaurantId: string, id: string): Promise<InvoiceRecord | null> {

@@ -3,6 +3,7 @@ import type { QrApproveRoundRequest, QrRoundOtherPartyError } from '@rms/api-con
 import { type PaymentMethod, Prisma } from '@rms/db';
 
 import { roleAccessSelect } from '../common/auth/role-access';
+import { resolveBusinessDate, toDateOnly } from '../common/database/business-day';
 import { createKotTickets, groupByDestination } from '../common/database/kot-tickets';
 import {
   lockOrderLifecycle,
@@ -491,6 +492,7 @@ export class QrStaffRepository {
           createdByUserId: approverUserId,
           status: 'OPEN',
           openedAt: now,
+          businessDate: toDateOnly(await resolveBusinessDate(tx, restaurantId, now)),
         },
         select: { id: true, reservationId: true },
       });

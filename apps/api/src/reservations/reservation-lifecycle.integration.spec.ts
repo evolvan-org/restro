@@ -291,6 +291,7 @@ describeWithPostgres('Reservation lifecycle in PostgreSQL', () => {
         createdByUserId: actor.userId,
         status: 'SUBMITTED',
         openedAt: new Date(),
+        businessDate: new Date(),
       },
     });
     await tables.reconcileStatuses(actor.restaurantId);
@@ -321,6 +322,7 @@ describeWithPostgres('Reservation lifecycle in PostgreSQL', () => {
         createdByUserId: actor.userId,
         status: 'OPEN',
         openedAt: new Date(),
+        businessDate: new Date(),
       },
     });
     await tables.reconcileStatuses(actor.restaurantId);
@@ -379,7 +381,13 @@ describeWithPostgres('Reservation lifecycle in PostgreSQL', () => {
   it('seats a confirmed QR party across tables and keeps its existing order on the primary', async () => {
     const { restaurantId, userId } = actor;
     const order = await prisma.order.create({
-      data: { restaurantId, tableId: tableA, createdByUserId: userId, openedAt: new Date() },
+      data: {
+        restaurantId,
+        tableId: tableA,
+        createdByUserId: userId,
+        openedAt: new Date(),
+        businessDate: new Date(),
+      },
     });
     const visit = await prisma.qrSession.create({
       data: { restaurantId, tableId: tableA, orderId: order.id },
@@ -422,7 +430,13 @@ describeWithPostgres('Reservation lifecycle in PostgreSQL', () => {
     const { restaurantId, userId } = actor;
     const booking = await reservations.create(actor, newBooking(10, tableA));
     const order = await prisma.order.create({
-      data: { restaurantId, tableId: tableA, createdByUserId: userId, openedAt: new Date() },
+      data: {
+        restaurantId,
+        tableId: tableA,
+        createdByUserId: userId,
+        openedAt: new Date(),
+        businessDate: new Date(),
+      },
     });
     const visit = await prisma.qrSession.create({
       data: { restaurantId, tableId: tableA, orderId: order.id },

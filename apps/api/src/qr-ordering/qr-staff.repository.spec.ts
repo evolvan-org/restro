@@ -108,6 +108,12 @@ function fakeTx(options: Options) {
       update: jest.fn(),
     },
     bill: { findFirst: jest.fn().mockResolvedValue(null) },
+    restaurant: {
+      findUnique: jest
+        .fn()
+        .mockResolvedValue({ timezone: 'Asia/Kolkata', dayClosingCutoffMinute: 240 }),
+    },
+    dayClosing: { findFirst: jest.fn().mockResolvedValue(null) },
     orderItem: { create: jest.fn().mockResolvedValue({ id: 'item-1' }) },
   };
   return { tx, sql };

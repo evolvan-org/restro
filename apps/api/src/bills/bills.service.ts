@@ -140,11 +140,14 @@ export class BillsService {
           discountAmount: new Prisma.Decimal(0),
         });
         if (context.bill) {
+          await context.assertDayOpen(context.bill.businessDate);
           const regenerated = await context.update({
             ...amounts,
             discountApprovedById: null,
             status: 'OPEN',
             cancellationReason: null,
+            // A cancelled bill that is billed again belongs to the day it is regenerated on.
+            businessDate: await context.resolveBusinessDate(new Date()),
           });
           await context.addEvent({
             kind: 'REGENERATED',
@@ -166,6 +169,7 @@ export class BillsService {
           discountApprovedById: null,
           billNumber,
           generatedAt,
+          businessDate: await context.resolveBusinessDate(generatedAt),
           generatedByUserId: actor.userId,
         });
         await context.addEvent({
@@ -251,6 +255,7 @@ export class BillsService {
       { billId },
       async (context) => {
         const current = this.requireEditable(context.bill);
+        await context.assertDayOpen(current.businessDate);
         if (!input.resyncItems) this.requireItemsInSync(current);
         const restaurant = await context.restaurant();
         const items = current.order.items;
@@ -419,6 +424,7 @@ export class BillsService {
       { billId },
       async (context) => {
         const bill = this.requireEditable(context.bill);
+        await context.assertDayOpen(bill.businessDate);
         const updated = await context.update({
           status: 'CANCELLED',
           cancellationReason: input.reason || null,
@@ -741,6 +747,7 @@ export class BillsService {
           );
         if (bill.status !== 'OPEN')
           throw new ConflictException('Payments can only be recorded against open bills');
+        await context.assertDayOpen(bill.businessDate);
         const { order } = context;
         if (order?.status !== 'SUBMITTED')
           throw new ConflictException('Only a submitted order can be settled');
@@ -857,6 +864,7 @@ export class BillsService {
           }
         }
         const paidAt = new Date();
+        const businessDate = await context.resolveBusinessDate(paidAt);
         let payment: RecordPaymentResponse['payment'];
         try {
           payment = toPayment(
@@ -871,6 +879,7 @@ export class BillsService {
               recordedByUserId: actor.userId,
               status: 'COMPLETED',
               paidAt,
+              businessDate,
               idempotencyKey: input.idempotencyKey ?? null,
             }),
           );
@@ -899,7 +908,7 @@ export class BillsService {
             closedSessions: [],
           };
         }
-        const updated = await context.update({ status: 'PAID', paidAt });
+        const updated = await context.update({ status: 'PAID', paidAt, businessDate });
         // Bill events need a user: a guest / gateway settlement is attributed to whoever generated
         // the bill, and marked as online so the history doesn't read as a staff action.
         await context.addEvent({
@@ -1028,6 +1037,7 @@ export class BillsService {
         const bill = this.requireBill(context.bill);
         if (bill.parentBillId) throw new ConflictException('Split from the original bill');
         if (bill.status !== 'OPEN') throw new ConflictException('Only an open bill can be split');
+        await context.assertDayOpen(bill.businessDate);
         if (bill.payments.length)
           throw new ConflictException('A bill with payments cannot be split');
         const { order } = context;
@@ -1089,6 +1099,8 @@ export class BillsService {
               generatedByUserId: actor.userId,
               generatedAt,
               billNumber,
+              // A guest bill starts on its root's business day; paying it moves it to the payment's.
+              businessDate: bill.businessDate,
               splitLabel: plan.label,
               ...(plan.claimedItems && { claimedItems: plan.claimedItems }),
             },
@@ -1120,6 +1132,7 @@ export class BillsService {
         const bill = this.requireBill(context.bill);
         if (bill.parentBillId || bill.status !== 'SPLIT')
           throw new ConflictException('Only a split bill can be unsplit');
+        await context.assertDayOpen(bill.businessDate);
         if (bill.children.some((child) => child.status !== 'OPEN' || child.payments.length)) {
           throw new ConflictException(
             'A guest has already paid. This split can no longer be undone.',
@@ -1154,6 +1167,8 @@ export class BillsService {
         const bill = this.requireBill(context.bill);
         if (bill.status !== 'OPEN')
           throw new ConflictException('Payments can only be recorded against open bills');
+        await context.assertDayOpen(bill.businessDate);
+        const attemptedAt = new Date();
         const failed = await context.createPayment({
           paymentMethod: input.paymentMethod,
           amount: new Prisma.Decimal(input.amount),
@@ -1163,6 +1178,7 @@ export class BillsService {
           status: 'FAILED',
           failureReason: input.failureReason,
           paidAt: null,
+          businessDate: await context.resolveBusinessDate(attemptedAt),
         });
         await context.addEvent({
           kind: 'PAYMENT_FAILED',

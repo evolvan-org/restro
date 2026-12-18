@@ -24,6 +24,8 @@ export const whatsAppMsgStatusSchema = z.enum([
 export const whatsAppSettingsSchema = z
   .object({
     guestReceiptsEnabled: z.boolean(),
+    /** Day-closing summary to owners and managers who verified and opted in (REST-131). */
+    dayClosingSummaryEnabled: z.boolean(),
     /** False when this server has no Restro WhatsApp number configured, so nothing can be sent. */
     sendingAvailable: z.boolean(),
   })
@@ -37,9 +39,13 @@ export type WhatsAppSettings = z.infer<typeof whatsAppSettingsSchema>;
 
 export const updateWhatsAppSettingsSchema = z
   .object({
-    guestReceiptsEnabled: z.boolean(),
+    guestReceiptsEnabled: z.boolean().optional(),
+    dayClosingSummaryEnabled: z.boolean().optional(),
   })
-  .strict();
+  .strict()
+  .refine((value) => Object.values(value).some((entry) => entry !== undefined), {
+    message: 'Send at least one setting to change',
+  });
 
 export type UpdateWhatsAppSettingsRequest = z.infer<typeof updateWhatsAppSettingsSchema>;
 

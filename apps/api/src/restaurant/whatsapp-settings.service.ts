@@ -33,7 +33,12 @@ export class WhatsAppSettingsService {
     input: UpdateWhatsAppSettingsRequest,
   ): Promise<WhatsAppSettings> {
     const updated = await this.repo.update(actor.restaurantId, {
-      waGuestReceiptsEnabled: input.guestReceiptsEnabled,
+      ...(input.guestReceiptsEnabled !== undefined && {
+        waGuestReceiptsEnabled: input.guestReceiptsEnabled,
+      }),
+      ...(input.dayClosingSummaryEnabled !== undefined && {
+        waDayClosingSummaryEnabled: input.dayClosingSummaryEnabled,
+      }),
     });
     return this.toResponse(updated);
   }
@@ -70,6 +75,7 @@ export class WhatsAppSettingsService {
   private toResponse(record: WaSettingsRecord): WhatsAppSettings {
     return {
       guestReceiptsEnabled: record.waGuestReceiptsEnabled,
+      dayClosingSummaryEnabled: record.waDayClosingSummaryEnabled,
       sendingAvailable: this.whatsApp.sendingAvailable,
     };
   }

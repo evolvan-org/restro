@@ -25,6 +25,7 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   },
   { path: '/guests', permissions: [Permission.GUEST_READ] },
   { path: '/billing', permissions: [Permission.BILL_READ] },
+  { path: '/day-closing', permissions: [Permission.DAY_CLOSING_MANAGE] },
   { path: '/menu', permissions: [Permission.MENU_READ] },
   { path: '/menu/import', permissions: [Permission.MENU_SCAN] },
   { path: '/margins', permissions: [Permission.REPORT_READ] },

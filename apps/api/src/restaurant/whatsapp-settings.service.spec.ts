@@ -8,12 +8,16 @@ import { WhatsAppSettingsService } from './whatsapp-settings.service';
 const actor = { userId: 'u1', restaurantId: 'r1' } as Actor;
 
 function setup({ sendingAvailable = true } = {}) {
-  let record: { waGuestReceiptsEnabled: boolean } | null = { waGuestReceiptsEnabled: false };
+  type Record = { waGuestReceiptsEnabled: boolean; waDayClosingSummaryEnabled: boolean };
+  let record: Record | null = {
+    waGuestReceiptsEnabled: false,
+    waDayClosingSummaryEnabled: false,
+  };
   const repo = {
     findByRestaurant: jest.fn(async () => record),
     findRestaurantName: jest.fn().mockResolvedValue({ name: 'Spice Garden' }),
-    update: jest.fn(async (_id: string, data: { waGuestReceiptsEnabled: boolean }) => {
-      record = { ...record, ...data };
+    update: jest.fn(async (_id: string, data: Partial<Record>) => {
+      record = { ...record!, ...data };
       return record;
     }),
   };
@@ -34,6 +38,7 @@ describe('WhatsAppSettingsService', () => {
   it('reports the receipts switch and whether Restro can send', async () => {
     await expect(setup().service.getSettings(actor)).resolves.toEqual({
       guestReceiptsEnabled: false,
+      dayClosingSummaryEnabled: false,
       sendingAvailable: true,
     });
     await expect(
@@ -46,6 +51,13 @@ describe('WhatsAppSettingsService', () => {
     const result = await ctx.service.updateSettings(actor, { guestReceiptsEnabled: true });
     expect(ctx.repo.update).toHaveBeenCalledWith('r1', { waGuestReceiptsEnabled: true });
     expect(result.guestReceiptsEnabled).toBe(true);
+  });
+
+  it('turns the day-closing summary on without touching guest receipts', async () => {
+    const ctx = setup();
+    const result = await ctx.service.updateSettings(actor, { dayClosingSummaryEnabled: true });
+    expect(ctx.repo.update).toHaveBeenCalledWith('r1', { waDayClosingSummaryEnabled: true });
+    expect(result).toMatchObject({ dayClosingSummaryEnabled: true, guestReceiptsEnabled: false });
   });
 
   it('sends a test receipt with the restaurant name', async () => {

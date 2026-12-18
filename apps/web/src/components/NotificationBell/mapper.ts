@@ -18,6 +18,7 @@ const CATEGORIES: Record<Notification['type'], string> = {
   'stock-count.recount-requested': 'Recount',
   'table.moved': 'Table moved',
   'kot.item-wasted': 'Kitchen waste',
+  'day-closing.closed': 'Day closed',
 };
 
 /**
@@ -34,6 +35,8 @@ export function qrNotificationHref(
   }
   if (notification.entity === 'waste-entry') return `/waste/entries/${notification.entityId}`;
   if (notification.entity === 'kot-item-void') return `/waste/voids/${notification.entityId}`;
+  // Day-closing notices only go to day-closing:manage holders, who can open the page.
+  if (notification.entity === 'day-closing') return '/day-closing';
   // Loss Detective notices only go to loss:manage / stock-count:write holders.
   if (notification.entity === 'loss-case') return `/inventory/loss/cases/${notification.entityId}`;
   if (notification.entity === 'loss-flag') return '/inventory/loss?tab=flags';

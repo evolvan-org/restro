@@ -105,6 +105,7 @@ describeWithPostgres('Guest statistics in PostgreSQL', () => {
         createdByUserId: userId,
         status: 'COMPLETED',
         openedAt: spec.paidAt,
+        businessDate: new Date(spec.paidAt.toISOString().slice(0, 10)),
         reservationId,
       },
     });
@@ -119,6 +120,7 @@ describeWithPostgres('Guest statistics in PostgreSQL', () => {
         status,
         generatedAt: spec.paidAt,
         paidAt: status === 'PAID' ? spec.paidAt : null,
+        businessDate: new Date(spec.paidAt.toISOString().slice(0, 10)),
       },
     });
     if (spec.qrGuestIds?.length) {

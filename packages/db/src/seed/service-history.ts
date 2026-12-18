@@ -21,6 +21,7 @@ import type {
   ReservationStatus,
 } from '@prisma/client';
 import { Permission, type Role, roleHasPermission } from '@rms/permissions';
+import { businessDateFor, DEFAULT_DAY_CLOSING_CUTOFF_MINUTE } from '@rms/shared';
 
 import { BILL_CANCELLATION_REASONS } from '../tenant-defaults';
 import { GUESTS, guestPhone } from './catalog';
@@ -38,6 +39,14 @@ import {
   type Tx,
 } from './support';
 import { fixtureId, type HistoryChunk, serviceSlots, YEAR_DAYS } from './year-config';
+
+/** The seeded restaurant runs in Asia/Kolkata with the default 04:00 cutoff. */
+const SEED_TIME_ZONE = 'Asia/Kolkata';
+function seedBusinessDate(at: Date): Date {
+  return new Date(
+    `${businessDateFor(at, SEED_TIME_ZONE, DEFAULT_DAY_CLOSING_CUTOFF_MINUTE)}T00:00:00.000Z`,
+  );
+}
 
 const HISTORY_DAYS = 28;
 const RESERVATION_MINUTES = 90;
@@ -731,6 +740,7 @@ export async function seedServiceHistory(
       createdByUserId: order.captainId,
       status: order.status,
       openedAt: order.openedAt,
+      businessDate: seedBusinessDate(order.openedAt),
       completedAt: order.completedAt,
       createdAt: order.openedAt,
       updatedAt: order.completedAt ?? order.lines.at(-1)?.createdAt ?? order.openedAt,
@@ -815,6 +825,7 @@ export async function seedServiceHistory(
       cancellationReason: bill.cancellationReason,
       generatedAt: bill.generatedAt,
       paidAt: bill.paidAt,
+      businessDate: seedBusinessDate(bill.paidAt ?? bill.generatedAt),
       createdAt: bill.generatedAt,
       updatedAt:
         bill.paidAt ?? (bill.status === 'CANCELLED' ? order.completedAt : null) ?? bill.generatedAt,
@@ -829,6 +840,7 @@ export async function seedServiceHistory(
         status: 'COMPLETED',
         referenceNumber: bill.payment.reference,
         paidAt: bill.paidAt,
+        businessDate: seedBusinessDate(bill.paidAt),
         createdAt: bill.paidAt,
       });
     }

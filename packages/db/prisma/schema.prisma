@@ -116,6 +116,7 @@ enum NotificationType {
   STOCK_COUNT_RECOUNT  @map("stock-count.recount-requested")
   TABLE_MOVED          @map("table.moved")
   KOT_ITEM_WASTED      @map("kot.item-wasted")
+  DAY_CLOSED           @map("day-closing.closed")
 }
 
 enum NotificationEntity {
@@ -129,6 +130,7 @@ enum NotificationEntity {
   LOSS_CASE     @map("loss-case")
   LOSS_FLAG     @map("loss-flag")
   STOCK_COUNT   @map("stock-count")
+  DAY_CLOSING   @map("day-closing")
 }
 
 /// Where a kitchen ticket came from: a staff-entered order or an approved guest QR round.
@@ -335,11 +337,21 @@ model Restaurant {
   // ----- WhatsApp (REST-119) -----
   /// Master switch: when false, no guest WhatsApp receipts are sent. Receipts always go from
   /// Restro's own WhatsApp number, with the restaurant's name in the message.
-  waGuestReceiptsEnabled Boolean @default(false) @map("wa_guest_receipts_enabled")
+  waGuestReceiptsEnabled     Boolean @default(false) @map("wa_guest_receipts_enabled")
+  /// When true, owners and managers with a verified, opted-in WhatsApp number get the day-closing summary.
+  waDayClosingSummaryEnabled Boolean @default(false) @map("wa_day_closing_summary_enabled")
+
+  // ----- Day closing (REST-131) -----
+  /// Minutes after local midnight when the business day rolls over (0-480). Sales before it belong to the previous day.
+  dayClosingCutoffMinute  Int     @default(240) @map("day_closing_cutoff_minute")
+  /// A cash variance larger than this (either direction) needs a note to close the day.
+  dayClosingVarianceAlert Decimal @default(100) @map("day_closing_variance_alert") @db.Decimal(12, 2)
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
+  dayClosings             DayClosing[]
+  dayClosingEvents        DayClosingEvent[]
   users                   User[]
   userTokens              UserToken[]
   roles                   Role[]
@@ -437,6 +449,9 @@ model User {
   foodIncidentsCreated        FoodIncident[]      @relation("IncidentCreator")
   foodIncidentsResolved       FoodIncident[]      @relation("IncidentResolver")
   foodIncidentEntries         FoodIncidentEntry[]
+  dayClosingsClosed           DayClosing[]        @relation("DayClosingClosedBy")
+  dayClosingsReopened         DayClosing[]        @relation("DayClosingReopenedBy")
+  dayClosingEvents            DayClosingEvent[]
   id                          String              @id @default(uuid()) @db.Uuid
   restaurantId                String              @map("restaurant_id") @db.Uuid
   roleId                      String              @map("role_id") @db.Uuid
@@ -1407,6 +1422,8 @@ model Order {
   status          OrderStatus @default(OPEN)
   notes           String?     @db.VarChar(255)
   openedAt        DateTime    @map("opened_at") @db.Timestamptz(6)
+  /// Trading day (REST-131): local date of `openedAt` minus the restaurant's cutoff; never on a closed day.
+  businessDate    DateTime    @map("business_date") @db.Date
   completedAt     DateTime?   @map("completed_at") @db.Timestamptz(6)
   /// Soft delete of a voided order (REST-115). Rows are never hard-deleted; active queries skip it.
   deletedAt       DateTime?   @map("deleted_at") @db.Timestamptz(6)
@@ -1435,6 +1452,7 @@ model Order {
   @@index([restaurantId])
   @@index([restaurantId, createdAt])
   @@index([restaurantId, status, completedAt])
+  @@index([restaurantId, businessDate, status])
   @@index([tableId])
   @@index([reservationId])
   @@index([createdByUserId])
@@ -1632,6 +1650,8 @@ model Bill {
   status               BillStatus @default(OPEN)
   generatedAt          DateTime   @map("generated_at") @db.Timestamptz(6)
   paidAt               DateTime?  @map("paid_at") @db.Timestamptz(6)
+  /// Trading day (REST-131): the payment's day once paid, otherwise the day it was generated.
+  businessDate         DateTime   @map("business_date") @db.Date
   createdAt            DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -1649,6 +1669,7 @@ model Bill {
   @@unique([restaurantId, billNumber]) // bill number unique per tenant
   @@index([restaurantId])
   @@index([restaurantId, status, paidAt])
+  @@index([restaurantId, businessDate, status])
   @@index([generatedByUserId])
   @@index([discountApprovedById])
   @@index([status])
@@ -1675,6 +1696,8 @@ model Payment {
   /// Why a FAILED attempt failed (declined, timeout, ...).
   failureReason    String?       @map("failure_reason") @db.VarChar(255)
   paidAt           DateTime?     @map("paid_at") @db.Timestamptz(6)
+  /// Trading day (REST-131), from `paidAt`. No restaurant_id here: queries scope through the bill.
+  businessDate     DateTime      @map("business_date") @db.Date
   createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
   // Append-only: no updated_at by design.
 
@@ -1684,7 +1707,85 @@ model Payment {
   @@unique([billId, idempotencyKey])
   @@index([billId])
   @@index([recordedByUserId])
+  @@index([businessDate])
   @@map("payments")
+}
+
+// ----------------------------------------------------------------------------
+// Day closing (REST-131)
+// ----------------------------------------------------------------------------
+
+enum DayClosingStatus {
+  OPEN
+  CLOSED
+}
+
+enum DayClosingEventKind {
+  CLOSED
+  FORCE_CLOSED
+  REOPENED
+}
+
+/// One row per closed business day: the frozen reconciliation snapshot plus the lock state.
+model DayClosing {
+  id               String           @id @default(uuid()) @db.Uuid
+  restaurantId     String           @map("restaurant_id") @db.Uuid
+  businessDate     DateTime         @map("business_date") @db.Date
+  status           DayClosingStatus @default(CLOSED)
+  openedAt         DateTime         @map("opened_at") @db.Timestamptz(6)
+  closedAt         DateTime?        @map("closed_at") @db.Timestamptz(6)
+  closedByUserId   String?          @map("closed_by_user_id") @db.Uuid
+  lockedAt         DateTime?        @map("locked_at") @db.Timestamptz(6)
+  expectedTotals   Json             @default("{}") @map("expected_totals")
+  attention        Json             @default("{}")
+  expectedCash     Decimal          @default(0) @map("expected_cash") @db.Decimal(12, 2)
+  countedCash      Decimal?         @map("counted_cash") @db.Decimal(12, 2)
+  /// Signed: counted minus expected.
+  cashVariance     Decimal?         @map("cash_variance") @db.Decimal(12, 2)
+  notes            String?          @db.VarChar(500)
+  forceClosed      Boolean          @default(false) @map("force_closed")
+  overrideReason   String?          @map("override_reason") @db.VarChar(255)
+  carriedOrders    Int              @default(0) @map("carried_orders")
+  carriedBills     Int              @default(0) @map("carried_bills")
+  /// Backfilled from history: closed without reconciliation.
+  legacy           Boolean          @default(false)
+  reopenedAt       DateTime?        @map("reopened_at") @db.Timestamptz(6)
+  reopenedByUserId String?          @map("reopened_by_user_id") @db.Uuid
+  reopenReason     String?          @map("reopen_reason") @db.VarChar(255)
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  restaurant Restaurant        @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  closedBy   User?             @relation("DayClosingClosedBy", fields: [closedByUserId], references: [id])
+  reopenedBy User?             @relation("DayClosingReopenedBy", fields: [reopenedByUserId], references: [id])
+  events     DayClosingEvent[]
+
+  @@unique([restaurantId, businessDate])
+  @@index([restaurantId, status, businessDate])
+  @@index([closedByUserId])
+  @@index([reopenedByUserId])
+  @@map("day_closings")
+}
+
+/// Audit log of closing, force-closing and reopening a business day.
+model DayClosingEvent {
+  id           String              @id @default(uuid()) @db.Uuid
+  restaurantId String              @map("restaurant_id") @db.Uuid
+  dayClosingId String              @map("day_closing_id") @db.Uuid
+  kind         DayClosingEventKind
+  actorId      String              @map("actor_id") @db.Uuid
+  reason       String?             @db.VarChar(255)
+  data         Json                @default("{}")
+  createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  dayClosing DayClosing @relation(fields: [dayClosingId], references: [id], onDelete: Cascade)
+  actor      User       @relation(fields: [actorId], references: [id])
+
+  @@index([restaurantId, createdAt])
+  @@index([dayClosingId])
+  @@index([actorId])
+  @@map("day_closing_events")
 }
 
 enum PaymentGatewayStatus {

@@ -61,6 +61,12 @@ export type SeededRestaurant = {
 
 let counter = 0;
 
+/** The seeded restaurant's business day (REST-131): Asia/Kolkata (+05:30) minus the 04:00 cutoff. */
+function businessDateOf(at: Date): Date {
+  const local = new Date(at.getTime() + (5.5 - 4) * 3_600_000);
+  return new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()));
+}
+
 export async function seedRestaurant(
   prisma: PrismaService,
   options: { name?: string; owner?: boolean; permissions?: Permission[] } = {},
@@ -128,6 +134,7 @@ export async function seedRestaurant(
           createdByUserId: user.id,
           status: 'COMPLETED',
           openedAt: o.paidAt,
+          businessDate: businessDateOf(o.paidAt),
           guestCount: o.guestCount,
         },
       });
@@ -176,6 +183,7 @@ export async function seedRestaurant(
           status: 'PAID',
           generatedAt: o.paidAt,
           paidAt: o.paidAt,
+          businessDate: businessDateOf(o.paidAt),
         },
       });
       return { orderId: order.id, orderItemIds };

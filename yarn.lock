@@ -2614,6 +2614,7 @@ __metadata:
   dependencies:
     "@prisma/client": "npm:6.19.0"
     "@rms/permissions": "workspace:*"
+    "@rms/shared": "workspace:*"
     "@types/bcrypt": "npm:^6.0.0"
     "@types/node": "npm:^20.16.10"
     bcrypt: "npm:^6.0.0"

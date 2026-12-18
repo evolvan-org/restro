@@ -244,6 +244,8 @@ export const billSchema = z
     generatedByUserId: z.string().uuid(),
     generatedAt: z.string().datetime(),
     paidAt: z.string().datetime().nullable(),
+    /** The trading day this bill counts toward (REST-131). */
+    businessDate: dateOnlySchema,
     updatedAt: z.string().datetime(),
     status: billStatusSchema,
     subtotal: billMoneySchema,

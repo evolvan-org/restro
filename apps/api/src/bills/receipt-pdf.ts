@@ -207,6 +207,7 @@ export function sampleReceiptInvoice(restaurant: BillInvoice['restaurant']): Bil
       generatedByUserId: id,
       generatedAt: now,
       paidAt: now,
+      businessDate: now.slice(0, 10),
       updatedAt: now,
       status: 'PAID',
       subtotal: '476.19',

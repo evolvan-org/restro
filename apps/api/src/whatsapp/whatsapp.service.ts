@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.validation';
 import {
   type BillPaidVariables,
+  type DayClosingSummaryVariables,
   META_TEMPLATE_MISSING,
   type OnboardingWelcomeVariables,
   WA_TEMPLATE,
@@ -17,6 +18,7 @@ import { deliverWhatsAppBestEffort } from './whatsapp-delivery';
  * High-level WhatsApp service. Every message goes from Restro's own platform number:
  *   - sendBillPaidReceipt   – after a payment is recorded (best-effort)
  *   - sendOnboardingWelcome – after onboarding completes (best-effort)
+ *   - sendDayClosingSummary – end-of-day summary to owners and managers (best-effort)
  *   - sendVerificationCode  – one-time codes (throws on failure)
  *   - sendTestMessage       – a sample receipt (with a sample PDF) from Settings (throws on failure)
  *
@@ -159,6 +161,68 @@ export class WhatsAppService {
     const phoneNumberId = this.platformPhoneNumberId ?? (fake ? 'fake' : undefined);
     const accessToken = this.platformAccessToken ?? (fake ? 'fake' : undefined);
     return phoneNumberId && accessToken ? { phoneNumberId, accessToken } : null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Day-closing summary (REST-131)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Sends the end-of-day summary to one owner or manager from Restro's number. Best-effort: a
+   * delivery failure is logged and reported through `senderReason`, never thrown, so it can't
+   * affect the close. The key carries the close time, so a re-close after a reopen sends again
+   * while a retry of the same close does not.
+   */
+  async sendDayClosingSummary(params: {
+    restaurantId: string;
+    userId: string;
+    toPhone: string;
+    businessDate: string;
+    closedAt: Date;
+    variables: DayClosingSummaryVariables;
+  }): Promise<{
+    metaMessageId: string | null;
+    senderReason: string | null;
+    templateName: string;
+  }> {
+    const templateName = WA_TEMPLATE.DAY_CLOSING_SUMMARY;
+    const credentials = this.credentials();
+    if (!credentials) {
+      this.logger.warn('WA platform credentials not configured; skipping day-closing summary', {
+        restaurantId: params.restaurantId,
+      });
+      return {
+        metaMessageId: null,
+        senderReason: "Restro's WhatsApp number isn't set up",
+        templateName,
+      };
+    }
+    let senderReason: string | null = null;
+    const metaMessageId = await deliverWhatsAppBestEffort(
+      this.logger,
+      { flow: 'day-closing-summary', restaurantId: params.restaurantId, toPhone: params.toPhone },
+      async () => {
+        try {
+          const result = await this.adapter.send({
+            toPhone: params.toPhone,
+            template: templateName,
+            variables: params.variables,
+            idempotencyKey: `day_closing_${params.restaurantId}_${params.businessDate}_${params.closedAt.getTime()}_${params.userId}`,
+            ...credentials,
+          });
+          return result.metaMessageId;
+        } catch (error) {
+          if (error instanceof WhatsAppDeliveryError) {
+            senderReason =
+              error.metaError === META_TEMPLATE_MISSING
+                ? 'Template not approved yet'
+                : 'WhatsApp did not accept the message';
+          }
+          throw error;
+        }
+      },
+    );
+    return { metaMessageId, senderReason: metaMessageId ? null : senderReason, templateName };
   }
 
   // ---------------------------------------------------------------------------

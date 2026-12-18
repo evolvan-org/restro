@@ -12,6 +12,7 @@ import type {
 } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 
+import { resolveBusinessDate, toDateOnly } from '../common/database/business-day';
 import {
   INVENTORY_LOCK_WAITER_TIMEOUT_MS,
   lockRestaurantInventory,
@@ -971,9 +972,16 @@ export class OrdersRepository {
               })
             : null;
         },
-        create: (details) =>
+        create: async (details) =>
           tx.order.create({
-            data: { restaurantId, tableId, ...details },
+            data: {
+              restaurantId,
+              tableId,
+              ...details,
+              businessDate: toDateOnly(
+                await resolveBusinessDate(tx, restaurantId, details.openedAt),
+              ),
+            },
             select: orderSelect,
           }),
         seatAndOccupy: async () => {
