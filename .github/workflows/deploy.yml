@@ -29,7 +29,7 @@ jobs:
     environment: production
     timeout-minutes: 30
     env:
-      APP_DIR: /opt/restro
+      APP_DIR: /opt/projects/restro
     steps:
       - name: Update code
         # Authenticates with this job's short-lived GITHUB_TOKEN (read-only, expires when the

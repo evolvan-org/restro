@@ -98,11 +98,11 @@ GitHub's rotating runner IPs.
 
 | What               | Where                                                                                                     |
 | ------------------ | --------------------------------------------------------------------------------------------------------- |
-| Project + prod env | `/opt/restro` (`.env` with `COMPOSE_FILE=docker-compose.prod.yml`)                                        |
-| Unix user          | `deploy` (in the `docker` group; owns `/opt/restro`)                                                      |
+| Project + prod env | `/opt/projects/restro` (`.env` with `COMPOSE_FILE=docker-compose.prod.yml`)                               |
+| Unix user          | `deploy` (in the `docker` group; owns `/opt/projects/restro`)                                             |
 | Runner             | `/home/deploy/actions-runner`, label `vps-prod`, systemd service `actions.runner.evolvan-org-restro.ezer` |
 
-A deploy runs `git fetch` + `git reset --hard <sha>` in `/opt/restro`, then
+A deploy runs `git fetch` + `git reset --hard <sha>` in `/opt/projects/restro`, then
 `docker compose up -d --build --wait`, which fails the job if any service is
 not healthy. Pending migrations apply on api startup.
 
@@ -112,8 +112,8 @@ not healthy. Pending migrations apply on api startup.
 - **No GitHub credential is stored on the server:** the fetch uses the job's
   short-lived `GITHUB_TOKEN`, so a manual `git pull` on the VPS will not
   authenticate. Deploy through the workflow.
-- **Run commands as `deploy`** in `/opt/restro`, e.g.
-  `sudo -iu deploy bash -c 'cd /opt/restro && docker compose ps'`.
+- **Run commands as `deploy`** in `/opt/projects/restro`, e.g.
+  `sudo -iu deploy bash -c 'cd /opt/projects/restro && docker compose ps'`.
 - **Runner service:** `cd /home/deploy/actions-runner && sudo ./svc.sh status`
   (also `start` / `stop`); logs with `journalctl -u 'actions.runner.*' -f`.
 - **Notifications:** after every deploy (success, failure or cancel) a `notify` job posts to
@@ -173,7 +173,7 @@ location ~ ^/api/auth/register/?$ {
 - **Behind Cloudflare's proxy,** `$remote_addr` is a Cloudflare IP. Add
   `set_real_ip_from <Cloudflare ranges>;` and `real_ip_header CF-Connecting-IP;` first, or the
   allow-list (and the API's per-IP rate limits) see the wrong address.
-- Set `TRUST_PROXY=true` in `/opt/restro/.env` so the API reads the client IP from
+- Set `TRUST_PROXY=true` in `/opt/projects/restro/.env` so the API reads the client IP from
   `X-Forwarded-For`. Without it every visitor shares one rate-limit bucket, including the
   5/hour limit on `POST /demo-requests`.
 - `/book-demo` and `POST /api/demo-requests` stay public.
