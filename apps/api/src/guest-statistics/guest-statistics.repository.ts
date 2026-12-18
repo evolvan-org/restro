@@ -58,11 +58,16 @@ export type GuestDetailRecord = {
 };
 
 /** Fixed ORDER BY fragments per view. Never built from request input. */
+/**
+ * Fixed ORDER BY fragments per view. Never built from request input. Columns are qualified with
+ * `base.` because the SELECT list aliases `spend` to text, and an unqualified name would sort by
+ * that text ("992.25" before "9912.00").
+ */
 const ORDER_BY: Record<GuestStatisticsView, Prisma.Sql> = {
-  TOP_SPENDERS: Prisma.sql`spend DESC, visits DESC, guest_name, id`,
-  MOST_FREQUENT: Prisma.sql`visits DESC, spend DESC, guest_name, id`,
-  LAPSED: Prisma.sql`life_spend DESC, guest_name, id`,
-  NO_SHOWS: Prisma.sql`no_shows DESC, cancellations DESC, guest_name, id`,
+  TOP_SPENDERS: Prisma.sql`base.spend DESC, base.visits DESC, base.guest_name, base.id`,
+  MOST_FREQUENT: Prisma.sql`base.visits DESC, base.spend DESC, base.guest_name, base.id`,
+  LAPSED: Prisma.sql`base.life_spend DESC, base.guest_name, base.id`,
+  NO_SHOWS: Prisma.sql`base.no_shows DESC, base.cancellations DESC, base.guest_name, base.id`,
 };
 
 const VIEW_FILTER: Record<GuestStatisticsView, (timezone: string) => Prisma.Sql> = {

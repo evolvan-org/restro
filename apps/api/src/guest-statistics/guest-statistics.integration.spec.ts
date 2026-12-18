@@ -208,6 +208,17 @@ describeWithPostgres('Guest statistics in PostgreSQL', () => {
     });
   });
 
+  it('ranks spend numerically, not alphabetically', async () => {
+    const [big, mid, small] = await Promise.all(['Big', 'Mid', 'Small'].map((n) => makeGuest(n)));
+    await bill({ amount: 215933.55, paidAt: daysAgo(1), guestId: big?.id });
+    await bill({ amount: 9912, paidAt: daysAgo(1), guestId: mid?.id });
+    await bill({ amount: 992.25, paidAt: daysAgo(1), guestId: small?.id });
+
+    const top = await service.list(actor, all);
+
+    expect(top.data.map(({ guestName }) => guestName)).toEqual(['Big', 'Mid', 'Small']);
+  });
+
   it('credits a QR-only order to the first guest to join', async () => {
     const [first, second] = await Promise.all([makeGuest('First'), makeGuest('Second')]);
     await bill({
