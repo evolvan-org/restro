@@ -13,7 +13,11 @@ import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher
 import type { WhatsAppSettingsRepository } from '../restaurant/whatsapp-settings.repository';
 import type { WhatsAppService } from '../whatsapp/whatsapp.service';
 import type { BillApprovalService } from './bill-approval.service';
-import { type BillsRepository, PaymentConflictError } from './bills.repository';
+import {
+  type BillsRepository,
+  LIVE_SPLIT_CHILDREN,
+  PaymentConflictError,
+} from './bills.repository';
 import { BillsService } from './bills.service';
 
 const stubApproval = { approve: jest.fn() } as unknown as BillApprovalService;
@@ -537,6 +541,131 @@ describe('BillsService.unsplit', () => {
   it('refuses to unsplit a bill that is not split', async () => {
     const { service } = setup(open);
     await expect(service.unsplit(actor, 'b1')).rejects.toThrow('Only a split bill can be unsplit');
+  });
+});
+
+describe('BillsService split, unsplit and split again', () => {
+  type StoredBill = ReturnType<typeof billRecord> & { id: string; parentBillId: string | null };
+
+  /**
+   * An in-memory order with its bills, served the way `withLockedOrder` serves them: a root sees
+   * its live children, a child sees its root's subtotal. Cancelled guest bills stay linked to the
+   * root, as they do in the database, and are dropped by the same filter the repository applies.
+   */
+  function store() {
+    const bills = new Map<string, StoredBill>([['b1', billRecord() as StoredBill]]);
+    const isLive = (bill: StoredBill): boolean => bill.status !== LIVE_SPLIT_CHILDREN.status.not;
+    const childrenOf = (rootId: string): StoredBill[] =>
+      [...bills.values()].filter((bill) => bill.parentBillId === rootId && isLive(bill));
+    const view = (bill: StoredBill): StoredBill => {
+      const rootId = bill.parentBillId ?? bill.id;
+      return {
+        ...bill,
+        parent: bill.parentBillId ? { subtotal: bills.get(rootId)!.subtotal } : null,
+        children: bill.parentBillId ? [] : childrenOf(bill.id),
+      };
+    };
+    const completeOrder = jest.fn().mockResolvedValue(true);
+    let numbers = 1;
+    let payments = 0;
+    const repository = {
+      withLockedOrder: jest.fn(
+        async (_r: string, target: { billId: string }, run: (c: unknown) => unknown) => {
+          const bill = bills.get(target.billId)!;
+          const rootId = bill.parentBillId ?? bill.id;
+          const save = (id: string, data: Record<string, unknown>): StoredBill => {
+            bills.set(id, { ...bills.get(id)!, ...data } as StoredBill);
+            return view(bills.get(id)!);
+          };
+          return run({
+            bill: view(bill),
+            order: {
+              id: 'o1',
+              status: 'SUBMITTED',
+              reservationId: null,
+              table: { id: 't1', tableNumber: 'T1', captainUserId: null },
+              items: [orderItem],
+              kots: [{ status: 'COMPLETED' }],
+            },
+            paidQrShares: jest.fn().mockResolvedValue([]),
+            restaurant: jest.fn().mockResolvedValue({ timezone: 'Asia/Kolkata' }),
+            nextNumber: jest.fn(async () => `INV-2026-${String(++numbers).padStart(6, '0')}`),
+            createChildren: jest.fn(async (rows: Record<string, unknown>[]) =>
+              rows.map((row) => {
+                const id = `c-${String(row.billNumber)}`;
+                bills.set(id, billRecord({ ...row, id, parentBillId: rootId }) as StoredBill);
+                return view(bills.get(id)!);
+              }),
+            ),
+            cancelChildren: jest.fn(async (reason: string) => {
+              const open = childrenOf(rootId).filter((child) => child.status === 'OPEN');
+              open.forEach((child) =>
+                save(child.id, { status: 'CANCELLED', cancellationReason: reason }),
+              );
+              return open.length;
+            }),
+            updateRoot: jest.fn(async (data: Record<string, unknown>) => save(rootId, data)),
+            update: jest.fn(async (data: Record<string, unknown>) => save(bill.id, data)),
+            children: jest.fn(async () => childrenOf(rootId)),
+            createPayment: jest.fn(async (data: { amount: Prisma.Decimal }) => {
+              const row = {
+                ...paymentRow({ amount: data.amount }),
+                id: `8b6f2a3c-1111-4111-8111-${String(++payments).padStart(12, '0')}`,
+                billId: bill.id,
+              };
+              save(bill.id, { payments: [...bill.payments, row] });
+              return row;
+            }),
+            addEvent: jest.fn().mockResolvedValue(undefined),
+            completeOrder,
+            completeReservation: jest.fn(),
+            releaseMergedTables: jest.fn().mockResolvedValue([]),
+            withTableStatusSavepoint: jest.fn(async (change: () => Promise<void>) => {
+              await change();
+              return null;
+            }),
+            getTableStatus: jest.fn().mockResolvedValue(null),
+            closeQrSessions: jest.fn().mockResolvedValue([]),
+          });
+        },
+      ),
+    } as unknown as BillsRepository;
+    const service = new BillsService(
+      repository,
+      { publish: jest.fn() } as unknown as QrRealtimePublisher,
+      { onBillCancelled: jest.fn(), onDiscount: jest.fn() } as unknown as LossFlagService,
+      stubWa,
+      stubWaRepo,
+      stubApproval,
+    );
+    return { service, bills, completeOrder };
+  }
+
+  it('completes the order once every guest of the latest split has paid', async () => {
+    const { service, bills, completeOrder } = store();
+
+    await service.split(actor, 'b1', { mode: 'EQUAL', guests: 2 });
+    await service.unsplit(actor, 'b1');
+    await service.split(actor, 'b1', { mode: 'EQUAL', guests: 3 });
+    // The guests of the first split are cancelled and must not block undoing the second one.
+    await expect(service.unsplit(actor, 'b1')).resolves.toMatchObject({ status: 'OPEN' });
+    const { parent, children } = await service.split(actor, 'b1', {
+      mode: 'EQUAL',
+      guests: 2,
+    });
+
+    expect(parent.children.map((child) => child.id)).toEqual(children.map((child) => child.id));
+    for (const child of children) {
+      await service.recordPayment(actor, child.id, {
+        paymentMethod: 'CASH',
+        amount: child.totalAmount,
+        waSendReceipt: false,
+      });
+    }
+
+    expect(completeOrder).toHaveBeenCalledTimes(1);
+    const cancelled = [...bills.values()].filter((bill) => bill.status === 'CANCELLED');
+    expect(cancelled).toHaveLength(5);
   });
 });
 

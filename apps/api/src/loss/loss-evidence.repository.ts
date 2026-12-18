@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { stockCountLabel } from '@rms/api-contract';
 import { type KotStatus, Prisma } from '@rms/db';
 
+import { LIVE_SPLIT_CHILDREN } from '../bills/bills.repository';
 import { PrismaService } from '../common/database/prisma.service';
 import { Decimal, ZERO } from '../stock/stock-ledger';
 import type {
@@ -336,7 +337,9 @@ export class LossEvidenceRepository {
         totalAmount: true,
         order: { select: { guestCount: true } },
         payments: { where: { status: 'COMPLETED' }, select: { paymentMethod: true } },
+        // Guest bills an unsplit cancelled are not part of the current split.
         children: {
+          where: LIVE_SPLIT_CHILDREN,
           select: {
             status: true,
             payments: { where: { status: 'COMPLETED' }, select: { paymentMethod: true } },

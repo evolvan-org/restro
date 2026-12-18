@@ -60,6 +60,15 @@ const orderSelect = {
   },
   kots: { where: { voidedAt: null }, select: { status: true } },
 } satisfies Prisma.OrderSelect;
+/**
+ * A root's current split children. An unsplit cancels the guest bills but leaves them pointing at
+ * the root (nulling `parent_bill_id` would make them roots and break `bills_one_root_per_order`),
+ * so every read of a root's children skips the cancelled ones; otherwise a re-split order would
+ * count the old guests and never complete.
+ */
+export const LIVE_SPLIT_CHILDREN = {
+  status: { not: 'CANCELLED' as const },
+} satisfies Prisma.BillWhereInput;
 /** COMPLETED payments only: what the bill's balance is worked out from. */
 const appliedPaymentSelect = {
   amount: true,
@@ -76,6 +85,7 @@ const billInclude = {
     orderBy: [{ paidAt: 'asc' as const }, { id: 'asc' as const }],
   },
   children: {
+    where: LIVE_SPLIT_CHILDREN,
     orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
     select: {
       id: true,
@@ -225,7 +235,10 @@ export type LockedBillingContext = {
   update: (data: BillChanges) => Promise<BillRecord>;
   /** Updates the root of the locked order, whichever bill was locked (REST-132). */
   updateRoot: (data: BillChanges) => Promise<BillRecord>;
-  /** The root's split children, read under the order lock. Empty when the bill is not split. */
+  /**
+   * The root's current split children (cancelled ones excluded), read under the order lock. Empty
+   * when the bill is not split.
+   */
   children: () => Promise<{ id: string; status: BillRecord['status'] }[]>;
   /** Creates the split children under the root, in order, and returns them. */
   createChildren: (rows: NewChildBill[]) => Promise<BillRecord[]>;
@@ -435,7 +448,7 @@ export class BillsRepository {
         tx.bill.update({ where: { id: rootId!, restaurantId }, data, include: billInclude }),
       children: () =>
         tx.bill.findMany({
-          where: { parentBillId: rootId!, restaurantId },
+          where: { parentBillId: rootId!, restaurantId, ...LIVE_SPLIT_CHILDREN },
           select: { id: true, status: true },
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         }),
