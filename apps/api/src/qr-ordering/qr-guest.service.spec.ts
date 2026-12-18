@@ -8,6 +8,7 @@ import { Prisma } from '@rms/db';
 
 import type { RateLimitService } from '../common/rate-limit/rate-limit.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
+import type { RazorpayPaymentsService } from '../payments/razorpay-payments.service';
 import type { PhoneVerificationService } from '../phone-verification/phone-verification.service';
 import type { QrEscalationService } from './qr-escalation.service';
 import type { QrGuestRepository, QrTableContext } from './qr-guest.repository';
@@ -72,7 +73,7 @@ function setup(context: QrTableContext = table()) {
     }),
     withLockedSession: jest.fn(
       (_r: string, _s: string, run: (tx: unknown, s: unknown) => unknown) =>
-        run(tx, { id: 's1', status: 'OPEN' }),
+        run(tx, { id: 's1', status: 'OPEN', tableId: context.id }),
     ),
     findRoundByIdempotencyKey: jest.fn().mockResolvedValue(null),
     findCartForSubmit: jest.fn().mockResolvedValue([
@@ -126,6 +127,7 @@ function setup(context: QrTableContext = table()) {
     realtime as unknown as QrRealtimePublisher,
     rateLimit as unknown as RateLimitService,
     escalation as unknown as QrEscalationService,
+    {} as unknown as RazorpayPaymentsService,
     phoneVerification as unknown as PhoneVerificationService,
   );
   return { service, repository, notifier, escalation, rateLimit, phoneVerification };
@@ -459,7 +461,7 @@ describe('QrGuestService.split (paise-exact shares)', () => {
       { id: 'g1', displayName: 'Riya' },
       { id: 'g2', displayName: 'Kabir' },
     ],
-    order: { id: 'o1', items, kots: [{ status: 'COMPLETED' }], bill: null },
+    order: { id: 'o1', items, kots: [{ status: 'COMPLETED' }], bills: [] },
     shares,
   });
 

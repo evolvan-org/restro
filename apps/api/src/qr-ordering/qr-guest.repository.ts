@@ -156,7 +156,9 @@ const sessionViewSelect = {
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       },
       kots: { where: { voidedAt: null }, select: { status: true } },
-      bill: {
+      bills: {
+        where: { parentBillId: null },
+        take: 1,
         select: {
           id: true,
           status: true,
@@ -183,6 +185,9 @@ const sessionViewSelect = {
       requestedMethod: true,
       paymentMethod: true,
       paidAmount: true,
+      tipAmount: true,
+      referenceNumber: true,
+      tipRecipient: { select: { name: true } },
       paidAt: true,
       createdAt: true,
     },
@@ -354,8 +359,12 @@ export class QrGuestRepository {
     });
   }
 
-  findSessionView(restaurantId: string, sessionId: string): Promise<QrSessionView | null> {
-    return this.prisma.qrSession.findFirst({
+  findSessionView(
+    restaurantId: string,
+    sessionId: string,
+    tx: Tx = this.prisma,
+  ): Promise<QrSessionView | null> {
+    return tx.qrSession.findFirst({
       where: { id: sessionId, restaurantId },
       select: sessionViewSelect,
     });

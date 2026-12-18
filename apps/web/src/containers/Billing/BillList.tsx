@@ -82,7 +82,10 @@ export default function BillList({
                 >
                   <div>
                     <div className={styles.cardTop}>
-                      <p className={styles.invoiceNumber}>{bill.billNumber}</p>
+                      <p className={styles.invoiceNumber}>
+                        {bill.billNumber}
+                        {bill.splitLabel && <span> · {bill.splitLabel}</span>}
+                      </p>
                       <ArrowUpRight className={styles.cardArrow} aria-hidden />
                     </div>
                     <p className={styles.cardStatus}>

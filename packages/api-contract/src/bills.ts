@@ -9,7 +9,11 @@ import { billWhatsAppChipSchema, whatsAppMessageSchema } from './whatsapp';
 /** Decimal wire values; never transport billing money through binary floats. */
 export const billMoneySchema = z.string().regex(/^\d{1,10}\.\d{2}$/);
 export { billStatusSchema } from './bill-summary';
-export const paymentMethodSchema = z.enum(['CASH', 'CARD', 'UPI']);
+/** Methods staff record by hand (and guests ask for at the table). */
+export const paymentMethodSchema = z.enum(['CASH', 'CARD', 'UPI', 'WALLET']);
+/** Every method a settled payment can carry: the manual ones plus the online gateway. */
+export const settledPaymentMethodSchema = z.enum(['CASH', 'CARD', 'UPI', 'WALLET', 'RAZORPAY']);
+export type SettledPaymentMethod = z.infer<typeof settledPaymentMethodSchema>;
 export const generateBillRequestSchema = z.object({}).strict();
 
 /**
@@ -202,10 +206,26 @@ export const billLineSchema = z
   })
   .strict();
 
+/** A split child of a SPLIT root bill (REST-132). */
+export const billChildSchema = z
+  .object({
+    id: z.string().uuid(),
+    billNumber: z.string(),
+    splitLabel: z.string().nullable(),
+    status: billStatusSchema,
+    totalAmount: billMoneySchema,
+    paidAmount: billMoneySchema,
+    balanceAmount: billMoneySchema,
+  })
+  .strict();
+
 export const billSchema = z
   .object({
     id: z.string().uuid(),
     orderId: z.string().uuid(),
+    /** Set on split children; the root they were split from. */
+    parentBillId: z.string().uuid().nullable(),
+    splitLabel: z.string().nullable(),
     table: z
       .object({
         id: z.string().uuid(),
@@ -237,6 +257,12 @@ export const billSchema = z
     discountApprovedById: z.string().uuid().nullable(),
     totalAmount: billMoneySchema,
     cancellationReason: z.string().nullable(),
+    /** Completed payments applied to the bill (each amount less its tip). */
+    paidAmount: billMoneySchema,
+    /** totalAmount − paidAmount; zero once the bill is PAID. */
+    balanceAmount: billMoneySchema,
+    /** Child bills of a SPLIT root; empty for every other bill. */
+    children: z.array(billChildSchema),
     currency: z.string(),
     timezone: z.string(),
     /** Staff discount limit: above it needs bill:approve-discount or a manager's approval. */
@@ -247,7 +273,7 @@ export const billSchema = z
 
 export const billListResponseSchema = paginatedResponseSchema(
   billSchema.extend({
-    paymentMethod: paymentMethodSchema.nullable().optional(),
+    paymentMethod: settledPaymentMethodSchema.nullable().optional(),
     /** Latest WhatsApp message status for this bill, for the list-row chip. */
     waChip: billWhatsAppChipSchema.optional(),
   }),
@@ -326,6 +352,10 @@ export const paymentTenderInputSchema = z
 
 export const paymentTenderSchema = paymentTenderInputSchema
   .extend({
+    method: settledPaymentMethodSchema,
+    /** Includes this tender's tip, if any. */
+    amount: billMoneySchema,
+    tipAmount: billMoneySchema.optional(),
     referenceNumber: z.string().nullable(),
     recordedByUserId: z.string().uuid().optional(),
     paidAt: z.string().datetime().optional(),
@@ -341,7 +371,12 @@ export const recordPaymentRequestSchema = z
     amount: billMoneySchema,
     tipAmount: billMoneySchema.optional(),
     referenceNumber: z.string().trim().max(255).optional(),
-    tenders: z.array(paymentTenderInputSchema).min(2).max(3).optional(),
+    tenders: z.array(paymentTenderInputSchema).min(2).max(4).optional(),
+    /**
+     * Client key for one payment attempt. A repeat with the same key is refused, so a double
+     * submit cannot record the same money twice (REST-132).
+     */
+    idempotencyKey: z.string().trim().min(8).max(64).optional(),
     // WhatsApp receipt (REST-119)
     waPhone: z
       .string()
@@ -351,18 +386,35 @@ export const recordPaymentRequestSchema = z
   })
   .strict();
 
+/** Who received which tip: one row per waiter (null user = not attributed). */
+export const tipBreakdownEntrySchema = z
+  .object({
+    userId: z.string().uuid().nullable(),
+    name: z.string().nullable(),
+    amount: billMoneySchema,
+    qrShareId: z.string().uuid().optional(),
+    razorpayPaymentId: z.string().optional(),
+  })
+  .strict();
+export const tipBreakdownSchema = z.array(tipBreakdownEntrySchema);
+export type TipBreakdownEntry = z.infer<typeof tipBreakdownEntrySchema>;
+
 export const paymentSchema = z
   .object({
     id: z.string().uuid(),
     billId: z.string().uuid(),
-    recordedByUserId: z.string().uuid(),
-    paymentMethod: paymentMethodSchema,
+    /** Null when a guest paid online or the gateway webhook settled the bill. */
+    recordedByUserId: z.string().uuid().nullable(),
+    paymentMethod: settledPaymentMethodSchema,
     amount: billMoneySchema,
     tipAmount: billMoneySchema,
     status: z.enum(['PENDING', 'COMPLETED', 'FAILED']),
     referenceNumber: z.string().nullable(),
+    /** Why a FAILED attempt failed; null otherwise. */
+    failureReason: z.string().nullable(),
     paidAt: z.string().datetime().nullable(),
     tenders: paymentTendersSchema.optional(),
+    tipBreakdown: tipBreakdownSchema.optional(),
   })
   .strict();
 
@@ -373,7 +425,8 @@ export const recordPaymentResponseSchema = z
     order: z
       .object({
         id: z.string().uuid(),
-        status: z.literal('COMPLETED'),
+        /** SUBMITTED while the bill still has a balance (partial payment); COMPLETED when settled. */
+        status: z.enum(['SUBMITTED', 'COMPLETED']),
         completedAt: z.string().datetime().nullable(),
       })
       .strict(),
@@ -401,19 +454,98 @@ export const billInvoiceSchema = z
     // Read-only invoice summary, not a payment-recording request contract.
     payment: z
       .object({
-        method: paymentMethodSchema,
+        method: settledPaymentMethodSchema,
         tipAmount: billMoneySchema,
         amount: billMoneySchema,
         referenceNumber: z.string().nullable(),
         paidAt: z.string().datetime().nullable(),
         tenders: paymentTendersSchema.optional(),
+        tipBreakdown: tipBreakdownSchema.optional(),
       })
       .strict()
       .nullable(),
   })
   .strict();
 
+/** Split a root bill: equal by guest count, custom amounts, or by order item (REST-132). */
+export const splitBillRequestSchema = z.discriminatedUnion('mode', [
+  z
+    .object({
+      mode: z.literal('EQUAL'),
+      guests: z.number().int().min(2).max(20),
+      /** Optional labels, one per guest; defaults to "Guest 1", "Guest 2", ... */
+      labels: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      mode: z.literal('CUSTOM'),
+      shares: z
+        .array(
+          z
+            .object({
+              label: z.string().trim().min(1).max(80),
+              amount: billMoneySchema.refine(
+                (amount) => Number(amount) > 0,
+                'Enter an amount over zero',
+              ),
+            })
+            .strict(),
+        )
+        .min(2)
+        .max(20),
+    })
+    .strict(),
+  z
+    .object({
+      mode: z.literal('BY_ITEM'),
+      shares: z
+        .array(
+          z
+            .object({
+              label: z.string().trim().min(1).max(80),
+              items: z
+                .array(
+                  z
+                    .object({
+                      orderItemId: z.string().uuid(),
+                      quantity: z.number().int().positive(),
+                    })
+                    .strict(),
+                )
+                .min(1),
+            })
+            .strict(),
+        )
+        .min(2)
+        .max(20),
+    })
+    .strict(),
+]);
+export const splitBillResponseSchema = z
+  .object({ parent: billSchema, children: z.array(billSchema) })
+  .strict();
+
+/** A logged attempt that did not take the money. It never counts toward the balance. */
+export const recordFailedPaymentRequestSchema = z
+  .object({
+    paymentMethod: paymentMethodSchema,
+    amount: billMoneySchema.refine((amount) => Number(amount) > 0, 'Enter an amount over zero'),
+    tipAmount: billMoneySchema.optional(),
+    referenceNumber: z.string().trim().max(255).optional(),
+    failureReason: z.string().trim().min(1, 'Say why the payment failed').max(255),
+  })
+  .strict();
+export const recordFailedPaymentResponseSchema = z.object({ payment: paymentSchema }).strict();
+export const billPaymentsResponseSchema = z.array(paymentSchema);
+
 export type Bill = z.infer<typeof billSchema>;
+export type BillChild = z.infer<typeof billChildSchema>;
+export type SplitBillRequest = z.infer<typeof splitBillRequestSchema>;
+export type SplitBillResponse = z.infer<typeof splitBillResponseSchema>;
+export type RecordFailedPaymentRequest = z.infer<typeof recordFailedPaymentRequestSchema>;
+export type RecordFailedPaymentResponse = z.infer<typeof recordFailedPaymentResponseSchema>;
+export type BillPayments = z.infer<typeof billPaymentsResponseSchema>;
 export type BillListQuery = z.infer<typeof billListQuerySchema>;
 export type BillTotalsQuery = z.infer<typeof billTotalsQuerySchema>;
 export type BillTotals = z.infer<typeof billTotalsSchema>;

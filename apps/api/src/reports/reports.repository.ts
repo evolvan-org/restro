@@ -36,7 +36,8 @@ export class ReportsRepository {
       daily AS (
         SELECT (bill.paid_at AT TIME ZONE report_range.timezone)::date AS day,
           SUM(bill.total_amount) AS revenue,
-          COUNT(*)::integer AS orders,
+          -- A split order has several PAID child bills; it is still one order.
+          COUNT(DISTINCT bill.order_id)::integer AS orders,
           -- GST-class value only: liquor (VAT) and the service charge are not GST-taxable (REST-133).
           SUM(bill.gst_taxable_amount) AS taxable_value,
           SUM(bill.gst_amount) AS gst_collected

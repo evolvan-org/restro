@@ -5,6 +5,7 @@ const METHOD_LABEL: Record<string, string> = {
   CASH: 'Cash',
   CARD: 'Card',
   UPI: 'UPI',
+  WALLET: 'Wallet',
   MIXED: 'Mixed',
 };
 
@@ -199,6 +200,8 @@ export function sampleReceiptInvoice(restaurant: BillInvoice['restaurant']): Bil
     bill: {
       id,
       orderId: id,
+      parentBillId: null,
+      splitLabel: null,
       table: { id, tableNumber: 'T1', mergedTableNumbers: [] },
       billNumber: 'INV-0000-000000',
       generatedByUserId: id,
@@ -221,6 +224,9 @@ export function sampleReceiptInvoice(restaurant: BillInvoice['restaurant']): Bil
       discountApprovedById: null,
       totalAmount: '500.00',
       cancellationReason: null,
+      paidAmount: '500.00',
+      balanceAmount: '0.00',
+      children: [],
       currency: 'INR',
       timezone: 'Asia/Kolkata',
       maxDiscountPercent: '0.00',

@@ -13,7 +13,11 @@ import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher
 import type { WhatsAppSettingsRepository } from '../restaurant/whatsapp-settings.repository';
 import type { WhatsAppService } from '../whatsapp/whatsapp.service';
 import type { BillApprovalService } from './bill-approval.service';
-import { type BillsRepository, PaymentConflictError } from './bills.repository';
+import {
+  type BillsRepository,
+  LIVE_SPLIT_CHILDREN,
+  PaymentConflictError,
+} from './bills.repository';
 import { BillsService } from './bills.service';
 
 const stubApproval = { approve: jest.fn() } as unknown as BillApprovalService;
@@ -32,24 +36,132 @@ const stubWaRepo = {
 const actor = { userId: 'u1', restaurantId: 'r1', role: 'RECEPTION' } as unknown as Actor;
 const D = (v: string): Prisma.Decimal => new Prisma.Decimal(v);
 
+const orderItem = {
+  id: 'i1',
+  quantity: 1,
+  voidedQuantity: 0,
+  chargedVoidQuantity: 0,
+  compedQuantity: 0,
+  taxClassSnapshot: 'GST' as const,
+  sentQuantity: 1,
+  unitPrice: D('100.00'),
+  nameSnapshot: 'Thali',
+  variantName: null,
+  menuItem: { name: 'Thali', category: { taxClass: 'GST' as const } },
+  kotItems: [{ quantity: 1 }],
+};
+
+/** A stored bill as the repository returns it: a ₹100 order with 18% GST, ₹118 to pay. */
+function billRecord(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'b1',
+    orderId: 'o1',
+    parentBillId: null,
+    splitLabel: null,
+    claimedItems: null,
+    billNumber: 'INV-2026-000001',
+    generatedByUserId: 'u1',
+    generatedAt: new Date('2026-12-01T10:00:00Z'),
+    paidAt: null,
+    updatedAt: new Date('2026-12-01T10:00:00Z'),
+    status: 'OPEN',
+    subtotal: D('100.00'),
+    discountAmount: D('0.00'),
+    gstRate: D('18.00'),
+    gstAmount: D('18.00'),
+    compAmount: D('0.00'),
+    gstTaxableAmount: D('100.00'),
+    vatRate: D('0.00'),
+    vatTaxableAmount: D('0.00'),
+    vatAmount: D('0.00'),
+    serviceChargeRate: D('0.00'),
+    serviceChargeAmount: D('0.00'),
+    serviceChargeRemoved: false,
+    discountApprovedById: null,
+    totalAmount: D('118.00'),
+    cancellationReason: null,
+    payments: [] as ReturnType<typeof paymentRow>[],
+    children: [] as {
+      id: string;
+      status: string;
+      billNumber: string;
+      splitLabel: string | null;
+      totalAmount: Prisma.Decimal;
+      payments: ReturnType<typeof paymentRow>[];
+    }[],
+    parent: null as { subtotal: Prisma.Decimal } | null,
+    restaurant: { currency: 'INR', timezone: 'Asia/Kolkata', maxDiscountPercent: D('10.00') },
+    order: { table: { id: 't1', tableNumber: 'T1', mergedTables: [] }, items: [orderItem] },
+    ...overrides,
+  };
+}
+
+/** A COMPLETED payment as the repository returns it. */
+function paymentRow(values: { amount: Prisma.Decimal; tipAmount?: Prisma.Decimal }) {
+  return {
+    id: '8b6f2a3c-1111-4111-8111-000000000001',
+    billId: 'b1',
+    recordedByUserId: 'u1',
+    paymentMethod: 'CASH' as const,
+    amount: values.amount,
+    tipAmount: values.tipAmount ?? D('0.00'),
+    status: 'COMPLETED' as const,
+    referenceNumber: null,
+    failureReason: null,
+    paidAt: new Date('2026-12-01T11:00:00Z'),
+    tenders: null,
+    createdAt: new Date('2026-12-01T11:00:00Z'),
+  };
+}
+
+/**
+ * The service runs against a locked-order context. Each repository method is a mock so a test can
+ * change one (for example `context.update`) and read what the service asked for.
+ */
 function setup(
-  bill: { status: string; subtotal: Prisma.Decimal; totalAmount: Prisma.Decimal } | null,
+  bill: Record<string, unknown> | null,
   orderStatus = 'SUBMITTED',
-  createPayment = jest.fn(),
+  createPayment = jest.fn().mockRejectedValue(new PaymentConflictError()),
   paidQrShares = jest.fn().mockResolvedValue([]),
 ) {
+  const record = bill ? billRecord(bill) : null;
+  const context = {
+    bill: record,
+    order: {
+      id: 'o1',
+      status: orderStatus,
+      reservationId: null,
+      table: { id: 't1', tableNumber: 'T1', captainUserId: null },
+      items: record?.order.items ?? [orderItem],
+      kots: [{ status: 'COMPLETED' }],
+    },
+    createPayment,
+    paidQrShares,
+    restaurant: jest.fn().mockResolvedValue({
+      currency: 'INR',
+      timezone: 'Asia/Kolkata',
+      maxDiscountPercent: D('10.00'),
+    }),
+    nextNumber: jest.fn().mockResolvedValue('INV-2026-000002'),
+    create: jest.fn(),
+    update: jest.fn(async (data: Record<string, unknown>) => billRecord({ ...bill, ...data })),
+    updateRoot: jest.fn(),
+    children: jest.fn().mockResolvedValue([]),
+    createChildren: jest.fn(),
+    cancelChildren: jest.fn().mockResolvedValue(0),
+    addEvent: jest.fn().mockResolvedValue(undefined),
+    completeOrder: jest.fn().mockResolvedValue(true),
+    completeReservation: jest.fn().mockResolvedValue(undefined),
+    getTableStatus: jest.fn().mockResolvedValue(null),
+    updateTableStatus: jest.fn().mockResolvedValue(true),
+    releaseMergedTables: jest.fn().mockResolvedValue([]),
+    withTableStatusSavepoint: jest.fn().mockResolvedValue(null),
+    closeQrSessions: jest.fn().mockResolvedValue([]),
+  };
   const repository = {
-    withLockedOrder: (_r: string, _t: unknown, run: (c: unknown) => unknown) =>
-      run({
-        bill,
-        order: {
-          status: orderStatus,
-          items: [{ quantity: 1, unitPrice: D('100.00'), kotItems: [{ quantity: 1 }] }],
-          kots: [{ status: 'COMPLETED' }],
-        },
-        createPayment,
-        paidQrShares,
-      }),
+    withLockedOrder: jest.fn((_r: string, _t: unknown, run: (c: unknown) => unknown) =>
+      run(context),
+    ),
   } as unknown as BillsRepository;
   const qrRealtime = { publish: jest.fn() } as unknown as QrRealtimePublisher;
   const flags = {
@@ -58,55 +170,196 @@ function setup(
   } as unknown as LossFlagService;
   return {
     service: new BillsService(repository, qrRealtime, flags, stubWa, stubWaRepo, stubApproval),
+    context,
     createPayment,
     flags,
   };
 }
+
+describe('BillsService.update', () => {
+  it('rejects a discount that would put the total below collected QR payments', async () => {
+    const update = jest.fn();
+    const repository = {
+      withLockedOrder: (
+        _restaurantId: string,
+        _target: unknown,
+        run: (context: unknown) => unknown,
+      ) =>
+        run({
+          bill: {
+            status: 'OPEN',
+            subtotal: D('100.00'),
+            totalAmount: D('100.00'),
+            gstRate: D('0'),
+            vatRate: D('0'),
+            serviceChargeRate: D('0'),
+            serviceChargeRemoved: false,
+            discountAmount: D('0'),
+            discountApprovedById: null,
+            payments: [],
+            order: {
+              items: [
+                {
+                  quantity: 1,
+                  voidedQuantity: 0,
+                  chargedVoidQuantity: 0,
+                  compedQuantity: 0,
+                  taxClassSnapshot: 'GST',
+                  unitPrice: D('100.00'),
+                  menuItem: { name: 'Dish', category: { taxClass: 'GST' } },
+                },
+              ],
+            },
+          },
+          restaurant: async () => ({ maxDiscountPercent: D('30') }),
+          paidQrShares: async () => [{ paidAmount: D('95.00') }],
+          update,
+        }),
+    } as unknown as BillsRepository;
+    const service = new BillsService(
+      repository,
+      {} as QrRealtimePublisher,
+      {} as LossFlagService,
+      stubWa,
+      stubWaRepo,
+      stubApproval,
+    );
+
+    await expect(
+      service.update({ ...actor, isOwner: true }, 'b', {
+        discount: { type: 'AMOUNT', value: '10.00' },
+      }),
+    ).rejects.toThrow('The new total is less than the QR payments already collected');
+    expect(update).not.toHaveBeenCalled();
+  });
+});
 
 describe('BillsService.recordPayment', () => {
   const open = { status: 'OPEN', subtotal: D('100.00'), totalAmount: D('118.00') };
 
   it('404s for an unknown bill', async () => {
     await expect(
-      setup(null).service.recordPayment(actor, 'b', { paymentMethod: 'CASH', amount: '118.00' }),
+      setup(null).service.recordPayment(actor, 'b1', { paymentMethod: 'CASH', amount: '118.00' }),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it.each(['PAID', 'CANCELLED'])('409s for a %s bill', async (status) => {
     const { service, createPayment } = setup({ ...open, status });
     await expect(
-      service.recordPayment(actor, 'b', { paymentMethod: 'CASH', amount: '118.00' }),
+      service.recordPayment(actor, 'b1', { paymentMethod: 'CASH', amount: '118.00' }),
     ).rejects.toBeInstanceOf(ConflictException);
     expect(createPayment).not.toHaveBeenCalled();
   });
 
-  it('400s when amount differs from the total', async () => {
+  it('400s when the payment is more than the balance due', async () => {
     const { service, createPayment } = setup(open);
     await expect(
-      service.recordPayment(actor, 'b', { paymentMethod: 'CASH', amount: '100.00' }),
+      service.recordPayment(actor, 'b1', { paymentMethod: 'CASH', amount: '119.00' }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(createPayment).not.toHaveBeenCalled();
   });
 
-  it('maps a unique-index violation to 409', async () => {
-    const { service } = setup(
-      open,
-      'SUBMITTED',
-      jest.fn().mockRejectedValue(new PaymentConflictError()),
-    );
+  it('400s when the amount does not cover the tip', async () => {
+    const { service, createPayment } = setup(open);
     await expect(
-      service.recordPayment(actor, 'b', { paymentMethod: 'CASH', amount: '118.00' }),
+      service.recordPayment(actor, 'b1', {
+        paymentMethod: 'CASH',
+        amount: '5.00',
+        tipAmount: '5.00',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(createPayment).not.toHaveBeenCalled();
+  });
+
+  it('records a part payment and leaves the bill and the order open', async () => {
+    const { service, context, createPayment } = setup(open);
+    const payment = paymentRow({ amount: D('100.00') });
+    createPayment.mockResolvedValue(payment);
+    context.update.mockImplementation(async (data: Record<string, unknown>) =>
+      billRecord({ ...open, ...data, payments: [payment] }),
+    );
+
+    const response = await service.recordPayment(actor, 'b1', {
+      paymentMethod: 'CASH',
+      amount: '100.00',
+      waSendReceipt: false,
+    });
+
+    expect(createPayment).toHaveBeenCalledWith(
+      expect.objectContaining({ amount: D('100.00'), status: 'COMPLETED' }),
+    );
+    expect(context.completeOrder).not.toHaveBeenCalled();
+    expect(context.closeQrSessions).not.toHaveBeenCalled();
+    expect(response.bill.status).toBe('OPEN');
+    expect(response.bill.paidAmount).toBe('100.00');
+    expect(response.bill.balanceAmount).toBe('18.00');
+    expect(response.order.status).toBe('SUBMITTED');
+    expect(response.order.completedAt).toBeNull();
+  });
+
+  it('settles the bill and completes the order once the balance is cleared', async () => {
+    const earlier = paymentRow({ amount: D('100.00') });
+    const { service, context, createPayment } = setup({ ...open, payments: [earlier] });
+    createPayment.mockResolvedValue(paymentRow({ amount: D('18.00') }));
+
+    const response = await service.recordPayment(actor, 'b1', {
+      paymentMethod: 'CARD',
+      amount: '18.00',
+      referenceNumber: 'SLIP-9',
+      waSendReceipt: false,
+    });
+
+    expect(context.completeOrder).toHaveBeenCalledWith('SUBMITTED', expect.any(Date));
+    expect(response.bill.status).toBe('PAID');
+    expect(response.order.status).toBe('COMPLETED');
+  });
+
+  it('does not complete the order while a split guest still owes money', async () => {
+    const { service, context, createPayment } = setup({
+      ...open,
+      parentBillId: 'root1',
+      parent: { subtotal: D('100.00') },
+    });
+    // This guest pays now; the other guest on the same order has not paid yet.
+    context.children.mockResolvedValue([
+      { id: 'b1', status: 'PAID' },
+      { id: 'b2', status: 'OPEN' },
+    ]);
+    createPayment.mockResolvedValue(paymentRow({ amount: D('118.00') }));
+
+    const response = await service.recordPayment(actor, 'b1', {
+      paymentMethod: 'UPI',
+      amount: '118.00',
+      waSendReceipt: false,
+    });
+
+    expect(response.bill.status).toBe('PAID');
+    expect(response.order.status).toBe('SUBMITTED');
+    expect(context.completeOrder).not.toHaveBeenCalled();
+  });
+
+  it('maps a repeated idempotency key to 409', async () => {
+    const { service, createPayment } = setup(open);
+    await expect(
+      service.recordPayment(actor, 'b1', {
+        paymentMethod: 'CASH',
+        amount: '118.00',
+        idempotencyKey: 'pay-0001-abcd',
+      }),
     ).rejects.toBeInstanceOf(ConflictException);
+    expect(createPayment).toHaveBeenCalledWith(
+      expect.objectContaining({ idempotencyKey: 'pay-0001-abcd' }),
+    );
   });
 
   it('discards the reference for CASH and keeps it for UPI', async () => {
     const createPayment = jest.fn().mockRejectedValue(new PaymentConflictError());
     const { service } = setup(open, 'SUBMITTED', createPayment);
     await service
-      .recordPayment(actor, 'b', { paymentMethod: 'CASH', amount: '118.00', referenceNumber: 'x' })
+      .recordPayment(actor, 'b1', { paymentMethod: 'CASH', amount: '118.00', referenceNumber: 'x' })
       .catch(() => undefined);
     await service
-      .recordPayment(actor, 'b', { paymentMethod: 'UPI', amount: '118.00', referenceNumber: 'x' })
+      .recordPayment(actor, 'b1', { paymentMethod: 'UPI', amount: '118.00', referenceNumber: 'x' })
       .catch(() => undefined);
     expect(createPayment.mock.calls[0][0]).toMatchObject({
       referenceNumber: null,
@@ -115,10 +368,10 @@ describe('BillsService.recordPayment', () => {
     expect(createPayment.mock.calls[1][0]).toMatchObject({ referenceNumber: 'x' });
   });
 
-  it('rejects a split that leaves a balance due', async () => {
+  it('rejects a split whose tenders do not add up to the amount received', async () => {
     const { service, createPayment } = setup(open);
     await expect(
-      service.recordPayment(actor, 'b', {
+      service.recordPayment(actor, 'b1', {
         paymentMethod: 'CASH',
         amount: '118.00',
         tenders: [
@@ -134,7 +387,7 @@ describe('BillsService.recordPayment', () => {
     const createPayment = jest.fn().mockRejectedValue(new PaymentConflictError());
     const { service } = setup(open, 'SUBMITTED', createPayment);
     await expect(
-      service.recordPayment(actor, 'b', {
+      service.recordPayment(actor, 'b1', {
         paymentMethod: 'CASH',
         amount: '123.00',
         tipAmount: '5.00',
@@ -163,19 +416,515 @@ describe('BillsService.recordPayment', () => {
       jest.fn().mockResolvedValue([{}]),
     );
     await expect(
-      service.recordPayment(actor, 'b', { paymentMethod: 'CASH', amount: '118.00' }),
+      service.recordPayment(actor, 'b1', { paymentMethod: 'CASH', amount: '118.00' }),
     ).rejects.toBeInstanceOf(ConflictException);
     expect(createPayment).not.toHaveBeenCalled();
   });
 });
 
+describe('BillsService.split', () => {
+  const open = { status: 'OPEN', subtotal: D('100.00'), totalAmount: D('118.00') };
+
+  /** Each child row comes back as a stored bill, so the response mapping runs on real shapes. */
+  function echoChildren(context: { createChildren: jest.Mock }) {
+    context.createChildren.mockImplementation(async (rows: Record<string, unknown>[]) =>
+      rows.map((row) =>
+        billRecord({
+          ...row,
+          id: `c-${String(row.billNumber)}`,
+          parentBillId: 'b1',
+          payments: [],
+        }),
+      ),
+    );
+  }
+
+  it('splits an open bill equally, marks the root SPLIT and logs the split', async () => {
+    const { service, context } = setup(open);
+    echoChildren(context);
+    context.updateRoot.mockResolvedValue(billRecord({ ...open, status: 'SPLIT' }));
+
+    const response = await service.split(actor, 'b1', { mode: 'EQUAL', guests: 2 });
+
+    expect(context.createChildren).toHaveBeenCalledTimes(2);
+    const sum = context.createChildren.mock.calls.reduce(
+      (total: Prisma.Decimal, call: unknown[]) =>
+        total.plus((call[0] as Array<{ totalAmount: Prisma.Decimal }>)[0]!.totalAmount),
+      D('0'),
+    );
+    expect(sum.toFixed(2)).toBe('118.00');
+    expect(context.updateRoot).toHaveBeenCalledWith({ status: 'SPLIT' });
+    expect(context.addEvent).toHaveBeenCalledWith(expect.objectContaining({ kind: 'SPLIT' }));
+    expect(response.parent.status).toBe('SPLIT');
+    expect(response.children).toHaveLength(2);
+  });
+
+  it.each([
+    [
+      'a bill that already has a payment',
+      { ...open, payments: [paymentRow({ amount: D('10.00') })] },
+      'A bill with payments cannot be split',
+    ],
+    ['a guest bill', { ...open, parentBillId: 'root1' }, 'Split from the original bill'],
+    [
+      'a bill that is already split',
+      { ...open, status: 'SPLIT' },
+      'Only an open bill can be split',
+    ],
+  ])('refuses to split %s', async (_label, bill, message) => {
+    const { service, context } = setup(bill);
+    await expect(service.split(actor, 'b1', { mode: 'EQUAL', guests: 2 })).rejects.toThrow(message);
+    expect(context.createChildren).not.toHaveBeenCalled();
+  });
+
+  it('refuses to split until the order is submitted', async () => {
+    const { service, context } = setup(open, 'OPEN');
+    await expect(service.split(actor, 'b1', { mode: 'EQUAL', guests: 2 })).rejects.toThrow(
+      'Only a submitted order can be split',
+    );
+    expect(context.createChildren).not.toHaveBeenCalled();
+  });
+});
+
+describe('BillsService.unsplit', () => {
+  const open = { status: 'OPEN', subtotal: D('100.00'), totalAmount: D('118.00') };
+  const split = {
+    status: 'SPLIT',
+    subtotal: D('100.00'),
+    totalAmount: D('118.00'),
+    children: [
+      {
+        id: 'c1',
+        status: 'OPEN',
+        billNumber: 'INV-2',
+        splitLabel: 'Guest 1',
+        totalAmount: D('59.00'),
+        payments: [],
+      },
+      {
+        id: 'c2',
+        status: 'OPEN',
+        billNumber: 'INV-3',
+        splitLabel: 'Guest 2',
+        totalAmount: D('59.00'),
+        payments: [],
+      },
+    ],
+  };
+
+  it('cancels the guest bills and reopens the root when nobody has paid', async () => {
+    const { service, context } = setup(split);
+    context.updateRoot.mockResolvedValue(billRecord({ status: 'OPEN' }));
+
+    const restored = await service.unsplit(actor, 'b1');
+
+    expect(context.cancelChildren).toHaveBeenCalledWith('Unsplit');
+    expect(context.updateRoot).toHaveBeenCalledWith({ status: 'OPEN' });
+    expect(context.addEvent).toHaveBeenCalledWith(expect.objectContaining({ kind: 'UNSPLIT' }));
+    expect(restored.status).toBe('OPEN');
+  });
+
+  it('refuses to unsplit once a guest has paid', async () => {
+    const { service, context } = setup({
+      ...split,
+      children: [
+        { ...split.children[0]!, payments: [paymentRow({ amount: D('59.00') })] },
+        split.children[1]!,
+      ],
+    });
+    await expect(service.unsplit(actor, 'b1')).rejects.toThrow(
+      'A guest has already paid. This split can no longer be undone.',
+    );
+    expect(context.cancelChildren).not.toHaveBeenCalled();
+  });
+
+  it('refuses to unsplit a bill that is not split', async () => {
+    const { service } = setup(open);
+    await expect(service.unsplit(actor, 'b1')).rejects.toThrow('Only a split bill can be unsplit');
+  });
+});
+
+describe('BillsService split, unsplit and split again', () => {
+  type StoredBill = ReturnType<typeof billRecord> & { id: string; parentBillId: string | null };
+
+  /**
+   * An in-memory order with its bills, served the way `withLockedOrder` serves them: a root sees
+   * its live children, a child sees its root's subtotal. Cancelled guest bills stay linked to the
+   * root, as they do in the database, and are dropped by the same filter the repository applies.
+   */
+  function store() {
+    const bills = new Map<string, StoredBill>([['b1', billRecord() as StoredBill]]);
+    const isLive = (bill: StoredBill): boolean => bill.status !== LIVE_SPLIT_CHILDREN.status.not;
+    const childrenOf = (rootId: string): StoredBill[] =>
+      [...bills.values()].filter((bill) => bill.parentBillId === rootId && isLive(bill));
+    const view = (bill: StoredBill): StoredBill => {
+      const rootId = bill.parentBillId ?? bill.id;
+      return {
+        ...bill,
+        parent: bill.parentBillId ? { subtotal: bills.get(rootId)!.subtotal } : null,
+        children: bill.parentBillId ? [] : childrenOf(bill.id),
+      };
+    };
+    const completeOrder = jest.fn().mockResolvedValue(true);
+    let numbers = 1;
+    let payments = 0;
+    const repository = {
+      withLockedOrder: jest.fn(
+        async (_r: string, target: { billId: string }, run: (c: unknown) => unknown) => {
+          const bill = bills.get(target.billId)!;
+          const rootId = bill.parentBillId ?? bill.id;
+          const save = (id: string, data: Record<string, unknown>): StoredBill => {
+            bills.set(id, { ...bills.get(id)!, ...data } as StoredBill);
+            return view(bills.get(id)!);
+          };
+          return run({
+            bill: view(bill),
+            order: {
+              id: 'o1',
+              status: 'SUBMITTED',
+              reservationId: null,
+              table: { id: 't1', tableNumber: 'T1', captainUserId: null },
+              items: [orderItem],
+              kots: [{ status: 'COMPLETED' }],
+            },
+            paidQrShares: jest.fn().mockResolvedValue([]),
+            restaurant: jest.fn().mockResolvedValue({ timezone: 'Asia/Kolkata' }),
+            nextNumber: jest.fn(async () => `INV-2026-${String(++numbers).padStart(6, '0')}`),
+            createChildren: jest.fn(async (rows: Record<string, unknown>[]) =>
+              rows.map((row) => {
+                const id = `c-${String(row.billNumber)}`;
+                bills.set(id, billRecord({ ...row, id, parentBillId: rootId }) as StoredBill);
+                return view(bills.get(id)!);
+              }),
+            ),
+            cancelChildren: jest.fn(async (reason: string) => {
+              const open = childrenOf(rootId).filter((child) => child.status === 'OPEN');
+              open.forEach((child) =>
+                save(child.id, { status: 'CANCELLED', cancellationReason: reason }),
+              );
+              return open.length;
+            }),
+            updateRoot: jest.fn(async (data: Record<string, unknown>) => save(rootId, data)),
+            update: jest.fn(async (data: Record<string, unknown>) => save(bill.id, data)),
+            children: jest.fn(async () => childrenOf(rootId)),
+            createPayment: jest.fn(async (data: { amount: Prisma.Decimal }) => {
+              const row = {
+                ...paymentRow({ amount: data.amount }),
+                id: `8b6f2a3c-1111-4111-8111-${String(++payments).padStart(12, '0')}`,
+                billId: bill.id,
+              };
+              save(bill.id, { payments: [...bill.payments, row] });
+              return row;
+            }),
+            addEvent: jest.fn().mockResolvedValue(undefined),
+            completeOrder,
+            completeReservation: jest.fn(),
+            releaseMergedTables: jest.fn().mockResolvedValue([]),
+            withTableStatusSavepoint: jest.fn(async (change: () => Promise<void>) => {
+              await change();
+              return null;
+            }),
+            getTableStatus: jest.fn().mockResolvedValue(null),
+            closeQrSessions: jest.fn().mockResolvedValue([]),
+          });
+        },
+      ),
+    } as unknown as BillsRepository;
+    const service = new BillsService(
+      repository,
+      { publish: jest.fn() } as unknown as QrRealtimePublisher,
+      { onBillCancelled: jest.fn(), onDiscount: jest.fn() } as unknown as LossFlagService,
+      stubWa,
+      stubWaRepo,
+      stubApproval,
+    );
+    return { service, bills, completeOrder };
+  }
+
+  it('completes the order once every guest of the latest split has paid', async () => {
+    const { service, bills, completeOrder } = store();
+
+    await service.split(actor, 'b1', { mode: 'EQUAL', guests: 2 });
+    await service.unsplit(actor, 'b1');
+    await service.split(actor, 'b1', { mode: 'EQUAL', guests: 3 });
+    // The guests of the first split are cancelled and must not block undoing the second one.
+    await expect(service.unsplit(actor, 'b1')).resolves.toMatchObject({ status: 'OPEN' });
+    const { parent, children } = await service.split(actor, 'b1', {
+      mode: 'EQUAL',
+      guests: 2,
+    });
+
+    expect(parent.children.map((child) => child.id)).toEqual(children.map((child) => child.id));
+    for (const child of children) {
+      await service.recordPayment(actor, child.id, {
+        paymentMethod: 'CASH',
+        amount: child.totalAmount,
+        waSendReceipt: false,
+      });
+    }
+
+    expect(completeOrder).toHaveBeenCalledTimes(1);
+    const cancelled = [...bills.values()].filter((bill) => bill.status === 'CANCELLED');
+    expect(cancelled).toHaveLength(5);
+  });
+});
+
+describe('BillsService.recordFailedPayment', () => {
+  const open = { status: 'OPEN', subtotal: D('100.00'), totalAmount: D('118.00') };
+  const failedRow = (reason: string) => ({
+    ...paymentRow({ amount: D('118.00') }),
+    status: 'FAILED' as const,
+    failureReason: reason,
+    paidAt: null,
+  });
+
+  it('records the attempt as FAILED and logs it without changing the balance', async () => {
+    const createPayment = jest.fn().mockResolvedValue(failedRow('Card declined'));
+    const { service, context } = setup(open, 'SUBMITTED', createPayment);
+
+    const response = await service.recordFailedPayment(actor, 'b1', {
+      paymentMethod: 'CARD',
+      amount: '118.00',
+      failureReason: 'Card declined',
+    });
+
+    expect(createPayment).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'FAILED', paidAt: null, failureReason: 'Card declined' }),
+    );
+    expect(context.addEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'PAYMENT_FAILED' }),
+    );
+    expect(response.payment.status).toBe('FAILED');
+    expect(response.payment.failureReason).toBe('Card declined');
+  });
+
+  it('refuses an attempt on a split root', async () => {
+    const { service, createPayment } = setup({ ...open, status: 'SPLIT' });
+    await expect(
+      service.recordFailedPayment(actor, 'b1', {
+        paymentMethod: 'CARD',
+        amount: '118.00',
+        failureReason: 'Declined',
+      }),
+    ).rejects.toThrow('Payments can only be recorded against open bills');
+    expect(createPayment).not.toHaveBeenCalled();
+  });
+
+  it('a retry after a failed attempt settles the full balance', async () => {
+    const createPayment = jest
+      .fn()
+      .mockResolvedValueOnce(failedRow('Declined'))
+      .mockResolvedValueOnce(paymentRow({ amount: D('118.00') }));
+    const { service } = setup(open, 'SUBMITTED', createPayment);
+
+    await service.recordFailedPayment(actor, 'b1', {
+      paymentMethod: 'CARD',
+      amount: '118.00',
+      failureReason: 'Declined',
+    });
+    const retry = await service.recordPayment(actor, 'b1', {
+      paymentMethod: 'CASH',
+      amount: '118.00',
+      waSendReceipt: false,
+    });
+
+    expect(retry.bill.status).toBe('PAID');
+    expect(createPayment).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('BillsService changes after a payment or a split', () => {
+  const open = { status: 'OPEN', subtotal: D('100.00'), totalAmount: D('118.00') };
+
+  it('cancel is refused once a guest has paid', async () => {
+    const { service, context } = setup({
+      ...open,
+      payments: [paymentRow({ amount: D('50.00') })],
+    });
+    await expect(service.cancel(actor, 'b1', { reason: 'Mistake' })).rejects.toThrow(
+      'A bill with payments cannot be changed',
+    );
+    expect(context.update).not.toHaveBeenCalled();
+  });
+
+  it('cancel is refused on a guest bill from a split', async () => {
+    const { service } = setup({ ...open, parentBillId: 'root1' });
+    await expect(service.cancel(actor, 'b1', { reason: 'Mistake' })).rejects.toThrow(
+      'A guest bill from a split cannot be changed. Unsplit the bill first.',
+    );
+  });
+});
+
+describe('BillsService with an open online payment link (REST-121)', () => {
+  const open = { status: 'OPEN', subtotal: D('100.00'), totalAmount: D('118.00') };
+  const justPaid = new ConflictException('This bill was just paid online. Refresh to see it.');
+
+  it('closes the open link before recording cash', async () => {
+    const { service, createPayment } = setup(open);
+    const closer = jest.fn().mockResolvedValue(undefined);
+    service.useOpenPaymentLinkCloser(closer);
+    await service
+      .recordPayment(actor, 'b', { paymentMethod: 'CASH', amount: '118.00' })
+      .catch(() => undefined);
+    expect(closer).toHaveBeenCalledWith('r1', 'b');
+    expect(closer.mock.invocationCallOrder[0]).toBeLessThan(
+      createPayment.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('records no cash when the guest just paid the link', async () => {
+    const { service, createPayment } = setup(open);
+    service.useOpenPaymentLinkCloser(jest.fn().mockRejectedValue(justPaid));
+    await expect(
+      service.recordPayment(actor, 'b', { paymentMethod: 'CASH', amount: '118.00' }),
+    ).rejects.toBe(justPaid);
+    expect(createPayment).not.toHaveBeenCalled();
+  });
+
+  it('leaves links alone when the Razorpay link payment itself settles the bill', async () => {
+    const { service } = setup(open);
+    const closer = jest.fn();
+    service.useOpenPaymentLinkCloser(closer);
+    await service
+      .recordPayment({ restaurantId: 'r1', userId: null }, 'b', {
+        paymentMethod: 'RAZORPAY',
+        amount: '118.00',
+      })
+      .catch(() => undefined);
+    expect(closer).not.toHaveBeenCalled();
+  });
+
+  it('closes the link before a cancellation or a discount, and stops when it was just paid', async () => {
+    const withLockedOrder = jest.fn();
+    const service = new BillsService(
+      { withLockedOrder } as unknown as BillsRepository,
+      {} as QrRealtimePublisher,
+      {} as LossFlagService,
+      stubWa,
+      stubWaRepo,
+      stubApproval,
+    );
+    const closer = jest.fn().mockRejectedValue(justPaid);
+    service.useOpenPaymentLinkCloser(closer);
+    await expect(service.cancel(actor, 'b', {})).rejects.toBe(justPaid);
+    await expect(
+      service.update({ ...actor, isOwner: true }, 'b', {
+        discount: { type: 'AMOUNT', value: '10.00' },
+      }),
+    ).rejects.toBe(justPaid);
+    expect(closer).toHaveBeenCalledTimes(2);
+    expect(withLockedOrder).not.toHaveBeenCalled();
+  });
+});
+
+describe('BillsService settlement for online payments (REST-121)', () => {
+  // QR shares settle the bill to the paisa (no rupee round-off); tips sit on top.
+  const fractional = { id: 'b', status: 'OPEN', subtotal: D('100.00'), totalAmount: D('118.40') };
+  const gateway = { restaurantId: 'r1', userId: null };
+  const tx = {} as Prisma.TransactionClient;
+  const share = (over: Record<string, unknown>) => ({
+    id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    paymentMethod: 'RAZORPAY',
+    paidAmount: D('59.20'),
+    tipAmount: D('0'),
+    tipRecipient: null,
+    referenceNumber: 'pay_1',
+    recordedByUserId: null,
+    paidAt: new Date('2026-12-02T10:00:00Z'),
+    ...over,
+  });
+
+  it('settles QR shares to the paisa and aggregates tips per waiter', async () => {
+    const createPayment = jest.fn().mockRejectedValue(new PaymentConflictError());
+    const paidQrShares = jest.fn().mockResolvedValue([
+      share({ tipAmount: D('20.00'), tipRecipient: { id: 'w1', name: 'Ravi Kumar' } }),
+      share({
+        id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        paymentMethod: 'CASH',
+        referenceNumber: null,
+        recordedByUserId: 'u2',
+      }),
+    ]);
+    const { service } = setup(fractional, 'SUBMITTED', createPayment, paidQrShares);
+    await expect(service.settleQrSession(gateway, tx, 'o1', 'session-1')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    const payment = createPayment.mock.calls[0][0];
+    // Bill part 118.40 (tips excluded from balance math) + 20 tip.
+    expect(payment.amount.toFixed(2)).toBe('138.40');
+    expect(payment.tipAmount.toFixed(2)).toBe('20.00');
+    expect(payment.recordedByUserId).toBeNull();
+    expect(payment.paymentMethod).toBe('RAZORPAY');
+    expect(payment.tenders).toEqual([
+      expect.objectContaining({ method: 'RAZORPAY', amount: '79.20', tipAmount: '20.00' }),
+      expect.objectContaining({ method: 'CASH', amount: '59.20', referenceNumber: null }),
+    ]);
+    expect(payment.tipBreakdown).toEqual([
+      {
+        userId: 'w1',
+        name: 'Ravi Kumar',
+        amount: '20.00',
+        qrShareId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        razorpayPaymentId: 'pay_1',
+      },
+    ]);
+  });
+
+  it('refuses QR shares that do not cover the bill (tips never fill the gap)', async () => {
+    const createPayment = jest.fn();
+    const paidQrShares = jest
+      .fn()
+      .mockResolvedValue([share({ paidAmount: D('100.00'), tipAmount: D('18.40') })]);
+    const { service } = setup(fractional, 'SUBMITTED', createPayment, paidQrShares);
+    await expect(service.settleQrSession(gateway, tx, 'o1', 'session-1')).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(createPayment).not.toHaveBeenCalled();
+  });
+
+  it('records a Razorpay link payment with no staff user and its tip recipient', async () => {
+    const createPayment = jest.fn().mockRejectedValue(new PaymentConflictError());
+    const { service } = setup(
+      { status: 'OPEN', subtotal: D('100.00'), totalAmount: D('118.00') },
+      'SUBMITTED',
+      createPayment,
+    );
+    const tipBreakdown = [{ userId: 'w1', name: 'Ravi', amount: '50.00' }];
+    await service
+      .recordPayment({ restaurantId: 'r1', userId: null }, 'b', {
+        paymentMethod: 'RAZORPAY',
+        amount: '168.00',
+        tipAmount: '50.00',
+        referenceNumber: 'pay_9',
+        tipBreakdown,
+      })
+      .catch(() => undefined);
+    expect(createPayment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        paymentMethod: 'RAZORPAY',
+        referenceNumber: 'pay_9',
+        recordedByUserId: null,
+        tipBreakdown,
+      }),
+    );
+  });
+});
+
 describe('BillsService.settleQrSession', () => {
   // ₹250 + 5% GST = ₹262.50: the bill and the QR shares must agree to the paisa.
-  const bill = { status: 'OPEN', subtotal: D('250.00'), totalAmount: D('262.50') };
+  const bill = {
+    status: 'OPEN',
+    subtotal: D('250.00'),
+    totalAmount: D('262.50'),
+    payments: [],
+    parent: null,
+  };
   const share = (id: string, amount: string) => ({
     id,
     paymentMethod: 'UPI',
     paidAmount: D(amount),
+    tipAmount: D('0'),
+    tipRecipient: null,
     referenceNumber: null,
     recordedByUserId: 'u1',
     paidAt: new Date('2026-12-01T10:00:00Z'),
@@ -222,7 +971,11 @@ describe('BillsService.settleQrSession', () => {
     await expect(service.settleQrSession(actor, tx, 'o1', 'qs1')).rejects.toBeInstanceOf(
       ConflictException,
     );
-    expect(service.generate).toHaveBeenCalledWith(actor, 'o1', tx);
+    expect(service.generate).toHaveBeenCalledWith(
+      expect.objectContaining({ restaurantId: 'r1', userId: 'u1' }),
+      'o1',
+      tx,
+    );
     expect(withLockedOrder).toHaveBeenCalledWith(
       'r1',
       { billId: 'b1' },
@@ -327,6 +1080,12 @@ describe('BillsService discount approval, service charge and comps (REST-133)', 
       discountApprovedById: null,
       totalAmount: D('1150.00'),
       cancellationReason: null,
+      parentBillId: null,
+      splitLabel: null,
+      claimedItems: null,
+      payments: [],
+      children: [],
+      parent: null,
       restaurant,
       order: {
         status: 'SUBMITTED',
@@ -350,6 +1109,7 @@ describe('BillsService discount approval, service charge and comps (REST-133)', 
           bill,
           order: bill.order,
           restaurant: async () => restaurant,
+          paidQrShares: async () => [],
           update,
           addEvent,
           setCompedQuantity,
@@ -483,16 +1243,17 @@ describe('BillsService discount approval, service charge and comps (REST-133)', 
 });
 
 describe('recordPaymentRequestSchema', () => {
-  it('treats the reference as optional for every method', () => {
-    for (const paymentMethod of ['CASH', 'CARD', 'UPI'])
+  it('treats the reference as optional for every method, Wallet included', () => {
+    for (const paymentMethod of ['CASH', 'CARD', 'UPI', 'WALLET'])
       expect(recordPaymentRequestSchema.safeParse({ paymentMethod, amount: '1.00' }).success).toBe(
         true,
       );
   });
 
-  it('rejects unknown methods', () => {
-    expect(
-      recordPaymentRequestSchema.safeParse({ paymentMethod: 'CHEQUE', amount: '1.00' }).success,
-    ).toBe(false);
+  it('rejects unknown methods, and RAZORPAY (only the gateway records it)', () => {
+    for (const paymentMethod of ['CHEQUE', 'RAZORPAY'])
+      expect(recordPaymentRequestSchema.safeParse({ paymentMethod, amount: '1.00' }).success).toBe(
+        false,
+      );
   });
 });

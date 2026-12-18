@@ -28,8 +28,15 @@ import {
   useUpiQrImage,
 } from '@/services/api/requests/qr-orders';
 
-type Method = 'UPI' | 'CASH' | 'CARD';
-const METHOD_LABEL: Record<Method, string> = { UPI: 'UPI', CASH: 'Cash', CARD: 'Card' };
+// WALLET is recorded by staff and shown on paid shares; the guest-facing choices below stay UPI, cash and card.
+type Method = 'UPI' | 'CASH' | 'CARD' | 'WALLET';
+const METHOD_LABEL: Record<Method, string> = {
+  UPI: 'UPI',
+  CASH: 'Cash',
+  CARD: 'Card',
+  WALLET: 'Wallet',
+};
+const PAID_LABEL: Record<Method | 'RAZORPAY', string> = { ...METHOD_LABEL, RAZORPAY: 'Online' };
 
 const SPLIT_TITLE: Record<NonNullable<QrStaffBill['splitMode']>, (n: number) => string> = {
   FULL: () => 'Paying in full',
@@ -149,10 +156,16 @@ export default function QrBillView({ sessionId }: { sessionId: string }): ReactE
                     )}
                   </div>
                   <b>{formatRupees(share.paidAmount ?? share.amount)}</b>
+                  {Number(share.tipAmount) > 0 && (
+                    <span className="text-xs text-muted-foreground">
+                      + {formatRupees(share.tipAmount)} tip
+                      {share.tipRecipientName && ` · ${share.tipRecipientName}`}
+                    </span>
+                  )}
                   {share.status === 'PAID' ? (
                     <QrStatusPill
                       status="ready"
-                      label={`Paid · ${METHOD_LABEL[share.paymentMethod ?? 'CASH']}`}
+                      label={`Paid · ${PAID_LABEL[share.paymentMethod ?? 'CASH']}`}
                     />
                   ) : (
                     <>

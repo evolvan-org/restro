@@ -164,7 +164,7 @@ export function computeSessionBill(session: QrSessionView, rates: BillRates): Bi
     quantity: activeQuantity(item),
     taxClass: item.taxClassSnapshot ?? item.menuItem.category.taxClass,
   }));
-  const bill = order?.bill;
+  const bill = order?.bills[0];
   // A PAID bill keeps its discount: dropping it would raise the payable above what was paid and
   // show a settled table as owing money again.
   const live = bill && bill.status !== 'CANCELLED' ? bill : null;
@@ -201,9 +201,12 @@ export function shareDtos(session: QrSessionView, meId: string | null): QrShare[
     isMine: meId !== null && share.guestId === meId,
     amount: share.amount.toFixed(2),
     status: share.status,
-    requestedMethod: share.requestedMethod,
+    requestedMethod: share.requestedMethod === 'RAZORPAY' ? null : share.requestedMethod,
     paymentMethod: share.paymentMethod,
     paidAmount: share.paidAmount?.toFixed(2) ?? null,
+    tipAmount: share.tipAmount.toFixed(2),
+    tipRecipientName: share.tipRecipient ? firstName(share.tipRecipient.name) : null,
+    razorpayPaymentId: share.paymentMethod === 'RAZORPAY' ? share.referenceNumber : null,
     paidAt: iso(share.paidAt),
     claimedItems: parseClaimedItems(share.claimedItems),
   }));

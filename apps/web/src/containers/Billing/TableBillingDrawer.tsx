@@ -282,7 +282,13 @@ function TableBillingContent({
                           }).format(new Date(date));
                           const detail =
                             bill.status === 'PAID' && bill.paymentMethod
-                              ? { CASH: 'Cash', CARD: 'Card', UPI: 'UPI' }[bill.paymentMethod]
+                              ? {
+                                  CASH: 'Cash',
+                                  CARD: 'Card',
+                                  UPI: 'UPI',
+                                  WALLET: 'Wallet',
+                                  RAZORPAY: 'Razorpay',
+                                }[bill.paymentMethod]
                               : billStatusLabel(bill.status);
                           return (
                             <li key={bill.id} data-bill-status={bill.status}>
@@ -292,7 +298,10 @@ function TableBillingContent({
                               >
                                 <span className={styles.drawerBillDot} aria-hidden="true" />
                                 <span className={styles.drawerBillInfo}>
-                                  <strong>{bill.billNumber}</strong>
+                                  <strong>
+                                    {bill.billNumber}
+                                    {bill.splitLabel && <span> · {bill.splitLabel}</span>}
+                                  </strong>
                                   <span className={styles.drawerMuted}>
                                     <time dateTime={date}>{displayDate}</time> · {detail}
                                   </span>
