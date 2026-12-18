@@ -25,7 +25,7 @@ describe('suggestFollowUps', () => {
       'How does that compare with the day before?',
     );
     expect(suggestFollowUps(base({ range: { from: '2026-12-11', to: '2026-12-17' } }))[1]).toBe(
-      'How does that compare with the days before?',
+      'How does that compare with last week?',
     );
     expect(suggestFollowUps(base({ range: { from: '2026-01-01', to: '2026-12-17' } }))[1]).toBe(
       'How does that compare with last year?',

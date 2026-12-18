@@ -74,7 +74,7 @@ function comparison(c: FollowUpContext): string | null {
   if (c.groupBy && TIME_GROUPS.includes(c.groupBy)) return null;
   const days = spanDays(c.range.from, c.range.to);
   if (days === 1) return 'How does that compare with the day before?';
-  if (days <= 10) return 'How does that compare with the days before?';
+  if (days <= 10) return 'How does that compare with last week?';
   if (days <= 40) return 'How does that compare with last month?';
   return 'How does that compare with last year?';
 }

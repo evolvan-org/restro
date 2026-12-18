@@ -11,6 +11,7 @@ import {
   COMPARE_TO,
   compareLabel,
   type CompareTo,
+  comparisonCaveats,
   comparisonRange,
   csvName,
   dayLabel,
@@ -815,6 +816,7 @@ function buildResult(
     r.previous
       ? `Compared with ${rangeLabel(r.previous.range.from, r.previous.range.to)} (${compareLabel(r.previous.compareTo)}).`
       : '',
+  const caveats = range ? comparisonCaveats(range, r.previous?.range ?? null, ctx.today) : [];
   ]
     .filter(Boolean)
     .join(' ');
@@ -822,6 +824,7 @@ function buildResult(
     .filter(Boolean)
     .join(' · ');
   const slug = `${ds.name}-${r.groupBy ?? 'totals'}`;
+    ...caveats,
   const base = {
     title: ds.title,
     subtitle,
@@ -986,6 +989,7 @@ function buildResult(
               range: { from: r.previous.range.from, to: r.previous.range.to },
               totals: Object.fromEntries(r.shown.map((n) => [n, r.previous!.totals[n] ?? null])),
               changePct: Object.fromEntries(
+      ...(caveats.length ? { caveats } : {}),
                 r.shown.map((n) => [
                   n,
                   changePct(r.totals[n] ?? null, r.previous!.totals[n] ?? null),

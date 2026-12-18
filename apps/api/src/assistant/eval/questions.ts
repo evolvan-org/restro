@@ -141,6 +141,16 @@ export const EVAL_QUESTIONS: readonly EvalQuestion[] = [
     expect: { previous: { range: { from: '2026-11-01', to: '2026-11-11' } } },
   },
   {
+    question: 'Compare this week’s sales with last week’s sales',
+    tool: 'sales',
+    // Mon–Fri against Mon–Fri last week (30 Nov – 4 Dec), and today is still in progress.
+    input: { ...THIS_WEEK, compareTo: 'lastWeek' },
+    expect: {
+      previous: { range: { from: '2026-11-30', to: '2026-12-04' } },
+      caveats: ['Today (11 Dec) is still in progress, so its figures are partial.'],
+    },
+  },
+  {
     question: 'How are sales compared to the same time last year?',
     tool: 'sales',
     input: { ...THIS_MONTH, compareTo: 'lastYear' },

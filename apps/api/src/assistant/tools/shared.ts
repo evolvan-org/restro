@@ -92,7 +92,7 @@ export function previousRange(r: DayRange): DayRange {
 }
 
 /** What a range is compared with: the days right before it, the same days a month or a year ago. */
-export const COMPARE_TO = ['previous', 'lastMonth', 'lastYear'] as const;
+export const COMPARE_TO = ['previous', 'lastWeek', 'lastMonth', 'lastYear'] as const;
 export type CompareTo = (typeof COMPARE_TO)[number];
 
 /** `day` moved back `months` calendar months, clamped to the target month's last day. */
@@ -112,6 +112,9 @@ function shiftMonths(day: string, months: number): string {
  */
 export function comparisonRange(r: DayRange, compareTo: CompareTo): DayRange {
   if (compareTo === 'previous') return previousRange(r);
+  // The same weekdays one week earlier: Mon–Thu this week against Mon–Thu last week.
+  if (compareTo === 'lastWeek')
+    return { from: addDays(r.from, -7), to: addDays(r.to, -7), tz: r.tz };
   const back = compareTo === 'lastMonth' ? 1 : 12;
   const fullMonth = r.from.slice(8) === '01' && addDays(r.to, 1).slice(8) === '01';
   const from = shiftMonths(r.from, back);
@@ -121,11 +124,36 @@ export function comparisonRange(r: DayRange, compareTo: CompareTo): DayRange {
 
 /** "the same days last month", for the model and "How I read this". */
 export function compareLabel(compareTo: CompareTo): string {
-  return compareTo === 'previous'
-    ? 'the same number of days right before'
-    : compareTo === 'lastMonth'
-      ? 'the same days last month'
-      : 'the same days last year';
+  if (compareTo === 'previous') return 'the same number of days right before';
+  if (compareTo === 'lastWeek') return 'the same weekdays last week';
+  return compareTo === 'lastMonth' ? 'the same days last month' : 'the same days last year';
+}
+
+const dayOfWeek = (day: string): number => new Date(`${day}T00:00:00Z`).getUTCDay();
+
+/**
+ * What a reader must know before trusting a comparison: today is still in progress, or the two
+ * windows start on different weekdays (Mon–Thu against Thu–Sun) so their day mix differs.
+ */
+export function comparisonCaveats(
+  range: DayRange,
+  previous: DayRange | null,
+  today: string,
+): string[] {
+  const notes: string[] = [];
+  if (range.to >= today && range.from <= today) {
+    notes.push(
+      `Today (${dayLabel(today, false)}) is still in progress, so its figures are partial.`,
+    );
+  }
+  if (previous && spanDays(range.from, range.to) % 7 !== 0) {
+    if (dayOfWeek(range.from) !== dayOfWeek(previous.from)) {
+      notes.push(
+        `The two periods start on different weekdays (${WEEKDAYS[(dayOfWeek(range.from) + 6) % 7]} and ${WEEKDAYS[(dayOfWeek(previous.from) + 6) % 7]}), so their mix of weekdays differs.`,
+      );
+    }
+  }
+  return notes;
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

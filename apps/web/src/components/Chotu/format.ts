@@ -52,6 +52,7 @@ type StepInput =
 
 const COMPARE_LABELS: Record<string, string> = {
   previous: 'vs the days before',
+  lastWeek: 'vs last week',
   lastMonth: 'vs last month',
   lastYear: 'vs last year',
 };
