@@ -403,6 +403,9 @@ model Restaurant {
   lossFlags               LossFlag[]
   whatsAppMessages        WhatsAppMessage[]
   tableMoveLogs           TableMoveLog[]
+  assistantThreads        AssistantThread[]
+  assistantMisses         AssistantMiss[]
+  aiUsageEvents           AiUsageEvent[]
 
   gatewayTransactions PaymentGatewayTransaction[]
   qrFeedbackForm      Json?                       @map("qr_feedback_form")
@@ -537,6 +540,9 @@ model User {
   workforceEvents         WorkforceEvent[]    @relation("WorkforceSubject")
   workforceEventsRecorded WorkforceEvent[]    @relation("WorkforceRecorder")
   tableMovesMade          TableMoveLog[]      @relation("TableMoveActor")
+  assistantThreads        AssistantThread[]
+  assistantMisses         AssistantMiss[]
+  aiUsageEvents           AiUsageEvent[]
 
   qrFeedback QrFeedback[] @relation("QrFeedbackCaptain")
 
@@ -909,6 +915,7 @@ model Reservation {
   @@index([createdByUserId])
   @@index([captainUserId])
   @@index([restaurantId, status, reservationAt])
+  @@index([restaurantId, createdAt])
   @@map("reservations")
 }
 
@@ -3414,4 +3421,139 @@ model WhatsAppPhoneVerification {
 
   @@index([userId, createdAt])
   @@map("whatsapp_phone_verifications")
+}
+
+// ─── AI assistant (Chotu, REST-156) ─────────────────────────────────────────
+
+enum AssistantMessageRole {
+  USER
+  ASSISTANT
+}
+
+enum AssistantMessageStatus {
+  COMPLETED
+  FAILED
+  ABORTED
+}
+
+enum AiFeature {
+  ASSISTANT
+}
+
+enum AiUsageStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  ABORTED
+}
+
+/// One Chotu conversation. Private to its user.
+model AssistantThread {
+  id            String   @id @default(uuid()) @db.Uuid
+  restaurantId  String   @map("restaurant_id") @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  /// The first question, trimmed to 80 chars + "…".
+  title         String   @db.VarChar(120)
+  /// Canvas board: [{ messageId, pinned }] in display order.
+  board         Json     @default("[]")
+  lastMessageAt DateTime @map("last_message_at") @db.Timestamptz(6)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  restaurant Restaurant         @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  user       User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages   AssistantMessage[]
+
+  @@index([restaurantId, userId, lastMessageAt])
+  @@map("assistant_threads")
+}
+
+model AssistantMessage {
+  /// Equals the AI SDK UIMessage id (generated on both sides).
+  id           String                 @id @db.Uuid
+  threadId     String                 @map("thread_id") @db.Uuid
+  restaurantId String                 @map("restaurant_id") @db.Uuid
+  role         AssistantMessageRole
+  /// AI SDK UIMessage.parts (text + tool parts incl. the full tool output = card snapshot).
+  parts        Json
+  status       AssistantMessageStatus @default(COMPLETED)
+  createdAt    DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  thread AssistantThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt])
+  @@index([restaurantId])
+  @@map("assistant_messages")
+}
+
+/// Why a Chotu question went unanswered or needed a retry (REST-156 addendum miss log). Reviewed to
+/// find missing data sets, groupings or filters. Rows older than 90 days are swept.
+enum AssistantMissKind {
+  /// A tool returned an error (bad filter, unsupported grouping, …).
+  TOOL_ERROR
+  /// The model answered a data-looking question without calling a tool.
+  NO_TOOL
+  /// The model or stream failed.
+  FAILED
+  /// No answer within the time limit.
+  TIMEOUT
+}
+
+model AssistantMiss {
+  id           String            @id @default(uuid()) @db.Uuid
+  restaurantId String            @map("restaurant_id") @db.Uuid
+  userId       String            @map("user_id") @db.Uuid
+  threadId     String?           @map("thread_id") @db.Uuid
+  /// The assistant message (answer) the miss belongs to.
+  messageId    String?           @map("message_id") @db.Uuid
+  kind         AssistantMissKind
+  question     String            @db.VarChar(500)
+  toolName     String?           @map("tool_name") @db.VarChar(60)
+  /// Tool input and error summary, or the failure reason. Never phone numbers.
+  detail       Json?
+  /// The model that answered (main or fallback).
+  model        String?           @db.VarChar(80)
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([restaurantId, createdAt])
+  @@index([createdAt])
+  @@index([userId])
+  @@map("assistant_misses")
+}
+
+/// Append-only: one row per AI request with raw token counts. Rows never change after `finishedAt`.
+/// Prices/credits are derived later (e.g. a model_prices table), never stored here.
+model AiUsageEvent {
+  id                String        @id @default(uuid()) @db.Uuid
+  restaurantId      String        @map("restaurant_id") @db.Uuid
+  userId            String        @map("user_id") @db.Uuid
+  feature           AiFeature
+  threadId          String?       @map("thread_id") @db.Uuid
+  /// The assistant message id.
+  messageId         String?       @map("message_id") @db.Uuid
+  /// 'gemini' | 'fake'
+  provider          String        @db.VarChar(30)
+  model             String        @db.VarChar(80)
+  inputTokens       Int           @default(0) @map("input_tokens")
+  outputTokens      Int           @default(0) @map("output_tokens")
+  reasoningTokens   Int           @default(0) @map("reasoning_tokens")
+  cachedInputTokens Int           @default(0) @map("cached_input_tokens")
+  steps             Int           @default(0)
+  toolCalls         Int           @default(0) @map("tool_calls")
+  durationMs        Int?          @map("duration_ms")
+  status            AiUsageStatus @default(PENDING)
+  /// Restaurant-local day (usageDay()).
+  localDay          DateTime      @map("local_day") @db.Date
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  finishedAt        DateTime?     @map("finished_at") @db.Timestamptz(6)
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  user       User       @relation(fields: [userId], references: [id])
+
+  @@index([restaurantId, feature, localDay])
+  @@index([userId, createdAt])
+  @@map("ai_usage_events")
 }

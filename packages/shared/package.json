@@ -8,12 +8,12 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "source": "./src/index.ts",
+      "rms-source": "./src/index.ts",
       "default": "./dist/index.js"
     },
     "./server": {
       "types": "./dist/server.d.ts",
-      "source": "./src/server.ts",
+      "rms-source": "./src/server.ts",
       "default": "./dist/server.js"
     }
   },

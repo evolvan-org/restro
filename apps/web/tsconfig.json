@@ -9,7 +9,7 @@
     "esModuleInterop": true,
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "customConditions": ["source"],
+    "customConditions": ["rms-source"],
     "resolveJsonModule": true,
     "isolatedModules": true,
     "jsx": "preserve",
