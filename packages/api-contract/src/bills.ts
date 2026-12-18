@@ -2,7 +2,13 @@ import { DATE_RANGE_PRESETS, type DateRangePreset } from '@rms/shared';
 import { z } from 'zod';
 
 import { billStatusSchema } from './bill-summary';
-import { dateOnlySchema, paginatedResponseSchema, paginationQuerySchema } from './common';
+import {
+  API_ERROR_CODES,
+  dateOnlySchema,
+  errorResponseSchema,
+  paginatedResponseSchema,
+  paginationQuerySchema,
+} from './common';
 import { taxClassSchema } from './menu-categories';
 import { billWhatsAppChipSchema, whatsAppMessageSchema } from './whatsapp';
 
@@ -383,6 +389,30 @@ export const recordPaymentRequestSchema = z
       .regex(/^\+91[6-9]\d{9}$/, 'Enter a valid Indian mobile number (+91 followed by 10 digits)')
       .optional(),
     waSendReceipt: z.boolean().optional(),
+    /**
+     * Answers BILL_PARTY_UNCONFIRMED: the seated party this bill belongs to, so paying it completes
+     * their visit; null when the bill is another party's and the seated party stays at the table.
+     */
+    billPartyReservationId: z.string().uuid().nullable().optional(),
+  })
+  .strict();
+
+/** A party staff seated at a table, as shown when asking whose bill or QR order it is. */
+export const seatedPartySchema = z
+  .object({
+    reservationId: z.string().uuid(),
+    guestName: z.string(),
+    phoneNumber: z.string(),
+    partySize: z.number().int(),
+  })
+  .strict();
+
+/** 409 body when a bill's order isn't linked to the party seated at its table. */
+export const billPartyUnconfirmedErrorSchema = errorResponseSchema
+  .extend({
+    statusCode: z.literal(409),
+    code: z.literal(API_ERROR_CODES.BILL_PARTY_UNCONFIRMED),
+    seatedParties: z.array(seatedPartySchema).min(1),
   })
   .strict();
 
@@ -563,5 +593,7 @@ export type BillInvoice = z.infer<typeof billInvoiceSchema>;
 export type GenerateBillRequest = z.infer<typeof generateBillRequestSchema>;
 export type PaymentMethod = z.infer<typeof paymentMethodSchema>;
 export type RecordPaymentRequest = z.infer<typeof recordPaymentRequestSchema>;
+export type SeatedParty = z.infer<typeof seatedPartySchema>;
+export type BillPartyUnconfirmedError = z.infer<typeof billPartyUnconfirmedErrorSchema>;
 export type Payment = z.infer<typeof paymentSchema>;
 export type RecordPaymentResponse = z.infer<typeof recordPaymentResponseSchema>;

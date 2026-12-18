@@ -1,7 +1,12 @@
 import { z } from 'zod';
 
 import { billSummarySchema } from './bill-summary';
-import { paginatedResponseSchema, paginationQuerySchema } from './common';
+import {
+  API_ERROR_CODES,
+  errorResponseSchema,
+  paginatedResponseSchema,
+  paginationQuerySchema,
+} from './common';
 
 const tableNumberSchema = z
   .string()
@@ -54,6 +59,39 @@ export const tableCaptainSchema = z
     role: z.string(),
   })
   .strict();
+
+export const tableActiveQrGuestSchema = z
+  .object({
+    id: z.string().uuid(),
+    displayName: z.string(),
+    phoneNumber: z.string(),
+  })
+  .strict();
+
+/** The table's open QR visit and the phones that joined it. */
+export const tableActiveQrSessionSchema = z
+  .object({
+    id: z.string().uuid(),
+    /** The party staff confirmed this visit belongs to; null while unconfirmed. */
+    reservationId: z.string().uuid().nullable(),
+    startedAt: z.string().datetime(),
+    guestCount: z.number().int().nonnegative(),
+    guests: z.array(tableActiveQrGuestSchema),
+  })
+  .strict();
+
+/** The table's open visit no party has claimed yet, as the client sends it back to confirm. */
+export const openQrVisitSchema = z
+  .object({
+    kind: z.enum(['qr-session', 'order']),
+    id: z.string().uuid(),
+  })
+  .strict();
+
+export const openQrVisitErrorSchema = errorResponseSchema.extend({
+  code: z.literal(API_ERROR_CODES.TABLE_HAS_OPEN_QR_VISIT),
+  openVisit: openQrVisitSchema,
+});
 
 /**
  * REST-144: the reservation a table represents right now: the seated party, or the booking holding
@@ -169,6 +207,7 @@ export const restaurantTableSchema = z
     // UTC timestamp used by the floor-board elapsed timer.
     statusChangedAt: z.string().datetime(),
     activeReservation: tableActiveReservationSchema.nullable(),
+    activeQrSession: tableActiveQrSessionSchema.nullable(),
     billSummary: billSummarySchema.nullable(),
     openOrderId: z.string().uuid().nullable(),
     /** The kitchen or bar has started a ticket of the open order, so it can't be voided whole. */
@@ -369,6 +408,10 @@ export type TableLifecycleStatusListResponse = z.infer<
 export type TransitionTableStatusRequest = z.infer<typeof transitionTableStatusRequestSchema>;
 export type TransitionTableStatusResponse = z.infer<typeof transitionTableStatusResponseSchema>;
 export type RestaurantTable = z.infer<typeof restaurantTableSchema>;
+export type TableActiveQrGuest = z.infer<typeof tableActiveQrGuestSchema>;
+export type TableActiveQrSession = z.infer<typeof tableActiveQrSessionSchema>;
+export type OpenQrVisit = z.infer<typeof openQrVisitSchema>;
+export type OpenQrVisitError = z.infer<typeof openQrVisitErrorSchema>;
 export type TableListQuery = z.infer<typeof tableListQuerySchema>;
 export type TableListResponse = z.infer<typeof tableListResponseSchema>;
 export type TableBoardQuery = z.infer<typeof tableBoardQuerySchema>;

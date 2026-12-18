@@ -8,6 +8,7 @@ import {
 import {
   ACTIVE_KOT_STATUSES,
   ACTIVE_RESERVATION_STATUSES,
+  API_ERROR_CODES,
   type CaptainOrderListQuery,
   type CaptainOrderListResponse,
   type CompleteOrderResponse,
@@ -35,6 +36,7 @@ import { buildPageMeta, isReservationOverdue } from '@rms/shared';
 
 import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
+import { OpenVisitChangedError, unclaimedVisit } from '../common/database/open-visit';
 import { NotificationsService } from '../notifications/notifications.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import { StockConsumptionService } from '../stock/stock-consumption.service';
@@ -49,7 +51,12 @@ import {
   toOrderListItem,
   toPreparation,
 } from './orders.mapper';
-import { type KotRecord, type NewKotLine, OrdersRepository } from './orders.repository';
+import {
+  type KotRecord,
+  type NewKotLine,
+  type OrderRecord,
+  OrdersRepository,
+} from './orders.repository';
 
 @Injectable()
 export class OrdersService {
@@ -62,7 +69,16 @@ export class OrdersService {
   ) {}
 
   async create(actor: Actor, input: CreateOrderRequest): Promise<Order> {
-    const record = await this.repository.withLockedTable(
+    try {
+      return toOrder(await this.openOrder(actor, input));
+    } catch (error) {
+      if (error instanceof OpenVisitChangedError) throw new ConflictException(error.message);
+      throw error;
+    }
+  }
+
+  private openOrder(actor: Actor, input: CreateOrderRequest): Promise<OrderRecord> {
+    return this.repository.withLockedTable(
       actor.restaurantId,
       input.tableId,
       input.reservationId,
@@ -72,6 +88,8 @@ export class OrdersService {
         reservation,
         reservationGraceMinutes,
         existingOrder,
+        findOpenVisit,
+        claimVisit,
         create,
         seatAndOccupy,
       }) => {
@@ -99,7 +117,22 @@ export class OrdersService {
             'This booking is past its late-arrival grace and is a no-show. Seat the guest as a walk-in.',
           );
         }
-        if (existingOrder) {
+        // Guests may already be ordering here by QR before anyone recorded them. Staff must confirm
+        // they're this booking's party; a QR order never joins a party by table number alone.
+        const visit = unclaimedVisit(await findOpenVisit(table.id));
+        const asked = input.attachToOpenOrder;
+        if (visit && (asked?.kind !== visit.openVisit.kind || asked.id !== visit.openVisit.id)) {
+          throw new ConflictException({
+            message: `${visit.who} already ordering at this table by QR.`,
+            error: 'Conflict',
+            code: API_ERROR_CODES.TABLE_HAS_OPEN_QR_VISIT,
+            openVisit: visit.openVisit,
+          });
+        }
+        if (!visit && asked) {
+          throw new ConflictException('There are no QR guests at this table to attach to');
+        }
+        if (existingOrder && existingOrder.id !== visit?.attach.orderId) {
           throw new ConflictException({
             message: 'This table or reservation already has an active order',
             error: 'Conflict',
@@ -121,6 +154,20 @@ export class OrdersService {
               `Table ${blocked.tableNumber} is not available. Free it or change the reservation's tables first.`,
             );
           }
+          for (const secondary of secondaryTables) {
+            if (unclaimedVisit(await findOpenVisit(secondary.id))) {
+              throw new ConflictException(
+                'A table in this booking already has guests ordering by QR. Change the booking’s tables first.',
+              );
+            }
+          }
+        }
+        if (visit) {
+          const attached = await claimVisit(visit.attach);
+          if (attached) {
+            await seatAndOccupy();
+            return attached;
+          }
         }
         const created = await create({
           createdByUserId: actor.userId,
@@ -133,7 +180,6 @@ export class OrdersService {
         return created;
       },
     );
-    return toOrder(record);
   }
 
   async complete(actor: Actor, orderId: string): Promise<CompleteOrderResponse> {

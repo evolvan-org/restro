@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { billSummarySchema } from './bill-summary';
 import { paginatedResponseSchema, paginationQuerySchema } from './common';
 import { e164PhoneSchema, phoneVerificationTokenSchema } from './phone-verification';
-import { restaurantTableSchema } from './tables';
+import { openQrVisitSchema, restaurantTableSchema } from './tables';
 
 // Preserve the existing export while keeping the constant's definition in @rms/shared.
 export { RESERVATION_DURATION_MINUTES } from '@rms/shared';
@@ -169,6 +169,11 @@ export const createWalkInRequestSchema = z
     tableId: z.string().uuid('Table id must be a valid UUID'),
     secondaryTableIds: secondaryTableIdsSchema,
     notes: reservationNotesSchema,
+    /**
+     * Staff confirm these are the guests already ordering at the table (by QR) before anyone
+     * recorded them. Only allowed when the table's open visit has no party linked to it yet.
+     */
+    attachToOpenOrder: openQrVisitSchema.optional(),
   })
   .strict();
 

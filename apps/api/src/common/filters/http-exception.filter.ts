@@ -9,11 +9,14 @@ import {
 import {
   aiQuotaErrorSchema,
   apiErrorCodeSchema,
+  billPartyUnconfirmedErrorSchema,
   type ErrorResponse,
   onboardingDraftConflictErrorSchema,
   onboardingIncompleteErrorSchema,
   onboardingStageErrorSchema,
+  openQrVisitErrorSchema,
   orderAlreadyOpenErrorSchema,
+  qrRoundOtherPartyErrorSchema,
   qrTableMovedErrorSchema,
 } from '@rms/api-contract';
 import type { Request, Response } from 'express';
@@ -30,7 +33,10 @@ const ERROR_EXTENSIONS = [
   onboardingStageErrorSchema,
   onboardingDraftConflictErrorSchema,
   aiQuotaErrorSchema,
+  qrRoundOtherPartyErrorSchema,
   qrTableMovedErrorSchema,
+  openQrVisitErrorSchema,
+  billPartyUnconfirmedErrorSchema,
 ] as const;
 
 /** Extra properties an exception body may carry for one of `ERROR_EXTENSIONS`. */
@@ -41,7 +47,10 @@ const EXTENSION_FIELDS = [
   'draft',
   'limit',
   'used',
+  'seatedParties',
+  'qrGuests',
   'movedTo',
+  'openVisit',
 ] as const;
 
 /**
