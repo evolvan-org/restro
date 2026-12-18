@@ -74,7 +74,7 @@ integration() {
   docker exec "$PG_NAME" createdb -U postgres reservation_test &&
     DATABASE_URL="$url" yarn workspace @rms/db exec prisma migrate deploy &&
     DATABASE_URL="$url" RESERVATION_TEST_DATABASE_URL="$url" yarn workspace @rms/api test --runInBand \
-      --runTestsByPath src/reservations/reservation-lifecycle.integration.spec.ts src/table/tables.service.spec.ts
+      --runTestsByPath src/reservations/reservation-lifecycle.integration.spec.ts src/guest-statistics/guest-statistics.integration.spec.ts src/table/tables.service.spec.ts
 }
 step "Reservation lifecycle integration tests" integration
 
