@@ -34,10 +34,11 @@ import {
 } from './OnlinePayment';
 import { Stepper, TopBar } from './parts';
 
-const METHOD: Record<'UPI' | 'CASH' | 'CARD' | 'RAZORPAY', string> = {
+const METHOD: Record<'UPI' | 'CASH' | 'CARD' | 'WALLET' | 'RAZORPAY', string> = {
   UPI: 'UPI',
   CASH: 'Cash at table',
   CARD: 'Card at table',
+  WALLET: 'Wallet',
   RAZORPAY: 'Paid online (Razorpay)',
 };
 
@@ -45,6 +46,7 @@ function methodPill(method: QrShare['paymentMethod']): string {
   if (method === 'RAZORPAY') return 'Paid · Online';
   if (method === 'UPI') return 'Paid · UPI';
   if (method === 'CARD') return 'Paid · Card';
+  if (method === 'WALLET') return 'Paid · Wallet';
   return 'Paid · Cash';
 }
 

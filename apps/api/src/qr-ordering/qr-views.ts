@@ -164,7 +164,7 @@ export function computeSessionBill(session: QrSessionView, rates: BillRates): Bi
     quantity: activeQuantity(item),
     taxClass: item.taxClassSnapshot ?? item.menuItem.category.taxClass,
   }));
-  const bill = order?.bill;
+  const bill = order?.bills[0];
   // A PAID bill keeps its discount: dropping it would raise the payable above what was paid and
   // show a settled table as owing money again.
   const live = bill && bill.status !== 'CANCELLED' ? bill : null;

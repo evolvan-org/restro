@@ -421,8 +421,10 @@ export const qrSplitRequestSchema = z
   );
 export type QrSplitRequest = z.infer<typeof qrSplitRequestSchema>;
 
+/** Guests at the table pay by UPI, cash or card. Wallet is recorded by staff only (REST-132). */
+export const qrGuestPaymentMethodSchema = z.enum(['UPI', 'CASH', 'CARD']);
 export const qrRequestPaymentRequestSchema = z
-  .object({ method: paymentMethodSchema })
+  .object({ method: qrGuestPaymentMethodSchema })
   .strict()
   .describe('Asks the captain to come and collect: UPI (they bring the QR), CASH or CARD.');
 export type QrRequestPaymentRequest = z.infer<typeof qrRequestPaymentRequestSchema>;

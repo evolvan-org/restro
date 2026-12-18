@@ -69,7 +69,11 @@ export type NewGatewayTransaction = Pick<
 
 export type BillPaymentContext = {
   id: string;
-  status: 'OPEN' | 'PAID' | 'CANCELLED';
+  status: 'OPEN' | 'PAID' | 'CANCELLED' | 'SPLIT';
+  /** Set on a guest bill from a split (REST-132). */
+  parentBillId: string | null;
+  /** Any COMPLETED payment (at most one is read): a part-paid bill is not collected online. */
+  payments: { id: string }[];
   totalAmount: Prisma.Decimal;
   subtotal: Prisma.Decimal;
   billNumber: string;
@@ -138,6 +142,8 @@ export class PaymentGatewayRepository {
       select: {
         id: true,
         status: true,
+        parentBillId: true,
+        payments: { where: { status: 'COMPLETED' }, select: { id: true }, take: 1 },
         totalAmount: true,
         subtotal: true,
         billNumber: true,

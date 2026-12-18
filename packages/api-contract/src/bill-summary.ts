@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const billStatusSchema = z.enum(['OPEN', 'PAID', 'CANCELLED']);
+export const billStatusSchema = z.enum(['OPEN', 'PAID', 'CANCELLED', 'SPLIT']);
 
 export const billSummarySchema = z
   .object({

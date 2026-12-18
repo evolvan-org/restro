@@ -84,7 +84,7 @@ function sessionView(shares: { status: string; paidAmount: Prisma.Decimal | null
     status: 'OPEN',
     order: {
       id: 'o1',
-      bill: null,
+      bills: [],
       items: [
         {
           id: 'i1',
@@ -575,14 +575,16 @@ describe('RazorpayPaymentsService', () => {
         ...view,
         order: {
           ...view.order,
-          bill: {
-            status: 'OPEN',
-            discountAmount: D('2000.00'),
-            gstRate: D('0.00'),
-            vatRate: D('0.00'),
-            serviceChargeRate: D('0.00'),
-            serviceChargeRemoved: false,
-          },
+          bills: [
+            {
+              status: 'OPEN',
+              discountAmount: D('2000.00'),
+              gstRate: D('0.00'),
+              vatRate: D('0.00'),
+              serviceChargeRate: D('0.00'),
+              serviceChargeRemoved: false,
+            },
+          ],
         },
       });
       await service.verifyGuestPayment(context, signed);
