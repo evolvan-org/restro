@@ -71,20 +71,92 @@ export const envSchema = z.object({
   AI_IMAGE_TTL_HOURS: z.coerce.number().int().positive().default(72),
   AI_DAILY_MENU_SCANS: z.coerce.number().int().nonnegative().default(10),
   AI_DAILY_INVOICE_SCANS: z.coerce.number().int().nonnegative().default(20),
+  AI_DAILY_RECIPE_DRAFTS: z.coerce.number().int().nonnegative().default(10),
   AI_MAX_CONCURRENT_JOBS: z.coerce.number().int().positive().max(20).default(3),
   AI_PRICE_JUMP_PERCENT: z.coerce.number().positive().default(15),
+  /** Chotu, the read-only data assistant (REST-156). */
+  AI_MODEL_ASSISTANT: z.string().min(1).default('gemini-3.8-flash'),
+  // Chotu switches to this model when the main one sends nothing within AI_ASSISTANT_FIRST_BYTE_MS.
+  AI_MODEL_ASSISTANT_FALLBACK: z.string().min(1).default('gemini-3.5-flash-lite'),
+  AI_ASSISTANT_FIRST_BYTE_MS: z.coerce.number().int().min(1000).max(30000).default(8000),
+  /** Questions per restaurant per local day; resets at the restaurant's midnight. */
+  AI_DAILY_ASSISTANT_QUESTIONS: z.coerce.number().int().nonnegative().default(100),
   /** Fake provider only: force a failure state (`unreadable`, `partial`, `unavailable`). */
   AI_FAKE_SCENARIO: z.enum(['ok', 'unreadable', 'partial', 'unavailable', 'flaky']).default('ok'),
+
+  // ----- Razorpay online payments (REST-121) -----
+  /** `fake` is only a non-production fallback for unconfigured restaurants. */
+  RAZORPAY_PROVIDER: z.enum(['razorpay', 'fake']).default('fake'),
+  RAZORPAY_ENCRYPTION_KEY: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .regex(/^[a-fA-F0-9]{64}$/, 'Enter a 32-byte hexadecimal key')
+      .optional(),
+  ),
+  /**
+   * Restro's platform Razorpay account for Route (restaurants paid by transfer). All three or none;
+   * without them restaurants can only use their own Razorpay keys.
+   */
+  RAZORPAY_ROUTE_KEY_ID: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .regex(/^rzp_(test|live)_[A-Za-z0-9]+$/, 'Enter a Razorpay Key ID')
+      .optional(),
+  ),
+  RAZORPAY_ROUTE_KEY_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  RAZORPAY_ROUTE_WEBHOOK_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  /** Percentage of each Route bill Restro keeps (tips are never charged). 0 transfers everything. */
+  RAZORPAY_ROUTE_PLATFORM_FEE_PERCENT: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .regex(/^\d{1,2}(\.\d{1,2})?$/, 'Enter a percentage from 0 to 99.99')
+      .default('0'),
+  ),
+
+  // ----- WhatsApp (REST-119) -----
+  /** `fake` logs sends without HTTP calls; `meta` uses Meta Cloud API. */
+  WA_PROVIDER: z.enum(['meta', 'fake']).default('fake'),
+  /**
+   * Local/staging only: `true` skips every phone verification code (sign-up, guests, QR settings,
+   * owner WhatsApp number). Phones are accepted as verified without a code. Never in production.
+   */
+  PHONE_VERIFICATION_DISABLED: z.enum(['true', 'false']).default('false'),
+  WA_API_VERSION: z.string().min(1).default('v21.0'),
+  /** Restro platform WABA phone-number ID – sends every WhatsApp message (system and guest). */
+  WA_PLATFORM_PHONE_NUMBER_ID: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  /** Long-lived system-user token for Restro's own WABA. */
+  WA_PLATFORM_ACCESS_TOKEN: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  /** Shared secret to verify Meta webhook GET challenges. */
+  WA_WEBHOOK_VERIFY_TOKEN: z.preprocess(emptyToUndefined, z.string().min(16).optional()),
+  /** Meta App Secret: verifies the signature on Meta's webhook POSTs. */
+  WA_APP_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  /**
+   * Testing only: send Meta's pre-approved sample templates (`hello_world`,
+   * `jaspers_market_order_confirmation_v1`) instead of Restro's own, while those are in review.
+   */
+  WA_USE_SAMPLE_TEMPLATES: z.enum(['true', 'false']).default('false'),
 });
 
 export type Env = z.infer<typeof envSchema>;
 
 const VAPID_KEYS = ['VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'VAPID_SUBJECT'] as const;
+const ROUTE_KEYS = [
+  'RAZORPAY_ROUTE_KEY_ID',
+  'RAZORPAY_ROUTE_KEY_SECRET',
+  'RAZORPAY_ROUTE_WEBHOOK_SECRET',
+] as const;
 
 export function validateEnv(config: Record<string, unknown>): Env {
   const parsed = envSchema
     .refine((env) => VAPID_KEYS.every((key) => env[key]) || VAPID_KEYS.every((key) => !env[key]), {
       message: 'Set all of VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT, or none',
+    })
+    .refine((env) => ROUTE_KEYS.every((key) => env[key]) || ROUTE_KEYS.every((key) => !env[key]), {
+      message:
+        'Set all of RAZORPAY_ROUTE_KEY_ID, RAZORPAY_ROUTE_KEY_SECRET and RAZORPAY_ROUTE_WEBHOOK_SECRET, or none',
     })
     .safeParse(config);
   if (!parsed.success) {

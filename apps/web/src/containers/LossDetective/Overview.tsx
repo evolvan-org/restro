@@ -32,8 +32,9 @@ import { type ReactElement, useMemo, useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -129,7 +130,14 @@ export default function LossDetectiveOverview(): ReactElement | null {
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="font-heading text-2xl font-semibold tracking-tight">Loss Detective</h1>
+            <h1 className="font-heading text-2xl font-semibold tracking-tight">
+              Loss Detective{' '}
+              <ContextualHelp topic="Loss Detective">
+                {
+                  'Compare recorded stock usage with recipe-based expectations and review flagged differences.'
+                }
+              </ContextualHelp>
+            </h1>
             <Badge variant="secondary" className="text-[11px] font-semibold">
               NEW
             </Badge>
@@ -148,7 +156,7 @@ export default function LossDetectiveOverview(): ReactElement | null {
               >
                 Window
               </label>
-              <NativeSelect
+              <TomSelect
                 id="loss-window-picker"
                 aria-label="Count window"
                 value={selectedId ?? ''}
@@ -156,12 +164,12 @@ export default function LossDetectiveOverview(): ReactElement | null {
                 className="h-9 min-w-48 text-sm"
               >
                 {analyses.map((a, index) => (
-                  <NativeSelectOption key={a.id} value={a.id}>
+                  <TomSelectOption key={a.id} value={a.id}>
                     {a.countLabel} · {shortDate(a.computedAt)}
                     {index === 0 ? ' (Latest)' : ''}
-                  </NativeSelectOption>
+                  </TomSelectOption>
                 ))}
-              </NativeSelect>
+              </TomSelect>
             </div>
           )}
           {can(Permission.STOCK_COUNT_WRITE) && (
@@ -184,6 +192,7 @@ export default function LossDetectiveOverview(): ReactElement | null {
       </header>
 
       <nav
+        data-tour="loss-sections"
         aria-label="Loss Detective sections"
         className="flex flex-wrap items-center gap-1 rounded-xl border bg-card p-1.5"
       >

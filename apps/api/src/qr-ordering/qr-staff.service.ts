@@ -7,30 +7,37 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import type {
-  QrAlert,
-  QrAlertsResponse,
-  QrApproveRoundRequest,
-  QrAssignCaptainRequest,
-  QrAssignCaptainResponse,
-  QrCaptainOptionsResponse,
-  QrChannelAuthRequest,
-  QrChannelAuthResponse,
-  QrCollectAtTableRequest,
-  QrFloorResponse,
-  QrQueueQuery,
-  QrQueueResponse,
-  QrRealtimeConfig,
-  QrRecordSharePaymentRequest,
-  QrRejectRoundRequest,
-  QrRoundDetail,
-  QrStaffBill,
-  QrSummaryResponse,
+import {
+  API_ERROR_CODES,
+  type QrAlert,
+  type QrAlertsResponse,
+  type QrApproveRoundRequest,
+  type QrAssignCaptainRequest,
+  type QrAssignCaptainResponse,
+  type QrCaptainOptionsResponse,
+  type QrChannelAuthRequest,
+  type QrChannelAuthResponse,
+  type QrCollectAtTableRequest,
+  type QrFloorResponse,
+  type QrQueueQuery,
+  type QrQueueResponse,
+  type QrRealtimeConfig,
+  type QrRecordSharePaymentRequest,
+  type QrRejectRoundRequest,
+  type QrRoundDetail,
+  type QrStaffBill,
+  type QrSummaryResponse,
 } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 import { Permission } from '@rms/permissions';
 import { formatRupees } from '@rms/shared';
 
+import {
+  type BillRates,
+  isOrderServed,
+  ORDER_NOT_SERVED_MESSAGE,
+  restaurantBillRates,
+} from '../bills/billing-calc';
 import { BillsService } from '../bills/bills.service';
 import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
@@ -38,15 +45,20 @@ import { roleCan } from '../common/auth/role-access';
 import { errorDiagnostics } from '../common/logging/error-diagnostics';
 import { NotificationsService } from '../notifications/notifications.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
+import { RazorpayPaymentsService } from '../payments/razorpay-payments.service';
 import { ThermalPrintingService } from '../thermal-printing/thermal-printing.service';
-import { computeTotals, lineSubtotal, toTotalsDto } from './qr-billing';
+import { computeTotals, toTotalsDto } from './qr-billing';
 import { QrGuestRepository } from './qr-guest.repository';
 import { QrNotifier } from './qr-notifier.service';
-import { type QrRoundCardRecord, QrStaffRepository } from './qr-staff.repository';
+import {
+  type QrRestaurantState,
+  type QrRoundCardRecord,
+  QrStaffRepository,
+} from './qr-staff.repository';
 import { isCaptainAvailable, roundDisplayStatus } from './qr-status';
 import { computeSessionBill, queueCard, shareDtos } from './qr-views';
 
-type QrSettlement = { tableId: string; closedSessions: string[] };
+type QrSettlement = { billId: string; tableId: string; closedSessions: string[] };
 
 /** The human-readable reason of a failed settlement, for the captain's error message. */
 function errorReason(error: unknown): string {
@@ -76,6 +88,7 @@ export class QrStaffService {
     private readonly bills: BillsService,
     private readonly notifications: NotificationsService,
     private readonly printing: ThermalPrintingService,
+    private readonly payments: RazorpayPaymentsService,
   ) {}
 
   /** Owner captain of the round, or anyone who can manage QR ordering (managers). */
@@ -100,12 +113,12 @@ export class QrStaffService {
       this.repository.countMyWaiting(actor.restaurantId, actor.userId),
     ]);
     const cards = rounds.map((round) =>
-      queueCard(round, restaurant.defaultGstRate, this.canAct(actor, round)),
+      queueCard(round, restaurant.rates, this.canAct(actor, round)),
     );
     const billRequested = await Promise.all(
       billSessions.map(async (session) => {
         const view = await this.guests.findSessionView(actor.restaurantId, session.id);
-        const bill = view ? computeSessionBill(view, restaurant.defaultGstRate) : null;
+        const bill = view ? computeSessionBill(view, restaurant.rates) : null;
         return {
           sessionId: session.id,
           table: { id: session.table.id, number: session.table.tableNumber },
@@ -178,17 +191,19 @@ export class QrStaffService {
       outcome = await this.repository.withLockedRound(
         actor.restaurantId,
         roundId,
-        async ({ round, tx }) => {
+        async ({ round, tx, seatedIds }) => {
           this.requireActionable(actor, round);
           const result = await this.repository.approveRound(tx, {
             restaurantId: actor.restaurantId,
             roundId,
             sessionId: round.sessionId,
             tableId: round.tableId,
+            seatedIds,
             approverUserId: actor.userId,
             edits,
             note: input.note?.trim() || null,
             now,
+            ...(input.partyResolution && { partyResolution: input.partyResolution }),
           });
           if (result.kind === 'empty') {
             throw new BadRequestException(
@@ -200,8 +215,31 @@ export class QrStaffService {
               'This table’s bill is already paid. Ask staff to reset it.',
             );
           }
-          return { kotIds: result.kotIds, sessionId: round.sessionId, tableId: round.tableId };
+          if (result.kind === 'other-party') {
+            throw new ConflictException({
+              message:
+                'Staff seated another party at this table after these guests started ordering by QR. Add the order to the seated party’s bill only if they are the same party; otherwise move these guests to another table.',
+              error: 'Conflict',
+              code: API_ERROR_CODES.QR_ROUND_TABLE_HAS_OTHER_PARTY,
+              seatedParties: result.seatedParties,
+              qrGuests: result.qrGuests,
+            });
+          }
+          if (result.kind === 'move-target-unavailable') {
+            throw new ConflictException(
+              'That table isn’t free any more. Choose an available table with no guests.',
+            );
+          }
+          if (result.kind === 'move-session-has-order') {
+            throw new ConflictException(
+              'These guests already have items on a bill here. Move the order instead of the QR visit.',
+            );
+          }
+          return { kotIds: result.kotIds, sessionId: round.sessionId, tableId: result.tableId };
         },
+        input.partyResolution?.kind === 'move'
+          ? { moveToTableId: input.partyResolution.tableId }
+          : {},
       );
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -262,12 +300,12 @@ export class QrStaffService {
     const session = await this.guests.findSessionView(actor.restaurantId, sessionId);
     const table = await this.repository.findSessionTable(actor.restaurantId, sessionId);
     if (!session || !table) throw new NotFoundException('Bill not found');
-    const bill = computeSessionBill(session, restaurant.defaultGstRate);
+    const bill = computeSessionBill(session, restaurant.rates);
     return {
       sessionId,
       table: { id: table.table.id, number: table.table.tableNumber },
       orderId: session.order?.id ?? null,
-      billId: session.order?.bill?.id ?? null,
+      billId: session.order?.bills[0]?.id ?? null,
       requestedAt: session.billRequestedAt?.toISOString() ?? null,
       roundCount: session.rounds.filter((round) => round.status === 'APPROVED').length,
       guestCount: session.guests.length,
@@ -298,7 +336,7 @@ export class QrStaffService {
         const restaurant = await this.restaurant(actor);
         const session = await this.guests.findSessionView(actor.restaurantId, sessionId);
         if (!session) throw new NotFoundException('Bill not found');
-        const computed = computeSessionBill(session, restaurant.defaultGstRate);
+        const computed = computeSessionBill(session, restaurant.rates);
         if (computed.settled) return null;
         const excess = computed.paid.minus(computed.totals.payable);
         if (!session.order || !computed.paid.gt(0) || excess.lt(0) || excess.gte(1)) {
@@ -321,6 +359,8 @@ export class QrStaffService {
     if (!share) throw new NotFoundException('Share not found');
     await this.requireSessionActor(actor, share.sessionId);
     const amount = this.positiveAmount(input.amount);
+    // A QR shown for this share must not stay payable once staff take the money another way.
+    await this.payments.closeOpenLinks(actor.restaurantId, { qrShareId: shareId });
     const settlement = await this.repository.withLockedSession(
       actor.restaurantId,
       share.sessionId,
@@ -433,7 +473,7 @@ export class QrStaffService {
     for (const moved of result.moved) {
       const round = await this.repository.findRound(actor.restaurantId, moved.id);
       if (!round) continue;
-      const card = queueCard(round, restaurant.defaultGstRate, true);
+      const card = queueCard(round, restaurant.rates, true);
       await this.notifier.roundSubmitted({
         restaurantId: actor.restaurantId,
         captainUserId: captain.id,
@@ -468,7 +508,6 @@ export class QrStaffService {
     );
     const alerts: QrAlert[] = records.map((record) => {
       const round = record.round;
-      const subtotal = round ? round.subtotal : null;
       return {
         id: record.id,
         kind: record.kind,
@@ -479,8 +518,15 @@ export class QrStaffService {
         captain: round?.owner ?? record.table.captain ?? null,
         guestCount: round?.session._count.guests ?? 0,
         itemCount: round?.items.reduce((count, item) => count + item.quantity, 0) ?? 0,
-        total: subtotal
-          ? computeTotals({ subtotal, gstRate: restaurant.defaultGstRate }).payable.toFixed(2)
+        total: round
+          ? computeTotals({
+              lines: round.items.map((item) => ({
+                quantity: item.quantity,
+                unitPrice: item.unitPrice,
+                taxClass: item.menuItem.category.taxClass,
+              })),
+              rates: restaurant.rates,
+            }).payable.toFixed(2)
           : null,
         waitingSince: round?.submittedAt.toISOString() ?? null,
         resolution: record.resolution,
@@ -507,10 +553,12 @@ export class QrStaffService {
   async floor(actor: Actor): Promise<QrFloorResponse> {
     const restaurant = await this.restaurant(actor);
     const floor = await this.repository.floor(actor.restaurantId);
-    const waiting = new Map<string, { submittedAt: Date; escalated: boolean }>();
+    const canReadQrOrders = actorCan(actor, Permission.QR_ORDER_READ);
+    const waiting = new Map<string, { id: string; submittedAt: Date; escalated: boolean }>();
     for (const round of floor.waiting) {
       const current = waiting.get(round.tableId);
       waiting.set(round.tableId, {
+        id: current?.id ?? round.id,
         submittedAt: current?.submittedAt ?? round.submittedAt,
         escalated: (current?.escalated ?? false) || round.escalatedAt !== null,
       });
@@ -520,6 +568,7 @@ export class QrStaffService {
       enabled: restaurant.qrOrderingEnabled,
       tables: floor.tables.map((table) => ({
         tableId: table.id,
+        waitingRoundId: canReadQrOrders ? (waiting.get(table.id)?.id ?? null) : null,
         waitingSince: waiting.get(table.id)?.submittedAt.toISOString() ?? null,
         escalated: waiting.get(table.id)?.escalated ?? false,
         billRequested: billRequested.has(table.id),
@@ -573,7 +622,11 @@ export class QrStaffService {
     }
   }
 
-  /** Payments on a table: its captain, or a manager. */
+  /**
+   * Payments on a table: its captain, or a manager. Any of them may settle the bill, so first make
+   * sure the order is linked to the seated party its QR visit belongs to (before the payment
+   * transaction, to keep the lock order).
+   */
   private async requireSessionActor(actor: Actor, sessionId: string): Promise<void> {
     const session = await this.repository.findSessionTable(actor.restaurantId, sessionId);
     if (!session) throw new NotFoundException('Bill not found');
@@ -581,6 +634,7 @@ export class QrStaffService {
     if (!this.canAct(actor, { ownerCaptainUserId: session.table.captainUserId })) {
       throw new ForbiddenException('Only this table’s captain or a manager can record payments');
     }
+    if (session.orderId) await this.bills.linkQrOrderParty(actor, session.orderId);
   }
 
   private positiveAmount(value: string): Prisma.Decimal {
@@ -636,6 +690,8 @@ export class QrStaffService {
         settlement.tableId,
         settlement.closedSessions,
       );
+      // Each guest who paid a share gets the receipt on WhatsApp (best-effort).
+      await this.bills.sendQrSettlementReceipts(actor, settlement.billId);
     }
     return this.bill(actor, sessionId);
   }
@@ -652,8 +708,11 @@ export class QrStaffService {
     const restaurant = await this.restaurant(actor);
     const session = await this.guests.findSessionView(actor.restaurantId, sessionId);
     if (!session) throw new NotFoundException('Bill not found');
-    const { remaining, settled } = computeSessionBill(session, restaurant.defaultGstRate);
+    const { remaining, settled } = computeSessionBill(session, restaurant.rates);
     if (settled || remaining.lte(0)) throw new ConflictException('This bill is already paid');
+    if (!isOrderServed(session.order?.kots ?? [])) {
+      throw new ConflictException(ORDER_NOT_SERVED_MESSAGE);
+    }
     if (amount.gt(remaining)) {
       throw new BadRequestException({
         message: [`amount: Only ${formatRupees(remaining.toFixed(2))} is left to pay`],
@@ -662,24 +721,27 @@ export class QrStaffService {
     return { remaining, orderId: session.order?.id ?? null };
   }
 
-  private async restaurant(actor: Actor): Promise<{
-    qrOrderingEnabled: boolean;
-    qrEscalationMinutes: number;
-    defaultGstRate: Prisma.Decimal;
-  }> {
+  private async restaurant(actor: Actor): Promise<QrRestaurantState & { rates: BillRates }> {
     const restaurant = await this.repository.findRestaurantQrState(actor.restaurantId);
     if (!restaurant) throw new NotFoundException('Restaurant not found');
-    return restaurant;
+    // Guest totals before a bill exists use the restaurant's current rates (REST-133).
+    return { ...restaurant, rates: restaurantBillRates(restaurant) };
   }
 
   private async toDetail(
     actor: Actor,
     round: QrRoundCardRecord,
-    restaurant: { qrEscalationMinutes: number; defaultGstRate: Prisma.Decimal },
+    restaurant: { qrEscalationMinutes: number; rates: BillRates },
   ): Promise<QrRoundDetail> {
     const guests = await this.repository.findSessionGuests(round.sessionId);
     // Current quantities: what the captain will approve (or did approve).
-    const subtotal = lineSubtotal(round.items.filter((item) => item.status === 'ACTIVE'));
+    const totalsLines = round.items
+      .filter((item) => item.status === 'ACTIVE')
+      .map((item) => ({
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+        taxClass: item.menuItem.category.taxClass,
+      }));
     return {
       roundId: round.id,
       sessionId: round.sessionId,
@@ -694,6 +756,7 @@ export class QrStaffService {
         name: item.menuItem.name,
         isVeg: item.menuItem.isVeg,
         destination: item.menuItem.itemType === 'BAR' ? 'BAR' : 'KITCHEN',
+        taxClass: item.menuItem.category.taxClass,
         requestedQuantity: item.requestedQuantity,
         quantity: item.quantity,
         unitPrice: item.unitPrice.toFixed(2),
@@ -702,7 +765,7 @@ export class QrStaffService {
         addedBy: item.addedBy.displayName,
         available: item.menuItem.isAvailable,
       })),
-      totals: toTotalsDto(computeTotals({ subtotal, gstRate: restaurant.defaultGstRate })),
+      totals: toTotalsDto(computeTotals({ lines: totalsLines, rates: restaurant.rates })),
       submittedAt: round.submittedAt.toISOString(),
       escalateAt: round.escalateAt?.toISOString() ?? null,
       escalatedAt: round.escalatedAt?.toISOString() ?? null,

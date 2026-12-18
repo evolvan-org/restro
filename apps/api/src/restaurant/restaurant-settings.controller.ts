@@ -11,10 +11,18 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import {
+  type DayClosingSettingsResponse,
+  dayClosingSettingsResponseSchema,
+  type FloorBoardSettingsResponse,
+  floorBoardSettingsResponseSchema,
   type RestaurantLogoResponse,
   restaurantLogoResponseSchema,
   type RestaurantSettingsResponse,
   restaurantSettingsResponseSchema,
+  type UpdateDayClosingSettingsRequest,
+  updateDayClosingSettingsRequestSchema,
+  type UpdateFloorBoardSettingsRequest,
+  updateFloorBoardSettingsRequestSchema,
   type UpdateRestaurantSettingsRequest,
   updateRestaurantSettingsRequestSchema,
 } from '@rms/api-contract';
@@ -54,6 +62,82 @@ export class RestaurantSettingsController {
     @Body(new ZodValidationPipe(restaurantLogoResponseSchema)) input: RestaurantLogoResponse,
   ): Promise<RestaurantLogoResponse> {
     return this.restaurantSettingsService.setLogo(actor, input);
+  }
+
+  @Get('floor-board')
+  @RequirePermissions(Permission.FLOOR_READ)
+  @ApiOperation({
+    summary: 'View floor board thresholds',
+    description:
+      'Returns the table-status timings behind the floor board attention flags (turn target, cleaning target, arriving-soon window, late-arrival grace). Requires `floor:read`, so everyone who sees the floor board gets the same flags; the settings page reads them from `GET /restaurant/settings`.',
+  })
+  @ApiOkResponse({
+    description: 'The floor board thresholds',
+    schema: zodOpenApiSchema(floorBoardSettingsResponseSchema),
+  })
+  @ApiNotFoundResponse(apiError('The restaurant no longer exists'))
+  floorBoard(@CurrentActor() actor: Actor): Promise<FloorBoardSettingsResponse> {
+    return this.restaurantSettingsService.floorBoard(actor);
+  }
+
+  @Put('floor-board')
+  @RequirePermissions(Permission.RESTAURANT_WRITE)
+  @ApiOperation({
+    summary: 'Update floor board thresholds',
+    description:
+      "Replaces the turn target, cleaning target, arriving-soon window and late-arrival grace of the caller's own restaurant. The grace also controls when a booking becomes a no-show. Requires `restaurant:write`.",
+  })
+  @ApiBody({ schema: zodOpenApiSchema(updateFloorBoardSettingsRequestSchema) })
+  @ApiOkResponse({
+    description: 'The updated floor board thresholds',
+    schema: zodOpenApiSchema(floorBoardSettingsResponseSchema),
+  })
+  @ApiBadRequestResponse(apiError('A threshold is missing, not a whole number or out of range'))
+  @ApiNotFoundResponse(apiError('The restaurant no longer exists'))
+  updateFloorBoard(
+    @CurrentActor() actor: Actor,
+    @Body(new ZodValidationPipe(updateFloorBoardSettingsRequestSchema))
+    input: UpdateFloorBoardSettingsRequest,
+  ): Promise<FloorBoardSettingsResponse> {
+    return this.restaurantSettingsService.updateFloorBoard(actor, input);
+  }
+
+  @Get('day-closing')
+  @RequirePermissions(Permission.SETTINGS_READ)
+  @ApiOperation({
+    summary: 'View day closing settings',
+    description:
+      'Returns the business-day cutoff (minutes after local midnight) and the cash-variance alert level. Requires `settings:read`.',
+  })
+  @ApiOkResponse({
+    description: 'The day closing settings',
+    schema: zodOpenApiSchema(dayClosingSettingsResponseSchema),
+  })
+  @ApiNotFoundResponse(apiError('The restaurant no longer exists'))
+  dayClosing(@CurrentActor() actor: Actor): Promise<DayClosingSettingsResponse> {
+    return this.restaurantSettingsService.dayClosing(actor);
+  }
+
+  @Put('day-closing')
+  @RequirePermissions(Permission.RESTAURANT_WRITE)
+  @ApiOperation({
+    summary: 'Update day closing settings',
+    description:
+      'Sets the business-day cutoff (00:00 to 08:00) and the cash-variance alert level. Only new sales use the new cutoff; already-stamped rows keep their business date. Requires `restaurant:write`.',
+  })
+  @ApiBody({ schema: zodOpenApiSchema(updateDayClosingSettingsRequestSchema) })
+  @ApiOkResponse({
+    description: 'The updated day closing settings',
+    schema: zodOpenApiSchema(dayClosingSettingsResponseSchema),
+  })
+  @ApiBadRequestResponse(apiError('The cutoff is out of range or the alert is not a money amount'))
+  @ApiNotFoundResponse(apiError('The restaurant no longer exists'))
+  updateDayClosing(
+    @CurrentActor() actor: Actor,
+    @Body(new ZodValidationPipe(updateDayClosingSettingsRequestSchema))
+    input: UpdateDayClosingSettingsRequest,
+  ): Promise<DayClosingSettingsResponse> {
+    return this.restaurantSettingsService.updateDayClosing(actor, input);
   }
 
   @Get()

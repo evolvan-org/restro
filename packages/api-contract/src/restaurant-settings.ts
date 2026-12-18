@@ -1,3 +1,17 @@
+import {
+  DEFAULT_ARRIVING_SOON_MINUTES,
+  DEFAULT_CLEANING_TARGET_MINUTES,
+  DEFAULT_RESERVATION_GRACE_MINUTES,
+  DEFAULT_TURN_TARGET_MINUTES,
+  MAX_ARRIVING_SOON_MINUTES,
+  MAX_CLEANING_TARGET_MINUTES,
+  MAX_RESERVATION_GRACE_MINUTES,
+  MAX_TURN_TARGET_MINUTES,
+  MIN_ARRIVING_SOON_MINUTES,
+  MIN_CLEANING_TARGET_MINUTES,
+  MIN_RESERVATION_GRACE_MINUTES,
+  MIN_TURN_TARGET_MINUTES,
+} from '@rms/shared';
 import { z } from 'zod';
 
 export const GST_NUMBER_MAX_LENGTH = 50;
@@ -43,12 +57,21 @@ const timezoneSchema = z
   .max(100, 'Timezone must be 100 characters or fewer')
   .refine(isValidTimezone, 'Enter a valid IANA timezone, e.g. Asia/Kolkata');
 
-const gstRateSchema = z
-  .number({ invalid_type_error: 'GST rate must be a number' })
-  .min(GST_RATE_MIN, `GST rate must be between ${GST_RATE_MIN} and ${GST_RATE_MAX}`)
-  .max(GST_RATE_MAX, `GST rate must be between ${GST_RATE_MIN} and ${GST_RATE_MAX}`)
-  .refine(hasAtMostTwoDecimals, 'GST rate can have at most 2 decimal places')
-  .describe('Default GST rate in percent (0-100, up to 2 decimal places)');
+/** A tax rate in percent (0-100, up to 2 decimal places). */
+function taxRateSchema(label: string, description: string) {
+  const range = `${label} must be between ${GST_RATE_MIN} and ${GST_RATE_MAX}`;
+  return z
+    .number({ invalid_type_error: `${label} must be a number` })
+    .min(GST_RATE_MIN, range)
+    .max(GST_RATE_MAX, range)
+    .refine(hasAtMostTwoDecimals, `${label} can have at most 2 decimal places`)
+    .describe(description);
+}
+
+const gstRateSchema = taxRateSchema(
+  'GST rate',
+  'Food GST rate in percent (0-100, up to 2 decimal places); CGST + SGST, split equally',
+);
 
 export const restaurantSettingsSchema = z
   .object({
@@ -63,12 +86,25 @@ export const restaurantSettingsSchema = z
       .transform((value) => value || null)
       .describe('Optional tax identifier; an empty value clears it'),
     defaultGstRate: gstRateSchema,
+    liquorVatRate: taxRateSchema(
+      'Liquor VAT rate',
+      'State VAT on liquor in percent (0-100, up to 2 decimal places); liquor is outside GST',
+    ),
     maxDiscountPercent: z
-      .number({ invalid_type_error: 'Maximum discount must be a number' })
-      .min(0, 'Maximum discount must be between 0 and 100')
-      .max(100, 'Maximum discount must be between 0 and 100')
-      .refine(hasAtMostTwoDecimals, 'Maximum discount can have at most 2 decimal places')
-      .describe('Maximum bill discount as a percentage of subtotal'),
+      .number({ invalid_type_error: 'Staff discount limit must be a number' })
+      .min(0, 'Staff discount limit must be between 0 and 100')
+      .max(100, 'Staff discount limit must be between 0 and 100')
+      .refine(hasAtMostTwoDecimals, 'Staff discount limit can have at most 2 decimal places')
+      .describe("Staff discount limit: above it needs a manager's approval"),
+    serviceChargeEnabled: z
+      .boolean()
+      .describe('Optional service charge on new bills; guests can ask for it to be removed'),
+    serviceChargePercent: z
+      .number({ invalid_type_error: 'Service charge must be a number' })
+      .min(0, 'Service charge must be between 0 and 100')
+      .max(100, 'Service charge must be between 0 and 100')
+      .refine(hasAtMostTwoDecimals, 'Service charge can have at most 2 decimal places')
+      .describe('Service charge in percent of (subtotal − discount); never taxed'),
     address: z
       .string()
       .trim()
@@ -78,9 +114,74 @@ export const restaurantSettingsSchema = z
   })
   .strict();
 
+const reservationGraceMessage = `Late arrival grace must be a whole number of minutes between ${MIN_RESERVATION_GRACE_MINUTES} and ${MAX_RESERVATION_GRACE_MINUTES}`;
+
+/** REST-143: how long a table stays Reserved after the booking time before it becomes a no-show. */
+export const reservationGraceMinutesSchema = z
+  .number({ invalid_type_error: reservationGraceMessage })
+  .int(reservationGraceMessage)
+  .min(MIN_RESERVATION_GRACE_MINUTES, reservationGraceMessage)
+  .max(MAX_RESERVATION_GRACE_MINUTES, reservationGraceMessage)
+  .describe(
+    `Minutes a table stays Reserved after the booking time before the booking is marked a no-show (default ${DEFAULT_RESERVATION_GRACE_MINUTES})`,
+  );
+
+/** A whole number of minutes in [min, max], with one message for every failure. */
+function minutesSchema(label: string, min: number, max: number, description: string) {
+  const message = `${label} must be a whole number of minutes between ${min} and ${max}`;
+  return z
+    .number({ required_error: message, invalid_type_error: message })
+    .int(message)
+    .min(min, message)
+    .max(max, message)
+    .describe(description);
+}
+
+/** REST-150: an OCCUPIED table is flagged "long-seated" once seated this long. */
+export const turnTargetMinutesSchema = minutesSchema(
+  'Turn target',
+  MIN_TURN_TARGET_MINUTES,
+  MAX_TURN_TARGET_MINUTES,
+  `Minutes a table may stay Occupied before the floor board flags it as long-seated (default ${DEFAULT_TURN_TARGET_MINUTES})`,
+);
+
+/** REST-150: a NEEDS_CLEANING table is flagged "cleaning overdue" once waiting this long. */
+export const cleaningTargetMinutesSchema = minutesSchema(
+  'Cleaning target',
+  MIN_CLEANING_TARGET_MINUTES,
+  MAX_CLEANING_TARGET_MINUTES,
+  `Minutes a table may stay in Needs cleaning before the floor board flags it as overdue (default ${DEFAULT_CLEANING_TARGET_MINUTES})`,
+);
+
+/** REST-150: a RESERVED table is flagged when its guest is due within this window. */
+export const arrivingSoonMinutesSchema = minutesSchema(
+  'Arriving-soon window',
+  MIN_ARRIVING_SOON_MINUTES,
+  MAX_ARRIVING_SOON_MINUTES,
+  `Minutes before a booking when the floor board flags the reserved table as arriving soon (default ${DEFAULT_ARRIVING_SOON_MINUTES})`,
+);
+
+/** REST-150: every table-status timing on the floor board, set together on one settings page. */
+export const floorBoardSettingsSchema = z
+  .object({
+    turnTargetMinutes: turnTargetMinutesSchema,
+    cleaningTargetMinutes: cleaningTargetMinutesSchema,
+    arrivingSoonMinutes: arrivingSoonMinutesSchema,
+    reservationGraceMinutes: reservationGraceMinutesSchema,
+  })
+  .strict();
+
+export const updateFloorBoardSettingsRequestSchema = floorBoardSettingsSchema;
+export const floorBoardSettingsResponseSchema = floorBoardSettingsSchema;
+
+export type FloorBoardSettings = z.infer<typeof floorBoardSettingsSchema>;
+export type UpdateFloorBoardSettingsRequest = z.infer<typeof updateFloorBoardSettingsRequestSchema>;
+export type FloorBoardSettingsResponse = z.infer<typeof floorBoardSettingsResponseSchema>;
+
 export const updateRestaurantSettingsRequestSchema = restaurantSettingsSchema.extend({
   targetFoodCostMin: z.number().min(1).max(90).optional(),
   targetFoodCostMax: z.number().min(1).max(90).optional(),
+  reservationGraceMinutes: reservationGraceMinutesSchema.optional(),
 });
 
 export const restaurantSettingsResponseSchema = z
@@ -90,10 +191,17 @@ export const restaurantSettingsResponseSchema = z
     timezone: z.string(),
     gstNumber: z.string().nullable(),
     defaultGstRate: z.number(),
+    liquorVatRate: z.number(),
     maxDiscountPercent: z.number(),
+    serviceChargeEnabled: z.boolean(),
+    serviceChargePercent: z.number(),
     address: z.string().nullable(),
     targetFoodCostMin: z.number(),
     targetFoodCostMax: z.number(),
+    reservationGraceMinutes: z.number().int(),
+    turnTargetMinutes: z.number().int(),
+    cleaningTargetMinutes: z.number().int(),
+    arrivingSoonMinutes: z.number().int(),
   })
   .strict();
 

@@ -6,6 +6,7 @@ import {
   type CreateMenuCategoryRequest,
   createMenuCategoryRequestSchema,
   type MenuCategory,
+  type TaxClass,
 } from '@rms/api-contract';
 import { type ReactElement, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
@@ -13,8 +14,8 @@ import { useForm } from 'react-hook-form';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { NativeSelect } from '@/components/ui/native-select';
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { TomSelect } from '@/components/ui/tom-select';
 import {
   useCreateMenuCategory,
   useUpdateMenuCategory,
@@ -32,6 +33,15 @@ const CATEGORY_TYPE_OPTIONS: { value: CategoryType; label: string }[] = [
   { value: 'FOOD', label: 'Food' },
   { value: 'BAR', label: 'Bar' },
 ];
+
+const TAX_CLASS_OPTIONS: { value: TaxClass; label: string }[] = [
+  { value: 'GST', label: 'GST' },
+  { value: 'LIQUOR_VAT', label: 'Liquor (VAT)' },
+];
+
+function defaultTaxClass(categoryType: CategoryType): TaxClass {
+  return categoryType === 'BAR' ? 'LIQUOR_VAT' : 'GST';
+}
 
 export default function MenuCategoryFormSidePane({
   category,
@@ -53,9 +63,21 @@ export default function MenuCategoryFormSidePane({
   const form = useForm<CreateMenuCategoryRequest>({
     resolver: zodResolver(createMenuCategoryRequestSchema),
     defaultValues: category
-      ? { name: category.name, categoryType: category.categoryType, sortOrder: category.sortOrder }
-      : { name: '', categoryType: 'FOOD' },
+      ? {
+          name: category.name,
+          categoryType: category.categoryType,
+          taxClass: category.taxClass,
+          sortOrder: category.sortOrder,
+        }
+      : { name: '', categoryType: 'FOOD', taxClass: 'GST' },
   });
+  const categoryType = form.watch('categoryType');
+
+  // When creating, the tax class follows the type (Bar ⇒ Liquor VAT) until the user picks one.
+  useEffect(() => {
+    if (category || form.getFieldState('taxClass').isDirty) return;
+    form.setValue('taxClass', defaultTaxClass(categoryType));
+  }, [category, categoryType, form]);
   const { errors, isDirty } = form.formState;
   const sortOrderField = form.register('sortOrder', {
     setValueAs: (value: string) => (value === '' ? undefined : Number(value)),
@@ -106,8 +128,16 @@ export default function MenuCategoryFormSidePane({
           </Field>
 
           <Field data-invalid={Boolean(errors.categoryType)}>
-            <FieldLabel htmlFor="category-type">Type</FieldLabel>
-            <NativeSelect
+            <FieldLabel
+              htmlFor="category-type"
+              help={{
+                topic: 'Category type',
+                text: 'Classifies the category by serving type so staff can distinguish it on the menu.',
+              }}
+            >
+              Type
+            </FieldLabel>
+            <TomSelect
               id="category-type"
               aria-invalid={Boolean(errors.categoryType)}
               {...form.register('categoryType')}
@@ -117,13 +147,46 @@ export default function MenuCategoryFormSidePane({
                   {label}
                 </option>
               ))}
-            </NativeSelect>
+            </TomSelect>
             <FieldDescription>Food goes to the kitchen, bar items to the bar.</FieldDescription>
             <FieldError>{errors.categoryType?.message}</FieldError>
           </Field>
 
+          <Field data-invalid={Boolean(errors.taxClass)}>
+            <FieldLabel
+              htmlFor="category-tax-class"
+              help={{
+                topic: 'Tax',
+                text: 'Liquor is outside GST and carries state VAT. Bar-routed mocktails and soft drinks still take GST.',
+              }}
+            >
+              Tax
+            </FieldLabel>
+            <TomSelect
+              id="category-tax-class"
+              aria-invalid={Boolean(errors.taxClass)}
+              {...form.register('taxClass')}
+            >
+              {TAX_CLASS_OPTIONS.map(({ value, label }) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </TomSelect>
+            <FieldDescription>Rates are set in Settings → Tax &amp; discounts.</FieldDescription>
+            <FieldError>{errors.taxClass?.message}</FieldError>
+          </Field>
+
           <Field data-invalid={Boolean(errors.sortOrder)}>
-            <FieldLabel htmlFor="category-sort-order">Display order</FieldLabel>
+            <FieldLabel
+              htmlFor="category-sort-order"
+              help={{
+                topic: 'Display order',
+                text: 'Lower numbers appear earlier when categories are listed.',
+              }}
+            >
+              Display order
+            </FieldLabel>
             <Input
               id="category-sort-order"
               type="text"

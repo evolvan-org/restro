@@ -6,9 +6,11 @@ import {
   paginatedResponseSchema,
   paginationQuerySchema,
 } from './common';
-import { servingTypeSchema } from './serving-types';
-import { kotStatusSchema, preparationSchema } from './preparation';
+import { taxClassSchema } from './menu-categories';
 import { orderSelectionSnapshotSchema } from './order-selections';
+import { kotStatusSchema, preparationSchema } from './preparation';
+import { servingTypeSchema } from './serving-types';
+import { openQrVisitSchema, tableActiveQrSessionSchema } from './tables';
 import { thermalTicketPrintStatusSchema } from './thermal-printing';
 
 export const orderStatusSchema = z.enum(['OPEN', 'SUBMITTED', 'COMPLETED', 'CANCELLED']);
@@ -34,13 +36,32 @@ export const orderItemSchema = z
       .min(0)
       .default(0)
       .describe('Sent units voided (REST-115); active units = quantity - voidedQuantity'),
+    chargedVoidQuantity: z
+      .number()
+      .int()
+      .min(0)
+      .default(0)
+      .describe('Of the voided units, those still billed ("guest still pays", REST-151)'),
+    /** How the line is taxed: GST or liquor VAT (REST-133). */
+    taxClass: taxClassSchema,
+    /** Billed units given free (REST-133). */
+    compedQuantity: z.number().int().min(0),
+    /**
+     * Units the kitchen or bar wasted from its display, still on the bill until the captain picks
+     * Remake or Take off bill (REST-151).
+     */
+    kitchenWaste: z
+      .array(
+        z.object({ voidId: z.string().uuid(), quantity: z.number().int().positive() }).strict(),
+      )
+      .default([]),
     /** Active sent units per kitchen stage, for the void dialog and the line's status chip. */
     kitchen: z
       .array(z.object({ status: kotStatusSchema, quantity: z.number().int().positive() }).strict())
       .default([]),
     lineTotal: z
       .string()
-      .describe('Active units times snapshotted unit price, with 2 fraction digits'),
+      .describe('Billed units (active plus charged voids) times unit price, 2 fraction digits'),
     unitPrice: z.string().describe('Price snapshot as a decimal string with 2 fraction digits'),
     specialInstructions: z.string().nullable(),
     selections: orderSelectionSnapshotSchema.nullable().optional(),
@@ -51,12 +72,39 @@ export const orderItemSchema = z
   })
   .strict();
 
+export const orderGuestSummarySchema = z
+  .object({
+    id: z.string().uuid(),
+    guestName: z.string(),
+    phoneNumber: z.string(),
+  })
+  .strict();
+
+export const orderReservationSummarySchema = z
+  .object({
+    id: z.string().uuid(),
+    partySize: z.number().int(),
+    status: z.enum(['BOOKED', 'SEATED', 'COMPLETED', 'CANCELLED', 'NO_SHOW']),
+    reservationAt: z.string().datetime(),
+    guest: orderGuestSummarySchema,
+  })
+  .strict();
+
 export const orderSchema = z
   .object({
     id: z.string().uuid(),
     tableId: z.string().uuid(),
-    table: z.object({ id: z.string().uuid(), tableNumber: z.string() }).strict(),
+    table: z
+      .object({
+        id: z.string().uuid(),
+        tableNumber: z.string(),
+        /** Tables merged into this one while the group is live (REST-117). */
+        mergedTableNumbers: z.array(z.string()).default([]),
+      })
+      .strict(),
     reservationId: z.string().uuid().nullable(),
+    reservation: orderReservationSummarySchema.nullable().default(null),
+    qrSession: tableActiveQrSessionSchema.nullable().default(null),
     createdByUserId: z.string().uuid(),
     guestCount: z.number().int().positive().nullable().default(null),
     status: orderStatusSchema,
@@ -70,8 +118,19 @@ export const orderSchema = z
     updatedAt: z.string().datetime(),
     items: z.array(orderItemSchema),
     total: z.string().describe('Sum of ACTIVE lines as a decimal string with 2 fraction digits'),
-    /** GST rate and saved discount the bill uses (the restaurant default before a bill exists). */
-    billing: z.object({ gstRate: z.string(), discountAmount: z.string() }).strict().optional(),
+    /**
+     * Rates and saved discount the bill uses (the restaurant defaults before a bill exists).
+     * `serviceChargeRate` is '0.00' when off or removed (REST-133).
+     */
+    billing: z
+      .object({
+        gstRate: z.string(),
+        vatRate: z.string(),
+        serviceChargeRate: z.string(),
+        discountAmount: z.string(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -81,6 +140,11 @@ export const createOrderRequestSchema = z
     reservationId: z.string().uuid('Select an active reservation'),
     /** Covers; defaults to the reservation's party size (REST-94 bill-per-cover checks). */
     guestCount: z.number().int().min(1, 'At least 1 guest').max(99).optional(),
+    /**
+     * Staff confirm the booking is the party already ordering at the table by QR (the visit from a
+     * `TABLE_HAS_OPEN_QR_VISIT` 409). Only allowed while no party is linked to that visit.
+     */
+    attachToOpenOrder: openQrVisitSchema.optional(),
   })
   .strict();
 
@@ -169,6 +233,13 @@ export const kotItemSchema = z
     voidedQuantity: z.number().int().min(0).default(0),
     /** Reason of the latest void on this line, for the station screen. */
     voidReason: z.string().nullable().default(null),
+    /**
+     * REST-151: voided dishes from other tables served in its place, so the kitchen doesn't cook
+     * those units again.
+     */
+    coveredBy: z
+      .array(z.object({ tableNumber: z.string(), quantity: z.number().int().positive() }).strict())
+      .default([]),
   })
   .strict();
 
@@ -210,6 +281,7 @@ export const kotQueueItemSchema = kotSchema.extend({
     .object({
       id: z.string().uuid(),
       tableNumber: z.string(),
+      mergedTableNumbers: z.array(z.string()).default([]),
       section: z.object({ id: z.string().uuid(), name: z.string() }).strict(),
     })
     .strict(),
@@ -288,12 +360,19 @@ export const captainOrderListQuerySchema = z
 export const captainOrderSummarySchema = z
   .object({
     id: z.string().uuid(),
-    table: z.object({ id: z.string().uuid(), tableNumber: z.string() }).strict(),
+    table: z
+      .object({
+        id: z.string().uuid(),
+        tableNumber: z.string(),
+        /** Tables merged into this one while the group is live (REST-117). */
+        mergedTableNumbers: z.array(z.string()).default([]),
+      })
+      .strict(),
     status: orderStatusSchema,
     bill: z
       .object({
         billNumber: z.string(),
-        status: z.enum(['OPEN', 'PAID', 'CANCELLED']),
+        status: z.enum(['OPEN', 'PAID', 'CANCELLED', 'SPLIT']),
       })
       .strict()
       .nullable(),

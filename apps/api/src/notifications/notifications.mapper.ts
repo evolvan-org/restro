@@ -19,6 +19,9 @@ const notificationTypes = {
   [NotificationType.LOSS_CASE_OPENED]: 'loss.case-opened',
   [NotificationType.LOSS_FLAG]: 'loss.flag',
   [NotificationType.STOCK_COUNT_RECOUNT]: 'stock-count.recount-requested',
+  [NotificationType.TABLE_MOVED]: 'table.moved',
+  [NotificationType.KOT_ITEM_WASTED]: 'kot.item-wasted',
+  [NotificationType.DAY_CLOSED]: 'day-closing.closed',
 } satisfies Record<NotificationType, Notification['type']>;
 
 const notificationEntities = {
@@ -32,6 +35,7 @@ const notificationEntities = {
   [NotificationEntity.LOSS_CASE]: 'loss-case',
   [NotificationEntity.LOSS_FLAG]: 'loss-flag',
   [NotificationEntity.STOCK_COUNT]: 'stock-count',
+  [NotificationEntity.DAY_CLOSING]: 'day-closing',
 } satisfies Record<NotificationEntity, Notification['entity']>;
 
 export function toNotification(record: NotificationRecord): Notification {

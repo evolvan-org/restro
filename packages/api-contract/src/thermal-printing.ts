@@ -1,10 +1,11 @@
+import { formatTableLabel } from '@rms/shared';
 import { z } from 'zod';
 
 import type { BillInvoice } from './bills';
 
 export const thermalDestinations = ['RECEIPT', 'KITCHEN', 'BAR'] as const;
 export const thermalDestinationSchema = z.enum(thermalDestinations);
-export const thermalKindSchema = z.enum(['receipt', 'ticket']);
+export const thermalKindSchema = z.enum(['receipt', 'ticket', 'day-closing']);
 export const thermalPaperSchema = z.enum(['58', '80']);
 export const thermalTransportSchema = z.enum(['network', 'usb']);
 export const thermalTicketLayoutSchema = z.enum(['STANDARD', 'COMPACT', 'DETAILED']);
@@ -91,7 +92,7 @@ export type ThermalTicketLayout = z.infer<typeof thermalTicketLayoutSchema>;
 type StationTicket = {
   destination: 'KITCHEN' | 'BAR';
   kotNumber: string;
-  table: { tableNumber: string; section: { name: string } };
+  table: { tableNumber: string; mergedTableNumbers?: string[]; section: { name: string } };
   createdAt: string;
   items: readonly {
     quantity: number;
@@ -105,7 +106,8 @@ export function formatThermalTicket(
   ticket: StationTicket,
   layout: ThermalTicketLayout,
 ): Pick<ThermalDocument, 'title' | 'lines'> {
-  const table = 'Table ' + ticket.table.tableNumber;
+  const table =
+    'Table ' + formatTableLabel(ticket.table.tableNumber, ticket.table.mergedTableNumbers);
   const header = ticket.kotNumber + ' / ' + table;
   const items = ticket.items.flatMap(({ quantity, name, specialInstructions }) => [
     quantity + ' x ' + name,
@@ -154,7 +156,10 @@ export function sampleThermalTicket(
   );
 }
 
-type ReceiptInvoice = Pick<BillInvoice, 'restaurant' | 'cgst' | 'sgst' | 'payment'> & {
+type ReceiptInvoice = Pick<
+  BillInvoice,
+  'restaurant' | 'cgst' | 'sgst' | 'vat' | 'serviceCharge' | 'payment'
+> & {
   bill: Pick<
     BillInvoice['bill'],
     | 'billNumber'
@@ -163,10 +168,12 @@ type ReceiptInvoice = Pick<BillInvoice, 'restaurant' | 'cgst' | 'sgst' | 'paymen
     | 'timezone'
     | 'subtotal'
     | 'discountAmount'
+    | 'compAmount'
+    | 'gstAmount'
     | 'currency'
     | 'totalAmount'
   > & {
-    table: Pick<BillInvoice['bill']['table'], 'tableNumber'>;
+    table: Pick<BillInvoice['bill']['table'], 'tableNumber'> & { mergedTableNumbers?: string[] };
     lines: readonly Pick<
       BillInvoice['bill']['lines'][number],
       'name' | 'quantity' | 'unitPrice' | 'amount'
@@ -175,7 +182,7 @@ type ReceiptInvoice = Pick<BillInvoice, 'restaurant' | 'cgst' | 'sgst' | 'paymen
 };
 
 export function formatThermalReceipt(
-  { bill, restaurant, cgst, sgst, payment }: ReceiptInvoice,
+  { bill, restaurant, cgst, sgst, vat, serviceCharge, payment }: ReceiptInvoice,
   layout: ThermalTicketLayout,
 ): Pick<ThermalDocument, 'title' | 'lines'> {
   const detailed = layout === 'DETAILED';
@@ -187,7 +194,9 @@ export function formatThermalReceipt(
     lines: [
       ...(restaurant.address ? [restaurant.address] : []),
       ...(restaurant.gstNumber ? ['GSTIN ' + restaurant.gstNumber] : []),
-      bill.billNumber + ' / Table ' + bill.table.tableNumber,
+      bill.billNumber +
+        ' / Table ' +
+        formatTableLabel(bill.table.tableNumber, bill.table.mergedTableNumbers),
       bill.status === 'PAID' ? 'PAID' : 'PROFORMA / UNPAID',
       localDateTime(bill.generatedAt),
       ...gap,
@@ -198,14 +207,22 @@ export function formatThermalReceipt(
       ),
       ...gap,
       'Subtotal ' + bill.subtotal,
+      ...(bill.compAmount === '0.00' ? [] : ['Complimentary ' + bill.compAmount]),
       'Discount ' + bill.discountAmount,
-      ...(detailed
-        ? ['CGST (' + cgst.rate + '%) ' + cgst.amount, 'SGST (' + sgst.rate + '%) ' + sgst.amount]
-        : ['CGST ' + cgst.amount + ' / SGST ' + sgst.amount]),
+      ...(bill.gstAmount === '0.00'
+        ? []
+        : detailed
+          ? ['CGST (' + cgst.rate + '%) ' + cgst.amount, 'SGST (' + sgst.rate + '%) ' + sgst.amount]
+          : ['CGST ' + cgst.amount + ' / SGST ' + sgst.amount]),
+      ...(vat ? ['VAT (' + vat.rate + '%) ' + vat.amount] : []),
+      ...(serviceCharge ? ['Service charge (optional) ' + serviceCharge.amount] : []),
       'Bill total ' + bill.currency + ' ' + bill.totalAmount,
       ...(payment
         ? [
             ...(payment.tipAmount === '0.00' ? [] : ['Tip ' + payment.tipAmount]),
+            ...(payment.tipBreakdown ?? []).map(
+              (tip) => '  ' + tip.amount + ' to ' + (tip.name ?? 'the team'),
+            ),
             ...(payment.tenders?.length
               ? [
                   ...payment.tenders.flatMap((tender) => [
@@ -244,6 +261,8 @@ export function sampleThermalReceipt(
         timezone: 'Asia/Kolkata',
         subtotal: '450.00',
         discountAmount: '50.00',
+        compAmount: '0.00',
+        gstAmount: '20.00',
         currency: 'INR',
         totalAmount: '420.00',
         lines: [
@@ -253,6 +272,8 @@ export function sampleThermalReceipt(
       },
       cgst: { rate: '2.50', amount: '10.00' },
       sgst: { rate: '2.50', amount: '10.00' },
+      vat: null,
+      serviceCharge: null,
       payment: {
         method: 'UPI',
         tipAmount: '20.00',

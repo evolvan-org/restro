@@ -9,7 +9,8 @@ import { localDate, Random, weekdayOf } from './support';
 
 export type Captain = 'karan' | 'rohan';
 export type Stage = 'PENDING' | 'PREPARING' | 'READY' | 'COMPLETED';
-export type Outcome = 'UNRESOLVED' | 'SERVED_ELSEWHERE' | 'RETURN_TO_STOCK' | 'WASTE';
+export type Outcome =
+  'UNRESOLVED' | 'SERVED_ELSEWHERE' | 'RETURN_TO_STOCK' | 'GIVEN_TO_GUEST' | 'WASTE';
 export type VoidReason = 'Guest changed mind' | 'Wrong item entered' | 'Taking too long' | 'Other';
 export type Payment = 'CASH' | 'UPI' | 'CARD' | 'SPLIT';
 
@@ -20,6 +21,11 @@ export type PlannedVoid = {
   stage: Stage;
   reason: VoidReason;
   note?: string;
+  /**
+   * "Guest still pays" (REST-151): the dish stays on the bill. Sent on every void, so a reason
+   * that presets it ("Guest changed mind") doesn't charge the story's suspicious voids.
+   */
+  charged?: boolean;
   outcome: Outcome;
   /** Why it is in the story (printed in the run log). */
   tag?: string;
@@ -561,6 +567,24 @@ export function buildPlan(timeZone: string, now = new Date()): ScenarioPlan {
     reason: 'Guest changed mind',
     outcome: 'WASTE',
     tag: 'chicken, guest changed mind → logged as waste',
+  });
+
+  // REST-151: voids the guest still paid for. Last, so the story's random draws above stay put.
+  special(-9, 20 * 60 + 30, 'rohan', 'Mutton Rogan Josh', {
+    quantity: 1,
+    stage: 'READY',
+    reason: 'Guest changed mind',
+    charged: true,
+    outcome: 'GIVEN_TO_GUEST',
+    tag: 'mutton, guest still pays → packed to go (given to guest)',
+  });
+  special(-7, 13 * 60 + 15, 'karan', 'Goan Fish Curry', {
+    quantity: 1,
+    stage: 'COMPLETED',
+    reason: 'Guest changed mind',
+    charged: true,
+    outcome: 'UNRESOLVED',
+    tag: 'fish, guest still pays, left unresolved (not suspicious)',
   });
 
   for (const day of days) day.orders.sort((a, b) => a.seatMinute - b.seatMinute);

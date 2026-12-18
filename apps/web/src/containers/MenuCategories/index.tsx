@@ -116,6 +116,7 @@ export default function MenuCategories({
                 <TableHead>Order</TableHead>
                 <TableHead>Name</TableHead>
                 <TableHead>Type</TableHead>
+                <TableHead>Tax</TableHead>
                 <TableHead>Status</TableHead>
                 {canWrite && <TableHead className="text-right">Actions</TableHead>}
               </TableRow>
@@ -155,6 +156,9 @@ export default function MenuCategories({
                   <TableCell className="font-medium">{category.name}</TableCell>
                   <TableCell>{getServingTypeLabel(category.categoryType)}</TableCell>
                   <TableCell>
+                    {category.taxClass === 'LIQUOR_VAT' ? 'Liquor (VAT)' : 'GST'}
+                  </TableCell>
+                  <TableCell>
                     <Badge variant={category.isActive ? 'active' : 'inactive'}>
                       {category.isActive ? 'Active' : 'Inactive'}
                     </Badge>
@@ -191,7 +195,7 @@ export default function MenuCategories({
               {rows.length === 0 && (
                 <TableRow>
                   <TableCell
-                    colSpan={canWrite ? 5 : 4}
+                    colSpan={canWrite ? 6 : 5}
                     className="py-10 text-center text-muted-foreground"
                   >
                     {categories.isPending ? 'Loading menu categories…' : 'No menu categories yet.'}

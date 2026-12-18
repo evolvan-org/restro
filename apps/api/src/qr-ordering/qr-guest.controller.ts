@@ -12,6 +12,7 @@ import {
   Req,
 } from '@nestjs/common';
 import {
+  ApiBadRequestResponse,
   ApiBody,
   ApiConflictResponse,
   ApiGoneResponse,
@@ -20,6 +21,7 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiResponse,
+  ApiServiceUnavailableResponse,
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
@@ -33,6 +35,8 @@ import {
   qrChannelAuthRequestSchema,
   type QrChannelAuthResponse,
   qrChannelAuthResponseSchema,
+  type QrFeedbackFormResponse,
+  qrFeedbackFormResponseSchema,
   type QrFeedbackRequest,
   qrFeedbackRequestSchema,
   type QrJoinRequest,
@@ -41,6 +45,16 @@ import {
   qrJoinResponseSchema,
   type QrMenuResponse,
   qrMenuResponseSchema,
+  type QrPaymentOptionsResponse,
+  qrPaymentOptionsResponseSchema,
+  type QrRazorpayOrderRequest,
+  qrRazorpayOrderRequestSchema,
+  type QrRazorpayOrderResponse,
+  qrRazorpayOrderResponseSchema,
+  type QrRazorpayShareLinkRequest,
+  qrRazorpayShareLinkRequestSchema,
+  type QrRazorpayVerifyRequest,
+  qrRazorpayVerifyRequestSchema,
   type QrRequestPaymentRequest,
   qrRequestPaymentRequestSchema,
   type QrResolveResponse,
@@ -53,6 +67,16 @@ import {
   qrSubmitRoundRequestSchema,
   type QrUpdateCartItemRequest,
   qrUpdateCartItemRequestSchema,
+  type RazorpayLink,
+  razorpayLinkSchema,
+  type SendPhoneOtpRequest,
+  sendPhoneOtpRequestSchema,
+  type SendPhoneOtpResponse,
+  sendPhoneOtpResponseSchema,
+  type VerifyPhoneOtpRequest,
+  verifyPhoneOtpRequestSchema,
+  type VerifyPhoneOtpResponse,
+  verifyPhoneOtpResponseSchema,
 } from '@rms/api-contract';
 import type { Request } from 'express';
 
@@ -97,17 +121,28 @@ export class QrGuestController {
     return this.service.resolve(token, clientIp(request));
   }
 
+  @Get('feedback/form')
+  @Header('Cache-Control', 'no-store')
+  @ApiOkResponse({ schema: zodOpenApiSchema(qrFeedbackFormResponseSchema) })
+  getFeedbackForm(
+    @Param('token', QrTokenPipe) token: string,
+    @Req() request: Request,
+  ): Promise<QrFeedbackFormResponse> {
+    return this.feedback.getGuestForm(token, clientIp(request));
+  }
+
   @Post('feedback')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Send anonymous feedback about this table visit' })
+  @ApiOperation({ summary: 'Send feedback about this table visit' })
   @ApiBody({ schema: zodOpenApiSchema(qrFeedbackRequestSchema) })
   @ApiOkResponse({ schema: zodOpenApiSchema(okResponseSchema) })
   submitFeedback(
     @Param('token', QrTokenPipe) token: string,
     @Req() request: Request,
     @Body(new ZodValidationPipe(qrFeedbackRequestSchema)) input: QrFeedbackRequest,
+    @Headers(GUEST_SECRET_HEADER) secret?: string,
   ): Promise<OkResponse> {
-    return this.feedback.submit(token, clientIp(request), input);
+    return this.feedback.submit(token, clientIp(request), input, secret);
   }
 
   @Get('menu')
@@ -118,11 +153,44 @@ export class QrGuestController {
     return this.service.menu(token);
   }
 
+  @Post('phone-otp/send')
+  @HttpCode(200)
+  @ApiOperation({ summary: "Send a WhatsApp code to the guest's phone; needed before every join" })
+  @ApiBody({ schema: zodOpenApiSchema(sendPhoneOtpRequestSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(sendPhoneOtpResponseSchema) })
+  @ApiConflictResponse(apiError('Ordering is not available at this table'))
+  @ApiServiceUnavailableResponse(
+    apiError('WhatsApp delivery is unavailable (code OTP_DELIVERY_UNAVAILABLE)'),
+  )
+  sendPhoneOtp(
+    @Param('token', QrTokenPipe) token: string,
+    @Body(new ZodValidationPipe(sendPhoneOtpRequestSchema)) input: SendPhoneOtpRequest,
+    @Req() request: Request,
+  ): Promise<SendPhoneOtpResponse> {
+    return this.service.sendJoinOtp(token, input, clientIp(request));
+  }
+
+  @Post('phone-otp/verify')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Check the code; returns the proof to send with join' })
+  @ApiBody({ schema: zodOpenApiSchema(verifyPhoneOtpRequestSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(verifyPhoneOtpResponseSchema) })
+  @ApiBadRequestResponse(apiError('Wrong, expired or used code (code PHONE_OTP_INVALID)'))
+  verifyPhoneOtp(
+    @Param('token', QrTokenPipe) token: string,
+    @Body(new ZodValidationPipe(verifyPhoneOtpRequestSchema)) input: VerifyPhoneOtpRequest,
+    @Req() request: Request,
+  ): Promise<VerifyPhoneOtpResponse> {
+    return this.service.verifyJoinOtp(token, input, clientIp(request));
+  }
+
   @Post('join')
   @HttpCode(200)
   @ApiOperation({
-    summary: 'Join the table with name and phone (both required); returns the device secret',
+    summary:
+      'Join the table with name and a WhatsApp-verified phone (both required); returns the device secret',
   })
+  @ApiBadRequestResponse(apiError('Phone not verified (code PHONE_VERIFICATION_REQUIRED)'))
   @ApiBody({ schema: zodOpenApiSchema(qrJoinRequestSchema) })
   @ApiOkResponse({ schema: zodOpenApiSchema(qrJoinResponseSchema) })
   @ApiConflictResponse(apiError('Ordering is not available at this table'))
@@ -274,5 +342,90 @@ export class QrGuestController {
     @Body(new ZodValidationPipe(qrRequestPaymentRequestSchema)) input: QrRequestPaymentRequest,
   ): Promise<QrSessionResponse> {
     return this.service.requestPayment(token, secret, shareId, input);
+  }
+
+  // ----- Online payment with Razorpay (REST-121) -----
+
+  @Get('payments/options')
+  @Header('Cache-Control', 'no-store')
+  @guestSecretHeader
+  @ApiOperation({ summary: 'Tip presets and the waiters a guest can tip (table captain first)' })
+  @ApiOkResponse({ schema: zodOpenApiSchema(qrPaymentOptionsResponseSchema) })
+  paymentOptions(
+    @Param('token', QrTokenPipe) token: string,
+    @Headers(GUEST_SECRET_HEADER) secret: string | undefined,
+  ): Promise<QrPaymentOptionsResponse> {
+    return this.service.paymentOptions(token, secret);
+  }
+
+  @Post('payments/razorpay/order')
+  @HttpCode(200)
+  @guestSecretHeader
+  @ApiOperation({
+    summary: 'Start Razorpay checkout for a share (full bill or split) with an optional tip',
+    description:
+      'Charges the share amount plus the tip. The tip never counts toward the bill balance.',
+  })
+  @ApiBody({ schema: zodOpenApiSchema(qrRazorpayOrderRequestSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(qrRazorpayOrderResponseSchema) })
+  @ApiConflictResponse(apiError('Share already paid, bill settled, or amount exceeds the balance'))
+  createRazorpayOrder(
+    @Param('token', QrTokenPipe) token: string,
+    @Headers(GUEST_SECRET_HEADER) secret: string | undefined,
+    @Body(new ZodValidationPipe(qrRazorpayOrderRequestSchema)) input: QrRazorpayOrderRequest,
+  ): Promise<QrRazorpayOrderResponse> {
+    return this.service.createRazorpayOrder(token, secret, input);
+  }
+
+  @Post('payments/razorpay/share-link')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @guestSecretHeader
+  @ApiOperation({
+    summary: 'Razorpay QR (payment link) for an unpaid share, for a tablemate to scan and pay',
+    description:
+      'Reuses the open link for the share after checking it with Razorpay. The share is marked paid when Razorpay confirms (webhook).',
+  })
+  @ApiBody({ schema: zodOpenApiSchema(qrRazorpayShareLinkRequestSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(razorpayLinkSchema) })
+  @ApiConflictResponse(apiError('Share already paid, bill settled, or amount exceeds the balance'))
+  createRazorpayShareLink(
+    @Param('token', QrTokenPipe) token: string,
+    @Headers(GUEST_SECRET_HEADER) secret: string | undefined,
+    @Body(new ZodValidationPipe(qrRazorpayShareLinkRequestSchema))
+    input: QrRazorpayShareLinkRequest,
+  ): Promise<RazorpayLink> {
+    return this.service.createRazorpayShareLink(token, secret, input);
+  }
+
+  @Post('payments/razorpay/share-link/simulate')
+  @HttpCode(200)
+  @guestSecretHeader
+  @ApiOperation({ summary: 'Fake mode only: simulate someone paying the share QR' })
+  @ApiOkResponse({ schema: zodOpenApiSchema(qrSessionResponseSchema) })
+  simulateRazorpayShareLink(
+    @Param('token', QrTokenPipe) token: string,
+    @Headers(GUEST_SECRET_HEADER) secret: string | undefined,
+    @Body(new ZodValidationPipe(qrRazorpayShareLinkRequestSchema))
+    input: QrRazorpayShareLinkRequest,
+  ): Promise<QrSessionResponse> {
+    return this.service.simulateRazorpayShareLink(token, secret, input);
+  }
+
+  @Post('payments/razorpay/verify')
+  @HttpCode(200)
+  @guestSecretHeader
+  @ApiOperation({
+    summary: 'Confirm a Razorpay checkout: verify the signature, mark the share paid',
+    description: 'Idempotent with the webhook. A fully paid bill settles and the visit closes.',
+  })
+  @ApiBody({ schema: zodOpenApiSchema(qrRazorpayVerifyRequestSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(qrSessionResponseSchema) })
+  verifyRazorpayPayment(
+    @Param('token', QrTokenPipe) token: string,
+    @Headers(GUEST_SECRET_HEADER) secret: string | undefined,
+    @Body(new ZodValidationPipe(qrRazorpayVerifyRequestSchema)) input: QrRazorpayVerifyRequest,
+  ): Promise<QrSessionResponse> {
+    return this.service.verifyRazorpayPayment(token, secret, input);
   }
 }

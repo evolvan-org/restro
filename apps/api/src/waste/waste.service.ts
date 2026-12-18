@@ -21,7 +21,13 @@ import {
   type WasteOverviewQuery,
   type WasteOverviewResponse,
 } from '@rms/api-contract';
-import { NotificationEntity, NotificationType, type Prisma, type StockItem } from '@rms/db';
+import {
+  NotificationEntity,
+  NotificationType,
+  type Prisma,
+  type StockBatch,
+  type StockItem,
+} from '@rms/db';
 import { Permission } from '@rms/permissions';
 import { buildPageMeta, formatRupees } from '@rms/shared';
 
@@ -61,6 +67,8 @@ type Target = {
   unit: WasteEntry['unit'];
   station: 'KITCHEN' | 'BAR';
   needs: { stockItem: StockItem; quantity: Prisma.Decimal }[];
+  /** The batch to take it from (REST-151: batch waste in Inventory); FIFO when absent. */
+  batch?: StockBatch;
 };
 
 type PlannedLine = {
@@ -130,7 +138,7 @@ export class WasteService {
         let known = false;
         let portionCost = ZERO;
         for (const line of dish.recipeItems) {
-          if (!line.stockItem.averageUnitCost) continue;
+          if (line.variantId !== null || !line.stockItem.averageUnitCost) continue;
           known = true;
           portionCost = portionCost.plus(
             toBaseDecimal(line.quantity, line.unit).mul(line.stockItem.averageUnitCost),
@@ -146,7 +154,7 @@ export class WasteService {
             portionFactor: variant.portionFactor.toFixed(3).replace(/\.?0+$/, ''),
           })),
           portionCost: known ? money(portionCost) : null,
-          hasRecipe: dish.recipeRequired && dish.recipeItems.length > 0,
+          hasRecipe: dish.recipeItems.length > 0,
           recentCount: recent.dishes.get(dish.id) ?? 0,
         };
       }),
@@ -196,22 +204,32 @@ export class WasteService {
     });
   }
 
+  /**
+   * Logs waste. `options.photoLater` (a kitchen or bar display without a camera, REST-151) lets the
+   * entry be saved without its photo; it is added later or goes to review at the end of the day.
+   * `options.fromServiceWaste` takes the dish from the void itself (the order screen and displays).
+   */
   async create(
     actor: Actor,
     input: CreateWasteEntryRequest,
     photo: UploadedPhoto | undefined,
+    options: { photoLater?: boolean; fromServiceWaste?: boolean } = {},
   ): Promise<WasteEntry> {
-    if (!photo || photo.size === 0) throw new BadRequestException('Take a photo of the waste');
-    const type = detectImageType(photo.buffer);
-    if (!type) throw new BadRequestException('The photo must be a JPEG, PNG or WebP image');
+    const hasPhoto = Boolean(photo && photo.size > 0);
+    if (!hasPhoto && !options.photoLater) {
+      throw new BadRequestException('Take a photo of the waste');
+    }
+    const type = photo && hasPhoto ? detectImageType(photo.buffer) : null;
+    if (hasPhoto && !type)
+      throw new BadRequestException('The photo must be a JPEG, PNG or WebP image');
     const entryId = randomUUID();
     // The photo is written first so an entry never exists without its proof; a failed write below
     // removes it again.
-    await this.photos.save(actor.restaurantId, entryId, type, photo.buffer);
+    if (photo && type) await this.photos.save(actor.restaurantId, entryId, type, photo.buffer);
     let record;
     try {
       record = await this.repository.withWrite(actor.restaurantId, async (context) => {
-        const plan = await this.plan(context, actor, input, true);
+        const plan = await this.plan(context, actor, input, true, options.fromServiceWaste);
         await context.createEntry({
           id: entryId,
           loggedById: actor.userId,
@@ -240,6 +258,7 @@ export class WasteService {
           const removed = plan.voidSource
             ? await this.moveVoidedSale(context, actor, plan.voidSource, line, entryId, plan.reason)
             : await removeStock(context.inventory, actor.userId, line.stockItem, {
+                ...(plan.target.batch && { batch: plan.target.batch }),
                 quantity: line.quantity,
                 reason: `Waste · ${plan.reason.name}`,
                 kind: 'WASTE',
@@ -282,7 +301,7 @@ export class WasteService {
         return saved;
       });
     } catch (error) {
-      await this.photos.remove(actor.restaurantId, entryId, type);
+      if (type) await this.photos.remove(actor.restaurantId, entryId, type);
       throw error;
     }
     const entry = toWasteEntry(record);
@@ -295,12 +314,13 @@ export class WasteService {
     actor: Actor,
     input: WasteEstimateRequest,
     writing = false,
+    fromServiceWaste = false,
   ): Promise<Plan> {
     const day = await context.dayContext();
     const reason = await context.reason(input.reasonId);
     if (!reason || !reason.isActive) throw new BadRequestException('Pick a reason');
     const fromVoid = input.kotItemVoidId
-      ? await this.voidTarget(context, input, input.kotItemVoidId, writing)
+      ? await this.voidTarget(context, input, input.kotItemVoidId, writing, fromServiceWaste)
       : null;
     const target = fromVoid?.target ?? (await this.resolve(context, actor, input.item));
     const voidSource = fromVoid?.source ?? null;
@@ -319,7 +339,7 @@ export class WasteService {
             batchNumbers: [] as string[],
           }
         : previewFifo(
-            await context.onHandBatches(stockItem.id),
+            target.batch ? [target.batch] : await context.onHandBatches(stockItem.id),
             quantity,
             stockItem.averageUnitCost ?? (await context.latestBatchCost(stockItem.id)),
           );
@@ -388,6 +408,7 @@ export class WasteService {
     input: WasteEstimateRequest,
     voidId: string,
     writing: boolean,
+    fromServiceWaste = false,
   ): Promise<{ target: Target; source: VoidSource }> {
     const record = await context.voidForWaste(voidId, writing);
     if (!record) throw new NotFoundException('Void not found');
@@ -396,7 +417,11 @@ export class WasteService {
     }
     const line = record.orderItem;
     const menuItemId = record.kotItem.componentMenuItemId ?? line.menuItemId;
-    if (input.item.subject !== 'DISH' || input.item.menuItemId !== menuItemId) {
+    // Waste sent from the order screen or a display names the void only; the dish comes from it.
+    if (
+      !fromServiceWaste &&
+      (input.item.subject !== 'DISH' || input.item.menuItemId !== menuItemId)
+    ) {
       throw new BadRequestException('Log the dish that was voided');
     }
     const isComponent = menuItemId !== line.menuItemId;
@@ -475,14 +500,19 @@ export class WasteService {
       } else if (item.variantId) {
         throw new BadRequestException('This dish has no portions');
       }
-      if (!dish.recipeRequired || dish.recipeItems.length === 0) {
+      // REST-151: a portion with its own recipe uses it at one portion, else the base × its factor.
+      const own = variant ? dish.recipeItems.filter((line) => line.variantId === variant.id) : [];
+      const lines = own.length ? own : dish.recipeItems.filter((line) => line.variantId === null);
+      if (lines.length === 0) {
         throw new ConflictException(
           `${dish.name} has no recipe, so its ingredients can't be worked out. Log the ingredients instead.`,
         );
       }
-      const portions = new Decimal(item.quantity).mul(variant?.portionFactor ?? 1);
+      const portions = new Decimal(item.quantity).mul(
+        own.length ? 1 : (variant?.portionFactor ?? 1),
+      );
       const needs: Target['needs'] = [];
-      for (const line of dish.recipeItems) {
+      for (const line of lines) {
         if (!line.stockItem.baseUnit) continue;
         const stockItem = await context.stockItem(line.stockItem.id);
         if (!stockItem) continue;
@@ -515,6 +545,18 @@ export class WasteService {
       );
     }
     if (quantity.lte(0)) throw new BadRequestException('Quantity is too small to log');
+    let batch: StockBatch | undefined;
+    if (item.batchId) {
+      const found = await context.batch(item.batchId);
+      if (!found || found.stockItemId !== stockItem.id)
+        throw new NotFoundException('Stock batch not found');
+      if (quantity.gt(found.quantityRemaining)) {
+        throw new BadRequestException(
+          `Batch ${found.batchNumber} has only ${new Decimal(found.quantityRemaining).toFixed()} ${stockItem.baseUnit.toLowerCase()} left`,
+        );
+      }
+      batch = found;
+    }
     const types = await context.ingredientDishTypes(stockItem.id);
     const station =
       types.length === 1
@@ -535,6 +577,7 @@ export class WasteService {
       unit: item.unit,
       station,
       needs: [{ stockItem, quantity }],
+      ...(batch && { batch }),
     };
   }
 
@@ -578,7 +621,7 @@ export class WasteService {
   }
 
   async list(actor: Actor, query: WasteEntryListQuery): Promise<WasteEntryListResponse> {
-    const mineOnly = query.mine || !this.canSeeAll(actor);
+    const mineOnly = !query.photoMissing && (query.mine || !this.canSeeAll(actor));
     const [rows, total] = await this.repository.entries(
       actor.restaurantId,
       query,
@@ -592,7 +635,10 @@ export class WasteService {
 
   private async visibleEntry(actor: Actor, id: string) {
     const record = await this.repository.entry(actor.restaurantId, id);
-    if (!record || (!this.canSeeAll(actor) && record.loggedById !== actor.userId)) {
+    // An entry still waiting for its photo is open to anyone who logs waste, so a cook can add it
+    // from their phone after logging on a shared display.
+    const open = record?.photoMimeType === null;
+    if (!record || (!open && !this.canSeeAll(actor) && record.loggedById !== actor.userId)) {
       throw new NotFoundException('Waste entry not found');
     }
     return record;
@@ -604,10 +650,58 @@ export class WasteService {
 
   async photo(actor: Actor, id: string): Promise<{ type: ScanImageType; data: Buffer }> {
     const record = await this.visibleEntry(actor, id);
+    if (!record.photoMimeType) throw new NotFoundException('The photo has not been added yet');
     const type = record.photoMimeType as ScanImageType;
     const data = await this.photos.read(actor.restaurantId, record.id, type);
     if (!data) throw new NotFoundException('Photo not available');
     return { type, data };
+  }
+
+  /** Adds the photo to an entry logged without one (REST-151). */
+  async addPhoto(actor: Actor, id: string, photo: UploadedPhoto | undefined): Promise<WasteEntry> {
+    if (!photo || photo.size === 0) throw new BadRequestException('Take a photo of the waste');
+    const type = detectImageType(photo.buffer);
+    if (!type) throw new BadRequestException('The photo must be a JPEG, PNG or WebP image');
+    const record = await this.repository.entry(actor.restaurantId, id);
+    if (!record) throw new NotFoundException('Waste entry not found');
+    if (record.photoMimeType) throw new ConflictException('This entry already has its photo');
+    await this.photos.save(actor.restaurantId, id, type, photo.buffer);
+    if (!(await this.repository.setPhoto(actor.restaurantId, id, type))) {
+      await this.photos.remove(actor.restaurantId, id, type);
+      throw new ConflictException('This entry already has its photo');
+    }
+    const saved = await this.repository.entry(actor.restaurantId, id);
+    if (!saved) throw new NotFoundException('Waste entry not found');
+    return toWasteEntry(saved);
+  }
+
+  /**
+   * End of the restaurant's day: entries still without a photo go to review (REST-151). Runs from
+   * a timer; only entries of a day that has ended, and only ones nobody reviewed yet.
+   */
+  async sweepMissingPhotos(): Promise<number> {
+    const rows = await this.repository.moveOverdueWithoutPhotoToReview();
+    for (const row of rows) {
+      const recipients = await this.notifications.usersWith(
+        row.restaurantId,
+        Permission.WASTE_REVIEW,
+      );
+      if (recipients.length === 0) continue;
+      await this.notifications.deliver(
+        row.restaurantId,
+        recipients,
+        {
+          type: NotificationType.WASTE_NEEDS_REVIEW,
+          title: 'Waste photo missing',
+          body: `${row.itemName} · ${row.reasonName} · ${row.loggedBy.name}: no photo was added by the end of the day.`,
+          entity: NotificationEntity.WASTE_ENTRY,
+          entityId: row.id,
+          tableId: null,
+        },
+        { url: `/waste/entries/${row.id}`, tag: `waste-${row.id}` },
+      );
+    }
+    return rows.length;
   }
 
   async review(actor: Actor, id: string, input: ReviewWasteEntryRequest): Promise<WasteEntry> {

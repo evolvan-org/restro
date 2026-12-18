@@ -25,6 +25,7 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
     label: 'Restaurant',
     items: [
       { label: 'General', segment: 'general', permission: Permission.SETTINGS_READ },
+      { label: 'WhatsApp', segment: 'whatsapp', permission: Permission.SETTINGS_READ },
       {
         label: 'Team & roles',
         segment: 'team',
@@ -48,11 +49,7 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
             permission: Permission.SETTINGS_READ,
           },
           { label: 'Tables', segment: 'tables', permission: Permission.SETTINGS_READ },
-          {
-            label: 'Table statuses',
-            segment: 'table-statuses',
-            permission: Permission.SETTINGS_READ,
-          },
+          { label: 'Floor board', segment: 'floor-board', permission: Permission.SETTINGS_READ },
         ],
       },
       { label: 'Menu categories', segment: 'menu-categories', permission: Permission.MENU_READ },
@@ -63,6 +60,7 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
   {
     label: 'Billing',
     items: [
+      { label: 'Payments', segment: 'payments', permission: Permission.SETTINGS_READ },
       { label: 'Tax & discounts', segment: 'tax-discounts', permission: Permission.SETTINGS_READ },
       {
         label: 'Thermal printing',
@@ -74,6 +72,7 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
         segment: 'cancellation-reasons',
         permission: Permission.SETTINGS_READ,
       },
+      { label: 'Day closing', segment: 'day-closing', permission: Permission.SETTINGS_READ },
     ],
   },
   {

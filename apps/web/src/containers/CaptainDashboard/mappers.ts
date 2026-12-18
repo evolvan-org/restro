@@ -3,12 +3,12 @@ import type { CaptainOrderSummary, RestaurantTable } from '@rms/api-contract';
 import { formatClockTime, formatElapsed } from '@/components/FloorTile';
 import {
   type AttentionLevel,
-  CLEANING_TARGET_MIN,
   compareUrgency,
   elapsedMinutes,
+  type FloorBoardThresholds,
   getTableAttention,
+  minutesLate,
   minutesUntil,
-  TURN_TARGET_MIN,
 } from '@/components/FloorTile/attention';
 
 export type OrderTone = 'neutral' | 'progress' | 'sent' | 'ready' | 'done';
@@ -65,6 +65,7 @@ export const CAPTAIN_EVENT_FILTERS: readonly { value: CaptainEventKind; label: s
   { value: 'ready-to-serve', label: 'Ready to serve' },
   { value: 'long-seated', label: 'Seated too long' },
   { value: 'cleaning-overdue', label: 'Cleaning' },
+  { value: 'arriving-late', label: 'Late' },
   { value: 'arriving-soon', label: 'Arriving' },
 ];
 
@@ -76,17 +77,18 @@ export const CAPTAIN_EVENT_FILTERS: readonly { value: CaptainEventKind; label: s
 export function buildCaptainEvents(
   tables: readonly RestaurantTable[],
   nowMs: number,
+  thresholds: FloorBoardThresholds,
 ): CaptainEvent[] {
   const events: CaptainEvent[] = [];
   for (const table of tables) {
-    const level = getTableAttention(table, nowMs);
+    const level = getTableAttention(table, nowMs, thresholds);
     if (level === 'long-seated') {
       events.push({
         key: `${table.id}:${level}`,
         kind: level,
         table,
         title: `${table.tableNumber} · seated ${formatElapsed(elapsedMinutes(table.statusChangedAt, nowMs))}`,
-        detail: `Past the ${formatElapsed(TURN_TARGET_MIN)} turn target`,
+        detail: `Past the ${formatElapsed(thresholds.turnTargetMinutes)} turn target`,
       });
     } else if (level === 'cleaning-overdue') {
       events.push({
@@ -94,7 +96,16 @@ export function buildCaptainEvents(
         kind: level,
         table,
         title: `${table.tableNumber} · needs cleaning ${Math.round(elapsedMinutes(table.statusChangedAt, nowMs))} min`,
-        detail: `Past the ${CLEANING_TARGET_MIN} min cleaning target`,
+        detail: `Past the ${thresholds.cleaningTargetMinutes} min cleaning target`,
+      });
+    } else if (level === 'arriving-late' && table.activeReservation) {
+      const reservation = table.activeReservation;
+      events.push({
+        key: `${table.id}:${level}`,
+        kind: level,
+        table,
+        title: `${table.tableNumber} · booked guests late`,
+        detail: `${reservation.guest.guestName} · ${reservation.partySize} ${reservation.partySize === 1 ? 'guest' : 'guests'} · booked ${formatClockTime(reservation.reservationAt)}, ${minutesLate(reservation.reservationAt, nowMs)} min late${reservation.holdUntil ? ` · held until ${formatClockTime(reservation.holdUntil)}` : ''}`,
       });
     } else if (level === 'arriving-soon' && table.activeReservation) {
       const reservation = table.activeReservation;

@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { permissionGroupLabel, permissionLabel } from '@/lib/permission-labels';
 import { formatRoleLabel } from '@/lib/utils';
@@ -161,19 +161,19 @@ export function NewRoleModal({
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor="new-role-source">Start from</Label>
-            <NativeSelect
+            <TomSelect
               id="new-role-source"
               value={sourceId}
               onChange={(e) => setSourceId(e.target.value)}
             >
-              <NativeSelectOption value="">Blank role (no permissions)</NativeSelectOption>
+              <TomSelectOption value="">Blank role (no permissions)</TomSelectOption>
               {sources.map((role) => (
-                <NativeSelectOption key={role.id} value={role.id}>
+                <TomSelectOption key={role.id} value={role.id}>
                   Copy of {formatRoleLabel(role.name)} ({matrixCount(new Set(role.permissions))}{' '}
                   permissions)
-                </NativeSelectOption>
+                </TomSelectOption>
               ))}
-            </NativeSelect>
+            </TomSelect>
             <p className="text-xs text-muted-foreground">
               Account Owner can&apos;t be copied. Permissions your role doesn&apos;t include are
               left off.
@@ -226,17 +226,17 @@ export function DeleteRoleModal({
         {hasUsers && (
           <div className="grid gap-1.5">
             <Label htmlFor="reassign-role">Move staff to</Label>
-            <NativeSelect
+            <TomSelect
               id="reassign-role"
               value={reassignTo}
               onChange={(e) => setReassignTo(e.target.value)}
             >
               {targets.map((r) => (
-                <NativeSelectOption key={r.id} value={r.id}>
+                <TomSelectOption key={r.id} value={r.id}>
                   {formatRoleLabel(r.name)}
-                </NativeSelectOption>
+                </TomSelectOption>
               ))}
-            </NativeSelect>
+            </TomSelect>
           </div>
         )}
         <DialogFooter>

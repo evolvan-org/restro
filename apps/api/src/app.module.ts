@@ -2,11 +2,14 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 
 import { AiModule } from './ai/ai.module';
+import { AssistantModule } from './assistant/assistant.module';
 import { AuthModule } from './auth/auth.module';
 import { BillsModule } from './bills/bills.module';
 import { validateEnv } from './config/env.validation';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { DayClosingModule } from './day-closing/day-closing.module';
 import { DemoRequestsModule } from './demo-requests/demo-requests.module';
+import { GuestStatisticsModule } from './guest-statistics/guest-statistics.module';
 import { LossModule } from './loss/loss.module';
 import { MenuModule } from './menu/menu.module';
 import { NotificationsModule } from './notifications/notifications.module';
@@ -22,6 +25,7 @@ import { StatusModule } from './status/status.module';
 import { StockModule } from './stock/stock.module';
 import { StockCountsModule } from './stock-counts/stock-counts.module';
 import { TableModule } from './table/table.module';
+import { TableMovesModule } from './table-moves/table-moves.module';
 import { ThermalPrintingModule } from './thermal-printing/thermal-printing.module';
 import { UsersModule } from './users/users.module';
 import { VoidsModule } from './voids/voids.module';
@@ -39,15 +43,18 @@ import { WasteModule } from './waste/waste.module';
     AuthModule,
     DashboardModule,
     ReportsModule,
+    GuestStatisticsModule,
     UsersModule,
     RolesModule,
     RestaurantModule,
     TableModule,
+    TableMovesModule,
     MenuModule,
     NotificationsModule,
     OrdersModule,
     OperatingTasksModule,
     BillsModule,
+    DayClosingModule,
     ThermalPrintingModule,
     StockModule,
     WasteModule,
@@ -57,6 +64,7 @@ import { WasteModule } from './waste/waste.module';
     ReservationsModule,
     OnboardingModule,
     AiModule,
+    AssistantModule,
     QrOrderingModule,
     DemoRequestsModule,
   ],

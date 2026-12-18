@@ -1,6 +1,7 @@
 import type {
   InventoryBatch,
   InventoryItem,
+  InventoryListItem,
   InventoryMovement,
   InventoryPurchase,
   InventoryReceipt,
@@ -37,6 +38,13 @@ export function toInventoryItem(row: StockItem): InventoryItem {
     lossTolerancePct: row.lossTolerancePct?.toFixed() ?? null,
     spotCountUntil: row.spotCountUntil?.toISOString().slice(0, 10) ?? null,
   };
+}
+
+export function toInventoryListItem(
+  row: StockItem,
+  extras: Pick<InventoryListItem, 'expiringSoon' | 'lastSupplier'>,
+): InventoryListItem {
+  return { ...toInventoryItem(row), ...extras };
 }
 
 export function toInventoryBatch(row: InventoryBatchRecord, cutoff: Date): InventoryBatch {

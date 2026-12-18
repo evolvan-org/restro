@@ -30,6 +30,7 @@ export const recipeObservationSelect = {
     select: {
       quantity: true,
       unit: true,
+      variantId: true,
       stockItem: { select: { id: true, name: true, baseUnit: true, averageUnitCost: true } },
     },
     orderBy: { stockItemId: 'asc' },
@@ -40,10 +41,15 @@ export const recipeObservationSelect = {
 export function recipeObservation(
   item: Prisma.MenuItemGetPayload<{ select: typeof recipeObservationSelect }>,
   portionFactor?: Prisma.Decimal,
+  variantId?: string | null,
 ) {
-  let known = item.recipeItems.length > 0;
+  // REST-151: a portion with its own recipe uses it at one portion, else the base × its factor.
+  const own = variantId ? item.recipeItems.filter((line) => line.variantId === variantId) : [];
+  const lines = own.length ? own : item.recipeItems.filter((line) => line.variantId === null);
+  if (own.length) portionFactor = undefined;
+  let known = lines.length > 0;
   let cost = new Prisma.Decimal(0);
-  const ingredients = item.recipeItems.map((line) => {
+  const ingredients = lines.map((line) => {
     const measure = inventorySupplyMeasures[line.unit];
     const average = line.stockItem.averageUnitCost;
     const compatible = measure.baseUnit === line.stockItem.baseUnit;
@@ -159,7 +165,7 @@ export async function buildOrderLine(
   };
   const recipeSnapshot: Prisma.InputJsonObject = {
     version: 1,
-    menu: recipeObservation(menuItem, portion?.portionFactor),
+    menu: recipeObservation(menuItem, portion?.portionFactor, portion?.id),
     components: recipes,
     // Extras and substitutions do not establish their ingredient quantities.
     customizationCostKnown: modifiers.length === 0,
@@ -178,6 +184,7 @@ export async function buildOrderLine(
     unitPrice: price,
     nameSnapshot: names.join(' · '),
     itemTypeSnapshot: menuItem.itemType,
+    taxClassSnapshot: menuItem.category.taxClass,
     selectionSnapshot,
     recipeSnapshot,
     configurationKey: createHash('sha256')

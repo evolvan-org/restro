@@ -9,12 +9,22 @@ import {
   qrJoinResponseSchema,
   type QrMenuResponse,
   qrMenuResponseSchema,
+  type QrPaymentOptionsResponse,
+  qrPaymentOptionsResponseSchema,
+  type QrRazorpayOrderRequest,
+  type QrRazorpayOrderResponse,
+  qrRazorpayOrderResponseSchema,
+  type QrRazorpayShareLinkRequest,
+  type QrRazorpayVerifyRequest,
   type QrRequestPaymentRequest,
   type QrResolveResponse,
   qrResolveResponseSchema,
   type QrSessionResponse,
   qrSessionResponseSchema,
   type QrSplitRequest,
+  qrTableMovedErrorSchema,
+  type RazorpayLink,
+  razorpayLinkSchema,
 } from '@rms/api-contract';
 import {
   useMutation,
@@ -25,6 +35,9 @@ import {
 } from '@tanstack/react-query';
 import axios, { type AxiosError } from 'axios';
 import { useCallback, useSyncExternalStore } from 'react';
+
+import type { PhoneOtpApi } from '@/hooks/usePhoneOtp';
+import { phoneOtpApi } from '@/services/api/requests/phone-otp';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000';
 
@@ -48,6 +61,16 @@ export function guestErrorMessage(
 
 export function errorStatus(error: unknown): number | undefined {
   return axios.isAxiosError(error) ? error.response?.status : undefined;
+}
+
+/**
+ * Staff moved this phone's table visit to another table (REST-118): the new table's link, or null.
+ * Only a phone holding the moved session's secret ever receives it.
+ */
+export function tableMovedTarget(error: unknown): { token: string; tableNumber: string } | null {
+  if (!axios.isAxiosError(error)) return null;
+  const parsed = qrTableMovedErrorSchema.safeParse(error.response?.data);
+  return parsed.success ? parsed.data.movedTo : null;
 }
 
 // ----- Device secret (one per table token) -----
@@ -101,6 +124,19 @@ export function clearGuest(token: string): void {
 }
 
 const memory = new Map<string, StoredGuest>();
+
+export function readGuest(token: string): StoredGuest | null {
+  return read(token) ?? memory.get(token) ?? null;
+}
+
+/**
+ * Carry this device's guest identity to the table its visit moved to. The old entry stays, so
+ * scanning the old card again still points the phone at its group instead of a fresh join.
+ */
+export function followMovedGuest(fromToken: string, toToken: string): void {
+  const stored = read(fromToken) ?? memory.get(fromToken) ?? null;
+  if (stored) saveGuest(toToken, stored);
+}
 
 export function useGuestSecret(token: string): string | null {
   const subscribe = useCallback((listener: () => void) => {
@@ -208,6 +244,14 @@ function useSessionMutation<TVariables>(
   });
 }
 
+/** WhatsApp code calls for joining this table (REST-116); errors use the guest wording. */
+export function joinPhoneOtpApi(token: string): PhoneOtpApi {
+  return phoneOtpApi(`/qr/${token}/phone-otp`, {
+    client: guestApi,
+    errorMessage: guestErrorMessage,
+  });
+}
+
 export function useJoin(token: string): UseMutationResult<void, unknown, QrJoinRequest> {
   return useMutation({
     mutationFn: async (input) => {
@@ -301,4 +345,88 @@ export function useCallServer(
         )
       ).data,
   });
+}
+
+// ----- Online payment with Razorpay (REST-121) -----
+
+export function usePaymentOptions(
+  token: string,
+  secret: string | null,
+  enabled: boolean,
+): UseQueryResult<QrPaymentOptionsResponse> {
+  return useQuery({
+    queryKey: [...guestKeys.session(token), 'payment-options'],
+    queryFn: async ({ signal }) =>
+      qrPaymentOptionsResponseSchema.parse(
+        (
+          await guestApi.get(`/qr/${token}/payments/options`, {
+            signal,
+            headers: { [GUEST_SECRET_HEADER]: secret ?? '' },
+          })
+        ).data,
+      ),
+    enabled: enabled && Boolean(secret),
+    staleTime: 60_000,
+  });
+}
+
+export function useCreateRazorpayOrder(
+  token: string,
+  secret: string | null,
+): UseMutationResult<QrRazorpayOrderResponse, unknown, QrRazorpayOrderRequest> {
+  return useMutation({
+    mutationFn: async (input) =>
+      qrRazorpayOrderResponseSchema.parse(
+        (
+          await guestApi.post(`/qr/${token}/payments/razorpay/order`, input, {
+            headers: { [GUEST_SECRET_HEADER]: secret ?? '' },
+          })
+        ).data,
+      ),
+  });
+}
+
+export function useVerifyRazorpay(token: string, secret: string | null) {
+  return useSessionMutation<QrRazorpayVerifyRequest>(
+    token,
+    secret,
+    async (input, headers) =>
+      (
+        await guestApi.post(`/qr/${token}/payments/razorpay/verify`, input, {
+          headers,
+          timeout: 30_000,
+        })
+      ).data,
+  );
+}
+
+/** A Razorpay QR for an unpaid share, for a tablemate to scan (REST-121). Re-asking re-checks it. */
+export function useRazorpayShareLink(
+  token: string,
+  secret: string | null,
+): UseMutationResult<RazorpayLink, unknown, QrRazorpayShareLinkRequest> {
+  return useMutation({
+    mutationFn: async (input) =>
+      razorpayLinkSchema.parse(
+        (
+          await guestApi.post(`/qr/${token}/payments/razorpay/share-link`, input, {
+            headers: { [GUEST_SECRET_HEADER]: secret ?? '' },
+          })
+        ).data,
+      ),
+  });
+}
+
+/** Fake mode only: pretend the share's QR was scanned and paid. */
+export function useSimulateShareLink(token: string, secret: string | null) {
+  return useSessionMutation<QrRazorpayShareLinkRequest>(
+    token,
+    secret,
+    async (input, headers) =>
+      (
+        await guestApi.post(`/qr/${token}/payments/razorpay/share-link/simulate`, input, {
+          headers,
+        })
+      ).data,
+  );
 }

@@ -1,4 +1,8 @@
+import type { QrMoneyTotals } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
+import { computeBillTotals, type TaxClass } from '@rms/shared';
+
+import type { BillRates } from '../bills/billing-calc';
 
 type Decimal = Prisma.Decimal;
 const ZERO = new Prisma.Decimal(0);
@@ -9,7 +13,13 @@ export type QrTotals = {
   gstRate: Decimal;
   cgst: Decimal;
   sgst: Decimal;
-  /** subtotal − discount + GST, in paise: exactly what the staff bill stores as `totalAmount`. */
+  /** Liquor VAT (REST-133). */
+  vatRate: Decimal;
+  vat: Decimal;
+  /** Optional, untaxed service charge (REST-133); 0 when off or removed. */
+  serviceChargeRate: Decimal;
+  serviceCharge: Decimal;
+  /** Exactly what the staff bill stores as `totalAmount`, in paise. */
   exactTotal: Decimal;
   /**
    * Always zero. QR bills are not rounded to the rupee: the staff bill (`calculateBill`) settles
@@ -18,6 +28,14 @@ export type QrTotals = {
   roundOff: Decimal;
   /** What guests pay: equal to `exactTotal`, to the paisa. */
   payable: Decimal;
+};
+
+/** A guest-visible line: units ordered (or billed), optionally some comped, and its tax class. */
+export type QrTotalsLine = {
+  unitPrice: Decimal;
+  quantity: number;
+  compedQuantity?: number;
+  taxClass: TaxClass;
 };
 
 export function money(value: Decimal): Decimal {
@@ -29,28 +47,44 @@ export function lineSubtotal(lines: readonly { quantity: number; unitPrice: Deci
 }
 
 /**
- * Same arithmetic as the staff bill (`calculateBill`): GST on (subtotal − discount), rounded to
- * paise, shown as equal CGST and SGST halves. No rupee round-off: the payable amount must equal
- * the staff bill's `totalAmount` to the paisa or the settlement is refused.
+ * The staff bill's arithmetic (`computeBillTotals`, REST-133): GST and liquor VAT by tax class,
+ * the discount apportioned between them, and the untaxed service charge. No rupee round-off: the
+ * payable amount must equal the staff bill's `totalAmount` to the paisa or settlement is refused.
  */
 export function computeTotals(input: {
-  subtotal: Decimal;
-  gstRate: Decimal;
+  lines: readonly QrTotalsLine[];
+  rates: BillRates;
   discount?: Decimal;
 }): QrTotals {
-  const subtotal = money(input.subtotal);
-  const discount = money(input.discount ?? ZERO);
-  const base = subtotal.minus(discount);
-  const gst = money(base.mul(input.gstRate).div(100));
-  const cgst = money(gst.div(2));
-  const sgst = gst.minus(cgst);
-  const exactTotal = money(base.plus(gst));
+  const chargeable = input.lines.reduce(
+    (sum, line) => sum.plus(line.unitPrice.mul(line.quantity - (line.compedQuantity ?? 0))),
+    ZERO,
+  );
+  // Defensive: a saved discount never exceeds what is on the table now.
+  const discount = Prisma.Decimal.min(money(input.discount ?? ZERO), money(chargeable));
+  const totals = computeBillTotals({
+    lines: input.lines.map((line) => ({
+      unitPrice: line.unitPrice.toFixed(2),
+      billedUnits: line.quantity,
+      compedUnits: line.compedQuantity ?? 0,
+      taxClass: line.taxClass,
+    })),
+    discountAmount: discount.toFixed(2),
+    gstRate: input.rates.gstRate.toFixed(2),
+    vatRate: input.rates.vatRate.toFixed(2),
+    serviceChargeRate: input.rates.serviceChargeRate.toFixed(2),
+  });
+  const exactTotal = new Prisma.Decimal(totals.totalAmount);
   return {
-    subtotal,
-    discount,
-    gstRate: input.gstRate,
-    cgst,
-    sgst,
+    subtotal: new Prisma.Decimal(totals.subtotal),
+    discount: new Prisma.Decimal(totals.discountAmount),
+    gstRate: input.rates.gstRate,
+    cgst: new Prisma.Decimal(totals.cgstAmount),
+    sgst: new Prisma.Decimal(totals.sgstAmount),
+    vatRate: input.rates.vatRate,
+    vat: new Prisma.Decimal(totals.vatAmount),
+    serviceChargeRate: input.rates.serviceChargeRate,
+    serviceCharge: new Prisma.Decimal(totals.serviceChargeAmount),
     exactTotal,
     roundOff: ZERO,
     payable: exactTotal,
@@ -58,21 +92,17 @@ export function computeTotals(input: {
 }
 
 /** Wire shape for `qrMoneyTotalsSchema`; `total` is the payable amount (to the paisa). */
-export function toTotalsDto(totals: QrTotals): {
-  subtotal: string;
-  discount: string;
-  gstRate: string;
-  cgst: string;
-  sgst: string;
-  roundOff: string;
-  total: string;
-} {
+export function toTotalsDto(totals: QrTotals): QrMoneyTotals {
   return {
     subtotal: totals.subtotal.toFixed(2),
     discount: totals.discount.toFixed(2),
     gstRate: totals.gstRate.toFixed(2),
     cgst: totals.cgst.toFixed(2),
     sgst: totals.sgst.toFixed(2),
+    vatRate: totals.vatRate.toFixed(2),
+    vat: totals.vat.toFixed(2),
+    serviceChargeRate: totals.serviceChargeRate.toFixed(2),
+    serviceCharge: totals.serviceCharge.toFixed(2),
     roundOff: totals.roundOff.toFixed(2),
     total: totals.payable.toFixed(2),
   };

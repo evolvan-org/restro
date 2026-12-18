@@ -1,20 +1,23 @@
 import { Injectable } from '@nestjs/common';
-import type {
-  InventoryBatchQuery,
-  InventoryItemFilter,
-  InventoryItemQuery,
-  InventoryMovementQuery,
-  InventoryPurchaseQuery,
-  InventoryReceiptQuery,
-  InventorySupplierQuery,
+import {
+  type InventoryBatchQuery,
+  type InventoryItemFilter,
+  type InventoryItemQuery,
+  type InventoryItemStatusFilter,
+  inventoryItemStatusFilterSchema,
+  type InventoryMovementQuery,
+  type InventoryPurchaseQuery,
+  type InventoryReceiptQuery,
+  type InventorySupplierQuery,
 } from '@rms/api-contract';
-import { Prisma } from '@rms/db';
+import { Prisma, type Unit } from '@rms/db';
 
 import {
   INVENTORY_WRITE_TIMEOUT_MS,
   lockRestaurantInventory,
 } from '../common/database/inventory-lock';
 import { PrismaService } from '../common/database/prisma.service';
+import { itemStatusWhere } from './inventory-filters';
 
 type Page = { page: number; pageSize: number };
 const paging = ({ page, pageSize }: Page) => ({ skip: (page - 1) * pageSize, take: pageSize });
@@ -121,32 +124,35 @@ export class InventoryRepository {
   private itemFilters(
     restaurantId: string,
     { q, status }: InventoryItemFilter,
+    expiringByDate: Date,
   ): Prisma.StockItemWhereInput {
     return {
       restaurantId,
-      isActive: status !== 'ARCHIVED',
-      ...(q && {
-        OR: [
-          { name: { contains: q, mode: 'insensitive' } },
-          { sku: { contains: q, mode: 'insensitive' } },
-        ],
-      }),
-      ...(status === 'LOW_STOCK' && {
-        openedAt: { not: null },
-        currentStock: { lte: this.prisma.stockItem.fields.reorderLevel },
-      }),
+      AND: [
+        itemStatusWhere(status, expiringByDate, this.prisma.stockItem.fields.reorderLevel),
+        ...(q
+          ? [
+              {
+                OR: [
+                  { name: { contains: q, mode: 'insensitive' as const } },
+                  { sku: { contains: q, mode: 'insensitive' as const } },
+                ],
+              },
+            ]
+          : []),
+      ],
     };
   }
 
-  exportItems(restaurantId: string, filters: InventoryItemFilter) {
+  exportItems(restaurantId: string, filters: InventoryItemFilter, expiringByDate: Date) {
     return this.prisma.stockItem.findMany({
-      where: this.itemFilters(restaurantId, filters),
+      where: this.itemFilters(restaurantId, filters, expiringByDate),
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
     });
   }
 
-  items(restaurantId: string, query: InventoryItemQuery) {
-    const where = this.itemFilters(restaurantId, query);
+  items(restaurantId: string, query: InventoryItemQuery, expiringByDate: Date) {
+    const where = this.itemFilters(restaurantId, query, expiringByDate);
     return this.prisma.$transaction(
       [
         this.prisma.stockItem.findMany({
@@ -160,19 +166,88 @@ export class InventoryRepository {
     );
   }
 
+  /** Ingredient count per status chip (after the search) and the open purchase order count. */
+  async itemSummary(
+    restaurantId: string,
+    q: string | undefined,
+    expiringByDate: Date,
+  ): Promise<{ counts: Record<InventoryItemStatusFilter, number>; openPurchaseOrders: number }> {
+    const statuses = inventoryItemStatusFilterSchema.options;
+    const results = await this.prisma.$transaction(
+      [
+        ...statuses.map((status) =>
+          this.prisma.stockItem.count({
+            where: this.itemFilters(restaurantId, { q, status }, expiringByDate),
+          }),
+        ),
+        this.prisma.inventoryPurchaseOrder.count({
+          where: { restaurantId, status: { in: ['DRAFT', 'SENT', 'PARTIALLY_RECEIVED'] } },
+        }),
+      ],
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+    const counts = Object.fromEntries(
+      statuses.map((status, index) => [status, results[index] ?? 0]),
+    ) as Record<InventoryItemStatusFilter, number>;
+    return { counts, openPurchaseOrders: results[statuses.length] ?? 0 };
+  }
+
+  /** Which of these ingredients are expiring, and the supplier of each one's latest receipt. */
+  async itemListExtras(
+    restaurantId: string,
+    ids: string[],
+    expiringByDate: Date,
+  ): Promise<{ expiring: Set<string>; suppliers: Map<string, { id: string; name: string }> }> {
+    if (ids.length === 0) return { expiring: new Set(), suppliers: new Map() };
+    const [batches, lines] = await Promise.all([
+      this.prisma.stockBatch.findMany({
+        where: {
+          restaurantId,
+          stockItemId: { in: ids },
+          quantityRemaining: { gt: 0 },
+          expiryDate: { not: null, lte: expiringByDate },
+        },
+        select: { stockItemId: true },
+        distinct: ['stockItemId'],
+      }),
+      this.prisma.inventoryReceiptLine.findMany({
+        where: { stockItemId: { in: ids }, receipt: { restaurantId } },
+        orderBy: [
+          { receipt: { createdAt: 'desc' } },
+          { receipt: { number: 'desc' } },
+          { id: 'desc' },
+        ],
+        distinct: ['stockItemId'],
+        select: {
+          stockItemId: true,
+          receipt: { select: { supplier: { select: supplierIdentity } } },
+        },
+      }),
+    ]);
+    return {
+      expiring: new Set(batches.map(({ stockItemId }) => stockItemId)),
+      suppliers: new Map(lines.map((line) => [line.stockItemId, line.receipt.supplier])),
+    };
+  }
+
   batches(restaurantId: string, query: InventoryBatchQuery, expiryCutoff: Date) {
     const where: Prisma.StockBatchWhereInput = {
       restaurantId,
       ...(query.status !== 'ALL' && { quantityRemaining: { gt: 0 } }),
       ...(query.status === 'EXPIRED' && { expiryDate: { lt: expiryCutoff } }),
+      ...(query.stockItemId && { stockItemId: query.stockItemId }),
     };
+    // One ingredient's batches are listed in use-first order: earliest expiry, then oldest.
+    const orderBy: Prisma.StockBatchOrderByWithRelationInput[] = query.stockItemId
+      ? [{ expiryDate: { sort: 'asc', nulls: 'last' } }, { receivedAt: 'asc' }, { id: 'asc' }]
+      : [{ receivedAt: 'desc' }, { id: 'desc' }];
     return this.prisma.$transaction(
       [
         this.prisma.stockBatch.findMany({
           where,
           ...paging(query),
           include: batchInclude,
-          orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }],
+          orderBy,
         }),
         this.prisma.stockBatch.count({ where }),
       ],
@@ -285,12 +360,21 @@ export class InventoryWriteContext {
     return this.tx.stockItem.update({ where: { id, restaurantId: this.restaurantId }, data });
   }
 
-  recipeUnits(stockItemId: string) {
-    return this.tx.recipeItem.findMany({
-      where: { stockItemId, isActive: true, menuItem: { restaurantId: this.restaurantId } },
-      select: { unit: true },
-      distinct: ['unit'],
-    });
+  /** Units every recipe using the ingredient measures it in: dishes, portions and add-ons. */
+  async recipeUnits(stockItemId: string): Promise<{ unit: Unit }[]> {
+    const [dishes, addOns] = await Promise.all([
+      this.tx.recipeItem.findMany({
+        where: { stockItemId, isActive: true, menuItem: { restaurantId: this.restaurantId } },
+        select: { unit: true },
+        distinct: ['unit'],
+      }),
+      this.tx.modifierRecipeItem.findMany({
+        where: { stockItemId, restaurantId: this.restaurantId },
+        select: { unit: true },
+        distinct: ['unit'],
+      }),
+    ]);
+    return [...dishes, ...addOns];
   }
 
   openPurchasesForItem(stockItemId: string) {

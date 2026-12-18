@@ -80,7 +80,11 @@ export default function Finishing(): ReactElement {
           label: 'Floor & tables',
           detail: `${plural(sections.length, 'section')} · ${plural(tables, 'table')}`,
         },
-      { id: 'statuses', label: 'Table statuses', detail: 'Statuses and bill cancellation reasons' },
+      {
+        id: 'statuses',
+        label: 'Floor defaults',
+        detail: 'Table statuses and bill cancellation reasons',
+      },
       !skipped.has('menu') &&
         menuRows.length > 0 && {
           id: 'menu',

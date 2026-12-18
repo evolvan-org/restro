@@ -8,6 +8,7 @@ import {
 import {
   ACTIVE_KOT_STATUSES,
   ACTIVE_RESERVATION_STATUSES,
+  API_ERROR_CODES,
   type CaptainOrderListQuery,
   type CaptainOrderListResponse,
   type CompleteOrderResponse,
@@ -31,10 +32,11 @@ import {
 } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 import { Permission } from '@rms/permissions';
-import { buildPageMeta } from '@rms/shared';
+import { buildPageMeta, isReservationOverdue } from '@rms/shared';
 
 import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
+import { OpenVisitChangedError, unclaimedVisit } from '../common/database/open-visit';
 import { NotificationsService } from '../notifications/notifications.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import { StockConsumptionService } from '../stock/stock-consumption.service';
@@ -49,7 +51,12 @@ import {
   toOrderListItem,
   toPreparation,
 } from './orders.mapper';
-import { type KotRecord, type NewKotLine, OrdersRepository } from './orders.repository';
+import {
+  type KotRecord,
+  type NewKotLine,
+  type OrderRecord,
+  OrdersRepository,
+} from './orders.repository';
 
 @Injectable()
 export class OrdersService {
@@ -62,21 +69,70 @@ export class OrdersService {
   ) {}
 
   async create(actor: Actor, input: CreateOrderRequest): Promise<Order> {
-    const record = await this.repository.withLockedTable(
+    try {
+      return toOrder(await this.openOrder(actor, input));
+    } catch (error) {
+      if (error instanceof OpenVisitChangedError) throw new ConflictException(error.message);
+      throw error;
+    }
+  }
+
+  private openOrder(actor: Actor, input: CreateOrderRequest): Promise<OrderRecord> {
+    return this.repository.withLockedTable(
       actor.restaurantId,
       input.tableId,
       input.reservationId,
-      async ({ table, reservation, existingOrder, create, seatAndOccupy }) => {
+      async ({
+        table,
+        secondaryTables,
+        reservation,
+        reservationGraceMinutes,
+        existingOrder,
+        findOpenVisit,
+        claimVisit,
+        create,
+        seatAndOccupy,
+      }) => {
         if (!table) throw new NotFoundException('Table not found');
         if (!reservation) throw new NotFoundException('Reservation not found');
         if (!table.isActive) throw new BadRequestException('Table is inactive');
+        if (table.mergedIntoTableId) {
+          throw new ConflictException(
+            'This table is linked to a merged group. Open the order on its primary table.',
+          );
+        }
         if (
           reservation.tableId !== table.id ||
           !ACTIVE_RESERVATION_STATUSES.some((status) => status === reservation.status)
         ) {
           throw new BadRequestException('Reservation must be active and assigned to this table');
         }
-        if (existingOrder) {
+        // REST-144: past the late-arrival grace a booking is a no-show, even before the sweep
+        // has marked it; the guest is seated as a walk-in instead.
+        if (
+          reservation.status === 'BOOKED' &&
+          isReservationOverdue(reservation.reservationAt, new Date(), reservationGraceMinutes)
+        ) {
+          throw new ConflictException(
+            'This booking is past its late-arrival grace and is a no-show. Seat the guest as a walk-in.',
+          );
+        }
+        // Guests may already be ordering here by QR before anyone recorded them. Staff must confirm
+        // they're this booking's party; a QR order never joins a party by table number alone.
+        const visit = unclaimedVisit(await findOpenVisit(table.id));
+        const asked = input.attachToOpenOrder;
+        if (visit && (asked?.kind !== visit.openVisit.kind || asked.id !== visit.openVisit.id)) {
+          throw new ConflictException({
+            message: `${visit.who} already ordering at this table by QR.`,
+            error: 'Conflict',
+            code: API_ERROR_CODES.TABLE_HAS_OPEN_QR_VISIT,
+            openVisit: visit.openVisit,
+          });
+        }
+        if (!visit && asked) {
+          throw new ConflictException('There are no QR guests at this table to attach to');
+        }
+        if (existingOrder && existingOrder.id !== visit?.attach.orderId) {
           throw new ConflictException({
             message: 'This table or reservation already has an active order',
             error: 'Conflict',
@@ -85,6 +141,33 @@ export class OrdersService {
         }
         if (table.currentStatus.code === 'NEEDS_CLEANING') {
           throw new ConflictException('Mark the table available before starting an order');
+        }
+        // Seating a booked merged party takes every table it holds; none may be in use elsewhere.
+        if (reservation.status === 'BOOKED') {
+          const blocked = secondaryTables.find(
+            (secondary) =>
+              (secondary.mergedIntoTableId && secondary.mergedIntoTableId !== table.id) ||
+              !['AVAILABLE', 'RESERVED'].includes(secondary.currentStatus.code),
+          );
+          if (blocked) {
+            throw new ConflictException(
+              `Table ${blocked.tableNumber} is not available. Free it or change the reservation's tables first.`,
+            );
+          }
+          for (const secondary of secondaryTables) {
+            if (unclaimedVisit(await findOpenVisit(secondary.id))) {
+              throw new ConflictException(
+                'A table in this booking already has guests ordering by QR. Change the booking’s tables first.',
+              );
+            }
+          }
+        }
+        if (visit) {
+          const attached = await claimVisit(visit.attach);
+          if (attached) {
+            await seatAndOccupy();
+            return attached;
+          }
         }
         const created = await create({
           createdByUserId: actor.userId,
@@ -97,7 +180,6 @@ export class OrdersService {
         return created;
       },
     );
-    return toOrder(record);
   }
 
   async complete(actor: Actor, orderId: string): Promise<CompleteOrderResponse> {
@@ -298,7 +380,12 @@ export class OrdersService {
     return toOrder(record);
   }
 
-  async fire(actor: Actor, orderId: string): Promise<FireOrderResponse> {
+  /** Sends unsent units to the kitchen and bar; `itemIds` limits it to those lines (a remake). */
+  async fire(
+    actor: Actor,
+    orderId: string,
+    options: { itemIds?: readonly string[] } = {},
+  ): Promise<FireOrderResponse> {
     let kots: KotRecord[];
     try {
       kots = await this.repository.withLockedOrder(actor.restaurantId, orderId, async (context) => {
@@ -314,7 +401,8 @@ export class OrdersService {
             orderedQuantity: item.quantity,
             quantity: item.quantity - sentQuantity(item.kotItems, item.sentQuantity),
           }))
-          .filter((item) => item.quantity > 0);
+          .filter((item) => item.quantity > 0)
+          .filter((item) => !options.itemIds || options.itemIds.includes(item.id));
         if (!unsentItems.length) throw new ConflictException('No unsent items to send');
 
         const kitchenItems: NewKotLine[] = [];

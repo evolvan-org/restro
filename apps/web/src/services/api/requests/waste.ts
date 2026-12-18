@@ -161,6 +161,25 @@ export function useLogWaste() {
   });
 }
 
+/** Adds the photo to an entry logged from a display without a camera (REST-151). */
+export function useAddWastePhoto() {
+  const queryClient = useQueryClient();
+  const showApiError = useShowApiError('Could not add the photo.');
+  return useMutation({
+    mutationFn: async ({ id, photo }: { id: string; photo: Blob }) => {
+      const form = new FormData();
+      form.append('photo', photo, 'waste.jpg');
+      return wasteEntrySchema.parse((await api.post(`/waste/entries/${id}/photo`, form)).data);
+    },
+    onError: showApiError,
+    onSuccess: async (entry: WasteEntry) => {
+      toast.success('Photo added');
+      queryClient.setQueryData([WASTE_QUERY_KEY, 'entry', entry.id], entry);
+      await queryClient.invalidateQueries({ queryKey: [WASTE_QUERY_KEY] });
+    },
+  });
+}
+
 export function useReviewWaste() {
   const queryClient = useQueryClient();
   const showApiError = useShowApiError('Could not save the review.');

@@ -56,6 +56,11 @@ import {
   inventoryItemQuerySchema,
   inventoryItemSchema,
   inventoryItemsSchema,
+  type InventoryItemSummary,
+  type InventoryItemSummaryQuery,
+  inventoryItemSummaryQuerySchema,
+  inventoryItemSummarySchema,
+  type InventoryListItem,
   type InventoryMovement,
   type InventoryMovementQuery,
   inventoryMovementQuerySchema,
@@ -77,8 +82,6 @@ import {
   inventorySupplierQuerySchema,
   inventorySupplierSchema,
   inventorySuppliersSchema,
-  type LogInventoryWaste,
-  logInventoryWasteSchema,
   type OpeningInventoryStock,
   openingStockSchema,
   type ReceiptChecksRequest,
@@ -137,8 +140,20 @@ export class InventoryController {
   items(
     @CurrentActor() actor: Actor,
     @Query(new ZodValidationPipe(inventoryItemQuerySchema)) query: InventoryItemQuery,
-  ): Promise<Paginated<InventoryItem>> {
+  ): Promise<Paginated<InventoryListItem>> {
     return this.inventory.items(actor, query);
+  }
+
+  @Get('items/summary')
+  @ApiOperation({ summary: 'Ingredient count per status filter, and open purchase orders' })
+  @ApiZodQuery(inventoryItemSummaryQuerySchema)
+  @ApiOkResponse({ schema: zodOpenApiSchema(inventoryItemSummarySchema) })
+  itemSummary(
+    @CurrentActor() actor: Actor,
+    @Query(new ZodValidationPipe(inventoryItemSummaryQuerySchema))
+    query: InventoryItemSummaryQuery,
+  ): Promise<InventoryItemSummary> {
+    return this.inventory.itemSummary(actor, query);
   }
 
   @Get('items/export')
@@ -286,17 +301,6 @@ export class InventoryController {
     @Body(new ZodValidationPipe(adjustInventoryStockSchema)) input: AdjustInventoryStock,
   ): Promise<InventoryItem> {
     return this.inventory.adjust(actor, id, input);
-  }
-
-  @Post('batches/:id/waste')
-  @ApiBody({ schema: zodOpenApiSchema(logInventoryWasteSchema) })
-  @ApiCreatedResponse({ schema: zodOpenApiSchema(inventoryItemSchema) })
-  waste(
-    @CurrentActor() actor: Actor,
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-    @Body(new ZodValidationPipe(logInventoryWasteSchema)) input: LogInventoryWaste,
-  ): Promise<InventoryItem> {
-    return this.inventory.waste(actor, id, input);
   }
 
   @Post('suppliers')

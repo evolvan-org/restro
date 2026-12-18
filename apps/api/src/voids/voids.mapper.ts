@@ -34,5 +34,12 @@ export function toItemVoid(record: ItemVoidRecord): ItemVoid {
     resolvedAt: record.resolvedAt?.toISOString() ?? null,
     resolutionNote: record.resolutionNote,
     wasteEntryId: record.wasteEntryId,
+    chargedToGuest: record.chargedToGuest,
+    stationWaste: record.stationWaste,
+    servedTo: record.servedTo && {
+      kotItemId: record.servedTo.id,
+      tableNumber: record.servedTo.kot.order.table.tableNumber,
+      kotNumber: record.servedTo.kot.kotNumber,
+    },
   };
 }

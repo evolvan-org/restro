@@ -32,6 +32,10 @@ export type SetupProgressRecord = {
   stockItems: number;
   teamMembers: number;
   missingRecipes: number;
+  reservations: number;
+  orders: number;
+  kots: number;
+  paidBills: number;
 };
 
 @Injectable()
@@ -87,6 +91,15 @@ export class OnboardingRepository {
     return user.name;
   }
 
+  /** The owner's WhatsApp number, only when it is verified and they opted in to messages. */
+  async findOwnerPhone(userId: string): Promise<string | null> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { waPhone: true, waPhoneVerifiedAt: true, waOptIn: true },
+    });
+    return user?.waPhoneVerifiedAt && user.waOptIn ? user.waPhone : null;
+  }
+
   /** Emails are globally unique across tenants. */
   async takenEmails(emails: readonly string[]): Promise<string[]> {
     if (!emails.length) return [];
@@ -98,25 +111,38 @@ export class OnboardingRepository {
   }
 
   async setupProgress(restaurantId: string): Promise<SetupProgressRecord> {
-    const [restaurant, tables, menuItems, stockItems, teamMembers, missingRecipes] =
-      await this.prisma.$transaction([
-        this.prisma.restaurant.findUniqueOrThrow({
-          where: { id: restaurantId },
-          select: { address: true, gstNumber: true },
-        }),
-        this.prisma.restaurantTable.count({ where: { restaurantId, isActive: true } }),
-        this.prisma.menuItem.count({ where: { restaurantId, isActive: true } }),
-        this.prisma.stockItem.count({ where: { restaurantId, isActive: true } }),
-        this.prisma.user.count({ where: { restaurantId, role: { isOwner: false } } }),
-        this.prisma.menuItem.count({
-          where: {
-            restaurantId,
-            isActive: true,
-            recipeRequired: true,
-            recipeItems: { none: { isActive: true } },
-          },
-        }),
-      ]);
+    const [
+      restaurant,
+      tables,
+      menuItems,
+      stockItems,
+      teamMembers,
+      missingRecipes,
+      reservations,
+      orders,
+      kots,
+      paidBills,
+    ] = await this.prisma.$transaction([
+      this.prisma.restaurant.findUniqueOrThrow({
+        where: { id: restaurantId },
+        select: { address: true, gstNumber: true },
+      }),
+      this.prisma.restaurantTable.count({ where: { restaurantId, isActive: true } }),
+      this.prisma.menuItem.count({ where: { restaurantId, isActive: true } }),
+      this.prisma.stockItem.count({ where: { restaurantId, isActive: true } }),
+      this.prisma.user.count({ where: { restaurantId, role: { isOwner: false } } }),
+      this.prisma.menuItem.count({
+        where: {
+          restaurantId,
+          isActive: true,
+          recipeItems: { none: { isActive: true } },
+        },
+      }),
+      this.prisma.reservation.count({ where: { restaurantId } }),
+      this.prisma.order.count({ where: { restaurantId } }),
+      this.prisma.kot.count({ where: { restaurantId } }),
+      this.prisma.bill.count({ where: { restaurantId, status: 'PAID' } }),
+    ]);
     return {
       hasDetails: restaurant.address !== null || restaurant.gstNumber !== null,
       tables,
@@ -124,6 +150,10 @@ export class OnboardingRepository {
       stockItems,
       teamMembers,
       missingRecipes,
+      reservations,
+      orders,
+      kots,
+      paidBills,
     };
   }
 }

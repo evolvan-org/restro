@@ -9,11 +9,38 @@ const restaurantSettingsSelect = {
   timezone: true,
   gstNumber: true,
   defaultGstRate: true,
+  liquorVatRate: true,
   maxDiscountPercent: true,
+  serviceChargeEnabled: true,
+  serviceChargePercent: true,
   address: true,
   targetFoodCostMin: true,
   targetFoodCostMax: true,
+  reservationGraceMinutes: true,
+  turnTargetMinutes: true,
+  cleaningTargetMinutes: true,
+  arrivingSoonMinutes: true,
 } satisfies Prisma.RestaurantSelect;
+
+const floorBoardSettingsSelect = {
+  turnTargetMinutes: true,
+  cleaningTargetMinutes: true,
+  arrivingSoonMinutes: true,
+  reservationGraceMinutes: true,
+} satisfies Prisma.RestaurantSelect;
+
+const dayClosingSettingsSelect = {
+  dayClosingCutoffMinute: true,
+  dayClosingVarianceAlert: true,
+} satisfies Prisma.RestaurantSelect;
+
+export type DayClosingSettingsRecord = Prisma.RestaurantGetPayload<{
+  select: typeof dayClosingSettingsSelect;
+}>;
+
+export type FloorBoardSettingsRecord = Prisma.RestaurantGetPayload<{
+  select: typeof floorBoardSettingsSelect;
+}>;
 
 export type RestaurantSettingsRecord = Prisma.RestaurantGetPayload<{
   select: typeof restaurantSettingsSelect;
@@ -25,10 +52,14 @@ export type RestaurantSettingsDetails = {
   timezone: string;
   gstNumber: string | null;
   defaultGstRate: number;
+  liquorVatRate: number;
   maxDiscountPercent: number;
+  serviceChargeEnabled: boolean;
+  serviceChargePercent: number;
   address: string | null;
   targetFoodCostMin?: number;
   targetFoodCostMax?: number;
+  reservationGraceMinutes?: number;
 };
 
 @Injectable()
@@ -61,6 +92,56 @@ export class RestaurantSettingsRepository {
       where: { id: restaurantId },
       select: restaurantSettingsSelect,
     });
+  }
+
+  findFloorBoardSettings(restaurantId: string): Promise<FloorBoardSettingsRecord | null> {
+    return this.prisma.restaurant.findUnique({
+      where: { id: restaurantId },
+      select: floorBoardSettingsSelect,
+    });
+  }
+
+  async updateFloorBoardSettings(
+    restaurantId: string,
+    settings: FloorBoardSettingsRecord,
+  ): Promise<FloorBoardSettingsRecord | null> {
+    try {
+      return await this.prisma.restaurant.update({
+        where: { id: restaurantId },
+        data: settings,
+        select: floorBoardSettingsSelect,
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  findDayClosingSettings(restaurantId: string): Promise<DayClosingSettingsRecord | null> {
+    return this.prisma.restaurant.findUnique({
+      where: { id: restaurantId },
+      select: dayClosingSettingsSelect,
+    });
+  }
+
+  async updateDayClosingSettings(
+    restaurantId: string,
+    settings: { dayClosingCutoffMinute: number; dayClosingVarianceAlert: string },
+  ): Promise<DayClosingSettingsRecord | null> {
+    try {
+      return await this.prisma.restaurant.update({
+        where: { id: restaurantId },
+        data: settings,
+        select: dayClosingSettingsSelect,
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        return null;
+      }
+      throw error;
+    }
   }
 
   async update(

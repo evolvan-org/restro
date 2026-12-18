@@ -20,6 +20,7 @@ import {
 } from '@/services/api/requests/waste';
 
 import EntrySheet from './EntrySheet';
+import { PhotoMissingList } from './PhotoMissing';
 import { LogWasteButton } from './PhotoSourceMenu';
 import { quantityLabel, rupees, WasteMeter, WastePhoto, WasteStatusBadge } from './waste-ui';
 
@@ -41,7 +42,11 @@ export function WasteTabs(): ReactElement {
     },
   ].filter((tab) => tab.show);
   return (
-    <nav aria-label="Waste views" className="flex flex-wrap gap-1 rounded-xl border bg-card p-1.5">
+    <nav
+      aria-label="Waste views"
+      className="flex flex-wrap gap-1 rounded-xl border bg-card p-1.5"
+      data-tour="waste-tabs"
+    >
       {tabs.map((tab) => {
         const active = pathname === tab.href;
         return (
@@ -67,7 +72,11 @@ export function WasteHeader({ subtitle }: { subtitle: string }): ReactElement {
         <h1 className="font-heading text-2xl font-semibold tracking-tight">Waste</h1>
         <p className="text-sm text-muted-foreground">{subtitle}</p>
       </div>
-      {can(Permission.WASTE_LOG) && <LogWasteButton />}
+      {can(Permission.WASTE_LOG) && (
+        <span className="inline-flex" data-tour="waste-log">
+          <LogWasteButton />
+        </span>
+      )}
     </div>
   );
 }
@@ -119,6 +128,7 @@ function StaffHome(): ReactElement {
           {profile.data && <p className="text-sm text-muted-foreground">{profile.data.name}</p>}
         </div>
         <PendingVoidsBanner />
+        <PhotoMissingList />
         {today.data && (
           <div className="rounded-xl border bg-card p-4">
             <WasteMeter day={today.data} />
@@ -181,6 +191,7 @@ function ManagerOverview(): ReactElement {
     <div className="mx-auto w-full max-w-7xl space-y-5 px-4 py-6 sm:px-6">
       <WasteHeader subtitle={`${todayLabel()} · Kitchen and Bar`} />
       <WasteTabs />
+      <PhotoMissingList />
       <div className="flex flex-wrap gap-2" role="group" aria-label="Station">
         {STATIONS.map((option) => (
           <button
@@ -330,17 +341,20 @@ function OverviewBody({ data }: { data: WasteOverviewResponse }): ReactElement {
               </span>
             ))}
           </div>
-          <table className="sr-only">
-            <caption>Waste beyond buffer per day</caption>
-            <tbody>
-              {data.trend.map((day) => (
-                <tr key={day.day}>
-                  <th scope="row">{day.day}</th>
-                  <td>{day.percent === null ? 'no sales' : `${day.percent}%`}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          {/* Clip the wrapper so the table's intrinsic height cannot extend the page. */}
+          <div className="sr-only">
+            <table>
+              <caption>Waste beyond buffer per day</caption>
+              <tbody>
+                {data.trend.map((day) => (
+                  <tr key={day.day}>
+                    <th scope="row">{day.day}</th>
+                    <td>{day.percent === null ? 'no sales' : `${day.percent}%`}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
         <div className="space-y-5">
           <Breakdown title="By reason · today" rows={data.byReason} max={maxReason} />

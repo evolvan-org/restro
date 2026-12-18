@@ -14,6 +14,7 @@ import { useKotQueue } from '@/services/api/requests/kots';
 import type { StationConfig } from './config';
 import { useFullscreen, useNow, useStationTheme } from './hooks';
 import { sortOldestFirst, urgencyOf } from './mapper';
+import PendingVoids from './PendingVoids';
 import TicketCard, { type ActiveTicket } from './TicketCard';
 import TopBar, { type StatusFilter } from './TopBar';
 
@@ -104,6 +105,9 @@ export default function StationDisplay({
             Try again
           </button>
         </div>
+      )}
+      {can(Permission.WASTE_LOG) && !offline && (
+        <PendingVoids destination={station.destination} station={canAdvance} />
       )}
       <main className="px-6 pt-5 pb-7">
         {queue.isPending ? (

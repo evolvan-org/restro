@@ -7,6 +7,8 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import {
+  attentionItems,
+  type DayClosingRecord,
   formatThermalReceipt,
   formatThermalTicket,
   type ItemVoid,
@@ -32,6 +34,7 @@ import { encode } from 'iconv-lite';
 
 import { BillsService } from '../bills/bills.service';
 import type { Actor } from '../common/auth/authenticated-request';
+import { DayClosingService } from '../day-closing/day-closing.service';
 import { toKotQueueItem } from '../orders/orders.mapper';
 import { ThermalPrintConnectorService } from './thermal-print-connector.service';
 import { ThermalPrintingRepository } from './thermal-printing.repository';
@@ -45,6 +48,7 @@ export class ThermalPrintingService {
 
   constructor(
     private readonly bills: BillsService,
+    private readonly dayClosing: DayClosingService,
     private readonly connector: ThermalPrintConnectorService,
     private readonly repository: ThermalPrintingRepository,
   ) {}
@@ -187,7 +191,7 @@ export class ThermalPrintingService {
     request: ThermalPrintRequest,
   ): Promise<{ message: string }> {
     const { job, settings } = await this.load(actor, kind, id);
-    if (kind === 'receipt') return this.deliver(actor.restaurantId, job, request, settings);
+    if (kind !== 'ticket') return this.deliver(actor.restaurantId, job, request, settings);
     this.target(settings, request.transport);
     const started = await this.repository.claimTicketPrint(actor.restaurantId, id, false);
     if (!started) throw new ConflictException('This ticket already has a print in progress');
@@ -343,6 +347,13 @@ export class ThermalPrintingService {
     settings: ThermalConfiguration;
   }> {
     if (kind === 'ticket') return this.loadStationTicket(actor.restaurantId, id);
+    if (kind === 'day-closing') {
+      const [record, settings] = await Promise.all([
+        this.dayClosing.getById(actor, id),
+        this.destinationSettings(actor, 'RECEIPT'),
+      ]);
+      return { job: { destination: 'RECEIPT', ...formatDayClosingSlip(record) }, settings };
+    }
     const [invoice, settings] = await Promise.all([
       this.bills.invoice(actor, id),
       this.destinationSettings(actor, 'RECEIPT'),
@@ -366,6 +377,42 @@ export function voidSlip(entries: readonly ItemVoid[]): Pick<ThermalDocument, 't
       `By ${first.voidedBy.name}`,
       first.voidedAt,
     ],
+  };
+}
+
+/**
+ * The thermal slip for a closed day, from the stored snapshot: date, expected Cash/Card/UPI, the
+ * cash count and variance, GST, tips, one short line per non-zero Needs attention item and who
+ * closed it.
+ */
+export function formatDayClosingSlip(
+  record: DayClosingRecord,
+): Pick<ThermalDocument, 'title' | 'lines'> {
+  const { totals, attention } = record;
+  const flags = [
+    ...(attention.cashVarianceAlert ? ['Cash variance above alert'] : []),
+    ...attentionItems(attention).map((item) => `${item.label}: ${item.count}`),
+    ...(Number(totals.bills.discount) > 0 ? [`Discounts given: ${totals.bills.discount}`] : []),
+  ];
+  return {
+    title: `DAY CLOSING ${record.businessDate}`,
+    lines: record.legacy
+      ? ['Closed from history', 'No reconciliation recorded']
+      : [
+          `Bills paid: ${totals.bills.paidCount}`,
+          `Total sales: ${totals.bills.total}`,
+          `Cash expected: ${totals.methods.CASH}`,
+          `Card: ${totals.methods.CARD}`,
+          `UPI: ${totals.methods.UPI}`,
+          `Cash counted: ${record.countedCash ?? '-'}`,
+          `Cash variance: ${record.cashVariance ?? '-'}`,
+          `GST: ${totals.bills.gst}`,
+          `Tips: ${totals.tips}`,
+          ...(flags.length ? ['NEEDS ATTENTION', ...flags] : ['Nothing needs attention']),
+          ...(record.notes ? [`Note: ${record.notes}`] : []),
+          `Closed by ${record.closedBy?.name ?? '-'}`,
+          record.closedAt ?? '',
+        ],
   };
 }
 

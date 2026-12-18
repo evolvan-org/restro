@@ -6,6 +6,7 @@ import { type ReactElement, useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 
 import { Button } from '@/components/ui/button';
+import { TomSelect } from '@/components/ui/tom-select';
 import useShowApiError from '@/hooks/api/useShowApiError';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
@@ -50,7 +51,9 @@ export default function OperatingTasks(): ReactElement | null {
     <main className="space-y-6 p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Daily operating checks</h1>
+          <h1 className="text-2xl font-semibold" data-tour="tasks-title">
+            Daily operating checks
+          </h1>
           <p className="text-muted-foreground">
             {canManage
               ? 'Assign and review service and food-safety checks.'
@@ -67,7 +70,11 @@ export default function OperatingTasks(): ReactElement | null {
             Refresh checks
           </Button>
           {canManage && (
-            <Button type="button" onClick={() => setSelected({ mode: 'create' })}>
+            <Button
+              type="button"
+              onClick={() => setSelected({ mode: 'create' })}
+              data-tour="tasks-assign"
+            >
               Assign check
             </Button>
           )}
@@ -80,8 +87,8 @@ export default function OperatingTasks(): ReactElement | null {
       >
         <label className="text-sm">
           Status
-          <select
-            className="ml-2 rounded border p-2"
+          <TomSelect
+            className="ml-2 inline-block align-middle"
             {...filters.register('status', { onChange: () => filters.setValue('page', 1) })}
           >
             <option value="">All statuses</option>
@@ -90,12 +97,12 @@ export default function OperatingTasks(): ReactElement | null {
                 {label}
               </option>
             ))}
-          </select>
+          </TomSelect>
         </label>
         <label className="text-sm">
           Check type
-          <select
-            className="ml-2 rounded border p-2"
+          <TomSelect
+            className="ml-2 inline-block align-middle"
             {...filters.register('kind', { onChange: () => filters.setValue('page', 1) })}
           >
             <option value="">All types</option>
@@ -104,7 +111,7 @@ export default function OperatingTasks(): ReactElement | null {
                 {label}
               </option>
             ))}
-          </select>
+          </TomSelect>
         </label>
       </form>
       {tasks.data && (

@@ -29,10 +29,16 @@ export class DashboardRepository {
             SELECT
               r.id,
               r.currency,
-              date_trunc('day', CURRENT_TIMESTAMP AT TIME ZONE r.timezone)
-                AT TIME ZONE r.timezone AS day_start,
-              (date_trunc('day', CURRENT_TIMESTAMP AT TIME ZONE r.timezone) + INTERVAL '1 day')
-                AT TIME ZONE r.timezone AS day_end
+              -- The current business day (REST-131): local time minus the cutoff, and never on or
+              -- before the latest closed day, matching where new rows are stamped.
+              GREATEST(
+                ((CURRENT_TIMESTAMP AT TIME ZONE r.timezone)
+                  - make_interval(mins => r.day_closing_cutoff_minute))::date,
+                COALESCE((
+                  SELECT MAX(dc.business_date) + 1 FROM day_closings dc
+                  WHERE dc.restaurant_id = r.id AND dc.status = 'CLOSED'
+                ), DATE '0001-01-01')
+              ) AS business_date
             FROM restaurants r
             WHERE r.id = ${restaurantId}::uuid
           )
@@ -42,24 +48,21 @@ export class DashboardRepository {
               FROM bills b
               WHERE b.restaurant_id = context.id
                 AND b.status = 'PAID'
-                AND b.paid_at >= context.day_start
-                AND b.paid_at < context.day_end
+                AND b.business_date = context.business_date
             ), 0)::decimal(20, 2)::text AS revenue,
             context.currency,
             (
               SELECT COUNT(*)
               FROM orders o
               WHERE o.restaurant_id = context.id
-                AND o.created_at >= context.day_start
-                AND o.created_at < context.day_end
+                AND o.business_date = context.business_date
             )::integer AS orders,
             (
               SELECT COUNT(*)
               FROM orders o
               WHERE o.restaurant_id = context.id
                 AND o.status = 'COMPLETED'
-                AND o.completed_at >= context.day_start
-                AND o.completed_at < context.day_end
+                AND o.business_date = context.business_date
             )::integer AS "completedOrders",
             (
               SELECT COUNT(*)

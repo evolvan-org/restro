@@ -9,22 +9,28 @@ import {
   type UpdateProfileRequest,
   updateProfileRequestSchema,
 } from '@rms/api-contract';
+import { Permission } from '@rms/permissions';
 import { ShieldCheck } from 'lucide-react';
 import { type ReactElement, useEffect } from 'react';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { PhoneInput } from '@/components/ui/phone-input';
 import useShowApiError from '@/hooks/api/useShowApiError';
+import usePermissions from '@/hooks/auth/usePermissions';
 import { formatRoleLabel } from '@/lib/utils';
 import { useChangePassword, useProfile, useUpdateProfile } from '@/services/api/requests/profile';
 
+import OwnerWhatsAppNumber from '../WhatsApp/OwnerWhatsAppNumber';
+import ApprovalPin from './ApprovalPin';
 import Authenticator from './Authenticator';
 
 export default function Profile({ security = false }: { security?: boolean }): ReactElement {
   const profile = useProfile();
+  const { can } = usePermissions();
   const {
     mutateAsync: updateProfile,
     isPending: isUpdatingProfile,
@@ -159,13 +165,18 @@ export default function Profile({ security = false }: { security?: boolean }): R
 
                 <Field data-invalid={Boolean(profileForm.formState.errors.phone)}>
                   <FieldLabel htmlFor="profile-phone">Phone number</FieldLabel>
-                  <Input
-                    id="profile-phone"
-                    type="tel"
-                    autoComplete="tel"
-                    placeholder="+91 98765 43210"
-                    aria-invalid={Boolean(profileForm.formState.errors.phone)}
-                    {...profileForm.register('phone')}
+                  <Controller
+                    name="phone"
+                    control={profileForm.control}
+                    render={({ field }) => (
+                      <PhoneInput
+                        id="profile-phone"
+                        aria-invalid={Boolean(profileForm.formState.errors.phone)}
+                        value={field.value ?? ''}
+                        onChange={field.onChange}
+                        onBlur={field.onBlur}
+                      />
+                    )}
                   />
                   <FieldError>{profileForm.formState.errors.phone?.message}</FieldError>
                 </Field>
@@ -225,6 +236,21 @@ export default function Profile({ security = false }: { security?: boolean }): R
                 </div>
               </FieldGroup>
             </form>
+          </CardContent>
+        </Card>
+      )}
+
+      {!security && can(Permission.BILL_APPROVE_DISCOUNT) && (
+        <ApprovalPin hasPin={profile.data.hasApprovalPin} />
+      )}
+
+      {!security && (
+        <Card>
+          <CardHeader>
+            <CardTitle>WhatsApp</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <OwnerWhatsAppNumber />
           </CardContent>
         </Card>
       )}

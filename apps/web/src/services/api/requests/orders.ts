@@ -1,6 +1,7 @@
 import {
   type AddOrderItemRequest,
   addOrderItemRequestSchema,
+  API_ERROR_CODES,
   type CaptainOrderListResponse,
   captainOrderListResponseSchema,
   type CaptainOrderView,
@@ -43,6 +44,7 @@ import axios from 'axios';
 
 import useShowApiError from '@/hooks/api/useShowApiError';
 import { api } from '@/lib/api';
+import { getApiErrorCode } from '@/lib/api-error';
 import { BOARD_REFRESH_MS } from '@/lib/board-refresh';
 
 import { OrderQueryKey } from '../types/OrderQueryKey';
@@ -111,7 +113,11 @@ export function useOpenOrder(): UseMutationResult<Order, Error, CreateOrderReque
       queryClient.setQueryData(queryKey, order);
       await queryClient.invalidateQueries({ queryKey: [TableQueryKey.Tables] });
     },
-    onError: showApiError,
+    onError: (error) => {
+      // The Start order form asks staff whether this is the party already ordering by QR.
+      if (getApiErrorCode(error) === API_ERROR_CODES.TABLE_HAS_OPEN_QR_VISIT) return;
+      showApiError(error);
+    },
   });
 }
 
@@ -155,7 +161,10 @@ export function useFireOrder(): UseMutationResult<FireOrderResponse, Error, stri
   });
 }
 
-/** Fetch only this table’s active reservations; retain paging for long booking histories. */
+/**
+ * Fetch only this table’s live reservations (seated, or booked and not past the late-arrival grace;
+ * REST-144), so an overdue booking can't be picked to start an order. Paging kept for long lists.
+ */
 export function useOrderReservations(
   tableId: string,
   enabled: boolean,
@@ -169,7 +178,7 @@ export function useOrderReservations(
         let totalPages = 1;
         do {
           const response = await api.get('/reservations', {
-            params: { tableId, status, page, pageSize: MAX_PAGE_SIZE },
+            params: { tableId, status, live: true, page, pageSize: MAX_PAGE_SIZE },
             signal,
             errorDisplay: 'inline',
           });

@@ -3,12 +3,18 @@ import { Prisma } from '@rms/db';
 import { hash } from 'bcrypt';
 
 import { BCRYPT_ROUNDS } from '../common/auth/password';
+import { PhoneVerificationService } from '../phone-verification/phone-verification.service';
 import { ProvisioningRepository } from './provisioning.repository';
 
 export type ProvisionOwnerCommand = {
   name: string;
   restaurantName: string;
   email: string;
+  /** E.164; must come with a proof from the OWNER_SIGNUP phone OTP (REST-116). */
+  phone: string;
+  phoneVerificationToken: string;
+  /** Consent to WhatsApp updates at that phone; omitted means no. */
+  waOptIn?: boolean;
   password: string;
 };
 
@@ -20,7 +26,10 @@ export type ProvisionedOwner = {
 
 @Injectable()
 export class ProvisioningService {
-  constructor(private readonly repository: ProvisioningRepository) {}
+  constructor(
+    private readonly repository: ProvisioningRepository,
+    private readonly phoneVerification: PhoneVerificationService,
+  ) {}
 
   /**
    * Turns a fresh signup into a fully usable tenant: a restaurant, the seeded
@@ -42,8 +51,18 @@ export class ProvisioningService {
         owner: {
           name: command.name,
           email: command.email,
+          phone: command.phone,
           passwordHash,
+          waOptIn: command.waOptIn ?? false,
         },
+        // Consumed in the provisioning transaction: if anything fails, the proof stays usable.
+        verifyPhone: (tx) =>
+          this.phoneVerification.consumeIn(
+            tx,
+            { purpose: 'OWNER_SIGNUP', restaurantId: null },
+            command.phone,
+            command.phoneVerificationToken,
+          ),
       });
 
       return { restaurantId, userId, roleId };

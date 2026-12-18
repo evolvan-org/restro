@@ -10,7 +10,6 @@ import TableOrderAction from '@/components/TableOrderAction';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import {
   Table,
   TableBody,
@@ -19,6 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useDebouncedValue from '@/hooks/useDebouncedValue';
@@ -164,7 +164,7 @@ export default function Tables({
           />
         </div>
 
-        <NativeSelect
+        <TomSelect
           aria-label="Filter by section"
           value={sectionId}
           disabled={options.isPending}
@@ -173,15 +173,15 @@ export default function Tables({
             setPage(1);
           }}
         >
-          <NativeSelectOption value="">All sections</NativeSelectOption>
+          <TomSelectOption value="">All sections</TomSelectOption>
           {(options.data?.sections ?? []).map((section) => (
-            <NativeSelectOption key={section.id} value={section.id}>
+            <TomSelectOption key={section.id} value={section.id}>
               {section.name}
-            </NativeSelectOption>
+            </TomSelectOption>
           ))}
-        </NativeSelect>
+        </TomSelect>
 
-        <NativeSelect
+        <TomSelect
           aria-label="Filter by status"
           value={statusId}
           disabled={options.isPending}
@@ -190,15 +190,15 @@ export default function Tables({
             setPage(1);
           }}
         >
-          <NativeSelectOption value="">All statuses</NativeSelectOption>
+          <TomSelectOption value="">All statuses</TomSelectOption>
           {(options.data?.statuses ?? []).map((status) => (
-            <NativeSelectOption key={status.id} value={status.id}>
+            <TomSelectOption key={status.id} value={status.id}>
               {status.name}
-            </NativeSelectOption>
+            </TomSelectOption>
           ))}
-        </NativeSelect>
+        </TomSelect>
 
-        <NativeSelect
+        <TomSelect
           aria-label="Filter by active state"
           value={isActive}
           onChange={(event) => {
@@ -206,10 +206,10 @@ export default function Tables({
             setPage(1);
           }}
         >
-          <NativeSelectOption value="">All states</NativeSelectOption>
-          <NativeSelectOption value="true">Active</NativeSelectOption>
-          <NativeSelectOption value="false">Inactive</NativeSelectOption>
-        </NativeSelect>
+          <TomSelectOption value="">All states</TomSelectOption>
+          <TomSelectOption value="true">Active</TomSelectOption>
+          <TomSelectOption value="false">Inactive</TomSelectOption>
+        </TomSelect>
       </div>
 
       {tables.isError ? (

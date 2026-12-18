@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Header,
   HttpCode,
@@ -10,6 +11,7 @@ import {
   Post,
   Put,
   Query,
+  Req,
   Res,
   UseGuards,
 } from '@nestjs/common';
@@ -23,6 +25,8 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiProduces,
+  ApiResponse,
+  ApiServiceUnavailableResponse,
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
@@ -47,6 +51,8 @@ import {
   qrChannelAuthResponseSchema,
   type QrCollectAtTableRequest,
   qrCollectAtTableRequestSchema,
+  type QrFeedbackForm,
+  qrFeedbackFormSchema,
   type QrFeedbackListQuery,
   qrFeedbackListQuerySchema,
   type QrFeedbackListResponse,
@@ -75,19 +81,29 @@ import {
   qrTableCardSchema,
   type QrTableCardsResponse,
   qrTableCardsResponseSchema,
+  type SendPhoneOtpRequest,
+  sendPhoneOtpRequestSchema,
+  type SendPhoneOtpResponse,
+  sendPhoneOtpResponseSchema,
   type UpdateQrSettingsRequest,
   updateQrSettingsRequestSchema,
   type UploadUpiQrRequest,
   uploadUpiQrRequestSchema,
+  type VerifyPhoneOtpRequest,
+  verifyPhoneOtpRequestSchema,
+  type VerifyPhoneOtpResponse,
+  verifyPhoneOtpResponseSchema,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 
+import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
 import { CurrentActor } from '../common/auth/current-actor.decorator';
 import { JwtAuthGuard } from '../common/auth/jwt-auth.guard';
 import { PermissionsGuard } from '../common/auth/permissions.guard';
 import { RequirePermissions } from '../common/auth/require-permissions.decorator';
+import { clientIp } from '../common/http/client-ip';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { apiError, ApiZodQuery, zodOpenApiSchema } from '../common/swagger/zod-openapi';
 import { QrFeedbackService } from './qr-feedback.service';
@@ -113,16 +129,41 @@ export class QrOrdersController {
     private readonly feedback: QrFeedbackService,
   ) {}
 
+  @Get('feedback/form')
+  @Header('Cache-Control', 'no-store')
+  getFeedbackForm(@CurrentActor() actor: Actor): Promise<QrFeedbackForm> {
+    this.assertFeedbackAccess(actor);
+    return this.feedback.getStaffForm(actor.restaurantId);
+  }
+
+  @Put('feedback/form')
+  saveFeedbackForm(
+    @CurrentActor() actor: Actor,
+    @Body(new ZodValidationPipe(qrFeedbackFormSchema)) form: QrFeedbackForm,
+  ): Promise<QrFeedbackForm> {
+    this.assertFeedbackAccess(actor);
+    return this.feedback.saveForm(actor.restaurantId, form);
+  }
+
+  private assertFeedbackAccess(actor: Actor): void {
+    if (
+      !actorCan(actor, Permission.QR_SETTINGS_WRITE) &&
+      !actorCan(actor, Permission.RESTAURANT_WRITE)
+    ) {
+      throw new ForbiddenException('You do not have access to guest feedback');
+    }
+  }
+
   @Get('feedback')
   @Header('Cache-Control', 'no-store')
-  @RequirePermissions(Permission.QR_SETTINGS_WRITE)
   @ApiOperation({ summary: 'List guest feedback for the caller’s restaurant' })
-  @ApiZodQuery(qrFeedbackListQuerySchema)
+  @ApiZodQuery(qrFeedbackListQuerySchema.innerType())
   @ApiOkResponse({ schema: zodOpenApiSchema(qrFeedbackListResponseSchema) })
   listFeedback(
     @CurrentActor() actor: Actor,
     @Query(new ZodValidationPipe(qrFeedbackListQuerySchema)) query: QrFeedbackListQuery,
   ): Promise<QrFeedbackListResponse> {
+    this.assertFeedbackAccess(actor);
     return this.feedback.list(actor.restaurantId, query);
   }
 
@@ -370,12 +411,50 @@ export class QrOrdersController {
   @ApiOperation({ summary: 'Update QR ordering settings' })
   @ApiBody({ schema: zodOpenApiSchema(updateQrSettingsRequestSchema) })
   @ApiOkResponse({ schema: zodOpenApiSchema(qrSettingsSchema) })
-  @ApiBadRequestResponse(apiError('Invalid timeout, phone or a brand colour below 4.5:1'))
+  @ApiBadRequestResponse(
+    apiError(
+      'Invalid timeout, phone or a brand colour below 4.5:1, or a new phone without its ' +
+        'verification (PHONE_VERIFICATION_REQUIRED)',
+    ),
+  )
   updateSettings(
     @CurrentActor() actor: Actor,
     @Body(new ZodValidationPipe(updateQrSettingsRequestSchema)) input: UpdateQrSettingsRequest,
   ): Promise<QrSettings> {
     return this.settings.update(actor, input);
+  }
+
+  @Post('settings/phone-otp/send')
+  @HttpCode(200)
+  @RequirePermissions(Permission.QR_SETTINGS_WRITE)
+  @ApiOperation({ summary: "Send a WhatsApp code to the restaurant's new guest-facing phone" })
+  @ApiBody({ schema: zodOpenApiSchema(sendPhoneOtpRequestSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(sendPhoneOtpResponseSchema) })
+  @ApiResponse({ status: 429, ...apiError('Resend cooldown or hourly limit reached') })
+  @ApiServiceUnavailableResponse(
+    apiError('WhatsApp delivery is unavailable (code OTP_DELIVERY_UNAVAILABLE)'),
+  )
+  sendSettingsPhoneOtp(
+    @CurrentActor() actor: Actor,
+    @Body(new ZodValidationPipe(sendPhoneOtpRequestSchema)) input: SendPhoneOtpRequest,
+    @Req() request: Request,
+  ): Promise<SendPhoneOtpResponse> {
+    return this.settings.sendPhoneOtp(actor, input, clientIp(request));
+  }
+
+  @Post('settings/phone-otp/verify')
+  @HttpCode(200)
+  @RequirePermissions(Permission.QR_SETTINGS_WRITE)
+  @ApiOperation({ summary: 'Check the code; returns the proof to send with the settings' })
+  @ApiBody({ schema: zodOpenApiSchema(verifyPhoneOtpRequestSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(verifyPhoneOtpResponseSchema) })
+  @ApiBadRequestResponse(apiError('Wrong, expired or used code (code PHONE_OTP_INVALID)'))
+  verifySettingsPhoneOtp(
+    @CurrentActor() actor: Actor,
+    @Body(new ZodValidationPipe(verifyPhoneOtpRequestSchema)) input: VerifyPhoneOtpRequest,
+    @Req() request: Request,
+  ): Promise<VerifyPhoneOtpResponse> {
+    return this.settings.verifyPhoneOtp(actor, input, clientIp(request));
   }
 
   @Put('settings/upi-qr')

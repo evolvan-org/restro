@@ -44,8 +44,13 @@ export default function CsvImportForm({ onClose }: { onClose: () => void }): Rea
         </p>
         <p className="text-sm text-muted-foreground">
           For a first physical count, fill <code>opening_quantity</code>,{' '}
-          <code>opening_unit_cost</code>, and <code>opening_reason</code> together. Current stock,
-          average unit cost, and status are report columns.
+          <code>opening_unit_cost</code>, and <code>opening_reason</code> together.
+        </p>
+        <p className="text-sm text-muted-foreground">
+          To change counted stock, edit <code>on_hand</code> and optionally give an{' '}
+          <code>adjust_reason</code> (it defaults to “CSV import”) . Export a fresh file first: the
+          import is refused if stock has moved since. Leave <code>exported_on_hand</code> as it is.
+          Average unit cost and status are report columns.
         </p>
         <InventoryInput
           label="CSV file"

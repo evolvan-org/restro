@@ -7,6 +7,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -34,6 +35,10 @@ import {
   billListQuerySchema,
   type BillListResponse,
   billListResponseSchema,
+  type BillPayments,
+  billPaymentsResponseSchema,
+  type BillReceiptRecipient,
+  billReceiptRecipientSchema,
   billSchema,
   type BillTableTotalsResponse,
   billTableTotalsResponseSchema,
@@ -47,14 +52,27 @@ import {
   billTotalsQuerySchema,
   type CancelBillRequest,
   cancelBillRequestSchema,
+  type CompBillLineRequest,
+  compBillLineRequestSchema,
   type GenerateBillRequest,
   generateBillRequestSchema,
+  type RecordFailedPaymentRequest,
+  recordFailedPaymentRequestSchema,
+  type RecordFailedPaymentResponse,
+  recordFailedPaymentResponseSchema,
   type RecordPaymentRequest,
   recordPaymentRequestSchema,
   type RecordPaymentResponse,
   recordPaymentResponseSchema,
+  type SplitBillRequest,
+  splitBillRequestSchema,
+  type SplitBillResponse,
+  splitBillResponseSchema,
   type UpdateBillRequest,
   updateBillRequestSchema,
+  type UpdateServiceChargeRequest,
+  updateServiceChargeRequestSchema,
+  type WhatsAppMessage,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 
@@ -171,7 +189,10 @@ export class BillsController {
   @Patch('bills/:id')
   @Header('Cache-Control', 'no-store')
   @RequirePermissions(Permission.BILL_UPDATE)
-  @ApiOperation({ summary: 'Edit an open bill; a discount additionally requires bill:discount' })
+  @ApiOperation({
+    summary:
+      "Edit an open bill; a discount additionally requires bill:discount; above the staff limit needs bill:approve-discount or a manager's approval",
+  })
   @ApiBody({ schema: zodOpenApiSchema(updateBillRequestSchema) })
   @ApiOkResponse({ schema: zodOpenApiSchema(billSchema) })
   update(
@@ -196,12 +217,47 @@ export class BillsController {
     return this.bills.cancel(actor, id, input);
   }
 
+  @Patch('bills/:id/service-charge')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.BILL_UPDATE)
+  @ApiOperation({
+    summary: 'Remove (with a reason) or restore the optional service charge on an open bill',
+  })
+  @ApiBody({ schema: zodOpenApiSchema(updateServiceChargeRequestSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(billSchema) })
+  updateServiceCharge(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(updateServiceChargeRequestSchema))
+    input: UpdateServiceChargeRequest,
+  ): Promise<Bill> {
+    return this.bills.updateServiceCharge(actor, id, input);
+  }
+
+  @Put('bills/:id/lines/:orderItemId/comp')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.BILL_UPDATE)
+  @ApiOperation({
+    summary:
+      "Set the complimentary units on a bill line; requires bill:discount, and an increase needs bill:approve-discount or a manager's approval",
+  })
+  @ApiBody({ schema: zodOpenApiSchema(compBillLineRequestSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(billSchema) })
+  compLine(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('orderItemId', ParseUUIDPipe) orderItemId: string,
+    @Body(new ZodValidationPipe(compBillLineRequestSchema)) input: CompBillLineRequest,
+  ): Promise<Bill> {
+    return this.bills.compLine(actor, id, orderItemId, input);
+  }
+
   @Post('bills/:id/payments')
   @Header('Cache-Control', 'no-store')
   @RequirePermissions(Permission.PAYMENT_WRITE)
   @ApiOperation({
     summary:
-      'Record a full manual settlement using one or multiple methods, complete the order and flag the table for cleaning',
+      'Record a payment against a bill: the balance in full (completes the order and flags the table for cleaning) or a part payment that leaves the bill open',
   })
   @ApiBody({ schema: zodOpenApiSchema(recordPaymentRequestSchema) })
   @ApiCreatedResponse({ schema: zodOpenApiSchema(recordPaymentResponseSchema) })
@@ -213,6 +269,61 @@ export class BillsController {
     return this.bills.recordPayment(actor, id, input);
   }
 
+  @Post('bills/:id/split')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.BILL_UPDATE)
+  @ApiOperation({
+    summary:
+      'Split an open bill into guest bills: equal shares, custom amounts, or the items each guest had',
+  })
+  @ApiBody({ schema: zodOpenApiSchema(splitBillRequestSchema) })
+  @ApiCreatedResponse({ schema: zodOpenApiSchema(splitBillResponseSchema) })
+  split(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(splitBillRequestSchema)) input: SplitBillRequest,
+  ): Promise<SplitBillResponse> {
+    return this.bills.split(actor, id, input);
+  }
+
+  @Post('bills/:id/unsplit')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.BILL_UPDATE)
+  @ApiOperation({ summary: 'Undo a split while no guest has paid; the guest bills are cancelled' })
+  @ApiOkResponse({ schema: zodOpenApiSchema(billSchema) })
+  unsplit(@CurrentActor() actor: Actor, @Param('id', ParseUUIDPipe) id: string): Promise<Bill> {
+    return this.bills.unsplit(actor, id);
+  }
+
+  @Post('bills/:id/payments/failed')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.PAYMENT_WRITE)
+  @ApiOperation({
+    summary: 'Log a failed payment attempt with its reason; it does not reduce the balance',
+  })
+  @ApiBody({ schema: zodOpenApiSchema(recordFailedPaymentRequestSchema) })
+  @ApiCreatedResponse({ schema: zodOpenApiSchema(recordFailedPaymentResponseSchema) })
+  recordFailedPayment(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(recordFailedPaymentRequestSchema))
+    input: RecordFailedPaymentRequest,
+  ): Promise<RecordFailedPaymentResponse> {
+    return this.bills.recordFailedPayment(actor, id, input);
+  }
+
+  @Get('bills/:id/payments')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.PAYMENT_READ)
+  @ApiOperation({ summary: 'List every payment on a bill, including failed attempts' })
+  @ApiOkResponse({ schema: zodOpenApiSchema(billPaymentsResponseSchema) })
+  payments(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<BillPayments> {
+    return this.bills.listPayments(actor, id);
+  }
+
   @Get('bills/:id/invoice')
   @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'Compose an open proforma or paid final invoice without writes' })
@@ -222,5 +333,29 @@ export class BillsController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<BillInvoice> {
     return this.bills.invoice(actor, id);
+  }
+
+  @Get('bills/:id/whatsapp-recipient')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.PAYMENT_READ)
+  @ApiOperation({ summary: 'Who the WhatsApp receipt goes to when this bill is paid' })
+  @ApiOkResponse({ schema: zodOpenApiSchema(billReceiptRecipientSchema) })
+  receiptRecipient(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<BillReceiptRecipient> {
+    return this.bills.receiptRecipient(actor, id);
+  }
+
+  @Get('bills/:id/whatsapp-messages')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.PAYMENT_READ)
+  @ApiOperation({ summary: 'Get WhatsApp delivery status for a bill' })
+  @ApiOkResponse({ description: 'Array of WhatsApp message records for this bill' })
+  whatsAppMessages(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<WhatsAppMessage[]> {
+    return this.bills.whatsAppMessages(actor, id);
   }
 }

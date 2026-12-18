@@ -194,6 +194,32 @@ export class WasteController {
       .send(image.data);
   }
 
+  @Post('entries/:id/photo')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.WASTE_LOG)
+  @ApiOperation({
+    summary: 'Add the photo to an entry logged without one (from a display with no camera)',
+  })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['photo'],
+      properties: {
+        photo: { type: 'string', format: 'binary', description: 'JPEG, PNG or WebP, ≤ 8 MB' },
+      },
+    },
+  })
+  @ApiOkResponse({ schema: zodOpenApiSchema(wasteEntrySchema) })
+  @UseInterceptors(photoUpload)
+  addPhoto(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() photo: UploadedPhoto | undefined,
+  ): Promise<WasteEntry> {
+    return this.waste.addPhoto(actor, id, photo);
+  }
+
   @Post('entries/:id/review')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions(Permission.WASTE_REVIEW)

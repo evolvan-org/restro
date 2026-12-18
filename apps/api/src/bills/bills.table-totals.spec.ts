@@ -5,15 +5,24 @@ import { resolveDateRangePreset, todayInTimeZone } from '@rms/shared';
 import type { Actor } from '../common/auth/authenticated-request';
 import type { LossFlagService } from '../loss/loss-flag.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
+import type { WhatsAppSettingsRepository } from '../restaurant/whatsapp-settings.repository';
+import type { WhatsAppService } from '../whatsapp/whatsapp.service';
+import type { BillApprovalService } from './bill-approval.service';
 import type { BillsRepository, ResolvedLocalRange, TableTotalsRow } from './bills.repository';
 import { BillsService } from './bills.service';
+
+const stubWa = { sendBillPaidReceipt: jest.fn() } as unknown as WhatsAppService;
+const stubWaRepo = {
+  findByRestaurant: jest.fn(),
+  findRestaurantName: jest.fn(),
+  createMessage: jest.fn(),
+  findMessagesForBill: jest.fn(),
+} as unknown as WhatsAppSettingsRepository;
 
 const actor = { userId: 'u1', restaurantId: 'r1', role: 'MANAGER' } as unknown as Actor;
 const range: ResolvedLocalRange = {
   from: '2026-01-04',
   to: '2026-11-30',
-  startAt: new Date('2026-01-03T18:30:00Z'),
-  endAt: new Date('2026-11-30T18:30:00Z'),
   timezone: 'Asia/Kolkata',
   currency: 'INR',
 };
@@ -41,7 +50,17 @@ function setup(rows: TableTotalsRow[]): { service: BillsService; tableTotals: je
   const repository = { tableTotals } as unknown as BillsRepository;
   const qrRealtime = { publish: jest.fn() } as unknown as QrRealtimePublisher;
   const flags = {} as unknown as LossFlagService;
-  return { service: new BillsService(repository, qrRealtime, flags), tableTotals };
+  return {
+    service: new BillsService(
+      repository,
+      qrRealtime,
+      flags,
+      stubWa,
+      stubWaRepo,
+      {} as BillApprovalService,
+    ),
+    tableTotals,
+  };
 }
 
 describe('BillsService.tableTotals', () => {

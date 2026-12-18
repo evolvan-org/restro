@@ -6,6 +6,7 @@ import { Plus } from 'lucide-react';
 import { type ReactElement, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/containers/Waste/WasteSettings';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
@@ -41,7 +42,14 @@ export default function VoidReasonsSettings(): ReactElement | null {
   return (
     <div className="w-full space-y-8">
       <div>
-        <h2 className="text-xl font-bold tracking-tight">Void reasons</h2>
+        <div className="flex flex-wrap items-center gap-1">
+          <h2 className="text-xl font-bold tracking-tight">Void reasons</h2>
+          <ContextualHelp topic="Void reasons">
+            {
+              'Staff choose a reason when voiding an item or an order. Deactivated reasons are unavailable for new voids.'
+            }
+          </ContextualHelp>
+        </div>
         <p className="mt-1 text-sm text-muted-foreground">
           Reasons staff pick when voiding. A reason marked <strong>usually innocent</strong> is
           listed by Loss Detective as an explanation, not as a suspicious void.
@@ -95,7 +103,13 @@ function ReasonList({
             event.preventDefault();
             if (!name.trim()) return;
             create.mutate(
-              { scope, name: name.trim(), requiresNote: false, usuallyInnocent: false },
+              {
+                scope,
+                name: name.trim(),
+                requiresNote: false,
+                usuallyInnocent: false,
+                chargeIfPrepared: false,
+              },
               { onSuccess: () => setName('') },
             );
           }}
@@ -121,13 +135,21 @@ function ReasonList({
               <th className="px-4 py-3 font-medium">Reason</th>
               <th className="px-4 py-3 font-medium">Needs text</th>
               <th className="px-4 py-3 font-medium">Usually innocent</th>
+              {scope === 'ITEM' && (
+                <th
+                  className="px-4 py-3 font-medium"
+                  title="Presets “Guest still pays” when the kitchen had already started the dish"
+                >
+                  Guest still pays
+                </th>
+              )}
               <th className="px-4 py-3 font-medium">Enabled</th>
             </tr>
           </thead>
           <tbody>
             {loading && (
               <tr>
-                <td colSpan={4} className="px-4 py-4 text-muted-foreground">
+                <td colSpan={scope === 'ITEM' ? 5 : 4} className="px-4 py-4 text-muted-foreground">
                   Loading…
                 </td>
               </tr>
@@ -184,7 +206,10 @@ function ReasonList({
                     </button>
                   )}
                 </td>
-                {(['requiresNote', 'usuallyInnocent', 'isActive'] as const).map((field) => (
+                {(scope === 'ITEM'
+                  ? (['requiresNote', 'usuallyInnocent', 'chargeIfPrepared', 'isActive'] as const)
+                  : (['requiresNote', 'usuallyInnocent', 'isActive'] as const)
+                ).map((field) => (
                   <td key={field} className="px-4 py-3">
                     <Switch
                       checked={reason[field]}
@@ -193,7 +218,9 @@ function ReasonList({
                           ? 'needs text'
                           : field === 'usuallyInnocent'
                             ? 'usually innocent'
-                            : 'enabled'
+                            : field === 'chargeIfPrepared'
+                              ? 'guest still pays once started'
+                              : 'enabled'
                       }`}
                       disabled={!editable || update.isPending}
                       onChange={(next) =>

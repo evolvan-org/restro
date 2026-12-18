@@ -15,7 +15,7 @@ import { useLogout } from '@/store/hooks/auth';
 
 type Values = { currentPassword: string; newPassword: string };
 
-/** Shown instead of the app to accounts still on their one-time password. */
+/** Shown to users who must change their password before continuing. */
 export default function ChangePassword(): ReactElement | null {
   const router = useRouter();
   const profile = useProfile();
@@ -37,10 +37,10 @@ export default function ChangePassword(): ReactElement | null {
     <main className="flex min-h-svh items-center justify-center bg-muted/40 px-4 py-12">
       <Card className="w-full max-w-md">
         <CardHeader>
-          <CardTitle>Choose your own password</CardTitle>
+          <CardTitle>Change your password</CardTitle>
           <CardDescription>
-            You signed in with a one-time password. Replace it before you continue. You&apos;ll sign
-            in again afterwards.
+            Enter your current password and choose a new one to continue. You&apos;ll need to sign
+            in again after changing it.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -50,7 +50,7 @@ export default function ChangePassword(): ReactElement | null {
             onSubmit={form.handleSubmit((values) => changePassword.mutate(values))}
           >
             <Field data-invalid={Boolean(errors.currentPassword)}>
-              <FieldLabel htmlFor="cp-current">One-time password</FieldLabel>
+              <FieldLabel htmlFor="cp-current">Current password</FieldLabel>
               <PasswordInput
                 id="cp-current"
                 autoComplete="current-password"

@@ -42,6 +42,7 @@ function voidOf(n: number): EvidenceVoid {
     resolution: 'PENDING_RESOLUTION',
     resolvedBy: null,
     wasteEntryId: null,
+    chargedToGuest: false,
   };
 }
 

@@ -16,7 +16,14 @@ import { buildPageMeta } from '@rms/shared';
 
 import type { Actor } from '../common/auth/authenticated-request';
 import { Decimal, ZERO } from '../stock/stock-ledger';
-import { isSuspicious, receiptMatch, shiftOf, windowDays } from './engine/detection';
+import { buildBriefing } from './engine/briefing';
+import {
+  type CaseFindings,
+  isSuspicious,
+  receiptMatch,
+  shiftOf,
+  windowDays,
+} from './engine/detection';
 import type { DishUsage, VoidOutcomes } from './engine/variance';
 import {
   caseHeadline,
@@ -182,10 +189,15 @@ export class LossReadService {
     if (!row) throw new NotFoundException('Case not found');
     if (recordView) await this.cases.recordView(row.id, actor.userId);
     const ready = row.narrativeStatus === 'READY';
-    const [evidence, events] = await Promise.all([
+    const [evidence, events, restrictions, restricted] = await Promise.all([
       ready ? this.read.caseEvidence(row.id) : Promise.resolve([]),
       this.read.caseEvents(row.id),
+      this.read.caseRestrictions(row.id),
+      this.read.restrictedUserIds(actor.restaurantId, row.namedUserIds),
     ]);
+    const actions = toLossCaseActions(row.actions);
+    const findings = row.findings as unknown as CaseFindings;
+    const now = Date.now();
     const start = row.variance.windowStart ?? row.variance.windowEnd;
     return {
       ...toLossCaseSummary(row),
@@ -196,7 +208,7 @@ export class LossReadService {
       },
       estMonthlyFoodCost: row.estMonthlyFoodCost?.toFixed(2) ?? null,
       estMonthlyUnbilled: row.estMonthlyUnbilled?.toFixed(2) ?? null,
-      actions: toLossCaseActions(row.actions),
+      actions,
       findings: ready ? (row.findings as Record<string, unknown>) : null,
       evidence: evidence.map((step) => ({
         step: step.step,
@@ -206,6 +218,26 @@ export class LossReadService {
       })),
       narrative: ready ? (row.narrative as LossNarrative | null) : null,
       events: events.map(toLossCaseEvent),
+      cause: row.resolutionCause,
+      briefing: ready
+        ? buildBriefing({
+            ingredient: { name: row.stockItem.name, baseUnit: row.stockItem.baseUnit ?? 'UNIT' },
+            steps: findings.steps,
+            actions,
+            restrictedUserIds: restricted,
+            people: findings.people,
+          })
+        : null,
+      voidRestrictions: restrictions.map((r) => ({
+        id: r.id,
+        user: r.user,
+        days: r.days,
+        until: r.until.toISOString(),
+        active: !r.liftedAt && r.until.getTime() > now,
+        createdBy: r.createdBy,
+        createdAt: r.createdAt.toISOString(),
+        liftedAt: r.liftedAt?.toISOString() ?? null,
+      })),
     };
   }
 }

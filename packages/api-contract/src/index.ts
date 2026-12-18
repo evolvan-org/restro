@@ -14,7 +14,7 @@ export * from './roles';
 export * from './staff';
 export * from './tables';
 export * from './user-fields';
-export * from './table-statuses';
+export * from './phone-verification';
 export * from './restaurant-settings';
 export * from './reservations';
 export * from './menu-categories';
@@ -27,6 +27,7 @@ export * from './serving-types';
 export * from './orders';
 export * from './order-selections';
 export * from './bills';
+export * from './day-closing';
 export * from './bill-cancellation-reasons';
 export * from './bill-summary';
 export * from './dashboard';
@@ -42,8 +43,11 @@ export * from './voids';
 export * from './loss';
 export * from './loss-detective';
 export * from './stock-counts';
+export * from './whatsapp';
 export * from './qr-feedback';
 export * from './demo-request';
+export * from './table-moves';
+export * from './guest-statistics';
 
 export * from './preparation';
 
@@ -51,3 +55,5 @@ export * from './operating-tasks';
 
 export * from './authenticator';
 export * from './thermal-printing';
+export * from './assistant';
+export * from './razorpay';

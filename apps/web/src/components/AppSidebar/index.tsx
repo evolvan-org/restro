@@ -8,11 +8,12 @@ import {
   ExternalLink,
   GlassWater,
   LifeBuoy,
+  LogOut,
   PanelLeft,
   Settings,
 } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { type ReactElement, useEffect, useState } from 'react';
 
 import RestaurantLogo from '@/components/RestaurantLogo';
@@ -25,8 +26,9 @@ import { useSetupChecklist } from '@/services/api/requests/onboarding';
 import { useQrSummary } from '@/services/api/requests/qr-orders';
 import { useRestaurantLogo } from '@/services/api/requests/restaurant-settings';
 import { useWasteReviewCount } from '@/services/api/requests/waste';
+import { useLogout } from '@/store/hooks/auth';
 
-import { NAV_GROUPS, type NavItem } from './navigation';
+import { isNavItemVisible, NAV_GROUPS } from './navigation';
 
 const COLLAPSED_STORAGE_KEY = 'rms-sidebar-collapsed';
 /** Phones and tablets (below the `xl` desktop breakpoint) start with the sidebar collapsed. */
@@ -141,18 +143,13 @@ function SidebarNav({
 
   const visibleGroups = NAV_GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter(
-      (item): item is NavItem & { href: string } =>
-        Boolean(item.href) &&
-        (!item.permission || can(item.permission)) &&
-        (!item.anyPermission || item.anyPermission.some((permission) => can(permission))),
-    ),
+    items: group.items.filter((item) => isNavItemVisible(item, can)),
   })).filter((group) => group.items.length > 0);
 
   return (
     <nav
       aria-label={t('Primary')}
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-2"
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {visibleGroups.map((group, groupIdx) => {
         const groupKey = group.label ?? `group-${groupIdx}`;
@@ -169,7 +166,6 @@ function SidebarNav({
             ) : null}
             <div className="flex flex-col gap-1">
               {group.items.map(({ label, icon: Icon, href, activePaths, badge }) => {
-                const isNew = badge === 'new';
                 const count =
                   badge === 'missing-recipes'
                     ? missingRecipes
@@ -221,11 +217,6 @@ function SidebarNav({
                         </span>
                       )}
                     </span>
-                    {isNew && !collapsed && (
-                      <span className="ml-auto rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold tracking-wide text-white uppercase dark:bg-indigo-500">
-                        NEW
-                      </span>
-                    )}
                     {count > 0 && !collapsed && (
                       <span
                         className="ml-auto flex h-[22px] min-w-[22px] items-center justify-center rounded-full px-2 text-[11px] font-semibold text-white"
@@ -258,7 +249,10 @@ function StationDisplayLinks({ collapsed }: { collapsed?: boolean }): ReactEleme
   if (!can(Permission.KOT_READ)) return null;
 
   return (
-    <div className="flex flex-col gap-0.5 border-b border-sidebar-border pb-2">
+    <div
+      className="flex flex-col gap-0.5 border-b border-sidebar-border pb-2"
+      data-tour="nav-stations"
+    >
       {!collapsed && (
         <span className="px-3 pt-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-sidebar-foreground/60 select-none">
           {t('Station displays')}
@@ -297,7 +291,7 @@ function StationDisplayLinks({ collapsed }: { collapsed?: boolean }): ReactEleme
 }
 
 /**
- * Sidebar footer with station displays and Settings.
+ * Sidebar footer with station displays, Settings, and logout.
  */
 function SidebarFooter({
   collapsed,
@@ -307,8 +301,11 @@ function SidebarFooter({
   onNavigate?: () => void;
 }): ReactElement {
   const pathname = usePathname();
+  const router = useRouter();
+  const logout = useLogout();
   const active = isActiveRoute(pathname, '/restaurant/settings');
   const t = useStaffLanguage();
+  const logoutLabel = t('Log out');
   const support = process.env.NEXT_PUBLIC_SUPPORT_URL?.trim();
   const supportHref = support && /^(https:\/\/|mailto:)/i.test(support) ? support : undefined;
 
@@ -329,30 +326,47 @@ function SidebarFooter({
         <LifeBuoy className="size-5 shrink-0" aria-hidden />
         <span className={cn('truncate', collapsed && 'sr-only')}>{t('Contact support')}</span>
       </a>
-      <Link
-        href="/restaurant/settings"
-        onClick={onNavigate}
-        aria-current={active ? 'page' : undefined}
-        title={collapsed ? 'Settings' : undefined}
-        className={cn(
-          'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-sidebar-ring/50',
-          collapsed && 'justify-center px-0',
-          active
-            ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
-            : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-        )}
-      >
-        <Settings className="size-5 shrink-0" aria-hidden />
-        <span className={cn('truncate', collapsed && 'sr-only')}>Settings</span>
-      </Link>
+      <div className={cn('flex gap-1.5', collapsed ? 'flex-col' : 'items-center')}>
+        <Link
+          href="/restaurant/settings"
+          onClick={onNavigate}
+          aria-current={active ? 'page' : undefined}
+          title={collapsed ? 'Settings' : undefined}
+          className={cn(
+            'flex min-w-0 flex-1 items-center gap-3 rounded-md px-3 py-2 text-sm font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-sidebar-ring/50',
+            collapsed && 'justify-center px-0',
+            active
+              ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
+              : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+          )}
+        >
+          <Settings className="size-5 shrink-0" aria-hidden />
+          <span className={cn('truncate', collapsed && 'sr-only')}>Settings</span>
+        </Link>
+        <Button
+          type="button"
+          variant="destructive-ghost"
+          size={collapsed ? 'icon' : 'icon-lg'}
+          className="self-center"
+          aria-label={logoutLabel}
+          title={logoutLabel}
+          onClick={() => {
+            onNavigate?.();
+            logout();
+            router.replace('/auth/login');
+          }}
+        >
+          <LogOut className="size-5" aria-hidden />
+        </Button>
+      </div>
     </div>
   );
 }
 
 /**
  * Persistent left navigation for the app shell. A collapsible icon rail from tablet up (collapsed by
- * default below `xl`; the desktop choice is remembered), and a slide-in drawer on phones driven by
- * the header's menu button.
+ * default below `xl`; the desktop choice is remembered), and a drawer opened from the header
+ * on phones and tablets.
  */
 export default function AppSidebar({
   mobileOpen,

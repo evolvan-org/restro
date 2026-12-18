@@ -6,6 +6,7 @@ import { Check, Info, Trash2 } from 'lucide-react';
 import type { ReactElement, ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
@@ -112,6 +113,9 @@ export function ReasonPicker({
     <fieldset className="flex flex-col gap-2" disabled={disabled}>
       <legend className="mb-2 text-sm font-semibold">
         Reason <span className="text-red-700">*</span>
+        <ContextualHelp topic="Void reason" besideLabel>
+          {'The reason is recorded with the void. Choosing Other requires details.'}
+        </ContextualHelp>
       </legend>
       <div className="flex flex-wrap gap-2">
         {reasons.map((reason) => {

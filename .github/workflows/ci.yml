@@ -26,7 +26,7 @@ jobs:
     if: github.base_ref != 'main'
     runs-on: ubuntu-latest
     services:
-      # `prisma migrate diff --from-migrations` replays migrations into a shadow DB.
+      # The drift check and the reservation integration suite use separate databases.
       postgres:
         image: postgres:16-alpine
         env:
@@ -43,7 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          # Full history for the gitleaks scan.
+          # Keep both PR endpoints and their history for the Gitleaks range.
           fetch-depth: 0
 
       - uses: ./.github/actions/setup
@@ -70,12 +70,26 @@ jobs:
             --shadow-database-url postgresql://postgres:postgres@localhost:5432/shadow?schema=public \
             --exit-code
 
+      - name: Reservation lifecycle integration tests
+        if: ${{ !cancelled() }}
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/reservation_test?schema=public
+          RESERVATION_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/reservation_test?schema=public
+        run: |
+          docker exec "${{ job.services.postgres.id }}" createdb -U postgres reservation_test
+          yarn workspace @rms/db exec prisma migrate deploy
+          yarn workspace @rms/api test --runInBand --runTestsByPath src/reservations/reservation-lifecycle.integration.spec.ts src/table/tables.service.spec.ts src/assistant/assistant-usage.integration.spec.ts src/assistant/tools/assistant-tools.integration.spec.ts src/assistant/assistant.integration.spec.ts src/loss/engine/void-buckets.integration.spec.ts src/assistant/eval/questions.integration.spec.ts
+
       - name: Secret scan (gitleaks)
         if: ${{ !cancelled() }}
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          docker run --rm -v "$PWD:/repo" \
+          docker run --rm -v "$PWD:/repo:ro" \
             ghcr.io/gitleaks/gitleaks:v8.30.1 \
-            detect --source=/repo --config=/repo/.gitleaks.toml --redact --verbose
+            git --config=/repo/.gitleaks.toml --redact --verbose \
+            --log-opts="${PR_BASE_SHA}..${PR_HEAD_SHA}" /repo
 
   # Slow tier: full container boot, gated behind the static checks.
   # Boots the PRODUCTION stack (docker-compose.prod.yml: same ports, image tags,

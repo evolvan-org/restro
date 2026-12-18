@@ -21,6 +21,10 @@ const KIND_STYLE: Record<CaptainEventKind, { icon: typeof Clock; tile: string }>
     icon: Sparkles,
     tile: 'bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-300',
   },
+  'arriving-late': {
+    icon: Clock,
+    tile: 'bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300',
+  },
   'arriving-soon': {
     icon: Calendar,
     tile: 'bg-blue-100 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300',
@@ -65,6 +69,7 @@ function EventAction({
           Mark available
         </Button>
       );
+    case 'arriving-late':
     case 'arriving-soon':
       if (!permissions.canReadReservations) return null;
       return (

@@ -8,23 +8,68 @@ import type {
   OrderSelectionSnapshot,
   PreparationHistoryQuery,
   ServingType,
+  TaxClass,
 } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 
+import { resolveBusinessDate, toDateOnly } from '../common/database/business-day';
 import {
   INVENTORY_LOCK_WAITER_TIMEOUT_MS,
   lockRestaurantInventory,
 } from '../common/database/inventory-lock';
 import { createKotTickets } from '../common/database/kot-tickets';
 import { menuSetupSelect } from '../common/database/menu-setup';
+import {
+  claimOpenVisit,
+  findOpenVisit,
+  type OpenVisit,
+  type VisitAttachment,
+} from '../common/database/open-visit';
 import { PrismaService } from '../common/database/prisma.service';
-import { setTableLifecycleStatus } from '../common/database/table-lifecycle';
+import { findReservationGraceMinutes } from '../common/database/reservation-scope';
+import {
+  linkMergedTables,
+  lockTables,
+  setTableLifecycleStatus,
+} from '../common/database/table-lifecycle';
 
 const orderSelect = {
   id: true,
   tableId: true,
-  table: { select: { id: true, tableNumber: true } },
+  table: {
+    select: {
+      id: true,
+      tableNumber: true,
+      mergedTables: { select: { tableNumber: true }, orderBy: { tableNumber: 'asc' as const } },
+    },
+  },
   reservationId: true,
+  reservation: {
+    select: {
+      id: true,
+      partySize: true,
+      status: true,
+      reservationAt: true,
+      guest: { select: { id: true, guestName: true, phoneNumber: true } },
+    },
+  },
+  qrSessions: {
+    select: {
+      id: true,
+      reservationId: true,
+      createdAt: true,
+      guests: {
+        select: {
+          id: true,
+          displayName: true,
+          guest: { select: { phoneNumber: true } },
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      },
+    },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    take: 1,
+  },
   createdByUserId: true,
   guestCount: true,
   status: true,
@@ -34,8 +79,27 @@ const orderSelect = {
   createdAt: true,
   updatedAt: true,
   kots: { where: { voidedAt: null }, select: { status: true } },
-  restaurant: { select: { defaultGstRate: true } },
-  bill: { select: { status: true, gstRate: true, discountAmount: true } },
+  restaurant: {
+    select: {
+      defaultGstRate: true,
+      liquorVatRate: true,
+      serviceChargeEnabled: true,
+      serviceChargePercent: true,
+    },
+  },
+  /** The order's root bill; split guest bills hang off it (REST-132). */
+  bills: {
+    where: { parentBillId: null },
+    take: 1,
+    select: {
+      status: true,
+      gstRate: true,
+      vatRate: true,
+      serviceChargeRate: true,
+      serviceChargeRemoved: true,
+      discountAmount: true,
+    },
+  },
   items: {
     select: {
       id: true,
@@ -52,9 +116,20 @@ const orderSelect = {
         },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       },
-      menuItem: { select: { name: true, itemType: true } },
+      menuItem: {
+        select: { name: true, itemType: true, category: { select: { taxClass: true } } },
+      },
       quantity: true,
       voidedQuantity: true,
+      chargedVoidQuantity: true,
+      compedQuantity: true,
+      taxClassSnapshot: true,
+      // Dishes the kitchen wasted, waiting for the captain's Remake / Take off bill (REST-151).
+      voids: {
+        where: { stationWaste: 'AWAITING_CAPTAIN' as const },
+        select: { id: true, quantity: true },
+        orderBy: { voidedAt: 'asc' as const },
+      },
       unitPrice: true,
       nameSnapshot: true,
       itemTypeSnapshot: true,
@@ -102,6 +177,11 @@ const kotSelect = {
         orderBy: [{ voidedAt: 'desc' }, { id: 'desc' }],
         take: 1,
       },
+      // REST-151: voided dishes from other tables served in its place.
+      coveredBy: {
+        where: { resolutionStatus: 'SERVED_ELSEWHERE' as const },
+        select: { quantity: true, order: { select: { table: { select: { tableNumber: true } } } } },
+      },
       orderItem: {
         select: {
           menuItemId: true,
@@ -128,6 +208,7 @@ export const kotQueueSelect = {
         select: {
           id: true,
           tableNumber: true,
+          mergedTables: { select: { tableNumber: true }, orderBy: { tableNumber: 'asc' as const } },
           section: { select: { id: true, name: true } },
         },
       },
@@ -140,13 +221,24 @@ const captainOrderSelect = {
   status: true,
   openedAt: true,
   completedAt: true,
-  table: { select: { id: true, tableNumber: true } },
-  bill: { select: { billNumber: true, status: true, totalAmount: true } },
+  table: {
+    select: {
+      id: true,
+      tableNumber: true,
+      mergedTables: { select: { tableNumber: true }, orderBy: { tableNumber: 'asc' as const } },
+    },
+  },
+  bills: {
+    where: { parentBillId: null },
+    take: 1,
+    select: { billNumber: true, status: true, totalAmount: true },
+  },
   kots: { where: { voidedAt: null }, select: { status: true } },
   items: {
     select: {
       quantity: true,
       voidedQuantity: true,
+      chargedVoidQuantity: true,
       unitPrice: true,
       status: true,
       nameSnapshot: true,
@@ -160,7 +252,12 @@ const captainOrderSelect = {
 const orderListSelect = {
   ...captainOrderSelect,
   table: {
-    select: { id: true, tableNumber: true, captain: { select: { id: true, name: true } } },
+    select: {
+      id: true,
+      tableNumber: true,
+      mergedTables: { select: { tableNumber: true }, orderBy: { tableNumber: 'asc' as const } },
+      captain: { select: { id: true, name: true } },
+    },
   },
 } satisfies Prisma.OrderSelect;
 
@@ -190,12 +287,14 @@ const orderingMenuSelect = {
   price: true,
   itemType: true,
   isAvailable: true,
+  category: { select: { taxClass: true } },
   ...menuSetupSelect,
   recipeItems: {
     where: { isActive: true },
     select: {
       quantity: true,
       unit: true,
+      variantId: true,
       stockItem: {
         select: {
           id: true,
@@ -225,6 +324,8 @@ export type NewOrderLine = {
   unitPrice: Prisma.Decimal;
   nameSnapshot: string;
   itemTypeSnapshot: ServingType;
+  /** Category tax class at ordering time (REST-133). */
+  taxClassSnapshot: TaxClass;
   selectionSnapshot: OrderSelectionSnapshot;
   recipeSnapshot: Prisma.InputJsonValue;
   configurationKey: string;
@@ -247,9 +348,36 @@ type NewOrder = {
 };
 
 export type OrderOpeningContext = {
-  table: { id: string; isActive: boolean; currentStatus: { code: string } } | null;
-  reservation: { id: string; tableId: string | null; status: string; partySize: number } | null;
+  table: {
+    id: string;
+    isActive: boolean;
+    mergedIntoTableId: string | null;
+    currentStatus: { code: string };
+  } | null;
+  /** The reservation's merged tables (REST-117), linked to the primary when the party is seated. */
+  secondaryTables: {
+    id: string;
+    tableNumber: string;
+    mergedIntoTableId: string | null;
+    currentStatus: { code: string };
+  }[];
+  reservation: {
+    id: string;
+    tableId: string | null;
+    status: string;
+    partySize: number;
+    reservationAt: Date;
+  } | null;
+  /** The restaurant's late-arrival grace, to tell a live booking from an overdue one (REST-144). */
+  reservationGraceMinutes: number;
   existingOrder: OrderRecord | null;
+  /** The table's open order, its QR visit and whether a party is SEATED there (table locked). */
+  findOpenVisit: (tableId: string) => Promise<OpenVisit>;
+  /**
+   * Links the table's unclaimed QR visit (and its order, if any) to this reservation. Returns that
+   * order, or null when the visit has no order yet. Throws `OpenVisitChangedError` if it changed.
+   */
+  claimVisit: (attach: VisitAttachment) => Promise<OrderRecord | null>;
   create: (details: NewOrder) => Promise<OrderRecord>;
   seatAndOccupy: () => Promise<void>;
 };
@@ -787,16 +915,37 @@ export class OrdersRepository {
     return this.prisma.$transaction(async (tx) => {
       // Match reservation editing's lock order: reservation first, then table.
       await tx.$queryRaw`SELECT id FROM reservations WHERE id = ${reservationId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
-      await tx.$queryRaw`SELECT id FROM restaurant_tables WHERE id = ${tableId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
+      const links = await tx.reservationTable.findMany({
+        where: { restaurantId, reservationId },
+        select: { tableId: true },
+      });
+      const secondaryTableIds = links.map((link) => link.tableId);
+      await lockTables(tx, restaurantId, [tableId, ...secondaryTableIds]);
 
       const table = await tx.restaurantTable.findFirst({
         where: { id: tableId, restaurantId },
-        select: { id: true, isActive: true, currentStatus: { select: { code: true } } },
+        select: {
+          id: true,
+          isActive: true,
+          mergedIntoTableId: true,
+          currentStatus: { select: { code: true } },
+        },
+      });
+      const secondaryTables = await tx.restaurantTable.findMany({
+        where: { restaurantId, id: { in: secondaryTableIds } },
+        select: {
+          id: true,
+          tableNumber: true,
+          mergedIntoTableId: true,
+          currentStatus: { select: { code: true } },
+        },
+        orderBy: { tableNumber: 'asc' },
       });
       const reservation = await tx.reservation.findFirst({
         where: { id: reservationId, restaurantId },
-        select: { id: true, tableId: true, status: true, partySize: true },
+        select: { id: true, tableId: true, status: true, partySize: true, reservationAt: true },
       });
+      const reservationGraceMinutes = await findReservationGraceMinutes(tx, restaurantId);
       const existingOrder = await tx.order.findFirst({
         where: {
           restaurantId,
@@ -809,11 +958,30 @@ export class OrdersRepository {
 
       return open({
         table,
+        secondaryTables,
         reservation,
+        reservationGraceMinutes,
         existingOrder,
-        create: (details) =>
+        findOpenVisit: (openVisitTableId) => findOpenVisit(tx, restaurantId, openVisitTableId),
+        claimVisit: async (attach) => {
+          await claimOpenVisit(tx, { restaurantId, tableId, reservationId, attach });
+          return attach.orderId
+            ? tx.order.findFirstOrThrow({
+                where: { id: attach.orderId, restaurantId },
+                select: orderSelect,
+              })
+            : null;
+        },
+        create: async (details) =>
           tx.order.create({
-            data: { restaurantId, tableId, ...details },
+            data: {
+              restaurantId,
+              tableId,
+              ...details,
+              businessDate: toDateOnly(
+                await resolveBusinessDate(tx, restaurantId, details.openedAt),
+              ),
+            },
             select: orderSelect,
           }),
         seatAndOccupy: async () => {
@@ -824,6 +992,10 @@ export class OrdersRepository {
             });
           }
           await setTableLifecycleStatus(tx, restaurantId, tableId, 'OCCUPIED');
+          await linkMergedTables(tx, restaurantId, tableId, secondaryTableIds);
+          for (const secondaryTableId of secondaryTableIds) {
+            await setTableLifecycleStatus(tx, restaurantId, secondaryTableId, 'OCCUPIED');
+          }
         },
       });
     });
@@ -835,7 +1007,16 @@ export class OrdersRepository {
         id: orderId,
         restaurantId,
         status: 'COMPLETED',
-        bill: { status: 'PAID', payments: { some: { status: 'COMPLETED' } } },
+        // Paid in full, or split and every guest has paid (the order then completes).
+        bills: {
+          some: {
+            parentBillId: null,
+            OR: [
+              { status: 'PAID', payments: { some: { status: 'COMPLETED' } } },
+              { status: 'SPLIT' },
+            ],
+          },
+        },
       },
       select: orderSelect,
     });

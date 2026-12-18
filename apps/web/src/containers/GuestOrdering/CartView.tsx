@@ -5,6 +5,7 @@ import { Info } from 'lucide-react';
 import { type ReactElement, useState } from 'react';
 
 import { VegMark } from '@/components/QrStatus';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { formatRupees } from '@/lib/qr';
 
 import { DishTile, Stepper, TopBar } from './parts';
@@ -42,6 +43,11 @@ export default function CartView({
       <TopBar
         title={shared ? `Shared order · Table ${tableNumber}` : `Your order · Table ${tableNumber}`}
         onBack={onBack}
+        right={
+          <ContextualHelp topic="Shared cart">
+            When more guests join this table session, everyone can add items to its shared order.
+          </ContextualHelp>
+        }
       />
       <div style={{ padding: '4px 16px 0' }}>
         {shared ? (
@@ -175,14 +181,32 @@ export default function CartView({
                   <span className="gm">Subtotal</span>
                   <span>{formatRupees(cart.totals.subtotal)}</span>
                 </div>
-                <div className="row" style={{ justifyContent: 'space-between' }}>
-                  <span className="gm">CGST {Number(cart.totals.gstRate) / 2}%</span>
-                  <span>{formatRupees(cart.totals.cgst, { paise: 'always' })}</span>
-                </div>
-                <div className="row" style={{ justifyContent: 'space-between' }}>
-                  <span className="gm">SGST {Number(cart.totals.gstRate) / 2}%</span>
-                  <span>{formatRupees(cart.totals.sgst, { paise: 'always' })}</span>
-                </div>
+                {Number(cart.totals.cgst) + Number(cart.totals.sgst) > 0 && (
+                  <>
+                    <div className="row" style={{ justifyContent: 'space-between' }}>
+                      <span className="gm">CGST {Number(cart.totals.gstRate) / 2}%</span>
+                      <span>{formatRupees(cart.totals.cgst, { paise: 'always' })}</span>
+                    </div>
+                    <div className="row" style={{ justifyContent: 'space-between' }}>
+                      <span className="gm">SGST {Number(cart.totals.gstRate) / 2}%</span>
+                      <span>{formatRupees(cart.totals.sgst, { paise: 'always' })}</span>
+                    </div>
+                  </>
+                )}
+                {Number(cart.totals.vat) > 0 && (
+                  <div className="row" style={{ justifyContent: 'space-between' }}>
+                    <span className="gm">VAT {Number(cart.totals.vatRate)}%</span>
+                    <span>{formatRupees(cart.totals.vat, { paise: 'always' })}</span>
+                  </div>
+                )}
+                {Number(cart.totals.serviceCharge) > 0 && (
+                  <div className="row" style={{ justifyContent: 'space-between' }}>
+                    <span className="gm">
+                      Service charge (optional) {Number(cart.totals.serviceChargeRate)}%
+                    </span>
+                    <span>{formatRupees(cart.totals.serviceCharge, { paise: 'always' })}</span>
+                  </div>
+                )}
                 {Number(cart.totals.roundOff) !== 0 && (
                   <div className="row" style={{ justifyContent: 'space-between' }}>
                     <span className="gm">Round off</span>

@@ -4,6 +4,7 @@ import {
   type DietType,
   inventorySupplyMeasures,
   type MenuCustomizations,
+  menuCustomizationsSchema,
   type MenuHistoryReason,
   type MenuItemVariantInput,
   portionFactorForVariant,
@@ -16,8 +17,10 @@ import {
   INVENTORY_LOCK_WAITER_TIMEOUT_MS,
   lockRestaurantInventory,
 } from '../common/database/inventory-lock';
+import { assertOrderable, menuSetupSelect, setupIssuesOf } from '../common/database/menu-setup';
 import { PrismaService } from '../common/database/prisma.service';
 import { StockItemsRepository } from '../stock/stock-items.repository';
+import { type MenuItemStockRecord, menuItemStockSelect } from './menu-item-stock';
 import { toMenuItem } from './menu-items.mapper';
 
 const menuItemSelect = {
@@ -46,15 +49,35 @@ const menuItemSelect = {
       portionFactor: true,
       sortOrder: true,
       isActive: true,
+      // REST-151: the portion's own recipe, used instead of the base × portion factor.
+      recipeItems: {
+        where: { isActive: true },
+        select: {
+          quantity: true,
+          unit: true,
+          wasteBufferPct: true,
+          stockItem: { select: { id: true, name: true, wasteBufferPct: true, openedAt: true } },
+        },
+        orderBy: { createdAt: 'asc' },
+      },
     },
     orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
   },
   recipeItems: {
-    where: { isActive: true },
+    where: { isActive: true, variantId: null },
     select: {
       quantity: true,
       unit: true,
       wasteBufferPct: true,
+      stockItem: { select: { id: true, name: true, wasteBufferPct: true, openedAt: true } },
+    },
+    orderBy: { createdAt: 'asc' },
+  },
+  modifierRecipeItems: {
+    select: {
+      modifierId: true,
+      quantity: true,
+      unit: true,
       stockItem: { select: { id: true, name: true, wasteBufferPct: true, openedAt: true } },
     },
     orderBy: { createdAt: 'asc' },
@@ -134,9 +157,11 @@ export class MenuItemsRepository {
         save: async (customizations) => {
           if (!current) throw new Error('Cannot update an unavailable menu item context');
           await this.ensureBaseline(tx, restaurantId, current, recordedByUserId);
-          const updated = await tx.menuItem.update({
+          await tx.menuItem.update({ where: { id, restaurantId }, data: { customizations } });
+          // Turning a combo back into a plain dish needs a recipe of its own (REST-151).
+          await this.switchOffWithoutRecipe(tx, restaurantId, id);
+          const updated = await tx.menuItem.findFirstOrThrow({
             where: { id, restaurantId },
-            data: { customizations },
             select: menuItemSelect,
           });
           await this.appendRevision(tx, restaurantId, updated, recordedByUserId, 'UPDATED');
@@ -210,6 +235,14 @@ export class MenuItemsRepository {
     return { items, total };
   }
 
+  /** The item's active recipe lines with each ingredient's stock, scoped to the restaurant. */
+  findStock(restaurantId: string, id: string): Promise<MenuItemStockRecord | null> {
+    return this.prisma.menuItem.findFirst({
+      where: { id, restaurantId },
+      select: menuItemStockSelect,
+    });
+  }
+
   findById(restaurantId: string, id: string): Promise<MenuItemRecord | null> {
     return this.prisma.menuItem.findFirst({
       where: { id, restaurantId },
@@ -263,11 +296,16 @@ export class MenuItemsRepository {
   ): Promise<MenuItemRecord> {
     return this.prisma.$transaction(async (tx) => {
       await this.requireRecipeIngredients(tx, restaurantId, recipe);
+      for (const variant of variants) {
+        if (variant.recipe?.length)
+          await this.requireRecipeIngredients(tx, restaurantId, variant.recipe);
+      }
       const created = await tx.menuItem.create({
         data: { restaurantId, ...item, recipeItems: { create: recipe } },
         select: { id: true },
       });
       if (variants.length) await this.replaceVariants(tx, restaurantId, created.id, variants);
+      await this.switchOffWithoutRecipe(tx, restaurantId, created.id);
       const saved = await tx.menuItem.findFirstOrThrow({
         where: { id: created.id, restaurantId },
         select: menuItemSelect,
@@ -305,15 +343,20 @@ export class MenuItemsRepository {
         sortOrder,
         isActive: true,
       };
+      let variantId: string;
       if (match) {
-        kept.add(match.id);
+        variantId = match.id;
         await tx.menuItemVariant.update({ where: { id: match.id }, data });
       } else {
         const created = await tx.menuItemVariant.create({
           data: { ...data, restaurantId, menuItemId },
           select: { id: true },
         });
-        kept.add(created.id);
+        variantId = created.id;
+      }
+      kept.add(variantId);
+      if (variant.recipe !== undefined) {
+        await this.replaceRecipe(tx, restaurantId, menuItemId, variantId, variant.recipe);
       }
     }
     await tx.menuItemVariant.updateMany({
@@ -333,6 +376,10 @@ export class MenuItemsRepository {
   ): Promise<MenuItemRecord | null> {
     return this.prisma.$transaction(async (tx) => {
       if (recipe) await this.requireRecipeIngredients(tx, restaurantId, recipe);
+      for (const variant of variants ?? []) {
+        if (variant.recipe?.length)
+          await this.requireRecipeIngredients(tx, restaurantId, variant.recipe);
+      }
       const before = await this.lockItem(tx, restaurantId, id);
       if (!before) return null;
       await this.ensureBaseline(tx, restaurantId, before, recordedByUserId);
@@ -343,23 +390,109 @@ export class MenuItemsRepository {
       });
       if (count === 0) return null;
 
-      if (recipe) {
-        await tx.recipeItem.updateMany({
-          where: { menuItemId: id, menuItem: { restaurantId } },
-          data: { isActive: false },
-        });
-        for (const { stockItemId, ...row } of recipe) {
-          await tx.recipeItem.upsert({
-            where: { menuItemId_stockItemId: { menuItemId: id, stockItemId } },
-            create: { menuItemId: id, stockItemId, ...row },
-            update: { ...row, isActive: true },
-          });
-        }
-      }
+      if (recipe) await this.replaceRecipe(tx, restaurantId, id, null, recipe);
       if (variants) await this.replaceVariants(tx, restaurantId, id, variants);
+      await this.switchOffWithoutRecipe(tx, restaurantId, id);
 
       const updated = await tx.menuItem.findFirstOrThrow({
         where: { id, restaurantId },
+        select: menuItemSelect,
+      });
+      await this.appendRevision(tx, restaurantId, updated, recordedByUserId, 'UPDATED');
+      return updated;
+    }, recipeTransactionOptions);
+  }
+
+  /**
+   * Makes the base recipe (`variantId` null) or one portion's own recipe exactly `recipe`. Lines are
+   * deactivated, never deleted: past sales and waste reference them through the revision history.
+   */
+  private async replaceRecipe(
+    tx: Prisma.TransactionClient,
+    restaurantId: string,
+    menuItemId: string,
+    variantId: string | null,
+    recipe: readonly RecipeRow[],
+  ): Promise<void> {
+    await tx.recipeItem.updateMany({
+      where: { menuItemId, variantId, menuItem: { restaurantId } },
+      data: { isActive: false },
+    });
+    for (const { stockItemId, ...row } of recipe) {
+      const existing = await tx.recipeItem.findFirst({
+        where: { menuItemId, variantId, stockItemId },
+        select: { id: true },
+      });
+      if (existing) {
+        await tx.recipeItem.update({
+          where: { id: existing.id },
+          data: { ...row, isActive: true },
+        });
+      } else {
+        await tx.recipeItem.create({ data: { menuItemId, variantId, stockItemId, ...row } });
+      }
+    }
+  }
+
+  /**
+   * REST-151: a dish that can't deduct stock can't be sold. Without a recipe (and not a combo, and
+   * not every portion with its own), the item is switched off until one is added.
+   */
+  private async switchOffWithoutRecipe(
+    tx: Prisma.TransactionClient,
+    restaurantId: string,
+    menuItemId: string,
+  ): Promise<void> {
+    const item = await tx.menuItem.findFirst({
+      where: { id: menuItemId, restaurantId },
+      select: menuSetupSelect,
+    });
+    if (item && setupIssuesOf(item).includes('RECIPE_MISSING')) {
+      await tx.menuItem.updateMany({
+        where: { id: menuItemId, restaurantId, isAvailable: true },
+        data: { isAvailable: false },
+      });
+    }
+  }
+
+  /**
+   * REST-151: replaces every add-on's ingredients for one dish. Rows for add-ons no longer in the
+   * dish's customizations are dropped.
+   */
+  async replaceAddOnRecipes(
+    restaurantId: string,
+    menuItemId: string,
+    addOns: readonly { modifierId: string; recipe: readonly RecipeRow[] }[],
+    recordedByUserId: string,
+  ): Promise<MenuItemRecord | null> {
+    return this.prisma.$transaction(async (tx) => {
+      const rows = addOns.flatMap((entry) => entry.recipe);
+      if (rows.length) await this.requireRecipeIngredients(tx, restaurantId, rows);
+      const current = await this.lockItem(tx, restaurantId, menuItemId);
+      if (!current) return null;
+      const modifierIds = new Set(
+        menuCustomizationsSchema
+          .parse(current.customizations)
+          .groups.flatMap((group) => group.modifiers.map((modifier) => modifier.id)),
+      );
+      await this.ensureBaseline(tx, restaurantId, current, recordedByUserId);
+      await tx.modifierRecipeItem.deleteMany({ where: { menuItemId, restaurantId } });
+      await tx.modifierRecipeItem.createMany({
+        data: addOns
+          .filter((entry) => modifierIds.has(entry.modifierId))
+          .flatMap((entry) =>
+            entry.recipe.map(({ stockItemId, quantity, unit }) => ({
+              restaurantId,
+              menuItemId,
+              modifierId: entry.modifierId,
+              stockItemId,
+              quantity,
+              unit,
+            })),
+          ),
+      });
+      const updated = await tx.menuItem.findFirstOrThrow({
+        where: { id: menuItemId, restaurantId },
         select: menuItemSelect,
       });
       await this.appendRevision(tx, restaurantId, updated, recordedByUserId, 'UPDATED');
@@ -394,6 +527,14 @@ export class MenuItemsRepository {
     isAvailable: boolean,
   ): Promise<MenuItemRecord | null> {
     return this.prisma.$transaction(async (tx) => {
+      if (isAvailable) {
+        const item = await tx.menuItem.findFirst({
+          where: { id, restaurantId, isActive: true },
+          select: { name: true, ...menuSetupSelect },
+        });
+        // REST-151: a dish that isn't set up stays off; the message says what is missing.
+        if (item) assertOrderable(item, item.name);
+      }
       await tx.menuItem.updateMany({
         where: { id, restaurantId, isActive: true, isAvailable: { not: isAvailable } },
         data: { isAvailable },

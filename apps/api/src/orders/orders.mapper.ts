@@ -19,18 +19,60 @@ import type {
   OrderRecord,
 } from './orders.repository';
 
+/** A table reference with the numbers of tables merged into it while the group is live. */
+export function toTableRef<T extends { mergedTables: { tableNumber: string }[] }>(
+  table: T,
+): Omit<T, 'mergedTables'> & { mergedTableNumbers: string[] } {
+  const { mergedTables, ...rest } = table;
+  return { ...rest, mergedTableNumbers: mergedTables.map((merged) => merged.tableNumber) };
+}
+
 /** "Chicken Tikka (Half)" for a portion; the plain name otherwise. */
 export function lineName(name: string, variantName: string | null | undefined): string {
   return variantName ? `${name} (${variantName})` : name;
 }
 
 export function toOrder(record: OrderRecord): Order {
-  const { kots, restaurant, bill, ...order } = record;
+  const { kots, reservation, qrSessions, restaurant, bills, ...order } = record;
+  const bill = bills[0];
   const openBill = bill && bill.status !== 'CANCELLED' ? bill : null;
+  const qrSession = qrSessions?.[0] ?? null;
   return {
     ...order,
+    table: toTableRef(order.table),
+    reservation: reservation
+      ? {
+          id: reservation.id,
+          partySize: reservation.partySize,
+          status: reservation.status,
+          reservationAt: reservation.reservationAt.toISOString(),
+          guest: reservation.guest,
+        }
+      : null,
+    qrSession: qrSession
+      ? {
+          id: qrSession.id,
+          reservationId: qrSession.reservationId,
+          startedAt: qrSession.createdAt.toISOString(),
+          guestCount: qrSession.guests.length,
+          guests: qrSession.guests.map((guest) => ({
+            id: guest.id,
+            displayName: guest.displayName,
+            phoneNumber: guest.guest.phoneNumber,
+          })),
+        }
+      : null,
     billing: {
       gstRate: (openBill?.gstRate ?? restaurant.defaultGstRate).toFixed(2),
+      vatRate: (openBill?.vatRate ?? restaurant.liquorVatRate).toFixed(2),
+      serviceChargeRate: (openBill
+        ? openBill.serviceChargeRemoved
+          ? new Prisma.Decimal(0)
+          : openBill.serviceChargeRate
+        : restaurant.serviceChargeEnabled
+          ? restaurant.serviceChargePercent
+          : new Prisma.Decimal(0)
+      ).toFixed(2),
       discountAmount: (openBill?.discountAmount ?? 0).toFixed(2),
     },
     readyToServe: kots.length > 0 && kots.every((ticket) => ticket.status === 'COMPLETED'),
@@ -40,8 +82,19 @@ export function toOrder(record: OrderRecord): Order {
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
     items: record.items.map(
-      ({ menuItem, kotItems, nameSnapshot, itemTypeSnapshot, selectionSnapshot, ...item }) => ({
+      ({
+        menuItem,
+        kotItems,
+        nameSnapshot,
+        itemTypeSnapshot,
+        taxClassSnapshot,
+        selectionSnapshot,
+        voids,
+        ...item
+      }) => ({
         ...item,
+        taxClass: taxClassSnapshot ?? menuItem.category.taxClass,
+        kitchenWaste: voids.map((entry) => ({ voidId: entry.id, quantity: entry.quantity })),
         sentQuantity: sentQuantity(kotItems, item.sentQuantity),
         kitchen: kitchenStages(kotItems, selectionSnapshot),
         stockUsageIssues: [
@@ -78,9 +131,21 @@ export function toKot(record: KotRecord): Kot {
     printStatus: ticketPrintStatus(record),
     createdAt: record.createdAt.toISOString(),
     items: record.items.map(
-      ({ orderItem, componentMenuItemId, nameSnapshot, instructionsSnapshot, voids, ...item }) => ({
+      ({
+        orderItem,
+        componentMenuItemId,
+        nameSnapshot,
+        instructionsSnapshot,
+        voids,
+        coveredBy,
+        ...item
+      }) => ({
         ...item,
         voidReason: voids[0] ? voidReasonText(voids[0]) : null,
+        coveredBy: coveredBy.map((entry) => ({
+          tableNumber: entry.order.table.tableNumber,
+          quantity: entry.quantity,
+        })),
         menuItemId: componentMenuItemId ?? orderItem.menuItemId,
         name: nameSnapshot ?? lineName(orderItem.menuItem.name, orderItem.variantName),
         specialInstructions: instructionsSnapshot ?? orderItem.specialInstructions,
@@ -124,7 +189,7 @@ export function toKotQueueItem(record: KotQueueRecord): KotQueueItem {
   const { order, source, guestNotifiedAt, approvedByUser } = record;
   return {
     ...toKot(record),
-    table: order.table,
+    table: toTableRef(order.table),
     qr:
       source === 'QR'
         ? {
@@ -181,13 +246,23 @@ export function orderTotal(items: OrderRecord['items']): string {
     .toFixed(2);
 }
 
-/** Units still being charged for: ordered minus voided after sending (REST-115). */
-export function activeQuantity(item: { quantity: number; voidedQuantity?: number }): number {
-  return item.quantity - (item.voidedQuantity ?? 0);
+/**
+ * Units still being charged for: ordered minus voided after sending (REST-115), plus voided units
+ * the guest still pays for (REST-151).
+ */
+export function activeQuantity(item: {
+  quantity: number;
+  voidedQuantity?: number;
+  chargedVoidQuantity?: number;
+}): number {
+  return item.quantity - (item.voidedQuantity ?? 0) + (item.chargedVoidQuantity ?? 0);
 }
 
 export function orderItemTotal(
-  item: Pick<OrderRecord['items'][number], 'quantity' | 'unitPrice'> & { voidedQuantity?: number },
+  item: Pick<OrderRecord['items'][number], 'quantity' | 'unitPrice'> & {
+    voidedQuantity?: number;
+    chargedVoidQuantity?: number;
+  },
 ): Prisma.Decimal {
   return item.unitPrice.mul(activeQuantity(item));
 }
@@ -205,13 +280,14 @@ export function toCaptainOrderSummary(record: CaptainOrderRecord): CaptainOrderS
   const lineTotal = active
     .reduce((total, item) => total.plus(orderItemTotal(item)), new Prisma.Decimal(0))
     .toFixed(2);
-  const paidTotal = record.bill?.status === 'PAID' ? record.bill.totalAmount.toFixed(2) : null;
+  const bill = record.bills[0];
+  const paidTotal = bill?.status === 'PAID' ? bill.totalAmount.toFixed(2) : null;
 
   return {
     id: record.id,
-    table: record.table,
+    table: toTableRef(record.table),
     status: record.status,
-    bill: record.bill ? { billNumber: record.bill.billNumber, status: record.bill.status } : null,
+    bill: bill ? { billNumber: bill.billNumber, status: bill.status } : null,
     itemCount: active.reduce((count, item) => count + activeQuantity(item), 0),
     itemNames: [
       ...new Set(

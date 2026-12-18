@@ -24,6 +24,7 @@ import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
 
 import { AiFailureState, FloatingAiProgress } from '@/components/AiScan/AiStates';
 import { AiSuggestedChip } from '@/components/AiScan/markers';
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { isActiveJob, useAiJob } from '@/hooks/useAiJob';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import { createRecipeDraft, useAiUsage } from '@/services/api/requests/ai';
@@ -265,7 +266,8 @@ export default function RecipesStep(): ReactElement {
                 Recipes deduct stock as orders are made, so your stock levels stay right.
               </Alert>
               <Alert icon={<Info aria-hidden />}>
-                Bought-in items like bottled drinks are marked <b>No recipe needed</b>.
+                A dish without a recipe stays off the menu until it has one. For a bought-in item
+                like a bottled drink, 1 unit of that item is enough.
               </Alert>
             </div>
           </div>
@@ -394,7 +396,9 @@ export default function RecipesStep(): ReactElement {
                   <AiSuggestedChip label={index === 0 ? 'Just drafted' : 'Draft'} />
                 </div>
                 {entry.noRecipeNeeded ? (
-                  <p className="py-1.5 text-[13px] text-muted-foreground">No recipe needed</p>
+                  <p className="py-1.5 text-[13px] text-muted-foreground">
+                    Recipe later, stays off the menu
+                  </p>
                 ) : (
                   entry.lines.slice(0, 5).map((line) => (
                     <div
@@ -434,7 +438,15 @@ export default function RecipesStep(): ReactElement {
       step="recipes"
       title="Review recipes"
       description="These are drafts. Check the ingredients and quantities, then approve."
-      headerRight={<AiSuggestedChip label="All AI-suggested" />}
+      headerRight={
+        <>
+          <AiSuggestedChip label="All AI-suggested" />
+          <ContextualHelp topic="Reviewing recipe quantities">
+            Check the ingredient and unit on every line. Approved quantities are used to estimate
+            ingredient usage and food cost.
+          </ContextualHelp>
+        </>
+      }
       width="wide"
       floating={floating}
       complete={!blocked}

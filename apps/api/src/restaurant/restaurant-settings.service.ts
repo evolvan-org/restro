@@ -1,12 +1,17 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type {
+  DayClosingSettingsResponse,
+  FloorBoardSettingsResponse,
   RestaurantLogoResponse,
   RestaurantSettingsResponse,
+  UpdateDayClosingSettingsRequest,
+  UpdateFloorBoardSettingsRequest,
   UpdateRestaurantSettingsRequest,
 } from '@rms/api-contract';
 
 import type { Actor } from '../common/auth/authenticated-request';
 import {
+  type DayClosingSettingsRecord,
   type RestaurantSettingsRecord,
   RestaurantSettingsRepository,
 } from './restaurant-settings.repository';
@@ -56,6 +61,41 @@ export class RestaurantSettingsService {
     return toResponse(settings);
   }
 
+  /** REST-150: the floor board's table-status timings. */
+  async floorBoard(actor: Actor): Promise<FloorBoardSettingsResponse> {
+    const settings = await this.repository.findFloorBoardSettings(actor.restaurantId);
+    if (!settings) throw new NotFoundException('Restaurant not found');
+    return settings;
+  }
+
+  async updateFloorBoard(
+    actor: Actor,
+    input: UpdateFloorBoardSettingsRequest,
+  ): Promise<FloorBoardSettingsResponse> {
+    const settings = await this.repository.updateFloorBoardSettings(actor.restaurantId, input);
+    if (!settings) throw new NotFoundException('Restaurant not found');
+    return settings;
+  }
+
+  /** REST-131: when the business day rolls over and the cash-variance alert level. */
+  async dayClosing(actor: Actor): Promise<DayClosingSettingsResponse> {
+    const settings = await this.repository.findDayClosingSettings(actor.restaurantId);
+    if (!settings) throw new NotFoundException('Restaurant not found');
+    return toDayClosingResponse(settings);
+  }
+
+  async updateDayClosing(
+    actor: Actor,
+    input: UpdateDayClosingSettingsRequest,
+  ): Promise<DayClosingSettingsResponse> {
+    const settings = await this.repository.updateDayClosingSettings(actor.restaurantId, {
+      dayClosingCutoffMinute: input.cutoffMinute,
+      dayClosingVarianceAlert: input.cashVarianceAlert,
+    });
+    if (!settings) throw new NotFoundException('Restaurant not found');
+    return toDayClosingResponse(settings);
+  }
+
   async update(
     actor: Actor,
     input: UpdateRestaurantSettingsRequest,
@@ -73,13 +113,22 @@ export class RestaurantSettingsService {
   }
 }
 
+function toDayClosingResponse(settings: DayClosingSettingsRecord): DayClosingSettingsResponse {
+  return {
+    cutoffMinute: settings.dayClosingCutoffMinute,
+    cashVarianceAlert: settings.dayClosingVarianceAlert.toFixed(2),
+  };
+}
+
 function toResponse(settings: RestaurantSettingsRecord | null): RestaurantSettingsResponse {
   if (!settings) throw new NotFoundException('Restaurant not found');
 
   return {
     ...settings,
     defaultGstRate: settings.defaultGstRate.toNumber(),
+    liquorVatRate: settings.liquorVatRate.toNumber(),
     maxDiscountPercent: settings.maxDiscountPercent.toNumber(),
+    serviceChargePercent: settings.serviceChargePercent.toNumber(),
     targetFoodCostMin: settings.targetFoodCostMin.toNumber(),
     targetFoodCostMax: settings.targetFoodCostMax.toNumber(),
   };

@@ -2,6 +2,7 @@ import { Permission } from '@rms/permissions';
 import {
   Box,
   CalendarCheck,
+  ClipboardCheck,
   ClipboardList,
   LayoutDashboard,
   LayoutGrid,
@@ -13,6 +14,7 @@ import {
   SearchCheck,
   Soup,
   Trash2,
+  Users,
 } from 'lucide-react';
 
 export type NavItem = {
@@ -29,7 +31,7 @@ export type NavItem = {
    * `qr-waiting` = guest QR orders awaiting the viewer's approval (live);
    * `waste-review` = waste entries waiting for the viewer's review.
    */
-  badge?: 'missing-recipes' | 'qr-waiting' | 'waste-review' | 'new';
+  badge?: 'missing-recipes' | 'qr-waiting' | 'waste-review';
   /** Shown when the role holds any of these (instead of a single `permission`). */
   anyPermission?: readonly Permission[];
 };
@@ -83,6 +85,12 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         permission: Permission.BILL_READ,
       },
       {
+        label: 'Day closing',
+        icon: ClipboardCheck,
+        href: '/day-closing',
+        permission: Permission.DAY_CLOSING_MANAGE,
+      },
+      {
         label: 'Waste',
         icon: Trash2,
         href: '/waste',
@@ -119,7 +127,6 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         icon: SearchCheck,
         href: '/inventory/loss',
         permission: Permission.LOSS_READ,
-        badge: 'new',
       },
       {
         label: 'Margins',
@@ -128,10 +135,16 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         permission: Permission.REPORT_READ,
       },
       {
+        label: 'Guests',
+        icon: Users,
+        href: '/guests',
+        permission: Permission.GUEST_READ,
+      },
+      {
         label: 'Guest feedback',
         icon: MessageSquare,
         href: '/guest-feedback',
-        permission: Permission.QR_SETTINGS_WRITE,
+        anyPermission: [Permission.QR_SETTINGS_WRITE, Permission.RESTAURANT_WRITE],
       },
     ],
   },
@@ -139,3 +152,15 @@ export const NAV_GROUPS: readonly NavGroup[] = [
 
 /** Flat list of all navigation items across all groups. */
 export const NAV_ITEMS: readonly NavItem[] = NAV_GROUPS.flatMap((group) => group.items);
+
+/** Whether the role sees this item: it has a live page and the role holds its permission(s). */
+export function isNavItemVisible(
+  item: NavItem,
+  can: (permission: Permission) => boolean,
+): item is NavItem & { href: string } {
+  return (
+    Boolean(item.href) &&
+    (!item.permission || can(item.permission)) &&
+    (!item.anyPermission || item.anyPermission.some((permission) => can(permission)))
+  );
+}

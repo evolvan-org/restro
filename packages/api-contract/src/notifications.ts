@@ -18,6 +18,11 @@ export const notificationTypeSchema = z.enum([
   'loss.case-opened',
   'loss.flag',
   'stock-count.recount-requested',
+  'table.moved',
+  /** The kitchen or bar wasted a dish (REST-151); `entityId` is the table, for its captain. */
+  'kot.item-wasted',
+  /** A business day was closed (REST-131); `entityId` is the day-closing record. */
+  'day-closing.closed',
 ]);
 /** Low-key notification types: shown in the bell, but no chime or vibration. */
 export const SILENT_NOTIFICATION_TYPES = ['qr.no-captain'] as const;
@@ -38,6 +43,7 @@ export const notificationSchema = z
       'loss-case',
       'loss-flag',
       'stock-count',
+      'day-closing',
     ]),
     entityId: z.string().uuid(),
     tableId: z.string().uuid().nullable(),

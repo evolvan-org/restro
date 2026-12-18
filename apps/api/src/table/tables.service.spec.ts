@@ -1,4 +1,5 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { tableBoardResponseSchema } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 
 import type { Actor } from '../common/auth/authenticated-request';
@@ -30,24 +31,175 @@ function setup() {
 }
 
 describe('TablesService.board', () => {
+  const asOf = new Date('2026-12-09T06:30:00.000Z');
+  const MINUTE = 60_000;
+
+  function reservation(id: string, offsetMs: number, status: 'BOOKED' | 'SEATED' = 'BOOKED') {
+    return {
+      id,
+      reservationAt: new Date(asOf.getTime() + offsetMs),
+      partySize: 3,
+      status,
+      guest: { id: `guest-${id}`, guestName: id, phoneNumber: '5550100' },
+      notes: null,
+      secondaryTables: [],
+    };
+  }
+
+  async function boardTable(
+    code: string,
+    reservations: ReturnType<typeof reservation>[],
+    graceMinutes = 15,
+  ) {
+    const findActiveBoard = jest.fn().mockResolvedValue([
+      {
+        id: 't7',
+        tableNumber: 'T7',
+        capacity: 4,
+        isActive: true,
+        currentStatus: { id: code, code, name: code },
+        orders: [],
+        restaurant: { reservationGraceMinutes: graceMinutes },
+        mergedIntoTableId: null,
+        mergedTables: [],
+        mergedInto: null,
+        reservationTables: [],
+        reservations,
+        statusChangedAt: asOf,
+        createdAt: asOf,
+        updatedAt: asOf,
+      },
+    ]);
+    const repository = {
+      reconcileStatuses: jest.fn().mockResolvedValue(asOf),
+      findActiveBoard,
+    } as unknown as TablesRepository;
+    const service = new TablesService(repository, {} as QrRealtimePublisher);
+    const board = await service.board(actor({}));
+    return { table: board.data[0], findActiveBoard };
+  }
+
+  const activeReservation = async (
+    code: string,
+    reservations: ReturnType<typeof reservation>[],
+    graceMinutes?: number,
+  ) => (await boardTable(code, reservations, graceMinutes)).table?.activeReservation;
+
+  // REST-144: an Available table must not show another guest's details.
+  it('shows no guest for a booking further ahead than the hold lead time', async () => {
+    await expect(
+      activeReservation('AVAILABLE', [reservation('QA Bob', 180 * MINUTE)]),
+    ).resolves.toBeNull();
+  });
+
+  it('shows no guest for a booking past the late-arrival grace (an unmarked no-show)', async () => {
+    await expect(
+      activeReservation('AVAILABLE', [reservation('Stale', -16 * MINUTE)]),
+    ).resolves.toBeNull();
+  });
+
+  it.each([
+    [0, 'At start'],
+    [90 * MINUTE, 'At lead edge'],
+    [-15 * MINUTE, 'At grace edge'],
+  ])('returns the holding booking at offset %i', async (offset, id) => {
+    await expect(
+      activeReservation('RESERVED', [reservation('Stale', -16 * MINUTE), reservation(id, offset)]),
+    ).resolves.toMatchObject({ id });
+  });
+
+  it('ignores bookings just outside the inclusive hold window', async () => {
+    await expect(
+      activeReservation('RESERVED', [
+        reservation('Stale', -15 * MINUTE - 1),
+        reservation('Later', 90 * MINUTE + 1),
+      ]),
+    ).resolves.toBeNull();
+  });
+
+  it('keeps a late guest on the table through the grace and says when the hold ends', async () => {
+    await expect(
+      activeReservation('RESERVED', [reservation('Late', -10 * MINUTE)]),
+    ).resolves.toMatchObject({
+      id: 'Late',
+      status: 'BOOKED',
+      holdUntil: new Date(asOf.getTime() + 5 * MINUTE).toISOString(),
+    });
+  });
+
+  it('follows the restaurant grace setting', async () => {
+    await expect(
+      activeReservation('RESERVED', [reservation('Late', -20 * MINUTE)], 30),
+    ).resolves.toMatchObject({ id: 'Late' });
+    await expect(
+      activeReservation('RESERVED', [reservation('Late', -20 * MINUTE)], 15),
+    ).resolves.toBeNull();
+  });
+
+  it('shows the guest expected next, not the earliest booking on the table', async () => {
+    await expect(
+      activeReservation('RESERVED', [
+        reservation('Stale', -45 * MINUTE),
+        reservation('Next', 30 * MINUTE),
+        reservation('Tonight', 300 * MINUTE),
+      ]),
+    ).resolves.toMatchObject({ id: 'Next' });
+  });
+
+  it('prefers the seated party over a booking holding the table', async () => {
+    await expect(
+      activeReservation('OCCUPIED', [
+        reservation('Next', 30 * MINUTE),
+        reservation('Seated', -60 * MINUTE, 'SEATED'),
+      ]),
+    ).resolves.toMatchObject({ id: 'Seated', status: 'SEATED', holdUntil: null });
+  });
+
+  it('never shows an upcoming booking as the guest at a table occupied by an order', async () => {
+    await expect(
+      activeReservation('OCCUPIED', [reservation('Next', 30 * MINUTE)]),
+    ).resolves.toBeNull();
+  });
+
+  it.each(['AVAILABLE', 'NEEDS_CLEANING', 'OUT_OF_SERVICE'])(
+    'shows no guest on a %s table, even with a booking in its hold window',
+    async (code) => {
+      await expect(activeReservation(code, [reservation('Next', 30 * MINUTE)])).resolves.toBeNull();
+    },
+  );
+
+  it('loads the board as of the sweep time', async () => {
+    const { findActiveBoard } = await boardTable('AVAILABLE', []);
+    expect(findActiveBoard).toHaveBeenCalledWith('r1', undefined, false, asOf);
+  });
+
   it('limits a captain-eligible caller to their assigned tables', async () => {
     const { service, findActiveBoard } = setup();
     await service.board(
       actor({ permissions: [Permission.FLOOR_READ, Permission.TABLE_BE_CAPTAIN] }),
     );
-    expect(findActiveBoard).toHaveBeenCalledWith('r1', 'u1');
+    expect(findActiveBoard).toHaveBeenCalledWith('r1', 'u1', false, undefined);
+  });
+
+  it('opts into unassigned merge members for the captain Floor tab', async () => {
+    const { service, findActiveBoard } = setup();
+    await service.board(
+      actor({ permissions: [Permission.FLOOR_READ, Permission.TABLE_BE_CAPTAIN] }),
+      true,
+    );
+    expect(findActiveBoard).toHaveBeenCalledWith('r1', 'u1', true, undefined);
   });
 
   it('returns the whole floor to callers without the captain marker', async () => {
     const { service, findActiveBoard } = setup();
     await service.board(actor({}));
-    expect(findActiveBoard).toHaveBeenCalledWith('r1', undefined);
+    expect(findActiveBoard).toHaveBeenCalledWith('r1', undefined, false, undefined);
   });
 
   it('does not scope the Owner, whose bypass never grants eligibility markers', async () => {
     const { service, findActiveBoard } = setup();
     await service.board(actor({ isOwner: true, permissions: [] }));
-    expect(findActiveBoard).toHaveBeenCalledWith('r1', undefined);
+    expect(findActiveBoard).toHaveBeenCalledWith('r1', undefined, false, undefined);
   });
 });
 
@@ -60,8 +212,14 @@ describe('TablesService table number uniqueness per section', () => {
     isActive: true,
     captainUserId: null,
     captain: null,
+    restaurant: { reservationGraceMinutes: 15 },
     reservations: [],
+    qrSessions: [],
     orders: [],
+    mergedIntoTableId: null,
+    mergedTables: [],
+    mergedInto: null,
+    reservationTables: [],
     currentStatus: { id: 's1', code: 'AVAILABLE', name: 'Available' },
     statusChangedAt: new Date(),
     createdAt: new Date(),
@@ -170,8 +328,14 @@ describe('TablesService.assignCaptains', () => {
       isActive: true,
       captainUserId,
       captain: captainUserId ? { id: captainUserId, name: 'Raj K', role: captainRole } : null,
+      restaurant: { reservationGraceMinutes: 15 },
       reservations: [],
+      qrSessions: [],
       orders: [],
+      mergedIntoTableId: null,
+      mergedTables: [],
+      mergedInto: null,
+      reservationTables: [],
       currentStatus: { id: 's1', code: 'AVAILABLE', name: 'Available' },
       statusChangedAt: new Date(),
       createdAt: new Date(),
@@ -270,6 +434,90 @@ describe('TablesService.assignCaptains', () => {
   });
 });
 
+describe('TablesService.board QR session mapping', () => {
+  it('maps open QR session guest details onto activeQrSession', async () => {
+    const qrStartedAt = new Date('2026-12-03T11:45:06.252Z');
+    const findActiveBoard = jest.fn().mockResolvedValue([
+      {
+        id: 'ae7eb0c0-433f-4ea1-9f8d-75c383f3e905',
+        tableNumber: 'T2',
+        restaurant: { reservationGraceMinutes: 15 },
+        mergedInto: null,
+        mergedTables: [],
+        reservationTables: [],
+        section: { id: '11111111-1111-4111-8111-111111111111', name: 'Main Hall' },
+        capacity: 4,
+        isActive: true,
+        captainUserId: null,
+        captain: null,
+        reservations: [],
+        qrSessions: [
+          {
+            id: 'b28f8a67-fd1e-4363-9b27-783b96da620b',
+            reservationId: null,
+            createdAt: qrStartedAt,
+            guests: [
+              {
+                id: 'e5339ccf-4f9e-44f6-85a6-ab771a08070e',
+                displayName: 'Abhishek',
+                guest: { phoneNumber: '+916239712997' },
+              },
+            ],
+          },
+        ],
+        orders: [
+          {
+            id: '464d11ef-4924-4dba-8e74-99afdc98aefd',
+            status: 'SUBMITTED',
+            openedAt: qrStartedAt,
+            completedAt: null,
+            bills: [],
+            kots: [],
+            _count: { kots: 0 },
+          },
+        ],
+        currentStatus: {
+          id: '22222222-2222-4222-8222-222222222222',
+          code: 'OCCUPIED',
+          name: 'Occupied',
+        },
+        statusChangedAt: qrStartedAt,
+        createdAt: qrStartedAt,
+        updatedAt: qrStartedAt,
+      },
+    ]);
+    const repository = {
+      reconcileStatuses: jest.fn().mockResolvedValue(undefined),
+      findActiveBoard,
+    } as unknown as TablesRepository;
+    const service = new TablesService(repository, {
+      publish: jest.fn(),
+    } as unknown as QrRealtimePublisher);
+
+    const board = await service.board(actor({}));
+    expect(() => tableBoardResponseSchema.parse(board)).not.toThrow();
+
+    expect(board.data[0]).toMatchObject({
+      tableNumber: 'T2',
+      openOrderId: '464d11ef-4924-4dba-8e74-99afdc98aefd',
+      activeReservation: null,
+      activeQrSession: {
+        id: 'b28f8a67-fd1e-4363-9b27-783b96da620b',
+        reservationId: null,
+        startedAt: '2026-12-03T11:45:06.252Z',
+        guestCount: 1,
+        guests: [
+          {
+            id: 'e5339ccf-4f9e-44f6-85a6-ab771a08070e',
+            displayName: 'Abhishek',
+            phoneNumber: '+916239712997',
+          },
+        ],
+      },
+    });
+  });
+});
+
 describe('TablesService.transitionStatus', () => {
   const caller = actor({ permissions: [Permission.TABLE_UPDATE_STATUS] });
   const occupied = { id: 'occupied', code: 'OCCUPIED', name: 'Occupied' };
@@ -284,8 +532,13 @@ describe('TablesService.transitionStatus', () => {
     section: { id: 'indoor', name: 'Indoor' },
     captainUserId: null,
     captain: null,
+    restaurant: { reservationGraceMinutes: 15 },
     reservations: [],
     orders: [],
+    mergedIntoTableId: null,
+    mergedTables: [],
+    mergedInto: null,
+    reservationTables: [],
     statusChangedAt: new Date(),
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -395,6 +648,7 @@ describe('TablesService.transitionStatus', () => {
       expect(updateStatus).toHaveBeenCalledWith('r1', 't1', {
         fromStatusId: 'occupied',
         toStatusId: target.id,
+        toStatusCode: target.code,
         actorUserId: 'u1',
         reason: 'Guests changed plans',
       });
@@ -417,6 +671,7 @@ describe('TablesService.transitionStatus', () => {
     expect(updateStatus).toHaveBeenCalledWith('r1', 't1', {
       fromStatusId: 'cleaning',
       toStatusId: 'available',
+      toStatusCode: 'AVAILABLE',
       actorUserId: 'u1',
       reason: null,
     });

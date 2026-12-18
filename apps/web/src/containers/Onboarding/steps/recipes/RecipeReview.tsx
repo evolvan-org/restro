@@ -164,7 +164,7 @@ export function RecipeReview({
                         {dish.status === 'approved' ? (
                           <ApprovedChip />
                         ) : dish.status === 'no-recipe' ? (
-                          <Chip>No recipe needed</Chip>
+                          <Chip>Recipe later</Chip>
                         ) : dishNeedsAttention(dish, used) ? (
                           <LowConfidenceChip label="Check" />
                         ) : (
@@ -288,7 +288,7 @@ function DishEditor({
             className={btn('default', 'sm')}
             onClick={() => onChange({ status: noRecipe ? 'draft' : 'no-recipe' })}
           >
-            {noRecipe ? 'Needs a recipe' : 'No recipe needed'}
+            {noRecipe ? 'Add the recipe now' : 'Add the recipe later'}
           </button>
           {!noRecipe && (
             <button

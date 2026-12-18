@@ -14,7 +14,7 @@ import { type ReactElement, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NativeSelect } from '@/components/ui/native-select';
+import { TomSelect } from '@/components/ui/tom-select';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useAiUsage } from '@/services/api/requests/ai';
 import { usePreviewMenuCsv } from '@/services/api/requests/onboarding';
@@ -174,7 +174,10 @@ export default function MenuStep(): ReactElement {
       <div className="self-start">{modeSwitch}</div>
 
       {menu.mode === 'csv' && (
-        <Section title="Upload your menu">
+        <Section
+          title="Upload your menu"
+          helpText="Review the detected dishes and correct or leave out rows before saving them to your menu."
+        >
           <p className="text-sm text-muted-foreground">
             Columns: {MENU_CSV_COLUMNS.join(', ')}. Required: category, type (FOOD or BAR), name,
             price. Categories are created from the category column. Up to {ONBOARDING_MENU_MAX_ROWS}{' '}
@@ -252,8 +255,8 @@ export default function MenuStep(): ReactElement {
                         />
                       </td>
                       <td className="py-1.5 pr-2 align-top">
-                        <NativeSelect
-                          className="w-full [&_select]:h-11"
+                        <TomSelect
+                          className="w-full [&_.ts-control]:min-h-11"
                           aria-label={`Type, row ${row.line ?? position + 1}`}
                           value={row.type.toUpperCase()}
                           aria-invalid={Boolean(fieldError('type'))}
@@ -264,7 +267,7 @@ export default function MenuStep(): ReactElement {
                           )}
                           <option value="FOOD">FOOD</option>
                           <option value="BAR">BAR</option>
-                        </NativeSelect>
+                        </TomSelect>
                       </td>
                       <td className="py-1.5 pr-2 align-top">
                         <Input

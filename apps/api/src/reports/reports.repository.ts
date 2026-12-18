@@ -23,7 +23,9 @@ export class ReportsRepository {
   ): Promise<PaidBillReport | null> {
     const [report] = await this.prisma.$queryRaw<PaidBillReport[]>`
       WITH restaurant_context AS (
-        SELECT id, timezone, currency, (CURRENT_TIMESTAMP AT TIME ZONE timezone)::date AS today
+        -- Today is the current business day: the local time minus the cutoff (REST-131).
+        SELECT id, timezone, currency,
+          ((CURRENT_TIMESTAMP AT TIME ZONE timezone) - make_interval(mins => day_closing_cutoff_minute))::date AS today
         FROM restaurants
         WHERE id = ${restaurantId}::uuid
       ),
@@ -34,20 +36,18 @@ export class ReportsRepository {
         FROM restaurant_context
       ),
       daily AS (
-        SELECT (bill.paid_at AT TIME ZONE report_range.timezone)::date AS day,
+        SELECT bill.business_date AS day,
           SUM(bill.total_amount) AS revenue,
-          COUNT(*)::integer AS orders,
-          SUM(bill.subtotal - bill.discount_amount) AS taxable_value,
+          -- A split order has several PAID child bills; it is still one order.
+          COUNT(DISTINCT bill.order_id)::integer AS orders,
+          -- GST-class value only: liquor (VAT) and the service charge are not GST-taxable (REST-133).
+          SUM(bill.gst_taxable_amount) AS taxable_value,
           SUM(bill.gst_amount) AS gst_collected
         FROM report_range
         JOIN bills bill ON bill.restaurant_id = report_range.id
           AND bill.status = 'PAID'
-          -- Keep the index usable, then check exact local dates for zones with ambiguous midnight.
-          AND bill.paid_at >= ((report_range.first_day - 1)::timestamp AT TIME ZONE 'UTC')
-          AND bill.paid_at < ((report_range.last_day + 2)::timestamp AT TIME ZONE 'UTC')
-        WHERE (bill.paid_at AT TIME ZONE report_range.timezone)::date
-          BETWEEN report_range.first_day AND report_range.last_day
-        GROUP BY day
+          AND bill.business_date BETWEEN report_range.first_day AND report_range.last_day
+        GROUP BY bill.business_date
       )
       SELECT report_range.currency,
         jsonb_build_object(

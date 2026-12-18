@@ -10,6 +10,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import {
+  API_ERROR_CODES,
   QR_DEFAULT_BRAND_COLOR,
   QR_MAX_CART_LINES,
   QR_MAX_LINE_QUANTITY,
@@ -20,20 +21,39 @@ import {
   type QrJoinResponse,
   type QrMenuResponse,
   type QrOrderingState,
+  type QrPaymentOptionsResponse,
+  type QrRazorpayOrderRequest,
+  type QrRazorpayOrderResponse,
+  type QrRazorpayShareLinkRequest,
+  type QrRazorpayVerifyRequest,
   type QrRequestPaymentRequest,
   type QrResolveResponse,
   type QrSessionResponse,
   type QrSplitRequest,
   type QrSubmitRoundRequest,
   type QrUpdateCartItemRequest,
+  type RazorpayLink,
+  type SendPhoneOtpRequest,
+  type SendPhoneOtpResponse,
+  type VerifyPhoneOtpRequest,
+  type VerifyPhoneOtpResponse,
 } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 import { formatRupees, readableBrandColor } from '@rms/shared';
 
+import { isOrderServed, restaurantBillRates } from '../bills/billing-calc';
 import { isOrderable } from '../common/database/menu-setup';
 import { RateLimitService } from '../common/rate-limit/rate-limit.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import { activeQuantity } from '../orders/orders.mapper';
+import {
+  type GuestPaymentContext,
+  RazorpayPaymentsService,
+} from '../payments/razorpay-payments.service';
+import {
+  type OtpScope,
+  PhoneVerificationService,
+} from '../phone-verification/phone-verification.service';
 import {
   claimedUnits,
   computeTotals,
@@ -56,11 +76,16 @@ import {
 
 /** A closed visit stays readable for its "All paid" screen, then the phone must scan afresh. */
 const CLOSED_SESSION_GRACE_MS = 2 * 60 * 60_000;
+const GUEST_NOT_SERVED_MESSAGE = 'You can ask for the bill once all your food has been served';
 
 type GuestContext = { table: QrTableContext; guest: GuestIdentity };
 
 export function hashGuestSecret(secret: string): string {
   return createHash('sha256').update(secret).digest('hex');
+}
+
+function joinOtpScope(table: QrTableContext): OtpScope {
+  return { purpose: 'QR_GUEST_JOIN', restaurantId: table.restaurantId };
 }
 
 /** Generic "not working" for unknown or rotated tokens: never reveals whether a tenant exists. */
@@ -76,6 +101,8 @@ export class QrGuestService {
     private readonly realtime: QrRealtimePublisher,
     private readonly rateLimit: RateLimitService,
     private readonly escalation: QrEscalationService,
+    private readonly payments: RazorpayPaymentsService,
+    private readonly phoneVerification: PhoneVerificationService,
   ) {}
 
   static state(table: QrTableContext): QrOrderingState {
@@ -83,9 +110,10 @@ export class QrGuestService {
       return 'CLOSED';
     if (!table.isActive) return 'TABLE_INACTIVE';
     if (table.currentStatus.code === 'NEEDS_CLEANING') return 'TABLE_CLEANING';
-    // Same rule as the floor board — Reserved from RESERVATION_DURATION_MINUTES (90) before a
-    // booking unless someone is already eating there — but checked live, so there is no gap while
-    // the minute-by-minute status sweep catches up. It also outranks NO_CAPTAIN.
+    // Same rule as the floor board — Reserved from RESERVATION_HOLD_LEAD_MINUTES (90) before a
+    // booking until the late-arrival grace has passed, unless someone is already eating there —
+    // but checked live, so there is no gap while the minute-by-minute status sweep catches up.
+    // It also outranks NO_CAPTAIN.
     if (table.onHold) return 'TABLE_RESERVED';
     if (!table.captain || table.captain.status !== 'ACTIVE') return 'NO_CAPTAIN';
     return 'OPEN';
@@ -140,6 +168,26 @@ export class QrGuestService {
     };
   }
 
+  /** Sends (on WhatsApp) the code a guest must enter before joining (REST-116: required on every join). */
+  async sendJoinOtp(
+    token: string,
+    input: SendPhoneOtpRequest,
+    ip: string,
+  ): Promise<SendPhoneOtpResponse> {
+    const table = await this.findTable(token);
+    this.requireOpen(table);
+    return this.phoneVerification.send(joinOtpScope(table), input.phone, { ip });
+  }
+
+  async verifyJoinOtp(
+    token: string,
+    input: VerifyPhoneOtpRequest,
+    ip: string,
+  ): Promise<VerifyPhoneOtpResponse> {
+    const table = await this.findTable(token);
+    return this.phoneVerification.verify(joinOtpScope(table), input, ip);
+  }
+
   async join(token: string, input: QrJoinRequest, ip: string): Promise<QrJoinResponse> {
     await this.rateLimit.consume('QR_JOIN_WINDOW', `ip:${ip}:${token}`, 10, 10 * 60_000);
     const table = await this.findTable(token);
@@ -149,8 +197,17 @@ export class QrGuestService {
       restaurantId: table.restaurantId,
       tableId: table.id,
       name: input.name,
-      phone: input.phone.replace(/[\s-]/g, ''),
+      phone: input.phone,
       secretHash: hashGuestSecret(guestSecret),
+      // Every join spends a fresh proof, even for a returning guest or a prefilled profile.
+      verifyPhone: (tx) =>
+        this.phoneVerification.consumeIn(
+          tx,
+          joinOtpScope(table),
+          input.phone,
+          input.verificationToken,
+          'verificationToken',
+        ),
     });
     await this.notifier.live(table.restaurantId, [sessionId], { kind: 'cart.changed' });
     return { guestSecret, guestId, sessionId };
@@ -258,6 +315,7 @@ export class QrGuestService {
       sessionId,
       async (tx, session) => {
         if (session?.status !== 'OPEN') throw new GoneException('This visit has ended');
+        if (session.tableId !== table.id) return 'moved' as const;
         // Double-tap safe: the same key returns the round already sent.
         if (await this.repository.findRoundByIdempotencyKey(tx, sessionId, input.idempotencyKey)) {
           return null;
@@ -308,11 +366,24 @@ export class QrGuestService {
           captainId,
           available,
           itemCount: items.reduce((count, item) => count + item.quantity, 0),
-          total: computeTotals({ subtotal, gstRate: table.restaurant.defaultGstRate }).payable,
+          total: computeTotals({
+            lines: cart.map((line) => ({
+              quantity: line.quantity,
+              unitPrice: line.menuItem.price,
+              taxClass: line.menuItem.category.taxClass,
+            })),
+            rates: restaurantBillRates(table.restaurant),
+          }).payable,
         };
       },
+      table.id,
     );
 
+    if (result === 'moved') {
+      // Authentication can race a table move. Re-read it to return the new QR destination.
+      await this.authenticate(token, secret);
+      throw new ConflictException('This visit changed tables. Try again.');
+    }
     if (result) {
       await this.notifier.roundSubmitted({
         restaurantId,
@@ -414,8 +485,9 @@ export class QrGuestService {
     if (!session?.order?.items.length) {
       throw new ConflictException('Nothing has been sent to the kitchen yet');
     }
+    if (!isOrderServed(session.order.kots)) throw new ConflictException(GUEST_NOT_SERVED_MESSAGE);
     if (await this.repository.markBillRequested(restaurantId, sessionId)) {
-      const bill = computeSessionBill(session, context.table.restaurant.defaultGstRate);
+      const bill = computeSessionBill(session, restaurantBillRates(context.table.restaurant));
       await this.notifier.toCaptain({
         restaurantId,
         captainUserId: context.table.captainUserId,
@@ -441,13 +513,16 @@ export class QrGuestService {
     const context = await this.authenticate(token, secret);
     await this.consumeWrite(context.guest.guestId);
     const { restaurantId, sessionId, guestId, displayName } = context.guest;
-    const gstRate = context.table.restaurant.defaultGstRate;
+    const rates = restaurantBillRates(context.table.restaurant);
 
     await this.repository.withLockedSession(restaurantId, sessionId, async (tx, locked) => {
       if (locked?.status !== 'OPEN') throw new GoneException('This visit has ended');
       const session = await this.repository.findSessionView(restaurantId, sessionId);
       if (!session?.order?.items.length) throw new ConflictException('There is no bill yet');
-      const bill = computeSessionBill(session, gstRate);
+      if (!isOrderServed(session.order.kots)) {
+        throw new ConflictException(GUEST_NOT_SERVED_MESSAGE);
+      }
+      const bill = computeSessionBill(session, rates);
       if (bill.settled) throw new ConflictException('This bill is already paid');
       const anyPaid = session.shares.some((share) => share.status === 'PAID');
 
@@ -591,6 +666,87 @@ export class QrGuestService {
     return this.buildSession(context);
   }
 
+  // ----- Online payment (REST-121) -----
+
+  async paymentOptions(
+    token: string,
+    secret: string | undefined,
+  ): Promise<QrPaymentOptionsResponse> {
+    const context = await this.authenticate(token, secret);
+    return this.payments.guestOptions(this.paymentContext(context));
+  }
+
+  async createRazorpayOrder(
+    token: string,
+    secret: string | undefined,
+    input: QrRazorpayOrderRequest,
+  ): Promise<QrRazorpayOrderResponse> {
+    const context = await this.authenticate(token, secret);
+    await this.rateLimit.consume(
+      'QR_GUEST_WRITE_MINUTE',
+      `pay:${context.guest.guestId}`,
+      10,
+      60_000,
+    );
+    return this.payments.createGuestOrder(this.paymentContext(context), input);
+  }
+
+  /** A Razorpay QR for an unpaid share at the table, for a tablemate to scan and pay. */
+  async createRazorpayShareLink(
+    token: string,
+    secret: string | undefined,
+    input: QrRazorpayShareLinkRequest,
+  ): Promise<RazorpayLink> {
+    const context = await this.authenticate(token, secret);
+    await this.rateLimit.consume(
+      'QR_GUEST_WRITE_MINUTE',
+      `pay:${context.guest.guestId}`,
+      10,
+      60_000,
+    );
+    return this.payments.createGuestShareLink(this.paymentContext(context), input.shareId);
+  }
+
+  /** Fake mode only: pretend someone scanned the share's QR and paid. */
+  async simulateRazorpayShareLink(
+    token: string,
+    secret: string | undefined,
+    input: QrRazorpayShareLinkRequest,
+  ): Promise<QrSessionResponse> {
+    const context = await this.authenticate(token, secret);
+    await this.consumeWrite(context.guest.guestId);
+    await this.payments.simulateGuestShareLinkPaid(this.paymentContext(context), input.shareId);
+    return this.buildSession(context);
+  }
+
+  /** Checkout success on the phone: verify the signature, mark the share paid, maybe settle. */
+  async verifyRazorpayPayment(
+    token: string,
+    secret: string | undefined,
+    input: QrRazorpayVerifyRequest,
+  ): Promise<QrSessionResponse> {
+    // A closed visit is fine here: the payment may be what just settled it.
+    const context = await this.authenticate(token, secret, { allowClosed: true });
+    await this.consumeWrite(context.guest.guestId);
+    await this.payments.verifyGuestPayment(this.paymentContext(context), input);
+    return this.buildSession(context);
+  }
+
+  private paymentContext({ table, guest }: GuestContext): GuestPaymentContext {
+    return {
+      restaurantId: guest.restaurantId,
+      sessionId: guest.sessionId,
+      guestId: guest.guestId,
+      guestName: guest.displayName,
+      tableId: table.id,
+      tableNumber: table.tableNumber,
+      captainUserId: table.captain?.status === 'ACTIVE' ? table.captain.id : null,
+      restaurantName: table.restaurant.name,
+      currency: table.restaurant.currency,
+      rates: restaurantBillRates(table.restaurant),
+    };
+  }
+
   // -------------------------------------------------------------------------
 
   private async findTable(token: string): Promise<QrTableContext> {
@@ -638,6 +794,21 @@ export class QrGuestService {
       this.findTable(token),
       this.repository.findGuestBySecret(hashGuestSecret(secret)),
     ]);
+    // Staff moved this phone's open session to another table (REST-118): send it there instead of
+    // logging the guest out. Only a phone holding the moved session's secret learns the new link.
+    if (
+      guest &&
+      guest.tableId !== table.id &&
+      guest.restaurantId === table.restaurantId &&
+      guest.sessionStatus === 'OPEN'
+    ) {
+      throw new ConflictException({
+        message: `Your group has moved to Table ${guest.table.tableNumber}`,
+        error: 'Conflict',
+        code: API_ERROR_CODES.QR_TABLE_MOVED,
+        movedTo: { token: guest.table.qrToken, tableNumber: guest.table.tableNumber },
+      });
+    }
     // The secret must belong to a phone at THIS table; a rotated token invalidates everything.
     if (!guest || guest.tableId !== table.id || guest.restaurantId !== table.restaurantId) {
       throw new UnauthorizedException('Enter your name and phone number to continue');
@@ -658,7 +829,7 @@ export class QrGuestService {
   private async buildSession({ table, guest }: GuestContext): Promise<QrSessionResponse> {
     const session = await this.repository.findSessionView(guest.restaurantId, guest.sessionId);
     if (!session) throw new GoneException('This visit has ended');
-    const gstRate = table.restaurant.defaultGstRate;
+    const rates = restaurantBillRates(table.restaurant);
     const previousIds = session.rounds
       .map((round) => round.reassignedFromUserId)
       .filter((id): id is string => id !== null);
@@ -683,11 +854,12 @@ export class QrGuestService {
       cart: {
         lines: cart.lines,
         itemCount: cart.itemCount,
-        totals: toTotalsDto(computeTotals({ subtotal: cart.subtotal, gstRate })),
+        totals: toTotalsDto(computeTotals({ lines: cart.totalsLines, rates })),
       },
-      rounds: session.rounds.map((round) => guestRound(round, gstRate, previousNames)),
+      rounds: session.rounds.map((round) => guestRound(round, rates, previousNames)),
       billRequestedAt: session.billRequestedAt?.toISOString() ?? null,
-      bill: guestBill(session, gstRate, guest.guestId),
+      allServed: Boolean(session.order?.items.length) && isOrderServed(session.order?.kots ?? []),
+      bill: guestBill(session, rates, guest.guestId),
       realtimeChannel: this.realtime.sessionChannel(session.id),
       serverTime: new Date().toISOString(),
     };

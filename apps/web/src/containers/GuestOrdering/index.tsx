@@ -2,9 +2,15 @@
 
 import './guest.css';
 
-import type { QrChangedEvent, QrMenuItem, QrSessionResponse } from '@rms/api-contract';
+import type {
+  QrChangedEvent,
+  QrMenuItem,
+  QrRazorpayOrderResponse,
+  QrSessionResponse,
+  QrShare,
+} from '@rms/api-contract';
 import { useQueryClient } from '@tanstack/react-query';
-import { BellRing, PartyPopper } from 'lucide-react';
+import { ArrowRightLeft, BellRing, PartyPopper } from 'lucide-react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   type CSSProperties,
@@ -15,14 +21,20 @@ import {
   useState,
 } from 'react';
 
+import { type CheckoutOutcome, openRazorpayCheckout } from '@/lib/razorpay-checkout';
+
 import {
   clearGuest,
   errorStatus,
+  followMovedGuest,
   guestErrorMessage,
   guestKeys,
+  tableMovedTarget,
   useAddToCart,
   useCallServer,
+  useCreateRazorpayOrder,
   useGuestSecret,
+  usePaymentOptions,
   useQrMenu,
   useQrResolve,
   useQrSession,
@@ -32,8 +44,16 @@ import {
   useSplit,
   useSubmitRound,
   useUpdateCartLine,
+  useVerifyRazorpay,
 } from './api';
-import { BillView, PaidView, PaymentPendingSheet, type SplitRequest, SplitView } from './BillViews';
+import {
+  BillView,
+  type OnlineCheckout,
+  PaidView,
+  PaymentPendingSheet,
+  type SplitRequest,
+  SplitView,
+} from './BillViews';
 import CartView from './CartView';
 import {
   InvalidQr,
@@ -41,11 +61,23 @@ import {
   OfflineBanner,
   RestaurantClosed,
   TableInactive,
+  TableMoved,
   TableUnavailable,
 } from './EdgeStates';
+import GuestFeedback from './GuestFeedback';
 import ItemSheet from './ItemSheet';
 import JoinView from './JoinView';
 import MenuView from './MenuView';
+import {
+  type Attempt,
+  type CheckoutNotice,
+  FakeCheckoutSheet,
+  initialTip,
+  PaidOnlineSummary,
+  type TipState,
+  tipValue,
+  VerifyingView,
+} from './OnlinePayment';
 import type { Brand } from './parts';
 import TrackerView from './TrackerView';
 import useGuestRealtime from './useGuestRealtime';
@@ -71,6 +103,7 @@ function useOnline(): boolean {
 /** Guest QR ordering app (REST-88): public, mobile-first, restaurant-branded; no staff shell. */
 export default function GuestOrdering({ token }: { token: string }): ReactElement {
   const resolve = useQrResolve(token);
+  const queryClient = useQueryClient();
   const [viewMenuWhileClosed, setViewMenuWhileClosed] = useState(false);
   const [stillBlocked, setStillBlocked] = useState(false);
   const [unblockedBanner, setUnblockedBanner] = useState(false);
@@ -86,6 +119,36 @@ export default function GuestOrdering({ token }: { token: string }): ReactElemen
     : null;
   const menu = useQrMenu(token, Boolean(data));
 
+  // REST-118: staff may move this phone's group to another table. Probe the session (shared cache
+  // with the ordering app) so the old table's own state (often "being got ready") can't hide it.
+  const router = useRouter();
+  const params = useSearchParams();
+  const secret = useGuestSecret(token);
+  const probe = useQrSession(token, secret, true);
+  const movedTo = tableMovedTarget(probe.error);
+  const sessionErrorStatus = errorStatus(probe.error);
+  useEffect(() => {
+    if (!secret || (sessionErrorStatus !== 401 && sessionErrorStatus !== 410)) return;
+    clearGuest(token);
+    if (params.has('v')) router.replace(`/t/${token}`, { scroll: true });
+  }, [sessionErrorStatus, secret, token, params, router]);
+  const wasOrdering = useRef(false);
+  if (probe.data && !movedTo) wasOrdering.current = true;
+  const followMove = useCallback(() => {
+    if (!movedTo) return;
+    followMovedGuest(token, movedTo.token);
+    const from = data?.table.number;
+    router.replace(`/t/${movedTo.token}${from ? `?moved=${encodeURIComponent(from)}` : ''}`, {
+      scroll: true,
+    });
+  }, [movedTo, token, data?.table.number, router]);
+  useEffect(() => {
+    // Live move while ordering: follow without asking (the cart and orders came along).
+    if (movedTo && wasOrdering.current) followMove();
+  }, [movedTo, followMove]);
+  const movedFrom = params.get('moved');
+  const [movedBannerSeen, setMovedBannerSeen] = useState(false);
+
   useEffect(() => {
     if (!data) return;
     if (previousState.current === 'NO_CAPTAIN' && data.state === 'OPEN') setUnblockedBanner(true);
@@ -96,12 +159,38 @@ export default function GuestOrdering({ token }: { token: string }): ReactElemen
   let content: ReactElement;
   if (resolve.isPending) content = <MenuSkeleton />;
   else if (errorStatus(resolve.error) === 404) content = <InvalidQr />;
+  else if (movedTo && brand)
+    content = wasOrdering.current ? (
+      <MenuSkeleton />
+    ) : (
+      <TableMoved
+        brand={brand}
+        fromTable={data?.table.number ?? null}
+        toTable={movedTo.tableNumber}
+        onOpen={followMove}
+      />
+    );
   else if (!data || !brand)
     content = (
       <>
         <OfflineBanner onRetry={() => void resolve.refetch()} />
         <MenuSkeleton />
       </>
+    );
+  else if (data.state !== 'TABLE_INACTIVE' && probe.data?.status === 'CLOSED' && probe.data.bill)
+    content = (
+      <PaidView
+        token={token}
+        bill={probe.data.bill}
+        restaurantName={brand.name}
+        tableNumber={data.table.number}
+        onStartNew={() => {
+          clearGuest(token);
+          queryClient.removeQueries({ queryKey: guestKeys.session(token) });
+          void queryClient.invalidateQueries({ queryKey: guestKeys.resolve(token) });
+          router.replace(`/t/${token}`, { scroll: true });
+        }}
+      />
     );
   else if (data.state === 'TABLE_INACTIVE') content = <TableInactive brand={brand} />;
   else if (data.state === 'CLOSED' && !viewMenuWhileClosed)
@@ -115,6 +204,15 @@ export default function GuestOrdering({ token }: { token: string }): ReactElemen
         brand={brand}
         reason={data.state === 'TABLE_RESERVED' ? 'reserved' : 'cleaning'}
         onViewMenu={() => setViewMenuWhileClosed(true)}
+      />
+    );
+  else if (data.state === 'OPEN' && !secret && !menu.data)
+    content = (
+      <JoinView
+        token={token}
+        brand={brand}
+        tableNumber={data.table.number}
+        captainName={data.captainName}
       />
     );
   else if (!menu.data) content = <MenuSkeleton />;
@@ -151,7 +249,38 @@ export default function GuestOrdering({ token }: { token: string }): ReactElemen
         menu={menu.data}
         realtime={data.realtime}
         banner={
-          unblockedBanner ? (
+          movedFrom && !movedBannerSeen ? (
+            <div
+              className="qr-slidein row"
+              role="status"
+              style={{
+                gap: 10,
+                margin: '12px 16px 0',
+                padding: '12px 14px',
+                borderRadius: 14,
+                background: 'var(--qs-rd-b)',
+                color: 'var(--qs-rd-f)',
+                alignItems: 'flex-start',
+              }}
+            >
+              <ArrowRightLeft size={18} aria-hidden style={{ flex: 'none', marginTop: 2 }} />
+              <div className="col" style={{ gap: 2, flex: 1 }}>
+                <strong>Your table changed to {data.table.number}</strong>
+                <span>Your cart and orders came with you. Nothing to redo.</span>
+              </div>
+              <button
+                type="button"
+                className="gb o"
+                style={{ width: 'auto', minHeight: 44, padding: '0 14px' }}
+                onClick={() => {
+                  setMovedBannerSeen(true);
+                  router.replace(`/t/${token}`, { scroll: false });
+                }}
+              >
+                Got it
+              </button>
+            </div>
+          ) : unblockedBanner ? (
             <div
               className="qr-slidein row"
               role="status"
@@ -177,6 +306,21 @@ export default function GuestOrdering({ token }: { token: string }): ReactElemen
     <div className="qrg-page">
       <main className="qrg" style={style}>
         {content}
+        {data?.state === 'NO_CAPTAIN' && !menu.data && (
+          <div className="px-5 pt-4 pb-7">
+            <GuestFeedback token={token} variant="inline" />
+          </div>
+        )}
+        {probe.data?.status !== 'CLOSED' &&
+          data &&
+          (data.state === 'CLOSED' ||
+            data.state === 'TABLE_RESERVED' ||
+            data.state === 'TABLE_CLEANING') &&
+          !viewMenuWhileClosed && (
+            <div className="px-5 pt-4 pb-7">
+              <GuestFeedback token={token} variant="inline" />
+            </div>
+          )}
       </main>
     </div>
   );
@@ -201,7 +345,6 @@ function OrderingApp({
 }): ReactElement {
   const secret = useGuestSecret(token);
   const router = useRouter();
-  const queryClient = useQueryClient();
   const pathname = usePathname();
   const params = useSearchParams();
   const online = useOnline();
@@ -225,6 +368,24 @@ function OrderingApp({
   const split = useSplit(token, secret);
   const pay = useRequestPayment(token, secret);
   const callServer = useCallServer(token, secret);
+
+  // ----- Online payment (REST-121) -----
+  const hasBill = Boolean(session.data?.bill);
+  const paymentOptions = usePaymentOptions(token, secret, hasBill);
+  const createOrder = useCreateRazorpayOrder(token, secret);
+  const verify = useVerifyRazorpay(token, secret);
+  const [tipState, setTipState] = useState<TipState | null>(null);
+  const [notice, setNotice] = useState<CheckoutNotice>(null);
+  const [checkout, setCheckout] = useState<
+    | { stage: 'verifying'; attempt: Attempt; paymentId: string; since: number }
+    | { stage: 'paid'; paymentId: string }
+    | null
+  >(null);
+  const [fakeCheckout, setFakeCheckout] = useState<{
+    order: QrRazorpayOrderResponse;
+    resolve: (outcome: CheckoutOutcome) => void;
+  } | null>(null);
+  const [checkoutBusy, setCheckoutBusy] = useState(false);
 
   const onEvent = useCallback((event: QrChangedEvent) => {
     if (event.kind === 'round.ready') setToast('Your food is on its way');
@@ -261,15 +422,7 @@ function OrderingApp({
     return () => window.clearTimeout(id);
   }, [toast]);
 
-  // A rotated card, a closed visit or a cleared device all lead back to the name/phone screen.
   const status = errorStatus(session.error);
-  useEffect(() => {
-    if (status === 401 || status === 410) {
-      clearGuest(token);
-      // Drop ?v=bill / ?v=order left over from the ended visit.
-      if (params.get('v')) router.replace(pathname, { scroll: true });
-    }
-  }, [status, token, params, pathname, router]);
 
   const requested = params.get('v') as View | null;
   const hasRounds = (session.data?.rounds.length ?? 0) > 0;
@@ -304,22 +457,138 @@ function OrderingApp({
   const offline = !online || (session.isError && status === undefined);
   const bill = data.bill;
   const pendingShare = bill?.shares.find((share) => share.id === pendingShareId) ?? null;
+  const options = paymentOptions.data;
+  const tip = tipState ?? initialTip(options);
+  const onlineCheckout: OnlineCheckout | undefined =
+    options?.enabled && bill
+      ? { options, tip, onTipChange: setTipState, notice, busy: checkoutBusy }
+      : undefined;
+  const paidOnline = (paymentId: string): QrShare | undefined =>
+    bill?.shares.find((share) => share.status === 'PAID' && share.razorpayPaymentId === paymentId);
 
-  if (data.status === 'CLOSED' && bill) {
+  if (checkout?.stage === 'verifying') {
     return (
-      <PaidView
-        token={token}
-        bill={bill}
-        restaurantName={brand.name}
-        tableNumber={tableNumber}
-        onStartNew={() => {
-          clearGuest(token);
-          queryClient.removeQueries({ queryKey: guestKeys.session(token) });
-          void queryClient.invalidateQueries({ queryKey: guestKeys.resolve(token) });
-          router.replace(pathname, { scroll: true });
-        }}
-      />
+      <>
+        <VerifyingView attempt={checkout.attempt} />
+        <VerifyWatcher
+          paid={Boolean(paidOnline(checkout.paymentId))}
+          since={checkout.since}
+          onPaid={() => setCheckout({ stage: 'paid', paymentId: checkout.paymentId })}
+          onGiveUp={() => {
+            setCheckout(null);
+            setToast(
+              'We couldn’t confirm the payment yet. If you were charged, ask staff before paying again.',
+            );
+          }}
+        />
+      </>
     );
+  }
+  if (checkout?.stage === 'paid' && bill) {
+    const share = paidOnline(checkout.paymentId);
+    if (share) {
+      return (
+        <PaidOnlineSummary
+          bill={bill}
+          share={share}
+          restaurantName={brand.name}
+          tableNumber={tableNumber}
+          allPaid={false}
+          onBack={() => {
+            setCheckout(null);
+            go('order');
+          }}
+          shareQr={
+            options?.enabled ? { token, secret, fake: options.provider === 'fake' } : undefined
+          }
+        />
+      );
+    }
+  }
+
+  /** Razorpay Checkout (or the test sheet in fake mode) for one share, then verify. */
+  async function payOnline(share: QrShare, mode: 'bill' | 'split'): Promise<void> {
+    if (!options) return;
+    setNotice(null);
+    setSplitError(null);
+    setCheckoutBusy(true);
+    const tipAmount = tipValue(tip, options.maxTip);
+    let order: QrRazorpayOrderResponse;
+    try {
+      order = await createOrder.mutateAsync({
+        shareId: share.id,
+        tipAmount: tipAmount.toFixed(2),
+        tipRecipientUserId: tipAmount > 0 && tip.recipientId ? tip.recipientId : null,
+      });
+    } catch (error) {
+      setCheckoutBusy(false);
+      setSplitError(guestErrorMessage(error));
+      setToast(guestErrorMessage(error));
+      return;
+    }
+    let outcome: CheckoutOutcome;
+    try {
+      outcome =
+        order.provider === 'fake'
+          ? await new Promise<CheckoutOutcome>((resolve) => setFakeCheckout({ order, resolve }))
+          : await openRazorpayCheckout({
+              key: order.keyId,
+              amount: order.amountPaise,
+              currency: order.currency,
+              name: order.restaurantName,
+              description: order.description,
+              order_id: order.razorpayOrderId,
+              prefill: {
+                name: order.prefill.name,
+                ...(order.prefill.contact && { contact: order.prefill.contact }),
+              },
+              theme: { color: brand.brandColor },
+            });
+    } catch {
+      setCheckoutBusy(false);
+      setToast('Couldn’t open Razorpay. Check your connection, or pay at the table.');
+      return;
+    }
+    setCheckoutBusy(false);
+    if (outcome.kind !== 'success') {
+      setNotice(outcome.kind);
+      return;
+    }
+    const attempt: Attempt = {
+      base: Number(order.baseAmount),
+      tip: Number(order.tipAmount),
+      shareLabel: mode === 'bill' ? 'Bill total' : 'Your share',
+      mode,
+    };
+    const paymentId = outcome.payment.razorpay_payment_id;
+    setCheckout({ stage: 'verifying', attempt, paymentId, since: Date.now() });
+    try {
+      const session = await verify.mutateAsync({
+        razorpayOrderId: outcome.payment.razorpay_order_id,
+        razorpayPaymentId: paymentId,
+        razorpaySignature: outcome.payment.razorpay_signature,
+      });
+      if (session.bill?.shares.some((paid) => paid.razorpayPaymentId === paymentId)) {
+        setCheckout({ stage: 'paid', paymentId });
+      } else {
+        setCheckout(null);
+        setToast(
+          'Razorpay received your payment, but it could not be applied to this bill. Ask staff for help before paying again.',
+        );
+      }
+    } catch (error) {
+      // Pending capture or a transient error keeps the confirmation screen open for the webhook.
+      if (errorStatus(error) === 400) {
+        setCheckout(null);
+        setNotice('failed');
+      }
+    }
+  }
+
+  async function payFullOnline(): Promise<void> {
+    const next = await doSplit({ mode: 'FULL' });
+    const share = next?.bill?.shares.find((s) => s.isMine && s.status !== 'PAID');
+    if (share) await payOnline(share, 'bill');
   }
 
   async function sendOrder(note: string): Promise<void> {
@@ -422,6 +691,14 @@ function OrderingApp({
               if (share) void doPay(share.id, 'UPI');
             })
           }
+          online={onlineCheckout}
+          onPayFullOnline={() => void payFullOnline()}
+          onPayFullAtTable={() =>
+            void doSplit({ mode: 'FULL' }).then((next) => {
+              const share = next?.bill?.shares.find((s) => s.isMine && s.status !== 'PAID');
+              if (share) void doPay(share.id, 'CASH');
+            })
+          }
         />
       ) : (
         <SplitView
@@ -433,6 +710,8 @@ function OrderingApp({
           onPay={(shareId, method) => void doPay(shareId, method)}
           busy={split.isPending || pay.isPending}
           error={splitError}
+          online={onlineCheckout}
+          onPayOnline={(share) => void payOnline(share, 'split')}
         />
       );
   } else {
@@ -464,6 +743,11 @@ function OrderingApp({
     <>
       {offline && <OfflineBanner onRetry={() => void session.refetch()} />}
       {body}
+      {(view === 'order' || view === 'bill') && (
+        <div className="px-5 pt-4 pb-7">
+          <GuestFeedback token={token} />
+        </div>
+      )}
       {toast && (
         <div className="toast qr-slidein" role="status" aria-live="assertive">
           <BellRing size={20} style={{ color: '#6EE7B7', flex: 'none' }} aria-hidden />
@@ -490,6 +774,29 @@ function OrderingApp({
           }
         />
       )}
+      {fakeCheckout && (
+        <FakeCheckoutSheet
+          amount={fakeCheckout.order.amountPaise / 100}
+          onOutcome={(kind) => {
+            const { order, resolve } = fakeCheckout;
+            setFakeCheckout(null);
+            if (kind === 'success' && order.fake) {
+              resolve({
+                kind: 'success',
+                payment: {
+                  razorpay_order_id: order.razorpayOrderId,
+                  razorpay_payment_id: order.fake.razorpayPaymentId,
+                  razorpay_signature: order.fake.razorpaySignature,
+                },
+              });
+            } else if (kind === 'failed') {
+              resolve({ kind: 'failed', reason: 'Test failure' });
+            } else {
+              resolve({ kind: 'cancelled' });
+            }
+          }}
+        />
+      )}
       {pendingShare && (
         <PaymentPendingSheet
           share={pendingShare}
@@ -499,4 +806,26 @@ function OrderingApp({
       )}
     </>
   );
+}
+
+/** While verifying: moves on once the share shows paid; gives up after a minute. */
+function VerifyWatcher({
+  paid,
+  since,
+  onPaid,
+  onGiveUp,
+}: {
+  paid: boolean;
+  since: number;
+  onPaid: () => void;
+  onGiveUp: () => void;
+}): null {
+  useEffect(() => {
+    if (paid) onPaid();
+  }, [paid, onPaid]);
+  useEffect(() => {
+    const id = window.setTimeout(onGiveUp, Math.max(0, since + 60_000 - Date.now()));
+    return () => window.clearTimeout(id);
+  }, [since, onGiveUp]);
+  return null;
 }

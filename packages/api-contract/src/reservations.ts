@@ -2,7 +2,8 @@ import { z } from 'zod';
 
 import { billSummarySchema } from './bill-summary';
 import { paginatedResponseSchema, paginationQuerySchema } from './common';
-import { restaurantTableSchema } from './tables';
+import { e164PhoneSchema, phoneVerificationTokenSchema } from './phone-verification';
+import { openQrVisitSchema, restaurantTableSchema } from './tables';
 
 // Preserve the existing export while keeping the constant's definition in @rms/shared.
 export { RESERVATION_DURATION_MINUTES } from '@rms/shared';
@@ -16,11 +17,13 @@ const guestNameSchema = z
   .min(1, 'Guest name is required')
   .max(255, 'Guest name must be 255 characters or fewer');
 
-const guestPhoneSchema = z
-  .string()
-  .trim()
-  .min(1, 'Phone number is required')
-  .max(30, 'Phone number must be 30 characters or fewer');
+const guestPhoneSchema = e164PhoneSchema;
+
+/**
+ * Proof from `POST /reservations/guests/phone-otp/verify`. Required unless the phone belongs to a
+ * guest of this restaurant whose number is already verified (REST-116).
+ */
+const guestPhoneVerificationTokenSchema = phoneVerificationTokenSchema.optional();
 
 function withPartySizeConstraints(schema: z.ZodNumber): z.ZodNumber {
   return schema
@@ -51,9 +54,11 @@ export const reservationStatusSchema = z.enum([
   'NO_SHOW',
 ]);
 
+/** Final states: a NO_SHOW (REST-143) can't be cancelled, edited or seated any more. */
 export const TERMINAL_RESERVATION_STATUSES: readonly ReservationStatus[] = [
   'CANCELLED',
   'COMPLETED',
+  'NO_SHOW',
 ];
 
 export const EDITABLE_RESERVATION_STATUSES: readonly ReservationStatus[] = ['BOOKED', 'SEATED'];
@@ -64,6 +69,8 @@ export const guestSchema = z
     id: z.string().uuid(),
     guestName: z.string(),
     phoneNumber: z.string(),
+    /** True once the guest confirmed this number with a WhatsApp code; staff can then skip the code. */
+    phoneVerified: z.boolean(),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
   })
@@ -76,6 +83,13 @@ export const reservationTableSchema = restaurantTableSchema.pick({
   currentStatus: true,
 });
 
+/** Secondary (merged) tables beside the primary `tableId`. All must share the primary's section. */
+export const secondaryTableIdsSchema = z
+  .array(z.string().uuid('Table id must be a valid UUID'))
+  .max(20, 'Select at most 20 tables to merge')
+  .refine((ids) => new Set(ids).size === ids.length, { message: 'Tables must not repeat' })
+  .default([]);
+
 export const reservationSchema = z
   .object({
     id: z.string().uuid(),
@@ -83,6 +97,7 @@ export const reservationSchema = z
     guestId: z.string().uuid(),
     tableId: z.string().uuid().nullable(),
     table: reservationTableSchema.nullable(),
+    secondaryTables: z.array(reservationTableSchema),
     captainUserId: z.string().uuid().nullable(),
     createdByUserId: z.string().uuid(),
     reservationAt: z.string().datetime(),
@@ -107,6 +122,13 @@ export const reservationListQuerySchema = paginationQuerySchema.extend({
   // An inverted window (from > to) is valid input and simply matches no reservations.
   from: z.string().datetime({ offset: true }).optional(),
   to: z.string().datetime({ offset: true }).optional(),
+  // REST-144: only reservations still in play: seated, or booked and not past the restaurant's
+  // late-arrival grace (an overdue booking is a no-show even before the sweep marks it).
+  live: z
+    .enum(['true', 'false'])
+    .transform((value) => value === 'true')
+    .optional()
+    .describe('`true` keeps only seated reservations and bookings not past their grace'),
 });
 
 export const reservationListResponseSchema = paginatedResponseSchema(reservationSchema);
@@ -120,9 +142,13 @@ export const cancelReservationRequestSchema = z
 export const assignReservationTableRequestSchema = z
   .object({
     tableId: z.string().uuid('Table id must be a valid UUID').nullable(),
+    secondaryTableIds: secondaryTableIdsSchema,
   })
   .strict()
-  .describe('Assign or reassign a table; null clears the assignment. BOOKED and SEATED only.');
+  .describe(
+    'Assign or reassign the primary table plus any merged same-section tables; a null tableId ' +
+      'clears the assignment (secondaryTableIds must then be empty). BOOKED and SEATED only.',
+  );
 
 export const assignReservationTableResponseSchema = reservationSchema;
 
@@ -138,9 +164,16 @@ export const createWalkInRequestSchema = z
   .object({
     guestName: guestNameSchema,
     phoneNumber: guestPhoneSchema,
+    phoneVerificationToken: guestPhoneVerificationTokenSchema,
     partySize: partySizeSchema,
     tableId: z.string().uuid('Table id must be a valid UUID'),
+    secondaryTableIds: secondaryTableIdsSchema,
     notes: reservationNotesSchema,
+    /**
+     * Staff confirm these are the guests already ordering at the table (by QR) before anyone
+     * recorded them. Only allowed when the table's open visit has no party linked to it yet.
+     */
+    attachToOpenOrder: openQrVisitSchema.optional(),
   })
   .strict();
 
@@ -148,6 +181,7 @@ export const createReservationRequestSchema = z
   .object({
     guestName: guestNameSchema,
     phoneNumber: guestPhoneSchema,
+    phoneVerificationToken: guestPhoneVerificationTokenSchema,
     partySize: partySizeSchema,
     reservationAt: z
       .string({ required_error: 'Reservation date and time is required' })
@@ -159,6 +193,7 @@ export const createReservationRequestSchema = z
         message: 'Reservation date and time must be in the future',
       }),
     tableId: z.string().uuid('Table id must be a valid UUID').optional(),
+    secondaryTableIds: secondaryTableIdsSchema,
     notes: reservationNotesSchema,
   })
   .strict();
@@ -176,6 +211,8 @@ export const updateReservationRequestSchema = createReservationRequestSchema
   .extend({
     partySize: updatePartySizeSchema.optional(),
     guest: updateReservationGuestSchema.optional(),
+    /** Required when `guest.phoneNumber` changes the guest's number. */
+    phoneVerificationToken: guestPhoneVerificationTokenSchema,
   })
   .strict()
   .describe(

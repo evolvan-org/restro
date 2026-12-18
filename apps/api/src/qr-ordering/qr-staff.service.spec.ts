@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { qrFloorResponseSchema } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 import { Permission } from '@rms/permissions';
 
@@ -6,6 +7,7 @@ import type { BillsService } from '../bills/bills.service';
 import type { Actor } from '../common/auth/authenticated-request';
 import type { NotificationsService } from '../notifications/notifications.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
+import type { RazorpayPaymentsService } from '../payments/razorpay-payments.service';
 import type { ThermalPrintingService } from '../thermal-printing/thermal-printing.service';
 import type { QrGuestRepository } from './qr-guest.repository';
 import type { QrNotifier } from './qr-notifier.service';
@@ -35,23 +37,28 @@ const manager: Actor = {
 function setup(round: { status: string; ownerCaptainUserId: string | null }) {
   const approveRound = jest
     .fn()
-    .mockResolvedValue({ kind: 'approved', kotIds: ['k1', 'k2'], orderId: 'o1' });
+    .mockResolvedValue({ kind: 'approved', kotIds: ['k1', 'k2'], orderId: 'o1', tableId: 't1' });
   const repository = {
     findRestaurantQrState: jest.fn().mockResolvedValue({
       qrOrderingEnabled: true,
       qrEscalationMinutes: 3,
       defaultGstRate: new Prisma.Decimal(5),
+      liquorVatRate: new Prisma.Decimal(0),
+      serviceChargeEnabled: false,
+      serviceChargePercent: new Prisma.Decimal(0),
     }),
     withLockedRound: jest.fn((_r: string, _id: string, run: (c: unknown) => unknown) =>
       run({
         round: { id: 'round-1', sessionId: 's1', tableId: 't7', roundNumber: 1, ...round },
         tx: {},
+        seatedIds: [],
       }),
     ),
     approveRound,
     rejectRound: jest.fn(),
     findRound: jest.fn().mockResolvedValue(null),
     findCaptainCandidate: jest.fn(),
+    floor: jest.fn(),
     resolveStaleAlerts: jest.fn().mockResolvedValue(1),
     findAlerts: jest.fn().mockResolvedValue([]),
     countMyWaiting: jest.fn().mockResolvedValue({ count: 0, oldest: null }),
@@ -67,6 +74,7 @@ function setup(round: { status: string; ownerCaptainUserId: string | null }) {
     {} as BillsService,
     notifications as unknown as NotificationsService,
     { scheduleAutomatic: jest.fn() } as unknown as ThermalPrintingService,
+    { closeOpenLinks: jest.fn() } as unknown as RazorpayPaymentsService,
   );
   return { service, repository, notifications, approveRound };
 }
@@ -176,6 +184,53 @@ describe('QrStaffService alerts', () => {
   });
 });
 
+describe('QrStaffService.floor', () => {
+  const tableId = '00000000-0000-4000-8000-000000000001';
+  const emptyTableId = '00000000-0000-4000-8000-000000000002';
+  const firstRoundId = '00000000-0000-4000-8000-000000000003';
+  const secondRoundId = '00000000-0000-4000-8000-000000000004';
+  const submittedAt = new Date('2026-12-09T10:00:00Z');
+
+  it('links the oldest pending round only for staff with QR order read permission', async () => {
+    const { service, repository } = setup({
+      status: 'AWAITING_APPROVAL',
+      ownerCaptainUserId: 'arjun',
+    });
+    repository.floor.mockResolvedValue({
+      tables: [
+        { id: tableId, captainUserId: 'arjun' },
+        { id: emptyTableId, captainUserId: null },
+      ],
+      waiting: [
+        { id: firstRoundId, tableId, submittedAt, escalatedAt: null },
+        {
+          id: secondRoundId,
+          tableId,
+          submittedAt: new Date('2026-12-09T10:01:00Z'),
+          escalatedAt: null,
+        },
+      ],
+      billRequested: [],
+    });
+
+    const captainFloor = qrFloorResponseSchema.parse(await service.floor(captain('arjun')));
+    expect(captainFloor.tables).toMatchObject([
+      { tableId, waitingRoundId: firstRoundId, waitingSince: submittedAt.toISOString() },
+      { tableId: emptyTableId, waitingRoundId: null, waitingSince: null },
+    ]);
+
+    const floorOnly = await service.floor({
+      ...captain('arjun'),
+      permissions: [Permission.FLOOR_READ],
+    });
+    expect(floorOnly.tables[0]).toMatchObject({
+      tableId,
+      waitingRoundId: null,
+      waitingSince: submittedAt.toISOString(),
+    });
+  });
+});
+
 describe('QrStaffService payments', () => {
   const billView = (paid: string | null, total = '399') => ({
     status: 'OPEN',
@@ -186,12 +241,14 @@ describe('QrStaffService payments', () => {
           id: 'oi1',
           quantity: 1,
           voidedQuantity: 0,
+          compedQuantity: 0,
+          taxClassSnapshot: 'GST',
           unitPrice: new Prisma.Decimal(380),
-          menuItem: { name: 'Dish' },
+          menuItem: { name: 'Dish', category: { taxClass: 'GST' } },
           qrRoundItems: [],
         },
       ],
-      bill: null,
+      bills: [],
     },
     shares: paid
       ? [
@@ -208,7 +265,9 @@ describe('QrStaffService payments', () => {
 
   function paymentSetup(
     view: unknown,
-    settleQrSession = jest.fn().mockResolvedValue({ tableId: 't7', closedSessions: ['s1'] }),
+    settleQrSession = jest
+      .fn()
+      .mockResolvedValue({ billId: 'b1', tableId: 't7', closedSessions: ['s1'] }),
   ) {
     const base = setup({ status: 'AWAITING_APPROVAL', ownerCaptainUserId: 'arjun' });
     const tx = { marker: 'session-tx' };
@@ -228,8 +287,13 @@ describe('QrStaffService payments', () => {
       hasUpiQr: jest.fn().mockResolvedValue(false),
     };
     const guests = { findSessionView: jest.fn().mockResolvedValue(view) };
-    const bills = { settleQrSession, announceClosedSessions: jest.fn() };
+    const bills = {
+      settleQrSession,
+      announceClosedSessions: jest.fn(),
+      sendQrSettlementReceipts: jest.fn(),
+    };
     const notifier = { live: jest.fn() };
+    const payments = { closeOpenLinks: jest.fn().mockResolvedValue(undefined) };
     const service = new QrStaffService(
       repository as unknown as QrStaffRepository,
       guests as unknown as QrGuestRepository,
@@ -238,11 +302,32 @@ describe('QrStaffService payments', () => {
       bills as unknown as BillsService,
       {} as NotificationsService,
       { scheduleAutomatic: jest.fn() } as unknown as ThermalPrintingService,
+      payments as unknown as RazorpayPaymentsService,
     );
     const finalBill = { settled: true } as Awaited<ReturnType<QrStaffService['bill']>>;
     jest.spyOn(service, 'bill').mockResolvedValue(finalBill);
-    return { service, repository, guests, bills, notifier, tx, finalBill };
+    return { service, repository, guests, bills, notifier, payments, tx, finalBill };
   }
+
+  it('closes the share’s open payment QR before staff record the share paid', async () => {
+    const { service, repository, payments } = paymentSetup(billView(null));
+    await service.recordSharePayment(captain('arjun'), 'sh1', { method: 'CASH', amount: '399.00' });
+    expect(payments.closeOpenLinks).toHaveBeenCalledWith('r1', { qrShareId: 'sh1' });
+    expect(payments.closeOpenLinks.mock.invocationCallOrder[0]).toBeLessThan(
+      repository.markSharePaid.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('does not record the share when its payment QR was just paid online', async () => {
+    const { service, repository, payments } = paymentSetup(billView(null));
+    payments.closeOpenLinks.mockRejectedValue(
+      new ConflictException('This share was just paid online'),
+    );
+    await expect(
+      service.recordSharePayment(captain('arjun'), 'sh1', { method: 'CASH', amount: '399.00' }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(repository.markSharePaid).not.toHaveBeenCalled();
+  });
 
   it('rejects a collection above what is still owed (₹399 payable)', async () => {
     const { service, repository, bills } = paymentSetup(billView(null));
@@ -271,6 +356,7 @@ describe('QrStaffService payments', () => {
     expect(bills.settleQrSession).toHaveBeenCalledWith(captain('arjun'), tx, 'o1', 's1', undefined);
     // Only after commit: guest phones go to "All paid" and the floor drops "Bill requested".
     expect(bills.announceClosedSessions).toHaveBeenCalledWith('r1', 't7', ['s1']);
+    expect(bills.sendQrSettlementReceipts).toHaveBeenCalledWith(captain('arjun'), 'b1');
   });
 
   it('settles paise totals: ₹250 at 5% GST is due as ₹262.50, not ₹263', async () => {

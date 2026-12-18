@@ -34,7 +34,13 @@ const ticketSelect = {
   order: {
     select: {
       tableId: true,
-      table: { select: { tableNumber: true, captainUserId: true } },
+      table: {
+        select: {
+          tableNumber: true,
+          captainUserId: true,
+          mergedTables: { select: { tableNumber: true }, orderBy: { tableNumber: 'asc' } },
+        },
+      },
     },
   },
 } satisfies Prisma.KotSelect;

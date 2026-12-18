@@ -8,6 +8,8 @@ import { Prisma } from '@rms/db';
 
 import type { RateLimitService } from '../common/rate-limit/rate-limit.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
+import type { RazorpayPaymentsService } from '../payments/razorpay-payments.service';
+import type { PhoneVerificationService } from '../phone-verification/phone-verification.service';
 import type { QrEscalationService } from './qr-escalation.service';
 import type { QrGuestRepository, QrTableContext } from './qr-guest.repository';
 import { hashGuestSecret, QrGuestService } from './qr-guest.service';
@@ -18,7 +20,10 @@ const SET_UP = {
   recipeRequired: true,
   recipeSource: 'MANUAL' as const,
   recipeReviewedAt: null,
-  recipeItems: [{ stockItem: { openedAt: new Date('2026-11-01T00:00:00Z') } }],
+  customizations: null,
+  recipeItems: [{ variantId: null, stockItem: { openedAt: new Date('2026-11-01T00:00:00Z') } }],
+  modifierRecipeItems: [],
+  variants: [],
 };
 
 const TOKEN = 'a'.repeat(64);
@@ -40,6 +45,9 @@ function table(overrides: Partial<QrTableContext> = {}): QrTableContext {
       status: 'ACTIVE',
       currency: 'INR',
       defaultGstRate: new Prisma.Decimal(5),
+      liquorVatRate: new Prisma.Decimal(0),
+      serviceChargeEnabled: false,
+      serviceChargePercent: new Prisma.Decimal(0),
       qrOrderingEnabled: true,
       qrEscalationMinutes: 3,
       guestPhone: '+91 80 4123 4567',
@@ -65,7 +73,7 @@ function setup(context: QrTableContext = table()) {
     }),
     withLockedSession: jest.fn(
       (_r: string, _s: string, run: (tx: unknown, s: unknown) => unknown) =>
-        run(tx, { id: 's1', status: 'OPEN' }),
+        run(tx, { id: 's1', status: 'OPEN', tableId: context.id }),
     ),
     findRoundByIdempotencyKey: jest.fn().mockResolvedValue(null),
     findCartForSubmit: jest.fn().mockResolvedValue([
@@ -81,6 +89,7 @@ function setup(context: QrTableContext = table()) {
           isActive: true,
           name: 'Paneer Tikka',
           restaurantId: 'r1',
+          category: { taxClass: 'GST' as const },
           ...SET_UP,
         },
       },
@@ -90,6 +99,10 @@ function setup(context: QrTableContext = table()) {
     requestSharePayment: jest.fn(),
     findSessionView: jest.fn().mockResolvedValue(null),
     findUserNames: jest.fn().mockResolvedValue(new Map()),
+    join: jest.fn(async (input: { verifyPhone: (tx: unknown) => Promise<Date> }) => {
+      await input.verifyPhone(tx);
+      return { guestId: 'g9', sessionId: 's1' };
+    }),
   };
   const notifier = {
     noCaptainScan: jest.fn(),
@@ -103,14 +116,21 @@ function setup(context: QrTableContext = table()) {
   };
   const rateLimit = { consume: jest.fn().mockResolvedValue(undefined) };
   const escalation = { sweep: jest.fn().mockResolvedValue(1) };
+  const phoneVerification = {
+    send: jest.fn().mockResolvedValue({ challengeId: 'c' }),
+    verify: jest.fn(),
+    consumeIn: jest.fn().mockResolvedValue(new Date('2026-12-08T10:00:00Z')),
+  };
   const service = new QrGuestService(
     repository as unknown as QrGuestRepository,
     notifier as unknown as QrNotifier,
     realtime as unknown as QrRealtimePublisher,
     rateLimit as unknown as RateLimitService,
     escalation as unknown as QrEscalationService,
+    {} as unknown as RazorpayPaymentsService,
+    phoneVerification as unknown as PhoneVerificationService,
   );
-  return { service, repository, notifier, escalation, rateLimit };
+  return { service, repository, notifier, escalation, rateLimit, phoneVerification };
 }
 
 describe('QrGuestService.state', () => {
@@ -162,9 +182,13 @@ describe('QrGuestService reserved and cleaning tables (option B)', () => {
 
   it('refuses to join or send an order at a reserved table', async () => {
     const { service, repository } = setup(table({ onHold: true }));
-    await expect(service.join(TOKEN, { name: 'Riya', phone: '9876543210' }, 'ip')).rejects.toThrow(
-      'This table is reserved',
-    );
+    await expect(
+      service.join(
+        TOKEN,
+        { name: 'Riya', phone: '+919876543210', verificationToken: 'v'.repeat(43) },
+        'ip',
+      ),
+    ).rejects.toThrow('This table is reserved');
     await expect(
       service.submitRound(TOKEN, SECRET, {
         idempotencyKey: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
@@ -234,6 +258,43 @@ describe('QrGuestService guest authentication', () => {
   });
 });
 
+describe('QrGuestService after a table move (REST-118)', () => {
+  it('sends a phone of the moved session to the new table instead of logging it out', async () => {
+    const { service, repository } = setup();
+    repository.findGuestBySecret.mockResolvedValue({
+      guestId: 'g1',
+      sessionId: 's1',
+      restaurantId: 'r1',
+      tableId: 't9',
+      table: { qrToken: 'new-token', tableNumber: 'T9' },
+      displayName: 'Riya',
+      sessionStatus: 'OPEN',
+      closedAt: null,
+    });
+    const error = await service.session(TOKEN, SECRET).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ConflictException);
+    expect((error as ConflictException).getResponse()).toMatchObject({
+      code: 'QR_TABLE_MOVED',
+      movedTo: { token: 'new-token', tableNumber: 'T9' },
+    });
+  });
+
+  it('never reveals another restaurant table to a foreign secret', async () => {
+    const { service, repository } = setup();
+    repository.findGuestBySecret.mockResolvedValue({
+      guestId: 'g9',
+      sessionId: 's9',
+      restaurantId: 'other-tenant',
+      tableId: 't9',
+      table: { qrToken: 'secret-token', tableNumber: 'T9' },
+      displayName: 'Eve',
+      sessionStatus: 'OPEN',
+      closedAt: null,
+    });
+    await expect(service.session(TOKEN, SECRET)).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+});
+
 describe('QrGuestService.submitRound', () => {
   it('prices from the menu, routes to the table captain and notifies only them', async () => {
     const { service, repository, notifier, escalation } = setup();
@@ -294,6 +355,7 @@ describe('QrGuestService.submitRound', () => {
           isActive: true,
           name: 'Hara Bhara Kebab',
           restaurantId: 'r1',
+          category: { taxClass: 'GST' as const },
           ...SET_UP,
         },
       },
@@ -326,6 +388,7 @@ describe('QrGuestService.submitRound', () => {
           isActive: true,
           name: 'Chef Special',
           restaurantId: 'r1',
+          category: { taxClass: 'GST' as const },
           ...SET_UP,
           recipeSource: 'AI_DRAFT' as const,
         },
@@ -384,8 +447,10 @@ describe('QrGuestService.split (paise-exact shares)', () => {
   const line = (id: string, price: string) => ({
     id,
     quantity: 1,
+    compedQuantity: 0,
+    taxClassSnapshot: 'GST' as const,
     unitPrice: new Prisma.Decimal(price),
-    menuItem: { name: `Dish ${id.slice(-1)}` },
+    menuItem: { name: `Dish ${id.slice(-1)}`, category: { taxClass: 'GST' as const } },
     qrRoundItems: [],
   });
   const view = (items: ReturnType<typeof line>[], shares: unknown[] = []) => ({
@@ -396,7 +461,7 @@ describe('QrGuestService.split (paise-exact shares)', () => {
       { id: 'g1', displayName: 'Riya' },
       { id: 'g2', displayName: 'Kabir' },
     ],
-    order: { id: 'o1', items, bill: null },
+    order: { id: 'o1', items, kots: [{ status: 'COMPLETED' }], bills: [] },
     shares,
   });
 
@@ -473,5 +538,44 @@ describe('QrGuestService.split (paise-exact shares)', () => {
       .catch(() => undefined);
     const share = repository.replaceMyShare.mock.calls[0]?.[5] as { amount: Prisma.Decimal };
     expect(share.amount.toFixed(2)).toBe('35.00');
+  });
+});
+
+describe('QrGuestService phone verification (REST-116)', () => {
+  const JOIN = { name: 'Riya', phone: '+919876543210', verificationToken: 'v'.repeat(43) };
+
+  it('spends a QR_GUEST_JOIN proof for this restaurant on every join', async () => {
+    const { service, phoneVerification } = setup(table());
+    await service.join(TOKEN, JOIN, 'ip');
+    expect(phoneVerification.consumeIn).toHaveBeenCalledWith(
+      expect.anything(),
+      { purpose: 'QR_GUEST_JOIN', restaurantId: 'r1' },
+      '+919876543210',
+      JOIN.verificationToken,
+      'verificationToken',
+    );
+  });
+
+  it('does not join when the proof is refused', async () => {
+    const { service, phoneVerification, notifier } = setup(table());
+    phoneVerification.consumeIn.mockRejectedValue(new Error('verify first'));
+    await expect(service.join(TOKEN, JOIN, 'ip')).rejects.toThrow('verify first');
+    expect(notifier.live).not.toHaveBeenCalled();
+  });
+
+  it('sends join codes only while the table takes orders, scoped to its restaurant', async () => {
+    const open = setup(table());
+    await open.service.sendJoinOtp(TOKEN, { phone: '+919876543210' }, '9.9.9.9');
+    expect(open.phoneVerification.send).toHaveBeenCalledWith(
+      { purpose: 'QR_GUEST_JOIN', restaurantId: 'r1' },
+      '+919876543210',
+      { ip: '9.9.9.9' },
+    );
+
+    const reserved = setup(table({ onHold: true }));
+    await expect(
+      reserved.service.sendJoinOtp(TOKEN, { phone: '+919876543210' }, '9.9.9.9'),
+    ).rejects.toThrow('This table is reserved');
+    expect(reserved.phoneVerification.send).not.toHaveBeenCalled();
   });
 });

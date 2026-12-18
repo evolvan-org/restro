@@ -19,7 +19,13 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { path: '/reservations', permissions: [Permission.RESERVATION_READ] },
   { path: '/qr-orders', permissions: [Permission.QR_ORDER_READ] },
   { path: '/qr-orders/alerts', permissions: [Permission.QR_ORDER_MANAGE] },
+  {
+    path: '/guest-feedback',
+    permissions: [Permission.QR_SETTINGS_WRITE, Permission.RESTAURANT_WRITE],
+  },
+  { path: '/guests', permissions: [Permission.GUEST_READ] },
   { path: '/billing', permissions: [Permission.BILL_READ] },
+  { path: '/day-closing', permissions: [Permission.DAY_CLOSING_MANAGE] },
   { path: '/menu', permissions: [Permission.MENU_READ] },
   { path: '/menu/import', permissions: [Permission.MENU_SCAN] },
   { path: '/margins', permissions: [Permission.REPORT_READ] },
@@ -40,7 +46,6 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { path: '/staff', permissions: [Permission.USER_READ] },
   { path: '/tables', permissions: [Permission.SETTINGS_READ] },
   { path: '/dining-sections', permissions: [Permission.SETTINGS_READ] },
-  { path: '/table-statuses', permissions: [Permission.SETTINGS_READ] },
   {
     path: '/restaurant/settings',
     permissions: [
@@ -56,7 +61,7 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { path: '/restaurant/settings/roles', permissions: [Permission.ROLE_READ] },
   { path: '/restaurant/settings/dining-sections', permissions: [Permission.SETTINGS_READ] },
   { path: '/restaurant/settings/tables', permissions: [Permission.SETTINGS_READ] },
-  { path: '/restaurant/settings/table-statuses', permissions: [Permission.SETTINGS_READ] },
+  { path: '/restaurant/settings/floor-board', permissions: [Permission.SETTINGS_READ] },
   { path: '/restaurant/settings/menu-categories', permissions: [Permission.MENU_READ] },
   { path: '/restaurant/settings/printing', permissions: [Permission.SETTINGS_READ] },
   { path: '/restaurant/settings/tax-discounts', permissions: [Permission.SETTINGS_READ] },

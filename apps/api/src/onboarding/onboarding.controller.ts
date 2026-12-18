@@ -187,8 +187,9 @@ export class OnboardingController {
   }
 
   @Get('checklist')
-  @RequirePermissions(Permission.MENU_WRITE)
-  @ApiOperation({ summary: 'What is still worth setting up, for the dashboard checklist' })
+  // Every role reads it: it is only yes/no milestones, and the web shows each item by permission.
+  @RequirePermissions()
+  @ApiOperation({ summary: 'Setup and first-service progress, for the onboarding checklist' })
   @ApiOkResponse({ schema: zodOpenApiSchema(setupChecklistResponseSchema) })
   checklist(@CurrentActor() actor: Actor): Promise<SetupChecklistResponse> {
     return this.onboarding.checklist(actor);

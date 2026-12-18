@@ -1,54 +1,94 @@
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
-import {
-  ACTIVE_RESERVATION_STATUSES,
-  type CreateWalkInRequest,
-  type Reservation,
-} from '@rms/api-contract';
-import { getReservationOverlapWindow } from '@rms/shared';
+import { ConflictException, Injectable } from '@nestjs/common';
+import { API_ERROR_CODES, type CreateWalkInRequest, type Reservation } from '@rms/api-contract';
 
 import type { Actor } from '../../common/auth/authenticated-request';
+import {
+  OpenVisitChangedError,
+  unclaimedVisit,
+  type VisitAttachment,
+} from '../../common/database/open-visit';
 import { toReservation } from '../reservations.mapper';
 import { ReservationsRepository } from '../reservations.repository';
+import { ReservationsService } from '../reservations.service';
+import { assertTablesAvailable } from '../table-allocation';
 
 @Injectable()
 export class WalkInsService {
-  constructor(private readonly reservations: ReservationsRepository) {}
+  constructor(
+    private readonly reservations: ReservationsRepository,
+    private readonly bookings: ReservationsService,
+  ) {}
 
   async create(actor: Actor, input: CreateWalkInRequest): Promise<Reservation> {
-    const created = await this.reservations.createWalkIn(
-      actor.restaurantId,
-      actor.userId,
-      {
-        guestName: input.guestName,
-        phoneNumber: input.phoneNumber,
-        partySize: input.partySize,
-        notes: input.notes || null,
-        reservationAt: new Date(),
-        tableId: input.tableId,
-      },
-      async (context) => {
-        const table = await context.findTable(input.tableId);
-        if (!table || !table.isActive) {
-          throw new BadRequestException({ message: ['tableId: Table not found or inactive'] });
-        }
-        if (input.partySize > table.capacity) {
-          throw new BadRequestException({
-            message: ['partySize: Party size exceeds the capacity of the selected table'],
+    const reservationAt = new Date();
+    const { tableId, secondaryTableIds } = input;
+    try {
+      const created = await this.reservations.createWalkIn(
+        actor.restaurantId,
+        actor.userId,
+        {
+          guestName: input.guestName,
+          phoneNumber: input.phoneNumber,
+          partySize: input.partySize,
+          notes: input.notes || null,
+          reservationAt,
+          tableId,
+          secondaryTableIds,
+        },
+        async (context) => {
+          // A QR visit can start before the host seats the party and while the table is AVAILABLE.
+          // Only the primary owns the visit, and the host must confirm its exact identity.
+          const table = await context.findTable(tableId);
+          const canAttach =
+            table?.isActive &&
+            !table.mergedIntoTableId &&
+            (table.currentStatus.code === 'AVAILABLE' || table.currentStatus.code === 'OCCUPIED');
+          const visit = canAttach ? unclaimedVisit(await context.findOpenVisit(tableId)) : null;
+          let attach: VisitAttachment | null = null;
+          if (visit) {
+            const asked = input.attachToOpenOrder;
+            if (asked?.kind !== visit.openVisit.kind || asked.id !== visit.openVisit.id) {
+              throw new ConflictException({
+                message: `${visit.who} already ordering at this table by QR.`,
+                error: 'Conflict',
+                code: API_ERROR_CODES.TABLE_HAS_OPEN_QR_VISIT,
+                openVisit: visit.openVisit,
+              });
+            }
+            attach = visit.attach;
+          }
+
+          const { captainUserId } = await assertTablesAvailable(context, {
+            tableId,
+            secondaryTableIds,
+            partySize: input.partySize,
+            reservationAt,
+            immediate: true,
+            attachingToPrimaryVisit: attach !== null,
           });
-        }
-        if (table.currentStatus.code !== 'AVAILABLE') {
-          throw new ConflictException('This table is not available for a walk-in');
-        }
-        const now = new Date();
-        const overlap = await context.findOverlap({
-          tableId: input.tableId,
-          statuses: [...ACTIVE_RESERVATION_STATUSES],
-          ...getReservationOverlapWindow(now),
-        });
-        if (overlap) throw new ConflictException('This table is reserved within 90 minutes');
-        return { captainUserId: table.captainUserId };
-      },
-    );
-    return toReservation(created, actor);
+          if (input.attachToOpenOrder && !attach) {
+            throw new ConflictException('There are no QR guests at this table to attach to');
+          }
+          for (const secondaryId of secondaryTableIds) {
+            if (unclaimedVisit(await context.findOpenVisit(secondaryId))) {
+              throw new ConflictException(
+                'A selected secondary table already has a QR visit. Choose it as the primary table or select another table.',
+              );
+            }
+          }
+          const phoneVerifiedAt = await this.bookings.guestPhoneProof(
+            context,
+            actor.restaurantId,
+            input.phoneNumber,
+            input.phoneVerificationToken,
+          );
+          return { captainUserId, attach, phoneVerifiedAt };
+        },
+      );
+      return toReservation(created, actor);
+    } catch (error) {
+      if (error instanceof OpenVisitChangedError) throw new ConflictException(error.message);
+      throw error;
+    }
   }
 }

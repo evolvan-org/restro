@@ -7,8 +7,6 @@ import {
   type InventoryBatch,
   type InventoryItem,
   type InventorySupplier,
-  type LogInventoryWaste,
-  logInventoryWasteSchema,
   type OpeningInventoryStock,
   openingStockSchema,
   type UpdateInventoryItem,
@@ -17,15 +15,23 @@ import {
   updateInventorySupplierSchema,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
-import type { ReactElement } from 'react';
-import { type DefaultValues, useForm, useWatch } from 'react-hook-form';
+import { type ReactElement, useState } from 'react';
+import { Controller, type DefaultValues, useForm, useWatch } from 'react-hook-form';
 
+import {
+  useWastePhoto,
+  WastePhotoField,
+  WasteReasonField,
+} from '@/components/VoidDialogs/WasteFields';
 import usePermissions from '@/hooks/auth/usePermissions';
+import { getApiErrorMessage } from '@/lib/api-error';
 import { useInventoryCommand } from '@/services/api/requests/inventory';
+import { useLogWaste } from '@/services/api/requests/waste';
 
 import {
   InventoryDialog,
   InventoryInput,
+  InventoryPhoneInput,
   InventorySelect,
   InventorySubmit,
   unitLabel,
@@ -40,7 +46,7 @@ const baseUnits = [
   { value: 'UNIT', label: 'Units' },
 ];
 
-function itemDefaults(item?: InventoryItem): DefaultValues<UpdateInventoryItem> {
+export function itemDefaults(item?: InventoryItem): DefaultValues<UpdateInventoryItem> {
   return {
     name: item?.name ?? '',
     sku: item?.sku ?? '',
@@ -97,11 +103,17 @@ export function ItemForm({ item, onClose }: Close & { item?: InventoryItem }): R
         {item?.baseUnit ? (
           <>
             <input type="hidden" {...form.register('baseUnit')} />
-            <InventoryInput label="Base unit" value={unitLabel[item.baseUnit]} readOnly />
+            <InventoryInput
+              label="Base unit"
+              helpText="Inventory quantities and recipe usage are tracked in this unit."
+              value={unitLabel[item.baseUnit]}
+              readOnly
+            />
           </>
         ) : (
           <InventorySelect
             label="Base unit"
+            helpText="Inventory quantities and recipe usage are tracked in this unit."
             options={baseUnits}
             error={errors.baseUnit?.message}
             {...form.register('baseUnit')}
@@ -109,12 +121,14 @@ export function ItemForm({ item, onClose }: Close & { item?: InventoryItem }): R
         )}
         <InventoryInput
           label="Reorder level in base units"
+          helpText="Sets the stock level used to identify ingredients that need reordering."
           inputMode="decimal"
           error={errors.reorderLevel?.message}
           {...form.register('reorderLevel')}
         />
         <InventoryInput
           label="Default prep buffer (%)"
+          helpText="Sets the default ingredient allowance for preparation loss."
           inputMode="decimal"
           error={errors.wasteBufferPct?.message}
           {...form.register('wasteBufferPct')}
@@ -136,6 +150,7 @@ export function ItemForm({ item, onClose }: Close & { item?: InventoryItem }): R
           <>
             <InventoryInput
               label="Loss tolerance (%) (optional)"
+              helpText="Use an ingredient-specific tolerance when comparing expected and actual usage."
               inputMode="decimal"
               placeholder="Restaurant default"
               error={errors.lossTolerancePct?.message}
@@ -220,11 +235,18 @@ export function SupplierForm({
             error={errors.email?.message}
             {...form.register('email')}
           />
-          <InventoryInput
-            label="Phone"
-            type="tel"
-            error={errors.phone?.message}
-            {...form.register('phone')}
+          <Controller
+            name="phone"
+            control={form.control}
+            render={({ field }) => (
+              <InventoryPhoneInput
+                label="Phone"
+                error={errors.phone?.message}
+                value={field.value ?? ''}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+              />
+            )}
           />
         </div>
         <InventoryInput
@@ -277,6 +299,7 @@ export function OpeningForm({ item, onClose }: Close & { item: InventoryItem }):
         />
         <InventoryInput
           label="Cost per base unit"
+          helpText="Enter the opening stock cost for one base unit of this ingredient."
           inputMode="decimal"
           error={errors.unitCost?.message}
           {...form.register('unitCost')}
@@ -292,11 +315,15 @@ export function OpeningForm({ item, onClose }: Close & { item: InventoryItem }):
   );
 }
 
-export function AdjustmentForm({ item, onClose }: Close & { item: InventoryItem }): ReactElement {
+export function AdjustmentForm({
+  item,
+  defaultReason = '',
+  onClose,
+}: Close & { item: InventoryItem; defaultReason?: string }): ReactElement {
   const { mutateAsync: adjustStock, isPending, isSuccess } = useInventoryCommand();
   const form = useForm<AdjustInventoryStock>({
     resolver: zodResolver(adjustInventoryStockSchema),
-    defaultValues: { quantity: '', reason: '' },
+    defaultValues: { quantity: '', reason: defaultReason },
     shouldUnregister: true,
   });
   const quantity = useWatch({ control: form.control, name: 'quantity' });
@@ -321,6 +348,7 @@ export function AdjustmentForm({ item, onClose }: Close & { item: InventoryItem 
       >
         <InventoryInput
           label="Change in base units (negative to remove)"
+          helpText="Enter the amount to add or remove. Use a negative number to reduce stock."
           inputMode="text"
           error={errors.quantity?.message}
           {...form.register('quantity')}
@@ -349,43 +377,142 @@ export function AdjustmentForm({ item, onClose }: Close & { item: InventoryItem 
   );
 }
 
-export function WasteForm({ batch, onClose }: Close & { batch: InventoryBatch }): ReactElement {
-  const { mutateAsync: recordWaste, isPending, isSuccess } = useInventoryCommand();
-  const form = useForm<LogInventoryWaste>({
-    resolver: zodResolver(logInventoryWasteSchema),
-    defaultValues: { quantity: '', reason: '' },
-  });
-  const { errors } = form.formState;
+/**
+ * Ingredient waste goes through the waste log (REST-151): a reason and a photo, so it counts on the
+ * waste meter, can need review and shows on the Waste page, like any other waste. With a batch it
+ * comes out of that batch; without one the stock ledger picks the batches.
+ */
+export function WasteForm({
+  item,
+  batch,
+  onClose,
+}: Close & {
+  item: Pick<InventoryItem, 'id' | 'name' | 'baseUnit' | 'currentStock'>;
+  batch?: InventoryBatch;
+}): ReactElement {
+  const logWaste = useLogWaste();
+  const photo = useWastePhoto();
+  const [quantity, setQuantity] = useState('');
+  const [reasonId, setReasonId] = useState<string | null>(null);
+  const [note, setNote] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const unit = item.baseUnit;
+  const busy = logWaste.isPending || photo.busy;
+  const ready = Boolean(unit && reasonId && photo.photo && Number(quantity) > 0);
 
   return (
     <InventoryDialog
       title="Record waste"
-      description={`${batch.stockItem.name} · Batch ${batch.batchNumber} · ${withUnit(batch.quantityRemaining, batch.stockItem.baseUnit)} remaining`}
-      {...{ onClose, isPending, isSuccess }}
+      description={
+        batch
+          ? `${item.name} · Batch ${batch.batchNumber} · ${withUnit(batch.quantityRemaining, unit)} remaining`
+          : `${item.name} · ${withUnit(item.currentStock, unit)} on hand`
+      }
+      onClose={onClose}
+      isPending={logWaste.isPending}
+      isSuccess={logWaste.isSuccess}
     >
       <form
         noValidate
         className="space-y-4"
-        onSubmit={form.handleSubmit(async (input) => {
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!ready || !unit || !reasonId || !photo.photo) return;
+          setError(null);
+          logWaste.mutate(
+            {
+              entry: {
+                item: {
+                  subject: 'INGREDIENT',
+                  stockItemId: item.id,
+                  quantity: quantity.trim(),
+                  unit,
+                  ...(batch && { batchId: batch.id }),
+                },
+                reasonId,
+                ...(note.trim() && { note: note.trim() }),
+              },
+              photo: photo.photo.blob,
+            },
+            {
+              onError: (caught) => setError(getApiErrorMessage(caught, 'Could not log the waste.')),
+            },
+          );
+        }}
+      >
+        <InventoryInput
+          label={`Quantity (${unit ? unitLabel[unit] : 'base units'})`}
+          inputMode="decimal"
+          value={quantity}
+          onChange={(event) => setQuantity(event.target.value)}
+          disabled={busy}
+        />
+        <WasteReasonField
+          reasonId={reasonId}
+          onReason={setReasonId}
+          note={note}
+          onNote={setNote}
+          disabled={busy}
+        />
+        <WastePhotoField state={photo} optional={false} disabled={busy} />
+        {error && (
+          <p role="alert" className="text-sm text-red-700">
+            {error}
+          </p>
+        )}
+        <InventorySubmit
+          pending={logWaste.isPending}
+          disabled={!ready}
+          label="Log waste"
+          onClose={onClose}
+        />
+      </form>
+    </InventoryDialog>
+  );
+}
+
+/** Archiving keeps the ingredient's history; it leaves the active lists and can be restored. */
+export function ArchiveItemDialog({
+  item,
+  onClose,
+}: Close & {
+  item: InventoryItem & { baseUnit: NonNullable<InventoryItem['baseUnit']> };
+}): ReactElement {
+  const { mutateAsync: saveItem, isPending, isSuccess } = useInventoryCommand();
+  const defaults = itemDefaults(item);
+
+  return (
+    <InventoryDialog
+      title={`Archive ${item.name}?`}
+      description="It leaves the active ingredient lists and can't be added to new orders. You can restore it from the Archived filter."
+      {...{ onClose, isPending, isSuccess }}
+    >
+      <form
+        noValidate
+        onSubmit={async (event) => {
+          event.preventDefault();
           try {
-            await recordWaste({ type: 'waste', id: batch.id, input });
+            await saveItem({
+              type: 'updateItem',
+              id: item.id,
+              input: {
+                name: item.name,
+                sku: item.sku ?? '',
+                baseUnit: item.baseUnit,
+                reorderLevel: item.reorderLevel,
+                wasteBufferPct: defaults.wasteBufferPct ?? '0',
+                unitVolumeMl: defaults.unitVolumeMl ?? null,
+                storageArea: item.storageArea,
+                lossTolerancePct: defaults.lossTolerancePct ?? null,
+                isActive: false,
+              },
+            });
           } catch {
             /* Handled by the request hook. */
           }
-        })}
+        }}
       >
-        <InventoryInput
-          label="Quantity in base units"
-          inputMode="decimal"
-          error={errors.quantity?.message}
-          {...form.register('quantity')}
-        />
-        <InventoryInput
-          label="Reason"
-          error={errors.reason?.message}
-          {...form.register('reason')}
-        />
-        <InventorySubmit pending={isPending} label="Record waste" onClose={onClose} />
+        <InventorySubmit pending={isPending} label="Archive" onClose={onClose} />
       </form>
     </InventoryDialog>
   );

@@ -155,6 +155,30 @@ export class ReservationsController {
     return this.service.cancel(actor, id, input);
   }
 
+  @Patch(':id/no-show')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.RESERVATION_WRITE)
+  @ApiOperation({
+    summary: 'Mark a reservation as a no-show',
+    description:
+      'Marks a BOOKED reservation whose time has passed as NO_SHOW and releases the table it held. ' +
+      'Bookings still BOOKED after the restaurant late-arrival grace (`reservationGraceMinutes`) are ' +
+      'marked automatically by the table sweep. Requires `reservation:write`.',
+  })
+  @ApiOkResponse({
+    description: 'The reservation with status NO_SHOW (its tableId is kept for history)',
+    schema: zodOpenApiSchema(reservationSchema),
+  })
+  @ApiBadRequestResponse(apiError('Invalid reservation id'))
+  @ApiNotFoundResponse(apiError('No reservation with this id in your restaurant'))
+  @ApiConflictResponse(apiError('Not BOOKED, its time has not come yet, or it has an active order'))
+  markNoShow(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<Reservation> {
+    return this.service.markNoShow(actor, id);
+  }
+
   @Get()
   @Header('Cache-Control', 'no-store')
   @RequirePermissions(Permission.RESERVATION_READ)

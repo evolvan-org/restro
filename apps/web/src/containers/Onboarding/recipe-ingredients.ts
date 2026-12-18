@@ -46,7 +46,7 @@ export type IngredientUse = {
   bases: Partial<Record<UnitBase, number>>;
 };
 
-/** Every ingredient the recipes use (not "No recipe needed" dishes), keyed by `ingredientKey`. */
+/** Every ingredient the recipes use (not dishes left for later), keyed by `ingredientKey`. */
 export function usedIngredients(
   dishes: readonly OnboardingRecipeDishDraft[],
 ): Map<string, IngredientUse> {

@@ -1,8 +1,12 @@
 import { z } from 'zod';
 
 import { billSummarySchema } from './bill-summary';
-import { paginatedResponseSchema, paginationQuerySchema } from './common';
-import { tableStatusCodeSchema } from './table-statuses';
+import {
+  API_ERROR_CODES,
+  errorResponseSchema,
+  paginatedResponseSchema,
+  paginationQuerySchema,
+} from './common';
 
 const tableNumberSchema = z
   .string()
@@ -56,6 +60,44 @@ export const tableCaptainSchema = z
   })
   .strict();
 
+export const tableActiveQrGuestSchema = z
+  .object({
+    id: z.string().uuid(),
+    displayName: z.string(),
+    phoneNumber: z.string(),
+  })
+  .strict();
+
+/** The table's open QR visit and the phones that joined it. */
+export const tableActiveQrSessionSchema = z
+  .object({
+    id: z.string().uuid(),
+    /** The party staff confirmed this visit belongs to; null while unconfirmed. */
+    reservationId: z.string().uuid().nullable(),
+    startedAt: z.string().datetime(),
+    guestCount: z.number().int().nonnegative(),
+    guests: z.array(tableActiveQrGuestSchema),
+  })
+  .strict();
+
+/** The table's open visit no party has claimed yet, as the client sends it back to confirm. */
+export const openQrVisitSchema = z
+  .object({
+    kind: z.enum(['qr-session', 'order']),
+    id: z.string().uuid(),
+  })
+  .strict();
+
+export const openQrVisitErrorSchema = errorResponseSchema.extend({
+  code: z.literal(API_ERROR_CODES.TABLE_HAS_OPEN_QR_VISIT),
+  openVisit: openQrVisitSchema,
+});
+
+/**
+ * REST-144: the reservation a table represents right now: the seated party, or the booking holding
+ * the table (from the hold lead time before it until the restaurant's late-arrival grace after it).
+ * Never a booking further ahead or one past its grace, so a free table can't show another guest.
+ */
 export const tableActiveReservationSchema = z
   .object({
     id: z.string().uuid(),
@@ -63,6 +105,8 @@ export const tableActiveReservationSchema = z
     partySize: z.number().int(),
     status: z.enum(['BOOKED', 'SEATED']),
     notes: z.string().nullable(),
+    /** BOOKED: when the table stops being held and the booking becomes a no-show. SEATED: null. */
+    holdUntil: z.string().datetime().nullable(),
     guest: z
       .object({
         id: z.string().uuid(),
@@ -73,8 +117,15 @@ export const tableActiveReservationSchema = z
   })
   .strict();
 
-// Includes every restaurant-defined status code, not only the seeded defaults.
-export const tableLifecycleStatusCodeSchema = tableStatusCodeSchema;
+const tableLifecycleStatusCodes = ['AVAILABLE', 'RESERVED', 'OCCUPIED', 'NEEDS_CLEANING'] as const;
+
+export const tableLifecycleStatusCodeSchema = z
+  .string()
+  .trim()
+  .transform((code) => code.toUpperCase())
+  .refine((code) => tableLifecycleStatusCodes.some((status) => status === code), {
+    message: 'Choose a built-in table status',
+  });
 
 export const tableLifecycleStatusSchema = z
   .object({
@@ -88,6 +139,15 @@ export const tableLifecycleStatusListResponseSchema = z.array(tableLifecycleStat
 
 export const TABLE_STATUS_REASON_REQUIRED =
   'A reason (5-255 characters) is required for manual table status changes';
+
+export const TABLE_STATUS_OPEN_ORDER =
+  'Complete or void the open order before changing the table to Available, Reserved, or Cleaning.';
+export const TABLE_STATUS_SEATED_RESERVATION =
+  'Complete or cancel the seated reservation before changing the table to Available, Reserved, or Cleaning.';
+
+export function requiresTableWithoutActiveService(statusCode: string): boolean {
+  return ['AVAILABLE', 'RESERVED', 'NEEDS_CLEANING'].includes(statusCode);
+}
 
 export const tableStatusReasonSchema = z
   .string()
@@ -112,6 +172,27 @@ export const transitionTableStatusRequestSchema = z
   })
   .strict();
 
+export const tableMergeMemberSchema = z
+  .object({
+    id: z.string().uuid(),
+    tableNumber: z.string(),
+    capacity: z.number().int(),
+  })
+  .strict();
+
+/**
+ * Tables shown as one merged group (REST-117). ACTIVE: physically linked now (the primary owns the
+ * order, bill and QR session). RESERVED: an upcoming booking holds these tables together.
+ */
+export const tableMergeGroupSchema = z
+  .object({
+    kind: z.enum(['ACTIVE', 'RESERVED']),
+    primaryTableId: z.string().uuid(),
+    /** Primary first, then linked tables by table number. */
+    tables: z.array(tableMergeMemberSchema).min(2),
+  })
+  .strict();
+
 export const restaurantTableSchema = z
   .object({
     id: z.string().uuid(),
@@ -126,6 +207,7 @@ export const restaurantTableSchema = z
     // UTC timestamp used by the floor-board elapsed timer.
     statusChangedAt: z.string().datetime(),
     activeReservation: tableActiveReservationSchema.nullable(),
+    activeQrSession: tableActiveQrSessionSchema.nullable(),
     billSummary: billSummarySchema.nullable(),
     openOrderId: z.string().uuid().nullable(),
     /** The kitchen or bar has started a ticket of the open order, so it can't be voided whole. */
@@ -135,6 +217,7 @@ export const restaurantTableSchema = z
       .int()
       .nonnegative()
       .describe('READY tickets across current active orders'),
+    mergeGroup: tableMergeGroupSchema.nullable(),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
   })
@@ -264,9 +347,28 @@ export const assignTablesCaptainResponseSchema = z
   })
   .strict();
 
+/** Upper bound on tables merged into one group. */
+export const MAX_MERGED_TABLES = 20;
+
+export const mergeTablesRequestSchema = z
+  .object({
+    tableIds: z
+      .array(z.string().uuid('Table id must be a valid UUID'))
+      .min(1, 'Select at least one table to merge')
+      .max(MAX_MERGED_TABLES - 1, `Merge at most ${MAX_MERGED_TABLES} tables`)
+      .refine((ids) => new Set(ids).size === ids.length, { message: 'Tables must not repeat' }),
+  })
+  .strict()
+  .describe(
+    'Link Available, same-section tables to the primary table in the path. The primary keeps the ' +
+      'order, bill and QR session; linked tables follow its status.',
+  );
+
 export const tableListResponseSchema = paginatedResponseSchema(restaurantTableSchema);
 /** The floor board needs every active table for local filters and complete counts. */
-export const tableBoardQuerySchema = z.object({}).strict();
+export const tableBoardQuerySchema = z
+  .object({ includeUnassignedMergeMembers: z.literal('true').optional() })
+  .strict();
 export const tableBoardResponseSchema = z.object({ data: z.array(restaurantTableSchema) }).strict();
 export const tableOptionsResponseSchema = z
   .object({
@@ -278,11 +380,21 @@ export const createTableResponseSchema = restaurantTableSchema;
 export const updateTableResponseSchema = restaurantTableSchema;
 export const updateTableActiveResponseSchema = restaurantTableSchema;
 export const transitionTableStatusResponseSchema = restaurantTableSchema;
+/** Every table of the affected group, as it is now. */
+export const mergeTablesResponseSchema = z
+  .object({ data: z.array(restaurantTableSchema) })
+  .strict();
+export const unmergeTablesResponseSchema = mergeTablesResponseSchema;
 
 export type TableSection = z.infer<typeof tableSectionSchema>;
 export type TableStatusSummary = z.infer<typeof tableStatusSummarySchema>;
 export type TableCaptain = z.infer<typeof tableCaptainSchema>;
 export type TableActiveReservation = z.infer<typeof tableActiveReservationSchema>;
+export type TableMergeMember = z.infer<typeof tableMergeMemberSchema>;
+export type TableMergeGroup = z.infer<typeof tableMergeGroupSchema>;
+export type MergeTablesRequest = z.infer<typeof mergeTablesRequestSchema>;
+export type MergeTablesResponse = z.infer<typeof mergeTablesResponseSchema>;
+export type UnmergeTablesResponse = z.infer<typeof unmergeTablesResponseSchema>;
 export type AssignTableCaptainRequest = z.infer<typeof assignTableCaptainRequestSchema>;
 export type AssignTableCaptainResponse = z.infer<typeof assignTableCaptainResponseSchema>;
 export type CaptainOptionsResponse = z.infer<typeof captainOptionsResponseSchema>;
@@ -296,6 +408,10 @@ export type TableLifecycleStatusListResponse = z.infer<
 export type TransitionTableStatusRequest = z.infer<typeof transitionTableStatusRequestSchema>;
 export type TransitionTableStatusResponse = z.infer<typeof transitionTableStatusResponseSchema>;
 export type RestaurantTable = z.infer<typeof restaurantTableSchema>;
+export type TableActiveQrGuest = z.infer<typeof tableActiveQrGuestSchema>;
+export type TableActiveQrSession = z.infer<typeof tableActiveQrSessionSchema>;
+export type OpenQrVisit = z.infer<typeof openQrVisitSchema>;
+export type OpenQrVisitError = z.infer<typeof openQrVisitErrorSchema>;
 export type TableListQuery = z.infer<typeof tableListQuerySchema>;
 export type TableListResponse = z.infer<typeof tableListResponseSchema>;
 export type TableBoardQuery = z.infer<typeof tableBoardQuerySchema>;

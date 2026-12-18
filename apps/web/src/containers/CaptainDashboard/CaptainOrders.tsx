@@ -5,6 +5,7 @@ import type {
   CaptainOrderSummary,
   CaptainOrderView,
 } from '@rms/api-contract';
+import { formatTableLabel } from '@rms/shared';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { cn } from 'cn';
 import { ClipboardList } from 'lucide-react';
@@ -40,10 +41,13 @@ function OrderCard({
   href: string | null;
 }): ReactElement {
   const status = getOrderStatus(order);
+  const tableLabel = formatTableLabel(order.table.tableNumber, order.table.mergedTableNumbers);
   const body = (
     <>
       <div className="flex items-center gap-2.5">
-        <span className="text-xl font-bold md:text-[22px]">{order.table.tableNumber}</span>
+        <span className="truncate text-xl font-bold md:text-[22px]" title={tableLabel}>
+          {tableLabel}
+        </span>
         {order.bill && (
           <span className="truncate text-[13px] text-muted-foreground">
             Bill {order.bill.billNumber}
@@ -76,7 +80,7 @@ function OrderCard({
         cardClass,
         'transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
       )}
-      aria-label={`Table ${order.table.tableNumber}, ${status.label}. Open order`}
+      aria-label={`Table ${formatTableLabel(order.table.tableNumber, order.table.mergedTableNumbers)}, ${status.label}. Open order`}
     >
       {body}
     </Link>

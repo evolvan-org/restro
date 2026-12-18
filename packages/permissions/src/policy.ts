@@ -42,6 +42,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.PAYMENT_WRITE,
     Permission.QR_ORDER_READ,
     Permission.QR_ORDER_APPROVE,
+    Permission.WASTE_LOG,
   ],
   [Role.RECEPTION]: [
     Permission.DASHBOARD_READ,
@@ -57,6 +58,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     Permission.BILL_UPDATE,
     Permission.PAYMENT_READ,
     Permission.PAYMENT_WRITE,
+    Permission.WASTE_LOG,
   ],
   [Role.KITCHEN_STAFF]: [
     Permission.DASHBOARD_READ,

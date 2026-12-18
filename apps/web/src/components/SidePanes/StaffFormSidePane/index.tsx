@@ -10,14 +10,15 @@ import {
 } from '@rms/api-contract';
 import axios from 'axios';
 import { type ReactElement, useEffect } from 'react';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { PhoneInput } from '@/components/ui/phone-input';
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatRoleLabel } from '@/lib/utils';
 import { useProfile } from '@/services/api/requests/profile';
@@ -152,20 +153,34 @@ export default function StaffFormSidePane({
 
           <Field data-invalid={Boolean(errors.phone)}>
             <FieldLabel htmlFor="staff-phone">Phone number</FieldLabel>
-            <Input
-              id="staff-phone"
-              type="tel"
-              autoComplete="off"
-              placeholder="+91 98765 43210"
-              aria-invalid={Boolean(errors.phone)}
-              {...form.register('phone')}
+            <Controller
+              name="phone"
+              control={form.control}
+              render={({ field }) => (
+                <PhoneInput
+                  id="staff-phone"
+                  autoComplete="off"
+                  aria-invalid={Boolean(errors.phone)}
+                  value={field.value ?? ''}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                />
+              )}
             />
-            <FieldDescription>Optional. Include the country code when needed.</FieldDescription>
+            <FieldDescription>Optional. Indian mobile number.</FieldDescription>
             <FieldError>{errors.phone?.message}</FieldError>
           </Field>
 
           <Field data-invalid={Boolean(errors.roleId)}>
-            <FieldLabel htmlFor="staff-role">Role</FieldLabel>
+            <FieldLabel
+              htmlFor="staff-role"
+              help={{
+                topic: 'Role',
+                text: 'The role determines which screens and actions this staff member can access.',
+              }}
+            >
+              Role
+            </FieldLabel>
             {isSelf ? (
               <>
                 <Input
@@ -178,22 +193,22 @@ export default function StaffFormSidePane({
               </>
             ) : (
               <>
-                <NativeSelect
+                <TomSelect
                   id="staff-role"
                   className="w-full"
                   disabled={roles.isPending}
                   aria-invalid={Boolean(errors.roleId)}
                   {...form.register('roleId')}
                 >
-                  <NativeSelectOption value="" disabled>
+                  <TomSelectOption value="" disabled>
                     {roles.isPending ? 'Loading roles…' : 'Select a role'}
-                  </NativeSelectOption>
+                  </TomSelectOption>
                   {roleOptions.map((role) => (
-                    <NativeSelectOption key={role.id} value={role.id}>
+                    <TomSelectOption key={role.id} value={role.id}>
                       {formatRoleLabel(role.name)}
-                    </NativeSelectOption>
+                    </TomSelectOption>
                   ))}
-                </NativeSelect>
+                </TomSelect>
                 {roles.isError && (
                   <FieldDescription>Unable to load roles. Close and try again.</FieldDescription>
                 )}

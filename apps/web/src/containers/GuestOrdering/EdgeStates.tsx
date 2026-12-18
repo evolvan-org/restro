@@ -1,6 +1,15 @@
 'use client';
 
-import { CalendarClock, QrCode, RefreshCw, Sparkles, Store, Unplug, WifiOff } from 'lucide-react';
+import {
+  ArrowRightLeft,
+  CalendarClock,
+  QrCode,
+  RefreshCw,
+  Sparkles,
+  Store,
+  Unplug,
+  WifiOff,
+} from 'lucide-react';
 import type { ReactElement } from 'react';
 
 import { type Brand, BrandHeader, CallRestaurant, Circle } from './parts';
@@ -88,7 +97,8 @@ export function TableInactive({ brand }: { brand: Brand }): ReactElement {
 }
 
 /**
- * The table is held for a booking (Reserved from 90 minutes before it) or waiting to be cleaned.
+ * The table is held for a booking (Reserved from 90 minutes before it until the late-arrival grace
+ * after it has passed) or waiting to be cleaned.
  * New guests can't order here; staff seat them elsewhere. Styled like G7c.
  */
 export function TableUnavailable({
@@ -138,6 +148,48 @@ export function TableUnavailable({
 }
 
 /** G7d: dark banner while the connection is down; the screen keeps the last state it received. */
+/**
+ * A phone of a moved group opened the old table's link (REST-118). New guests scanning that table
+ * never see this: it needs the moved session's secret.
+ */
+export function TableMoved({
+  brand,
+  fromTable,
+  toTable,
+  onOpen,
+}: {
+  brand: Brand;
+  fromTable: string | null;
+  toTable: string;
+  onOpen: () => void;
+}): ReactElement {
+  return (
+    <div>
+      <BrandHeader brand={brand} sub="Welcome back" />
+      <div
+        className="col"
+        style={{ alignItems: 'center', textAlign: 'center', padding: '60px 28px 0', gap: 14 }}
+      >
+        <Circle>
+          <ArrowRightLeft size={52} strokeWidth={2} />
+        </Circle>
+        <h1 className="fr" style={{ fontSize: 26, lineHeight: 1.15 }}>
+          Your group has moved to Table {toTable}
+        </h1>
+        <p className="gm" style={{ fontSize: 16, lineHeight: 1.5 }}>
+          {fromTable ? `This QR code is for Table ${fromTable}. ` : ''}Your orders are on Table{' '}
+          {toTable}.
+        </p>
+        <div className="col" style={{ marginTop: 6, width: '100%', gap: 10 }}>
+          <button type="button" className="gb" onClick={onOpen}>
+            Open Table {toTable} session
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function OfflineBanner({ onRetry }: { onRetry: () => void }): ReactElement {
   return (
     <div

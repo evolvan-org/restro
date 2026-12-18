@@ -442,3 +442,29 @@
     transition: none;
   }
 }
+/* Phone field's country-code button (REST-116): a gfield that sizes to its content. */
+.qrg .gfield.gphone-cc {
+  width: auto;
+  padding: 0 12px;
+  font-weight: 600;
+}
+.qrg .gfield.gotp {
+  letter-spacing: 0.4em;
+  font-variant-numeric: tabular-nums;
+  font-size: 20px;
+  text-align: center;
+}
+.qrg .glink {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--brand);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.qrg .glink:disabled {
+  color: var(--mg);
+  text-decoration: none;
+}

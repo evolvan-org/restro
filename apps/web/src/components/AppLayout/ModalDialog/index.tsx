@@ -2,15 +2,16 @@
 
 import { type ComponentType, Fragment } from 'react';
 
+import ChangeTableModal from '@/components/Modals/ChangeTableModal';
 import DiningSectionActionModal from '@/components/Modals/DiningSectionActionModal';
 import MenuCategoryStatusModal from '@/components/Modals/MenuCategoryStatusModal';
 import MenuItemStatusModal from '@/components/Modals/MenuItemStatusModal';
 import ReservationCancelModal from '@/components/Modals/ReservationCancelModal';
+import ReservationNoShowModal from '@/components/Modals/ReservationNoShowModal';
 import SampleModal from '@/components/Modals/SampleModal';
 import StaffEmailActionModal from '@/components/Modals/StaffEmailActionModal';
 import StaffStatusModal from '@/components/Modals/StaffStatusModal';
 import TableActiveModal from '@/components/Modals/TableActiveModal';
-import TableStatusActionModal from '@/components/Modals/TableStatusActionModal';
 import { useModalPayload, useModalType } from '@/store/hooks/modal';
 import { ModalType } from '@/store/types/modal';
 
@@ -27,11 +28,12 @@ const MODALS: Partial<Record<ModalType, ComponentType<any>>> = {
   [ModalType.StaffStatus]: StaffStatusModal,
   [ModalType.StaffEmailAction]: StaffEmailActionModal,
   [ModalType.DiningSectionAction]: DiningSectionActionModal,
-  [ModalType.TableStatusAction]: TableStatusActionModal,
   [ModalType.TableActive]: TableActiveModal,
   [ModalType.MenuCategoryStatus]: MenuCategoryStatusModal,
   [ModalType.MenuItemStatus]: MenuItemStatusModal,
   [ModalType.ReservationCancel]: ReservationCancelModal,
+  [ModalType.ChangeTable]: ChangeTableModal,
+  [ModalType.ReservationNoShow]: ReservationNoShowModal,
 };
 
 /** Single mount point for every modal, driven by the `modal` slice. */

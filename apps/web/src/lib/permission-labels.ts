@@ -23,6 +23,7 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
     items: [
       { permission: Permission.DASHBOARD_READ, label: 'View dashboard' },
       { permission: Permission.REPORT_READ, label: 'View sales and GST reports' },
+      { permission: Permission.GUEST_READ, label: 'View guest statistics and phone numbers' },
     ],
   },
   {
@@ -44,6 +45,7 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
       { permission: Permission.RESERVATION_READ, label: 'View reservations' },
       { permission: Permission.RESERVATION_WRITE, label: 'Create and edit reservations' },
       { permission: Permission.RESERVATION_ASSIGN_TABLE, label: 'Seat guests at a table' },
+      { permission: Permission.RESERVATION_MOVE_TABLE, label: "Change guest's table" },
     ],
   },
   {
@@ -83,6 +85,10 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
       { permission: Permission.BILL_GENERATE, label: 'Generate bill' },
       { permission: Permission.BILL_UPDATE, label: 'Edit bill' },
       { permission: Permission.BILL_DISCOUNT, label: 'Apply discount' },
+      {
+        permission: Permission.BILL_APPROVE_DISCOUNT,
+        label: 'Approve big discounts and comps',
+      },
       { permission: Permission.BILL_CANCEL, label: 'Cancel bill' },
     ],
   },
@@ -91,6 +97,15 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
     items: [
       { permission: Permission.PAYMENT_READ, label: 'View payments' },
       { permission: Permission.PAYMENT_WRITE, label: 'Record payments' },
+    ],
+  },
+  {
+    label: 'Day closing',
+    items: [
+      {
+        permission: Permission.DAY_CLOSING_MANAGE,
+        label: 'Close the business day and print the summary',
+      },
     ],
   },
   {
@@ -125,6 +140,10 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
       { permission: Permission.LOSS_READ, label: 'See variance reports and case files' },
       { permission: Permission.LOSS_MANAGE, label: 'Manage cases and receive loss alerts' },
     ],
+  },
+  {
+    label: 'Chotu (AI assistant)',
+    items: [{ permission: Permission.ASSISTANT_USE, label: 'Ask Chotu about restaurant data' }],
   },
   {
     label: 'Team & roles',

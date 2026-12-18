@@ -1,7 +1,14 @@
 import { z } from 'zod';
 
-import { billMoneySchema, paymentMethodSchema } from './bills';
+import { billMoneySchema, paymentMethodSchema, settledPaymentMethodSchema } from './bills';
+import { API_ERROR_CODES, errorResponseSchema } from './common';
 import { kotDestinationSchema } from './orders';
+import { taxClassSchema } from './menu-categories';
+import {
+  e164PhoneSchema,
+  optionalE164PhoneSchema,
+  phoneVerificationTokenSchema,
+} from './phone-verification';
 
 /**
  * QR table ordering (REST-88). Guests scan a table's QR code, order from their phone, and every
@@ -108,6 +115,8 @@ export const qrChangedEventSchema = z
       'session.closed',
       'alert.changed',
       'call-server',
+      /** The session moved to another table (REST-118); `tableId` is the new table. */
+      'table.moved',
     ]),
     tableId: z.string().uuid().optional(),
     roundId: z.string().uuid().optional(),
@@ -123,6 +132,12 @@ const moneyTotalsSchema = z
     gstRate: z.string(),
     cgst: billMoneySchema,
     sgst: billMoneySchema,
+    /** Liquor VAT rate in percent and amount (REST-133); "0.00" when none. */
+    vatRate: z.string(),
+    vat: billMoneySchema,
+    /** Optional service charge rate and amount (REST-133); "0.00" when off or removed. */
+    serviceChargeRate: z.string(),
+    serviceCharge: billMoneySchema,
     /** Signed rounding to the nearest rupee, e.g. "0.50" or "-0.25". */
     roundOff: z.string().regex(/^-?\d{1,10}\.\d{2}$/),
     total: billMoneySchema,
@@ -190,10 +205,9 @@ export const qrJoinRequestSchema = z
       .trim()
       .min(1, 'Enter your name')
       .max(80, 'Name must be 80 characters or fewer'),
-    phone: z
-      .string({ required_error: 'Enter your phone number' })
-      .trim()
-      .regex(/^\+?[0-9][0-9 -]{6,18}[0-9]$/, 'Enter a valid phone number'),
+    phone: e164PhoneSchema,
+    /** From `POST /qr/{token}/phone-otp/verify`: every join needs a freshly verified phone. */
+    verificationToken: phoneVerificationTokenSchema,
   })
   .strict();
 export const qrJoinResponseSchema = z
@@ -205,6 +219,9 @@ export const qrJoinResponseSchema = z
   })
   .strict();
 export type QrJoinRequest = z.infer<typeof qrJoinRequestSchema>;
+/** Who the guest says they are, before any phone check (the join adds the verification token). */
+export const qrGuestIdentitySchema = qrJoinRequestSchema.omit({ verificationToken: true });
+export type QrGuestIdentity = z.infer<typeof qrGuestIdentitySchema>;
 export type QrJoinResponse = z.infer<typeof qrJoinResponseSchema>;
 
 export const qrGuestSchema = z
@@ -297,8 +314,13 @@ export const qrShareSchema = z
     amount: billMoneySchema,
     status: qrShareStatusSchema,
     requestedMethod: paymentMethodSchema.nullable(),
-    paymentMethod: paymentMethodSchema.nullable(),
+    paymentMethod: settledPaymentMethodSchema.nullable(),
+    /** The share's part of the bill that was paid; never includes the tip. */
     paidAmount: billMoneySchema.nullable(),
+    tipAmount: billMoneySchema,
+    tipRecipientName: z.string().nullable(),
+    /** Set only for shares paid online. */
+    razorpayPaymentId: z.string().nullable(),
     paidAt: z.string().datetime().nullable(),
     claimedItems: z
       .array(z.object({ orderItemId: z.string().uuid(), quantity: z.number().int().positive() }))
@@ -340,6 +362,9 @@ export const qrSessionResponseSchema = z
       .strict(),
     rounds: z.array(qrGuestRoundSchema),
     billRequestedAt: z.string().datetime().nullable(),
+    allServed: z
+      .boolean()
+      .describe('True once items were sent and every KOT on the order is served; gates the bill'),
     bill: qrGuestBillSchema.nullable(),
     realtimeChannel: z.string(),
     serverTime: z.string().datetime(),
@@ -397,8 +422,10 @@ export const qrSplitRequestSchema = z
   );
 export type QrSplitRequest = z.infer<typeof qrSplitRequestSchema>;
 
+/** Guests at the table pay by UPI, cash or card. Wallet is recorded by staff only (REST-132). */
+export const qrGuestPaymentMethodSchema = z.enum(['UPI', 'CASH', 'CARD']);
 export const qrRequestPaymentRequestSchema = z
-  .object({ method: paymentMethodSchema })
+  .object({ method: qrGuestPaymentMethodSchema })
   .strict()
   .describe('Asks the captain to come and collect: UPI (they bring the QR), CASH or CARD.');
 export type QrRequestPaymentRequest = z.infer<typeof qrRequestPaymentRequestSchema>;
@@ -489,6 +516,8 @@ export const qrReviewItemSchema = z
     name: z.string(),
     isVeg: z.boolean().nullable(),
     destination: kotDestinationSchema,
+    /** How the dish is taxed, so the captain's edit preview totals like the bill (REST-133). */
+    taxClass: taxClassSchema,
     requestedQuantity: z.number().int().positive(),
     quantity: z.number().int().nonnegative(),
     unitPrice: billMoneySchema,
@@ -544,9 +573,42 @@ export const qrApproveRoundRequestSchema = z
       .default([])
       .describe('Only lines that changed; quantity 0 removes a line, outOfStock flags it.'),
     note: z.string().trim().max(255).optional(),
+    /**
+     * Answers QR_ROUND_TABLE_HAS_OTHER_PARTY. `same-party`: these QR guests are the party staff
+     * seated, so the round joins that party's bill. `reservationId` names the party the captain saw
+     * in the conflict; if a different party is seated by now, a fresh conflict comes back instead.
+     * `move`: they're a different party, so their QR visit moves to `tableId` (an available table)
+     * and the round is approved on its own bill there.
+     */
+    partyResolution: z
+      .discriminatedUnion('kind', [
+        z.object({ kind: z.literal('same-party'), reservationId: z.string().uuid() }).strict(),
+        z.object({ kind: z.literal('move'), tableId: z.string().uuid() }).strict(),
+      ])
+      .optional(),
   })
   .strict();
 export type QrApproveRoundRequest = z.infer<typeof qrApproveRoundRequestSchema>;
+
+/** 409 body when a QR round's guests may not be the party staff seated at the table. */
+export const qrRoundOtherPartyErrorSchema = errorResponseSchema
+  .extend({
+    statusCode: z.literal(409),
+    code: z.literal(API_ERROR_CODES.QR_ROUND_TABLE_HAS_OTHER_PARTY),
+    seatedParties: z.array(
+      z
+        .object({
+          reservationId: z.string().uuid(),
+          guestName: z.string(),
+          phoneNumber: z.string(),
+          partySize: z.number().int(),
+        })
+        .strict(),
+    ),
+    qrGuests: z.array(z.object({ displayName: z.string(), phoneNumber: z.string() }).strict()),
+  })
+  .strict();
+export type QrRoundOtherPartyError = z.infer<typeof qrRoundOtherPartyErrorSchema>;
 
 /** Preset reasons on the reject sheet (C3c); the guest reads the free-text message. */
 export const QR_REJECT_REASONS = [
@@ -676,6 +738,8 @@ export type QrAlertsResponse = z.infer<typeof qrAlertsResponseSchema>;
 export const qrFloorTableSchema = z
   .object({
     tableId: z.string().uuid(),
+    /** The round awaiting approval; sent only to staff who can review QR orders. */
+    waitingRoundId: z.string().uuid().nullable().optional(),
     waitingSince: z.string().datetime().nullable(),
     escalated: z.boolean(),
     billRequested: z.boolean(),
@@ -700,6 +764,8 @@ export const qrSettingsSchema = z
     enabled: z.boolean(),
     escalationMinutes: z.number().int(),
     guestPhone: z.string().nullable(),
+    /** False for a number saved before phone verification existed. */
+    guestPhoneVerified: z.boolean(),
     brandColor: z.string().nullable(),
     hasUpiQr: z.boolean(),
     upiQrUpdatedAt: z.string().datetime().nullable(),
@@ -713,14 +779,12 @@ export const updateQrSettingsRequestSchema = z
       .int()
       .min(QR_ESCALATION_MIN_MINUTES, `At least ${QR_ESCALATION_MIN_MINUTES} minute`)
       .max(QR_ESCALATION_MAX_MINUTES, `At most ${QR_ESCALATION_MAX_MINUTES} minutes`),
-    guestPhone: z
-      .string()
-      .trim()
-      .max(30, 'Phone number must be 30 characters or fewer')
-      .refine((value) => value === '' || /^\+?[0-9][0-9 -]{5,27}[0-9]$/.test(value), {
-        message: 'Enter a valid phone number',
-      })
-      .transform((value) => value || null),
+    guestPhone: optionalE164PhoneSchema,
+    /**
+     * From `POST /qr-orders/settings/phone-otp/verify`. Needed only when `guestPhone` is set to a
+     * number other than the saved one; ignored when the number is unchanged or cleared.
+     */
+    guestPhoneVerificationToken: phoneVerificationTokenSchema.optional(),
     brandColor: z
       .union([hexColorSchema, z.literal('')])
       .transform((value) => value || null)

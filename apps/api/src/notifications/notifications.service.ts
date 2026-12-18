@@ -7,7 +7,7 @@ import {
 } from '@rms/api-contract';
 import { NotificationEntity, NotificationType } from '@rms/db';
 import { Permission } from '@rms/permissions';
-import { buildPageMeta } from '@rms/shared';
+import { buildPageMeta, formatTableLabel } from '@rms/shared';
 
 import type { Actor } from '../common/auth/authenticated-request';
 import { roleCan } from '../common/auth/role-access';
@@ -95,7 +95,7 @@ export class NotificationsService {
         await this.repository.createForUsers(restaurantId, recipients, {
           type: NotificationType.KOT_SENT,
           title: 'New order',
-          body: `${ticket.destination === 'KITCHEN' ? 'Kitchen' : 'Bar'} ticket ${ticket.kotNumber} — Table ${ticket.order.table.tableNumber}`,
+          body: `${ticket.destination === 'KITCHEN' ? 'Kitchen' : 'Bar'} ticket ${ticket.kotNumber} — Table ${ticketTableLabel(ticket)}`,
           entity: NotificationEntity.ORDER,
           entityId: ticket.orderId,
           tableId: ticket.order.tableId,
@@ -116,7 +116,7 @@ export class NotificationsService {
         {
           type: NotificationType.KOT_READY,
           title: 'Order ready',
-          body: `Ticket ${ticket.kotNumber} — Table ${ticket.order.table.tableNumber} is ready to serve`,
+          body: `Ticket ${ticket.kotNumber} — Table ${ticketTableLabel(ticket)} is ready to serve`,
           entity: NotificationEntity.ORDER,
           entityId: ticket.orderId,
           tableId: ticket.order.tableId,
@@ -180,4 +180,14 @@ export class NotificationsService {
       );
     }
   }
+}
+
+function ticketTableLabel(ticket: {
+  order: { table: { tableNumber: string; mergedTables: { tableNumber: string }[] } };
+}): string {
+  const { tableNumber, mergedTables } = ticket.order.table;
+  return formatTableLabel(
+    tableNumber,
+    mergedTables.map((merged) => merged.tableNumber),
+  );
 }

@@ -5,6 +5,7 @@ import { roleAccessSelect } from '../../common/auth/role-access';
 import { PrismaService } from '../../common/database/prisma.service';
 
 const profileSelect = {
+  id: true,
   restaurantId: true,
   name: true,
   email: true,
@@ -12,6 +13,9 @@ const profileSelect = {
   status: true,
   emailVerifiedAt: true,
   mustChangePassword: true,
+  // Only checked for presence (`hasApprovalPin`); never returned.
+  approvalPinHash: true,
+  tourCompletedAt: true,
   restaurant: { select: { onboardingCompletedAt: true } },
   role: { select: roleAccessSelect },
 } satisfies Prisma.UserSelect;
@@ -43,10 +47,26 @@ export class ProfileRepository {
     });
   }
 
+  /** Idempotent: keeps the first completion time. */
+  async markTourCompleted(userId: string): Promise<void> {
+    await this.prisma.user.updateMany({
+      where: { id: userId, tourCompletedAt: null },
+      data: { tourCompletedAt: new Date() },
+    });
+  }
+
   findPasswordById(userId: string): Promise<PasswordRecord | null> {
     return this.prisma.user.findUnique({
       where: { id: userId },
       select: passwordSelect,
+    });
+  }
+
+  /** Stores the bcrypt hash of the manager approval PIN (REST-133). */
+  async setApprovalPinHash(userId: string, restaurantId: string, pinHash: string): Promise<void> {
+    await this.prisma.user.update({
+      where: { id: userId, restaurantId },
+      data: { approvalPinHash: pinHash },
     });
   }
 

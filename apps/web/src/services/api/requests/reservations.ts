@@ -1,4 +1,5 @@
 import {
+  API_ERROR_CODES,
   type AssignReservationTableRequest,
   type AssignReservationTableResponse,
   assignReservationTableResponseSchema,
@@ -18,6 +19,7 @@ import {
 } from '@rms/api-contract';
 import {
   keepPreviousData,
+  type QueryClient,
   useMutation,
   type UseMutationResult,
   useQuery,
@@ -27,9 +29,10 @@ import {
 
 import useShowApiError from '@/hooks/api/useShowApiError';
 import { api } from '@/lib/api';
+import { getApiErrorCode } from '@/lib/api-error';
 
 import { ReservationQueryKey } from '../types/ReservationQueryKey';
-import { TableQueryKey } from '../types/TableQueryKey';
+import { refreshTableStatusQueries } from './dashboard';
 
 type CancelReservationVariables = { id: string; input: CancelReservationRequest };
 type UpdateReservationVariables = { id: string; input: UpdateReservationRequest };
@@ -38,6 +41,41 @@ type AssignReservationTableVariables = { id: string; input: AssignReservationTab
 export async function getReservation(id: string): Promise<Reservation> {
   const response = await api.get(`/reservations/${id}`);
   return reservationSchema.parse(response.data);
+}
+
+/** Refetch every reservation list and the floor's table states after a change. */
+export async function refreshReservationQueries(queryClient: QueryClient): Promise<void> {
+  await queryClient.cancelQueries({ queryKey: [ReservationQueryKey.Reservations] });
+  await Promise.all([
+    queryClient.invalidateQueries({
+      queryKey: [ReservationQueryKey.Reservations],
+      refetchType: 'all',
+    }),
+    refreshTableStatusQueries(queryClient),
+  ]);
+}
+
+/**
+ * Plain requests for toast "Undo" actions: the toast outlives the pane or dialog that made the
+ * change, so these must not depend on a mounted mutation hook.
+ */
+export async function cancelReservationRequest(
+  id: string,
+  input: CancelReservationRequest,
+): Promise<Reservation> {
+  const response = await api.patch(
+    `/reservations/${id}/cancel`,
+    cancelReservationRequestSchema.parse(input),
+  );
+  return reservationSchema.parse(response.data);
+}
+
+export async function assignReservationTableRequest(
+  id: string,
+  input: AssignReservationTableRequest,
+): Promise<Reservation> {
+  const response = await api.patch(`/reservations/${id}/table`, input);
+  return assignReservationTableResponseSchema.parse(response.data);
 }
 
 export function useAssignReservationTable(): UseMutationResult<
@@ -64,7 +102,7 @@ export function useAssignReservationTable(): UseMutationResult<
       );
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: [ReservationQueryKey.Reservations] }),
-        queryClient.invalidateQueries({ queryKey: [TableQueryKey.Tables] }),
+        refreshTableStatusQueries(queryClient),
       ]);
     },
     onError: showApiError,
@@ -101,7 +139,7 @@ export function useUpdateReservation(): UseMutationResult<
           queryKey: [ReservationQueryKey.GuestLookup],
           refetchType: 'all',
         }),
-        queryClient.invalidateQueries({ queryKey: [TableQueryKey.Tables] }),
+        refreshTableStatusQueries(queryClient),
       ]);
     },
     onError: showApiError,
@@ -131,7 +169,34 @@ export function useCancelReservation(): UseMutationResult<
           queryKey: [ReservationQueryKey.Reservations],
           refetchType: 'all',
         }),
-        queryClient.invalidateQueries({ queryKey: [TableQueryKey.Tables] }),
+        refreshTableStatusQueries(queryClient),
+      ]);
+    },
+    onError: showApiError,
+  });
+}
+
+/**
+ * REST-143: mark a BOOKED guest who didn't turn up as a no-show. The table it held is released, so
+ * the floor board and the reservations list both refresh.
+ */
+export function useMarkReservationNoShow(): UseMutationResult<Reservation, Error, { id: string }> {
+  const queryClient = useQueryClient();
+  const showApiError = useShowApiError('Unable to mark the reservation as a no-show.');
+
+  return useMutation<Reservation, Error, { id: string }>({
+    mutationFn: async ({ id }): Promise<Reservation> => {
+      const response = await api.patch(`/reservations/${id}/no-show`);
+      return reservationSchema.parse(response.data);
+    },
+    onSuccess: async (): Promise<void> => {
+      await queryClient.cancelQueries({ queryKey: [ReservationQueryKey.Reservations] });
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: [ReservationQueryKey.Reservations],
+          refetchType: 'all',
+        }),
+        refreshTableStatusQueries(queryClient),
       ]);
     },
     onError: showApiError,
@@ -170,7 +235,7 @@ export function useCreateReservation(): UseMutationResult<
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: [ReservationQueryKey.Reservations] }),
-        queryClient.invalidateQueries({ queryKey: [TableQueryKey.Tables] }),
+        refreshTableStatusQueries(queryClient),
       ]),
     onError: showApiError,
   });
@@ -187,9 +252,13 @@ export function useCreateWalkIn(): UseMutationResult<Reservation, Error, CreateW
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: [ReservationQueryKey.Reservations] }),
-        queryClient.invalidateQueries({ queryKey: [TableQueryKey.Tables] }),
+        refreshTableStatusQueries(queryClient),
       ]),
-    onError: showApiError,
+    onError: (error) => {
+      // The intake pane asks staff whether this is the party already ordering by QR.
+      if (getApiErrorCode(error) === API_ERROR_CODES.TABLE_HAS_OPEN_QR_VISIT) return;
+      showApiError(error);
+    },
   });
 }
 

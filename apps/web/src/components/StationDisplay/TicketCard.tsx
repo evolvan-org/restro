@@ -1,12 +1,16 @@
 'use client';
 
 import type { KotQueueItem } from '@rms/api-contract';
+import { Permission } from '@rms/permissions';
+import { formatTableLabel } from '@rms/shared';
 import { useIsMutating } from '@tanstack/react-query';
 import {
   ArrowRight,
   Check,
   CheckCheck,
   CircleAlert,
+  CircleCheck,
+  Flame,
   LoaderCircle,
   MapPin,
   QrCode,
@@ -16,6 +20,8 @@ import { memo, type ReactElement, useState } from 'react';
 import { toast } from 'sonner';
 
 import ThermalPrint from '@/components/ThermalPrint';
+import SendToWasteDialog from '@/components/VoidDialogs/SendToWasteDialog';
+import usePermissions from '@/hooks/auth/usePermissions';
 import { useTransitionKot } from '@/services/api/requests/kots';
 import { KotQueryKey } from '@/services/api/types/KotQueryKey';
 
@@ -77,11 +83,16 @@ function TicketCard({
   const { destination } = station;
   // This flag only tracks the operator opening and closing the preparation dialog.
   const [controlsOpen, setControlsOpen] = useState(false);
+  // REST-151: a started dish can be sent to waste from the display; the captain then decides.
+  const [wastingId, setWastingId] = useState<string | null>(null);
+  const canWaste = usePermissions().can(Permission.WASTE_LOG) && canAdvance && !disabled;
+  const wasting = ticket.items.find((item) => item.id === wastingId) ?? null;
   const { mutateAsync: advanceTicket } = useTransitionKot(destination, ticket.id);
   const isPending =
     useIsMutating({ mutationKey: [KotQueryKey.Transition, destination, ticket.id] }) > 0;
   const lane = LANES[ticket.status];
-  const { tableNumber, section } = ticket.table;
+  const { section } = ticket.table;
+  const tableNumber = formatTableLabel(ticket.table.tableNumber, ticket.table.mergedTableNumbers);
   const late = urgency === 'late';
 
   async function advance(): Promise<void> {
@@ -153,9 +164,20 @@ function TicketCard({
                 <span className="grid h-[30px] min-w-[34px] shrink-0 place-items-center rounded-lg bg-[var(--surface2)] px-1.5 text-[17px] font-extrabold">
                   {item.quantity - (item.voidedQuantity ?? 0)}×
                 </span>
-                <span className="text-[19px] leading-[30px] font-semibold text-pretty">
+                <span className="min-w-0 flex-1 text-[19px] leading-[30px] font-semibold text-pretty">
                   {item.name}
                 </span>
+                {canWaste && ticket.status !== 'PENDING' && (
+                  <button
+                    type="button"
+                    onClick={() => setWastingId(item.id)}
+                    aria-label={`Send ${item.name} to waste, table ${tableNumber}`}
+                    className="inline-flex h-[30px] shrink-0 items-center gap-1 rounded-lg border border-[var(--border)] px-2 text-sm font-semibold text-[var(--muted)]"
+                  >
+                    <Flame className="size-4" strokeWidth={2.4} aria-hidden />
+                    Waste
+                  </button>
+                )}
               </div>
             )}
             {(item.voidedQuantity ?? 0) > 0 && (
@@ -179,6 +201,21 @@ function TicketCard({
                   </p>
                 )}
               </div>
+            )}
+            {(item.coveredBy ?? []).length > 0 && (
+              // REST-151: a voided dish from another table was served in its place.
+              <p className="mt-1.5 ml-[46px] flex items-start gap-2 rounded-lg bg-emerald-100 px-2.5 py-[7px] text-[15px] leading-5 font-semibold text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
+                <CircleCheck className="mt-0.5 size-4 shrink-0" strokeWidth={2.4} aria-hidden />
+                <span>
+                  {(item.coveredBy ?? [])
+                    .map(
+                      (cover) =>
+                        `${cover.quantity}× covered by table ${cover.tableNumber}'s voided dish`,
+                    )
+                    .join(' · ')}
+                  . Don&apos;t cook {(item.coveredBy ?? []).length > 1 ? 'those' : 'it'} again.
+                </span>
+              </p>
             )}
             {Boolean(item.specialInstructions) && (
               <p className="mt-1.5 ml-[46px] flex items-start gap-2 rounded-lg bg-[var(--note-bg)] px-2.5 py-[7px] text-[15px] leading-5 font-semibold text-[var(--note-fg)]">
@@ -241,6 +278,18 @@ function TicketCard({
             {isPending ? 'Updating…' : lane.action}
           </button>
         </div>
+      )}
+      {wasting && (
+        <SendToWasteDialog
+          source="STATION"
+          orderId={ticket.orderId}
+          itemId={wasting.orderItemId}
+          kotItemId={wasting.id}
+          itemName={wasting.name}
+          tableLabel={tableNumber}
+          max={wasting.quantity - (wasting.voidedQuantity ?? 0)}
+          onClose={() => setWastingId(null)}
+        />
       )}
       {controlsOpen && (
         <PreparationDialog

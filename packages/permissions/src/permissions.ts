@@ -61,6 +61,11 @@ export const Permission = {
   RESERVATION_READ: 'reservation:read',
   RESERVATION_WRITE: 'reservation:write',
   RESERVATION_ASSIGN_TABLE: 'reservation:assign-table',
+  /** Move booked or seated guests, with their order and QR session, to another table (REST-118). */
+  RESERVATION_MOVE_TABLE: 'reservation:move-table',
+
+  // Guest statistics (top spenders, lapsed regulars, no-shows; shows phone numbers)
+  GUEST_READ: 'guest:read',
 
   // Orders
   ORDER_READ: 'order:read',
@@ -83,10 +88,15 @@ export const Permission = {
   BILL_UPDATE: 'bill:update',
   BILL_CANCEL: 'bill:cancel',
   BILL_DISCOUNT: 'bill:discount',
+  /** Approve discounts above the staff limit and complimentary items (REST-133). */
+  BILL_APPROVE_DISCOUNT: 'bill:approve-discount',
 
   // Payments
   PAYMENT_READ: 'payment:read',
   PAYMENT_WRITE: 'payment:write',
+
+  // Day closing
+  DAY_CLOSING_MANAGE: 'day-closing:manage',
 
   // QR table ordering (guest orders that go through captain approval)
   /** See the QR orders queue (all guest orders are visible; notifications stay targeted). */
@@ -113,6 +123,10 @@ export const Permission = {
   LOSS_READ: 'loss:read',
   /** Change case status, assignee, notes and actions; edit Loss Detective settings. Receives alerts. */
   LOSS_MANAGE: 'loss:manage',
+
+  // AI assistant (Chotu)
+  /** Ask Chotu questions about restaurant data (read-only; answers still limited by the user's other permissions). */
+  ASSISTANT_USE: 'assistant:use',
 } as const;
 
 export type Permission = (typeof Permission)[keyof typeof Permission];

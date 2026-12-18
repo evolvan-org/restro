@@ -1,57 +1,219 @@
 'use client';
 
-import type { InventoryItem } from '@rms/api-contract';
+import type {
+  InventoryBatch,
+  InventoryItemStatusFilter,
+  InventoryListItem,
+} from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
-import { ClipboardCheck, Receipt, SearchCheck } from 'lucide-react';
+import { cn } from 'cn';
+import { ClipboardCheck, Download, MoreHorizontal, Plus, Receipt, Upload } from 'lucide-react';
 import Link from 'next/link';
-import { type ReactElement, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { type ReactElement, useCallback, useEffect, useId, useState } from 'react';
 
-import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+  SegmentedControl,
+  segmentedPanelId,
+  segmentedTabId,
+} from '@/components/ui/segmented-control';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
-
+import useDebouncedValue from '@/hooks/useDebouncedValue';
 import {
-  BatchList,
-  ItemList,
-  MovementList,
-  PurchaseList,
-  ReceiptList,
-  SupplierList,
-} from './inventory-lists';
+  useExportInventoryCsv,
+  useInventoryItems,
+  useInventoryItemSummary,
+} from '@/services/api/requests/inventory';
 
-const tabs = [
-  ['items', 'Ingredients'],
-  ['batches', 'Batches'],
-  ['movements', 'Movement history'],
-  ['suppliers', 'Suppliers'],
-  ['purchases', 'Purchase orders'],
-  ['receipts', 'Goods receipts'],
-] as const;
-type Tab = (typeof tabs)[number][0];
+import ActionSheet from './ActionSheet';
+import {
+  AdjustmentForm,
+  ArchiveItemDialog,
+  ItemForm,
+  OpeningForm,
+  WasteForm,
+} from './catalog-forms';
+import CsvImportForm from './csv-import-form';
+import { InventoryDialog } from './form-controls';
+import IngredientDetailPanel, { type PanelAction } from './IngredientDetailPanel';
+import IngredientList from './IngredientList';
+import { MovementList, PurchaseList, ReceiptList, SupplierList } from './inventory-lists';
+import { primaryAction } from './inventory-view';
+import { DocumentForm } from './purchase-forms';
+
+type View = 'stock' | 'purchases' | 'receipts' | 'suppliers';
+type ItemDialog =
+  | { type: 'create' | 'import' }
+  | { type: 'edit' | 'open' | 'archive' | 'purchase' | 'history'; item: InventoryListItem }
+  | { type: 'adjust'; item: InventoryListItem; reason?: string }
+  | { type: 'waste'; item: InventoryListItem; batch?: InventoryBatch };
+
+const PAGE_SIZE = 20;
+const SEARCH_DEBOUNCE_MS = 300;
+/** Pinned beside the list from `xl` up, under the 3.5rem app header (as on Menu items). */
+const WIDE_RAIL =
+  'xl:sticky xl:top-14 xl:max-h-[calc(100svh_-_3.5rem_-_var(--mobile-bottom-bar-height,0px))] xl:self-start xl:overflow-y-auto xl:overscroll-contain';
+
+/** The Stock view: ingredient list on the left, the selected ingredient's details on the right. */
+function StockView({
+  filter,
+  onFilter,
+  q,
+  onSearch,
+  search,
+  onDialog,
+}: {
+  filter: InventoryItemStatusFilter;
+  onFilter: (filter: InventoryItemStatusFilter) => void;
+  q: string;
+  onSearch: (q: string) => void;
+  search: string;
+  onDialog: (dialog: ItemDialog) => void;
+}): ReactElement {
+  const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState<InventoryListItem | null>(null);
+  // Below `lg` the list and the detail are separate screens; this says which one is showing.
+  const [detailOpen, setDetailOpen] = useState(false);
+  const query = useInventoryItems({ page, pageSize: PAGE_SIZE, q: search, status: filter });
+  const summary = useInventoryItemSummary(search);
+  const rows = query.data?.data;
+  const meta = query.data?.meta;
+
+  useEffect(() => setPage(1), [search, filter]);
+  useEffect(() => {
+    if (meta && meta.page > Math.max(1, meta.totalPages)) setPage(Math.max(1, meta.totalPages));
+  }, [meta]);
+  // Keep the selection fresh from each new page; when a filter hides it, keep showing it.
+  useEffect(() => {
+    if (!rows || query.isPlaceholderData) return;
+    setSelected((current) => {
+      if (!current) return rows[0] ?? null;
+      return rows.find(({ id }) => id === current.id) ?? current;
+    });
+  }, [rows, query.isPlaceholderData]);
+
+  const onAction = (action: PanelAction, batch?: InventoryBatch): void => {
+    if (!selected) return;
+    const item = selected;
+    switch (action) {
+      case 'primary':
+        switch (primaryAction(item)) {
+          case 'restore':
+          case 'setup':
+            return onDialog({ type: 'edit', item });
+          case 'opening':
+            return onDialog({ type: 'open', item });
+          case 'recount':
+            return onDialog({ type: 'adjust', item, reason: 'Recount' });
+          case 'waste':
+            return onDialog({ type: 'waste', item, batch });
+          case 'purchase':
+            return onDialog({ type: 'purchase', item });
+        }
+        return;
+      case 'adjust':
+        return onDialog({ type: 'adjust', item });
+      case 'waste':
+        return onDialog({ type: 'waste', item });
+      default:
+        return onDialog({ type: action, item });
+    }
+  };
+
+  return (
+    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
+      <div className={cn('min-w-0', detailOpen && 'max-lg:hidden')}>
+        <IngredientList
+          filter={filter}
+          onFilter={onFilter}
+          q={q}
+          onSearch={onSearch}
+          onPage={setPage}
+          query={query}
+          summary={summary.data}
+          selectedId={selected?.id ?? null}
+          onSelect={(item) => {
+            setSelected(item);
+            setDetailOpen(true);
+            window.scrollTo({ top: 0 });
+          }}
+        />
+      </div>
+      <div className={cn(WIDE_RAIL, !detailOpen && 'max-lg:hidden')}>
+        {selected ? (
+          <IngredientDetailPanel
+            item={selected}
+            onAction={onAction}
+            onBack={() => {
+              setDetailOpen(false);
+              window.scrollTo({ top: 0 });
+            }}
+          />
+        ) : (
+          query.data && (
+            <p className="rounded-xl border bg-card p-6 text-sm text-muted-foreground">
+              Select an ingredient to see its stock, batches and history.
+            </p>
+          )
+        )}
+      </div>
+    </div>
+  );
+}
 
 export default function Inventory(): ReactElement | null {
   const allowed = usePermissionGuard([Permission.INVENTORY_MANAGE]);
-  const [tab, setTab] = useState<Tab>('items');
-  const [historyItem, setHistoryItem] = useState<InventoryItem>();
   const { can } = usePermissions();
+  const idBase = useId();
+  const router = useRouter();
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const [view, setView] = useState<View>('stock');
+  const [filter, setFilter] = useState<InventoryItemStatusFilter>('ACTIVE');
+  const [q, setQ] = useState('');
+  const search = useDebouncedValue(q.trim(), SEARCH_DEBOUNCE_MS);
+  const [dialog, setDialog] = useState<ItemDialog>();
+  const close = useCallback(() => setDialog(undefined), []);
+  const { mutateAsync: exportCsv, isPending: exporting } = useExportInventoryCsv();
+  const openOrders = useInventoryItemSummary('', allowed).data?.openPurchaseOrders ?? 0;
 
   if (!allowed) return null;
 
+  const views = [
+    { value: 'stock', label: 'Stock' },
+    {
+      value: 'purchases',
+      label: openOrders > 0 ? `Purchase orders · ${openOrders} open` : 'Purchase orders',
+    },
+    { value: 'receipts', label: 'Goods receipts' },
+    { value: 'suppliers', label: 'Suppliers' },
+  ] as const;
+
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-5 px-4 py-6 sm:px-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-heading text-2xl font-semibold tracking-tight">Inventory</h1>
-        <div className="flex flex-wrap gap-2">
-          {can(Permission.LOSS_READ) && (
-            <Link href="/inventory/loss" className={buttonVariants({ variant: 'outline' })}>
-              <SearchCheck aria-hidden />
-              Loss Detective
-              <Badge variant="secondary" className="ml-1 text-[10px]">
-                NEW
-              </Badge>
-            </Link>
-          )}
+    <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-4 px-4 py-4 sm:px-6 lg:gap-5 lg:py-6">
+      <div className="flex items-end justify-between gap-4 lg:flex-wrap">
+        <div className="flex flex-col gap-1">
+          <h1 className="font-heading text-2xl font-semibold tracking-tight">Inventory</h1>
+          <p className="text-sm text-muted-foreground">
+            Track ingredients, batches and stock movement across your kitchen.
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          className="size-11 lg:hidden"
+          aria-label="Inventory actions"
+          onClick={() => setActionsOpen(true)}
+        >
+          <MoreHorizontal aria-hidden />
+        </Button>
+        <div className="flex flex-wrap gap-2 max-lg:hidden">
           {can(Permission.STOCK_COUNT_WRITE) && (
             <Link href="/inventory/stock-count" className={buttonVariants({ variant: 'outline' })}>
               <ClipboardCheck aria-hidden />
@@ -59,47 +221,147 @@ export default function Inventory(): ReactElement | null {
             </Link>
           )}
           {can(Permission.INVENTORY_SCAN_INVOICE) && (
-            <Link href="/inventory/scan-invoice" className={buttonVariants({ variant: 'outline' })}>
+            <Link
+              href="/inventory/scan-invoice"
+              className={buttonVariants({ variant: 'outline' })}
+              data-tour="inventory-scan"
+            >
               <Receipt aria-hidden />
               Scan invoice
             </Link>
           )}
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button variant="outline" disabled={exporting}>
+                  <Download aria-hidden />
+                  {exporting ? 'Exporting…' : 'Import / Export'}
+                </Button>
+              }
+            />
+            <DropdownMenuContent align="end" className="w-64">
+              <DropdownMenuItem onClick={() => setDialog({ type: 'import' })}>
+                <Upload aria-hidden /> Import CSV
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={async () => {
+                  try {
+                    await exportCsv({ q: search, status: filter });
+                  } catch {
+                    // The request hook displays the error.
+                  }
+                }}
+              >
+                <Download aria-hidden /> Export CSV (current filter)
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Button onClick={() => setDialog({ type: 'create' })}>
+            <Plus aria-hidden /> New ingredient
+          </Button>
         </div>
       </div>
-      <nav
+
+      <SegmentedControl
+        idBase={idBase}
+        data-tour="inventory-views"
         aria-label="Inventory views"
-        className="flex flex-wrap gap-1 rounded-xl border bg-card p-1.5"
+        options={views}
+        value={view}
+        onChange={setView}
+        className="self-start max-lg:w-full max-lg:overflow-x-auto max-lg:[scrollbar-width:none] lg:flex-wrap"
+      />
+
+      <div
+        role="tabpanel"
+        id={segmentedPanelId(idBase, view)}
+        aria-labelledby={segmentedTabId(idBase, view)}
       >
-        {tabs.map(([value, label]) => (
-          <Button
-            key={value}
-            type="button"
-            aria-pressed={tab === value}
-            variant={tab === value ? 'secondary' : 'ghost'}
-            onClick={() => {
-              setHistoryItem(undefined);
-              setTab(value);
-            }}
-          >
-            {label}
-          </Button>
-        ))}
-      </nav>
-      {tab === 'items' && (
-        <ItemList
-          onHistory={(item) => {
-            setHistoryItem(item);
-            setTab('movements');
-          }}
+        {view === 'stock' && (
+          <StockView
+            filter={filter}
+            onFilter={setFilter}
+            q={q}
+            onSearch={setQ}
+            search={search}
+            onDialog={setDialog}
+          />
+        )}
+        {view === 'purchases' && <PurchaseList />}
+        {view === 'receipts' && <ReceiptList />}
+        {view === 'suppliers' && <SupplierList />}
+      </div>
+
+      {dialog?.type === 'create' && <ItemForm onClose={close} />}
+      {dialog?.type === 'import' && <CsvImportForm onClose={close} />}
+      {dialog?.type === 'edit' && <ItemForm item={dialog.item} onClose={close} />}
+      {dialog?.type === 'open' && <OpeningForm item={dialog.item} onClose={close} />}
+      {dialog?.type === 'adjust' && (
+        <AdjustmentForm item={dialog.item} defaultReason={dialog.reason} onClose={close} />
+      )}
+      {dialog?.type === 'waste' && (
+        <WasteForm item={dialog.item} batch={dialog.batch} onClose={close} />
+      )}
+      {dialog?.type === 'archive' && dialog.item.baseUnit && (
+        <ArchiveItemDialog
+          item={{ ...dialog.item, baseUnit: dialog.item.baseUnit }}
+          onClose={close}
         />
       )}
-      {tab === 'batches' && <BatchList />}
-      {tab === 'movements' && (
-        <MovementList item={historyItem} onClear={() => setHistoryItem(undefined)} />
+      {dialog?.type === 'purchase' && (
+        <DocumentForm mode="purchase" initialStockItemId={dialog.item.id} onClose={close} />
       )}
-      {tab === 'suppliers' && <SupplierList />}
-      {tab === 'purchases' && <PurchaseList />}
-      {tab === 'receipts' && <ReceiptList />}
+      {dialog?.type === 'history' && (
+        <InventoryDialog
+          wide
+          title="Movement history"
+          description={dialog.item.name}
+          onClose={close}
+        >
+          <MovementList item={dialog.item} />
+        </InventoryDialog>
+      )}
+      <ActionSheet
+        open={actionsOpen}
+        onOpenChange={setActionsOpen}
+        title="Inventory actions"
+        actions={[
+          {
+            label: 'New ingredient',
+            icon: <Plus />,
+            onSelect: () => setDialog({ type: 'create' }),
+          },
+          ...(can(Permission.STOCK_COUNT_WRITE)
+            ? [
+                {
+                  label: 'Stock count',
+                  icon: <ClipboardCheck />,
+                  onSelect: () => router.push('/inventory/stock-count'),
+                },
+              ]
+            : []),
+          ...(can(Permission.INVENTORY_SCAN_INVOICE)
+            ? [
+                {
+                  label: 'Scan invoice',
+                  icon: <Receipt />,
+                  onSelect: () => router.push('/inventory/scan-invoice'),
+                },
+              ]
+            : []),
+          { label: 'Import CSV', icon: <Upload />, onSelect: () => setDialog({ type: 'import' }) },
+          {
+            label: exporting ? 'Exporting…' : 'Export CSV (current filter)',
+            icon: <Download />,
+            disabled: exporting,
+            onSelect: () => {
+              exportCsv({ q: search, status: filter }).catch(() => {
+                // The request hook displays the error.
+              });
+            },
+          },
+        ]}
+      />
     </div>
   );
 }

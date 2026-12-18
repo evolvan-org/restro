@@ -21,6 +21,9 @@ import type {
   InventoryItem,
   InventoryItemFilter,
   InventoryItemQuery,
+  InventoryItemSummary,
+  InventoryItemSummaryQuery,
+  InventoryListItem,
   InventoryMovement,
   InventoryMovementQuery,
   InventoryOptions,
@@ -30,7 +33,6 @@ import type {
   InventoryReceiptQuery,
   InventorySupplier,
   InventorySupplierQuery,
-  LogInventoryWaste,
   OpeningInventoryStock,
   ReceiptChecksRequest,
   ReceiptChecksResponse,
@@ -52,10 +54,12 @@ import {
   InventoryRepository,
   InventoryWriteContext,
 } from './inventory.repository';
-import { inventoryCsvItems, inventoryCsvString } from './inventory-csv';
+import { inventoryCsvItems, inventoryCsvStockChange, inventoryCsvString } from './inventory-csv';
+import { expiringBy } from './inventory-filters';
 import {
   toInventoryBatch,
   toInventoryItem,
+  toInventoryListItem,
   toInventoryMovement,
   toInventoryPurchase,
   toInventoryReceipt,
@@ -119,11 +123,40 @@ export class InventoryService {
     };
   }
 
-  async items(actor: Actor, query: InventoryItemQuery): Promise<Paginated<InventoryItem>> {
-    return paginate(await this.repository.items(actor.restaurantId, query), query, toInventoryItem);
+  /** Last expiry date that counts as "expiring" today, in the restaurant's timezone. */
+  private async expiringBy(restaurantId: string): Promise<Date> {
+    const { timezone } = await this.repository.timezone(restaurantId);
+    return expiringBy(localDay(timezone));
+  }
+
+  async items(actor: Actor, query: InventoryItemQuery): Promise<Paginated<InventoryListItem>> {
+    const cutoff = await this.expiringBy(actor.restaurantId);
+    const [rows, total] = await this.repository.items(actor.restaurantId, query, cutoff);
+    const { expiring, suppliers } = await this.repository.itemListExtras(
+      actor.restaurantId,
+      rows.map(({ id }) => id),
+      cutoff,
+    );
+    return paginate([rows, total], query, (row) =>
+      toInventoryListItem(row, {
+        expiringSoon: expiring.has(row.id),
+        lastSupplier: suppliers.get(row.id) ?? null,
+      }),
+    );
+  }
+
+  async itemSummary(actor: Actor, query: InventoryItemSummaryQuery): Promise<InventoryItemSummary> {
+    const cutoff = await this.expiringBy(actor.restaurantId);
+    return this.repository.itemSummary(actor.restaurantId, query.q, cutoff);
   }
 
   async batches(actor: Actor, query: InventoryBatchQuery): Promise<Paginated<InventoryBatch>> {
+    if (
+      query.stockItemId &&
+      !(await this.repository.scopedItemId(actor.restaurantId, query.stockItemId))
+    ) {
+      throw new NotFoundException('Ingredient not found');
+    }
     const { timezone } = await this.repository.timezone(actor.restaurantId);
     const cutoff = localDay(timezone);
     return paginate(
@@ -187,7 +220,8 @@ export class InventoryService {
   }
 
   async exportCsv(actor: Actor, filters: InventoryItemFilter): Promise<string> {
-    const items = await this.repository.exportItems(actor.restaurantId, filters);
+    const cutoff = await this.expiringBy(actor.restaurantId);
+    const items = await this.repository.exportItems(actor.restaurantId, filters, cutoff);
     return inventoryCsvString(items.map(toInventoryItem));
   }
 
@@ -197,12 +231,24 @@ export class InventoryService {
       let created = 0;
       let updated = 0;
       let opened = 0;
-      for (const { line, item, opening } of rows) {
+      let adjusted = 0;
+      for (const { line, item, stock, opening } of rows) {
         try {
           const result = await this.importItem(inventory, item);
+          // A first count may repeat its quantity in on_hand; anything else there is checked.
+          const openingOnly =
+            opening &&
+            !result.item.openedAt &&
+            (!stock.onHand || Number(stock.onHand) === Number(opening.quantity));
+          const change = openingOnly ? null : inventoryCsvStockChange(result.item, stock);
           if (opening) {
             await this.recordOpening(inventory, actor.userId, result.item, opening);
             opened += 1;
+          }
+          if (change) {
+            const ready = await this.requireReadyItem(inventory, result.item.id);
+            await this.recordAdjustment(inventory, actor.userId, ready, change);
+            adjusted += 1;
           }
           if (result.created) created += 1;
           else updated += 1;
@@ -221,7 +267,7 @@ export class InventoryService {
           throw error;
         }
       }
-      return { created, updated, opened };
+      return { created, updated, opened, adjusted };
     });
   }
 
@@ -359,34 +405,46 @@ export class InventoryService {
   adjust(actor: Actor, id: string, input: AdjustInventoryStock): Promise<InventoryItem> {
     return this.repository.withWrite(actor.restaurantId, async (inventory) => {
       const item = await this.requireReadyItem(inventory, id);
-      const quantity = new Decimal(input.quantity);
-      if (quantity.gt(0)) {
-        const unitCost =
-          input.unitCost === undefined ? item.averageUnitCost : new Decimal(input.unitCost);
-        if (unitCost === null)
-          throw new BadRequestException('Enter a unit cost when there is no average cost');
-        return toInventoryItem(
-          await this.clearRecount(
-            inventory,
-            await addStock(inventory, actor.userId, item, {
-              quantity,
-              unitCost,
-              kind: 'ADJUSTMENT',
-              reason: input.reason,
-              batchNumber: `ADJ-${randomUUID()}`,
-            }),
-          ),
-        );
-      }
-      if (input.unitCost !== undefined)
-        throw new BadRequestException('Negative adjustments use batch costs');
-      const { item: updated } = await removeStock(inventory, actor.userId, item, {
-        quantity: quantity.abs(),
-        reason: input.reason,
-        kind: 'ADJUSTMENT',
-      });
-      return toInventoryItem(await this.clearRecount(inventory, updated));
+      return toInventoryItem(
+        await this.recordAdjustment(inventory, actor.userId, item, {
+          ...input,
+          quantity: new Decimal(input.quantity),
+        }),
+      );
     });
+  }
+
+  private async recordAdjustment(
+    inventory: InventoryWriteContext,
+    actorId: string,
+    item: StockItem,
+    input: { quantity: Prisma.Decimal; reason: string; unitCost?: string },
+  ): Promise<StockItem> {
+    const { quantity, reason } = input;
+    if (quantity.gt(0)) {
+      const unitCost =
+        input.unitCost === undefined ? item.averageUnitCost : new Decimal(input.unitCost);
+      if (unitCost === null)
+        throw new BadRequestException('Enter a unit cost when there is no average cost');
+      return this.clearRecount(
+        inventory,
+        await addStock(inventory, actorId, item, {
+          quantity,
+          unitCost,
+          kind: 'ADJUSTMENT',
+          reason,
+          batchNumber: `ADJ-${randomUUID()}`,
+        }),
+      );
+    }
+    if (input.unitCost !== undefined)
+      throw new BadRequestException('Negative adjustments use batch costs');
+    const { item: updated } = await removeStock(inventory, actorId, item, {
+      quantity: quantity.abs(),
+      reason,
+      kind: 'ADJUSTMENT',
+    });
+    return this.clearRecount(inventory, updated);
   }
 
   /**
@@ -440,21 +498,6 @@ export class InventoryService {
   ): Promise<StockItem> {
     if (!item.recountFlaggedAt) return item;
     return inventory.updateItem(item.id, { recountFlaggedAt: null });
-  }
-
-  waste(actor: Actor, id: string, input: LogInventoryWaste): Promise<InventoryItem> {
-    return this.repository.withWrite(actor.restaurantId, async (inventory) => {
-      const batch = await inventory.batch(id);
-      if (!batch) throw new NotFoundException('Stock batch not found');
-      const item = await this.requireReadyItem(inventory, batch.stockItemId);
-      const result = await removeStock(inventory, actor.userId, item, {
-        quantity: new Decimal(input.quantity),
-        reason: input.reason,
-        kind: 'WASTE',
-        batch,
-      });
-      return toInventoryItem(result.item);
-    });
   }
 
   createSupplier(actor: Actor, input: CreateInventorySupplier): Promise<InventorySupplier> {

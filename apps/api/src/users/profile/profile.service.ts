@@ -4,17 +4,23 @@ import {
   type ChangePasswordResponse,
   type ProfileResponse,
   profileResponseSchema,
+  type SetApprovalPinRequest,
   type UpdateProfileRequest,
 } from '@rms/api-contract';
 import { compare, hash } from 'bcrypt';
 
+import type { Actor } from '../../common/auth/authenticated-request';
 import { BCRYPT_ROUNDS } from '../../common/auth/password';
 import { effectivePermissions } from '../../common/auth/role-access';
+import { RateLimitService } from '../../common/rate-limit/rate-limit.service';
 import { type ProfileRecord, ProfileRepository } from './profile.repository';
 
 @Injectable()
 export class ProfileService {
-  constructor(private readonly profileRepository: ProfileRepository) {}
+  constructor(
+    private readonly profileRepository: ProfileRepository,
+    private readonly limits: RateLimitService,
+  ) {}
 
   async getProfile(userId: string): Promise<ProfileResponse> {
     const profile = await this.profileRepository.findById(userId);
@@ -31,6 +37,13 @@ export class ProfileService {
     });
 
     return this.toProfileResponse(updated);
+  }
+
+  /** Marks the welcome tour finished or skipped; calling it again keeps the first time. */
+  async completeTour(userId: string): Promise<ProfileResponse> {
+    this.assertActive(await this.profileRepository.findById(userId));
+    await this.profileRepository.markTourCompleted(userId);
+    return this.getProfile(userId);
   }
 
   async changePassword(
@@ -54,10 +67,29 @@ export class ProfileService {
     return { message: 'Password updated. Please sign in again.' };
   }
 
+  /** Sets or changes the manager approval PIN (REST-133) after re-checking the password. */
+  async setApprovalPin(
+    actor: Actor,
+    input: SetApprovalPinRequest,
+  ): Promise<ChangePasswordResponse> {
+    await this.limits.consume('BILL_APPROVAL_PIN', actor.userId, 5, 5 * 60_000);
+    const user = await this.profileRepository.findPasswordById(actor.userId);
+    if (!user || user.status !== 'ACTIVE' || !user.passwordHash) {
+      throw new UnauthorizedException('User account is not active');
+    }
+    if (!(await compare(input.currentPassword, user.passwordHash))) {
+      throw new BadRequestException('Current password is incorrect');
+    }
+    const pinHash = await hash(input.pin, BCRYPT_ROUNDS);
+    await this.profileRepository.setApprovalPinHash(actor.userId, actor.restaurantId, pinHash);
+    return { message: 'Approval PIN saved' };
+  }
+
   private toProfileResponse(profile: ProfileRecord | null): ProfileResponse {
     this.assertActive(profile);
 
     return profileResponseSchema.parse({
+      id: profile.id,
       name: profile.name,
       email: profile.email,
       phone: profile.phone,
@@ -66,6 +98,8 @@ export class ProfileService {
       emailVerifiedAt: profile.emailVerifiedAt?.toISOString() ?? null,
       onboarding: profile.restaurant.onboardingCompletedAt ? 'COMPLETED' : 'PENDING',
       mustChangePassword: profile.mustChangePassword,
+      hasApprovalPin: profile.approvalPinHash !== null,
+      tourCompletedAt: profile.tourCompletedAt?.toISOString() ?? null,
     });
   }
 

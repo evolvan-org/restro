@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type ReactElement, type ReactNode, useState } from 'react';
 
+import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { useLogout } from '@/store/hooks/auth';
 
@@ -426,11 +427,13 @@ export default function Shell({
 export function Section({
   title,
   description,
+  helpText,
   action,
   children,
 }: {
   title: string;
   description?: ReactNode;
+  helpText?: string;
   action?: ReactNode;
   children: ReactNode;
 }): ReactElement {
@@ -438,7 +441,10 @@ export function Section({
     <Card as="section" className="flex flex-col gap-4 p-5 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
-          <h2 className="text-base font-semibold">{title}</h2>
+          <div className="flex items-center gap-1">
+            <h2 className="text-base font-semibold">{title}</h2>
+            {helpText && <ContextualHelp topic={title}>{helpText}</ContextualHelp>}
+          </div>
           {description && <p className="text-sm text-muted-foreground">{description}</p>}
         </div>
         {action}
