@@ -78,6 +78,7 @@ const invoiceInclude = {
       amount: true,
       tipAmount: true,
       tenders: true,
+      tipBreakdown: true,
       referenceNumber: true,
       paidAt: true,
     },
@@ -124,6 +125,7 @@ export type NewPayment = Pick<
   | 'amount'
   | 'tipAmount'
   | 'tenders'
+  | 'tipBreakdown'
   | 'referenceNumber'
   | 'recordedByUserId'
   | 'status'
@@ -166,6 +168,8 @@ const paidShareSelect = {
   id: true,
   paymentMethod: true,
   paidAmount: true,
+  tipAmount: true,
+  tipRecipient: { select: { id: true, name: true } },
   referenceNumber: true,
   recordedByUserId: true,
   paidAt: true,
