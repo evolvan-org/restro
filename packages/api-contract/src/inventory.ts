@@ -34,9 +34,19 @@ export const inventoryMovementKindSchema = z.enum([
   'SALE',
   'SALE_REVERSAL',
 ]);
+/** Days ahead an on-hand batch's expiry makes its ingredient "expiring" (expired ones count too). */
+export const INVENTORY_EXPIRING_DAYS = 3;
+export const inventoryItemStatusFilterSchema = z.enum([
+  'ACTIVE',
+  'ARCHIVED',
+  'LOW_STOCK',
+  'EXPIRING',
+  'RECOUNT',
+  'NEEDS_SETUP',
+]);
 export const inventoryItemFilterSchema = z.object({
   q: z.string().trim().max(150).optional(),
-  status: z.enum(['ACTIVE', 'ARCHIVED', 'LOW_STOCK']).default('ACTIVE'),
+  status: inventoryItemStatusFilterSchema.default('ACTIVE'),
 });
 export const inventoryItemQuerySchema = paginationQuerySchema.merge(inventoryItemFilterSchema);
 export const inventoryListQuerySchema = paginationQuerySchema.extend({
@@ -44,6 +54,8 @@ export const inventoryListQuerySchema = paginationQuerySchema.extend({
 });
 export const inventoryBatchQuerySchema = paginationQuerySchema.extend({
   status: z.enum(['ON_HAND', 'EXPIRED', 'ALL']).default('ON_HAND'),
+  /** One ingredient's batches, earliest expiry first. */
+  stockItemId: id.optional(),
 });
 export const inventoryMovementQuerySchema = paginationQuerySchema.extend({
   stockItemId: id.optional(),
@@ -105,7 +117,30 @@ export const inventoryItemSchema = z.object({
   /** Daily spot count asked for until this local date (YYYY-MM-DD). */
   spotCountUntil: z.string().nullable(),
 });
-export const inventoryItemsSchema = paginatedResponseSchema(inventoryItemSchema);
+/** A row of the ingredient list: the item plus what the list and detail panel show about it. */
+export const inventoryListItemSchema = inventoryItemSchema.extend({
+  /** An on-hand batch expires within INVENTORY_EXPIRING_DAYS, or already has. */
+  expiringSoon: z.boolean(),
+  /** Supplier on the ingredient's latest goods receipt; null when never received. */
+  lastSupplier: z.object({ id, name: z.string() }).nullable(),
+});
+export const inventoryItemsSchema = paginatedResponseSchema(inventoryListItemSchema);
+export const inventoryItemSummaryQuerySchema = z.object({
+  q: z.string().trim().max(150).optional(),
+});
+const count = z.number().int().nonnegative();
+/** Ingredient count per status filter (the list's chips) and open purchase orders. */
+export const inventoryItemSummarySchema = z.object({
+  counts: z.object({
+    ACTIVE: count,
+    ARCHIVED: count,
+    LOW_STOCK: count,
+    EXPIRING: count,
+    RECOUNT: count,
+    NEEDS_SETUP: count,
+  }),
+  openPurchaseOrders: count,
+});
 
 export const INVENTORY_CSV_MAX_BYTES = 256 * 1024;
 export const INVENTORY_CSV_MAX_ROWS = 200;
@@ -482,6 +517,10 @@ export type InventoryReceipt = z.infer<typeof inventoryReceiptSchema>;
 export type InventoryCsvItem = z.infer<typeof inventoryCsvItemSchema>;
 export type InventoryCsvImportResult = z.infer<typeof inventoryCsvImportResultSchema>;
 export type InventoryItemFilter = z.infer<typeof inventoryItemFilterSchema>;
+export type InventoryItemStatusFilter = z.infer<typeof inventoryItemStatusFilterSchema>;
+export type InventoryListItem = z.infer<typeof inventoryListItemSchema>;
+export type InventoryItemSummaryQuery = z.infer<typeof inventoryItemSummaryQuerySchema>;
+export type InventoryItemSummary = z.infer<typeof inventoryItemSummarySchema>;
 export type InventoryItemQuery = z.infer<typeof inventoryItemQuerySchema>;
 export type InventoryBatchQuery = z.infer<typeof inventoryBatchQuerySchema>;
 export type InventoryMovementQuery = z.infer<typeof inventoryMovementQuerySchema>;
