@@ -5,6 +5,7 @@ import { AuthorizationModule } from '../common/auth/authorization.module';
 import { DatabaseModule } from '../common/database/database.module';
 import { RateLimitModule } from '../common/rate-limit/rate-limit.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { PaymentsModule } from '../payments/payments.module';
 import { PhoneVerificationModule } from '../phone-verification/phone-verification.module';
 import { ThermalPrintingModule } from '../thermal-printing/thermal-printing.module';
 import { QrEscalationService } from './qr-escalation.service';
@@ -26,6 +27,7 @@ import { QrStaffService } from './qr-staff.service';
     RateLimitModule,
     NotificationsModule,
     BillsModule,
+    PaymentsModule,
     ThermalPrintingModule,
     PhoneVerificationModule,
   ],
