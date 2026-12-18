@@ -5,6 +5,7 @@ const METHOD_LABEL: Record<string, string> = {
   CASH: 'Cash',
   CARD: 'Card',
   UPI: 'UPI',
+  WALLET: 'Wallet',
   MIXED: 'Mixed',
 };
 
@@ -30,7 +31,12 @@ function receiptHeight(invoice: BillInvoice): number {
     ? 12 + Math.floor(invoice.restaurant.address.length / 55) * 11
     : 0;
   const tenders = invoice.payment?.tenders?.length ?? 1;
-  return Math.round(330 + lines + address + tenders * 14);
+  // REST-133: one more totals row each for complimentary, VAT and service charge.
+  const extraRows =
+    (Number(invoice.bill.compAmount) > 0 ? 1 : 0) +
+    (invoice.vat ? 1 : 0) +
+    (invoice.serviceCharge ? 1 : 0);
+  return Math.round(330 + lines + address + tenders * 14 + extraRows * 14);
 }
 
 export function receiptFileName(billNumber: string): string {
@@ -39,7 +45,8 @@ export function receiptFileName(billNumber: string): string {
 
 /**
  * Renders a paid bill as an itemized A5-width PDF receipt: restaurant name, address and GSTIN,
- * the order lines, discount, CGST/SGST, tip, total and how it was paid. Uses PDF's built-in
+ * the order lines, complimentary items, discount, CGST/SGST, liquor VAT, the optional service
+ * charge, tip, total and how it was paid. Uses PDF's built-in
  * Helvetica, which has no ₹ glyph, so amounts carry the bill's currency code (e.g. "INR").
  */
 export function renderReceiptPdf(invoice: BillInvoice): Promise<Buffer> {
@@ -137,10 +144,18 @@ export function renderReceiptPdf(invoice: BillInvoice): Promise<Buffer> {
 
   // Totals
   row('Subtotal', formatMoney(bill.subtotal));
+  if (Number(bill.compAmount) > 0) row('Complimentary', formatMoney(bill.compAmount));
   if (Number(bill.discountAmount) > 0) row('Discount', `- ${formatMoney(bill.discountAmount)}`);
   if (Number(bill.gstAmount) > 0) {
     row(`CGST @ ${invoice.cgst.rate}%`, formatMoney(invoice.cgst.amount));
     row(`SGST @ ${invoice.sgst.rate}%`, formatMoney(invoice.sgst.amount));
+  }
+  if (invoice.vat) row(`VAT @ ${invoice.vat.rate}%`, formatMoney(invoice.vat.amount));
+  if (invoice.serviceCharge) {
+    row(
+      `Service charge (optional) @ ${invoice.serviceCharge.rate}%`,
+      formatMoney(invoice.serviceCharge.amount),
+    );
   }
   const tip = payment ? Number(payment.tipAmount) : 0;
   if (tip > 0) row('Tip', formatMoney(payment!.tipAmount));
@@ -180,10 +195,13 @@ export function renderReceiptPdf(invoice: BillInvoice): Promise<Buffer> {
 export function sampleReceiptInvoice(restaurant: BillInvoice['restaurant']): BillInvoice {
   const now = new Date().toISOString();
   const id = '00000000-0000-4000-8000-000000000000';
+  const food = { taxClass: 'GST' as const, compedQuantity: 0 };
   return {
     bill: {
       id,
       orderId: id,
+      parentBillId: null,
+      splitLabel: null,
       table: { id, tableNumber: 'T1', mergedTableNumbers: [] },
       billNumber: 'INV-0000-000000',
       generatedByUserId: id,
@@ -195,20 +213,34 @@ export function sampleReceiptInvoice(restaurant: BillInvoice['restaurant']): Bil
       discountAmount: '0.00',
       gstRate: '5.00',
       gstAmount: '23.81',
+      compAmount: '0.00',
+      gstTaxableAmount: '476.19',
+      vatRate: '0.00',
+      vatTaxableAmount: '0.00',
+      vatAmount: '0.00',
+      serviceChargeRate: '0.00',
+      serviceChargeAmount: '0.00',
+      serviceChargeRemoved: false,
+      discountApprovedById: null,
       totalAmount: '500.00',
       cancellationReason: null,
+      paidAmount: '500.00',
+      balanceAmount: '0.00',
+      children: [],
       currency: 'INR',
       timezone: 'Asia/Kolkata',
       maxDiscountPercent: '0.00',
       lines: [
-        { id, name: 'Paneer Tikka', quantity: 1, unitPrice: '280.00', amount: '280.00' },
-        { id, name: 'Butter Naan', quantity: 2, unitPrice: '60.00', amount: '120.00' },
-        { id, name: 'Masala Chaas', quantity: 1, unitPrice: '76.19', amount: '76.19' },
+        { id, name: 'Paneer Tikka', quantity: 1, unitPrice: '280.00', amount: '280.00', ...food },
+        { id, name: 'Butter Naan', quantity: 2, unitPrice: '60.00', amount: '120.00', ...food },
+        { id, name: 'Masala Chaas', quantity: 1, unitPrice: '76.19', amount: '76.19', ...food },
       ],
     },
     restaurant,
     cgst: { rate: '2.50', amount: '11.91' },
     sgst: { rate: '2.50', amount: '11.90' },
+    vat: null,
+    serviceCharge: null,
     payment: {
       method: 'UPI',
       tipAmount: '0.00',

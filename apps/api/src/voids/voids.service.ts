@@ -28,7 +28,14 @@ import { NotificationEntity, NotificationType, Prisma, type VoidReasonScope } fr
 import { Permission } from '@rms/permissions';
 
 import { detectImageType } from '../ai/storage/scan-image.store';
-import { billingSubtotal, calculateBill } from '../bills/billing-calc';
+import {
+  type BillAmounts,
+  billedUnits,
+  billingSubtotal,
+  billRates,
+  calculateBill,
+  clampSavedDiscount,
+} from '../bills/billing-calc';
 import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
 import { errorDiagnostics } from '../common/logging/error-diagnostics';
@@ -158,7 +165,7 @@ export class VoidsService {
           this.shared(actor, order, reason, input.note, now),
         );
         const reasonText = voidReasonText({ reasonName: reason.name, note: input.note ?? null });
-        if (order.bill?.status === 'OPEN') {
+        if (order.bills[0]?.status === 'OPEN') {
           await context.updateBill(
             { status: 'CANCELLED', cancellationReason: reasonText },
             { kind: 'CANCELLED', actorId: actor.userId, reason: reasonText, data: {} },
@@ -284,10 +291,16 @@ export class VoidsService {
           allocation.unsentUnits > 0 && keepLine
             ? item.quantity - allocation.unsentUnits
             : item.quantity;
+        // Comps can't outlive the units they were on (REST-133).
+        const compedAfter = Math.min(
+          item.compedQuantity,
+          Math.max(0, activeAfter + item.chargedVoidQuantity + chargedUnits),
+        );
         await context.updateLine(item.id, {
           ...(newQuantity !== item.quantity && { quantity: newQuantity }),
           voidedQuantity: allocation.sentUnits,
           ...(chargedUnits > 0 && { chargedVoidQuantity: chargedUnits }),
+          ...(compedAfter !== item.compedQuantity && { compedQuantity: compedAfter }),
           cancel: !keepLine,
         });
         await context.retireEmptyTickets(
@@ -298,7 +311,8 @@ export class VoidsService {
           this.shared(actor, order, reason, input.note, new Date()),
         );
 
-        if (order.bill?.status === 'OPEN') {
+        const bill = order.bills[0];
+        if (bill?.status === 'OPEN') {
           const lines = order.items.flatMap((line) =>
             line.id !== item.id
               ? [line]
@@ -310,14 +324,11 @@ export class VoidsService {
                       quantity: newQuantity,
                       voidedQuantity: line.voidedQuantity + allocation.sentUnits,
                       chargedVoidQuantity: line.chargedVoidQuantity + chargedUnits,
+                      compedQuantity: compedAfter,
                     },
                   ],
           );
-          const totals = this.retotal(
-            billingSubtotal(lines),
-            order.bill,
-            await context.maxDiscountPercent(),
-          );
+          const totals = this.retotal(lines, bill, await context.maxDiscountPercent());
           await context.updateBill(totals, {
             kind: 'ITEM_VOIDED',
             actorId: actor.userId,
@@ -419,9 +430,14 @@ export class VoidsService {
         }
         const activeAfter = item.quantity - item.voidedQuantity - input.quantity;
         const chargedAfter = item.chargedVoidQuantity + (charge ? input.quantity : 0);
+        const wasteCompedAfter = Math.min(
+          item.compedQuantity,
+          Math.max(0, activeAfter + chargedAfter),
+        );
         await context.updateLine(item.id, {
           voidedQuantity: input.quantity,
           ...(charge && { chargedVoidQuantity: input.quantity }),
+          ...(wasteCompedAfter !== item.compedQuantity && { compedQuantity: wasteCompedAfter }),
           cancel: activeAfter <= 0 && chargedAfter <= 0,
         });
         const reasonName = `Waste · ${reason.name}`;
@@ -543,9 +559,17 @@ export class VoidsService {
           };
         }
         const activeAfter = item.quantity - item.voidedQuantity;
+        const chargedLeft = item.chargedVoidQuantity - wasted.quantity;
+        const takenOffCompedAfter = Math.min(
+          item.compedQuantity,
+          Math.max(0, activeAfter + chargedLeft),
+        );
         await context.updateLine(item.id, {
           chargedVoidQuantity: -wasted.quantity,
-          cancel: activeAfter <= 0 && item.chargedVoidQuantity - wasted.quantity <= 0,
+          ...(takenOffCompedAfter !== item.compedQuantity && {
+            compedQuantity: takenOffCompedAfter,
+          }),
+          cancel: activeAfter <= 0 && chargedLeft <= 0,
         });
         await this.rebill(
           context,
@@ -645,21 +669,22 @@ export class VoidsService {
     change: { voided?: number; uncharged?: number },
     reason: string,
   ): Promise<void> {
-    if (order.bill?.status !== 'OPEN') return;
-    const lines = order.items.map((line) =>
-      line.id !== itemId
-        ? line
-        : {
-            ...line,
-            voidedQuantity: line.voidedQuantity + (change.voided ?? 0),
-            chargedVoidQuantity: line.chargedVoidQuantity - (change.uncharged ?? 0),
-          },
-    );
-    const totals = this.retotal(
-      billingSubtotal(lines),
-      order.bill,
-      await context.maxDiscountPercent(),
-    );
+    const bill = order.bills[0];
+    if (bill?.status !== 'OPEN') return;
+    const lines = order.items.map((line) => {
+      if (line.id !== itemId) return line;
+      const changed = {
+        ...line,
+        voidedQuantity: line.voidedQuantity + (change.voided ?? 0),
+        chargedVoidQuantity: line.chargedVoidQuantity - (change.uncharged ?? 0),
+      };
+      // Mirrors the clamp the caller persisted with the line change (REST-133).
+      return {
+        ...changed,
+        compedQuantity: Math.min(changed.compedQuantity, Math.max(0, billedUnits(changed))),
+      };
+    });
+    const totals = this.retotal(lines, bill, await context.maxDiscountPercent());
     await context.updateBill(totals, {
       kind: 'ITEM_VOIDED',
       actorId: actor.userId,
@@ -807,8 +832,15 @@ export class VoidsService {
     if (order.deletedAt || !['OPEN', 'SUBMITTED'].includes(order.status)) {
       throw new ConflictException('This order can no longer be changed');
     }
-    if (order.bill?.status === 'PAID') {
+    const bill = order.bills[0];
+    if (bill?.status === 'PAID') {
       throw new ConflictException('This bill is already paid');
+    }
+    if (bill?.status === 'SPLIT') {
+      throw new ConflictException('This bill is split. Unsplit it before voiding items.');
+    }
+    if (bill?.payments.length) {
+      throw new ConflictException('A guest has already paid part of this bill');
     }
     if (
       order.qrSessions.some((session) => session.shares.some((share) => share.status === 'PAID'))
@@ -860,24 +892,21 @@ export class VoidsService {
   }
 
   /**
-   * New totals after a void. A saved discount that is now above the cap (or the subtotal) is
-   * lowered to the cap rather than blocking the void.
+   * New totals after a void. A saved discount that is now above the staff cap (or the subtotal)
+   * is lowered rather than blocking the void; an approved one only to the subtotal (REST-133).
    */
   private retotal(
-    subtotal: Prisma.Decimal,
-    bill: NonNullable<VoidOrderRecord['bill']>,
+    lines: readonly VoidOrderRecord['items'][number][],
+    bill: VoidOrderRecord['bills'][number],
     maxDiscountPercent: Prisma.Decimal,
-  ) {
-    const cap = Prisma.Decimal.min(
-      subtotal,
-      subtotal.mul(maxDiscountPercent).div(100).toDecimalPlaces(2, Prisma.Decimal.ROUND_DOWN),
-    );
-    return calculateBill({
-      subtotal,
-      gstRate: bill.gstRate,
-      savedDiscount: Prisma.Decimal.min(bill.discountAmount, cap),
+  ): BillAmounts {
+    const discountAmount = clampSavedDiscount(
+      bill.discountAmount,
+      billingSubtotal(lines),
       maxDiscountPercent,
-    });
+      bill.discountApprovedById !== null,
+    );
+    return calculateBill({ lines, rates: billRates(bill), discountAmount });
   }
 
   private async afterCommit(restaurantId: string, committed: CommittedVoid): Promise<void> {

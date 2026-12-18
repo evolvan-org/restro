@@ -11,6 +11,7 @@ import {
   type InventoryItemQuery,
   inventoryItemSchema,
   inventoryItemsSchema,
+  inventoryItemSummarySchema,
   type InventoryMovementQuery,
   inventoryMovementsSchema,
   inventoryOptionsSchema,
@@ -29,7 +30,7 @@ import {
   type UpdateInventoryPurchaseStatus,
   type UpdateInventorySupplier,
 } from '@rms/api-contract';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import type { ZodType } from 'zod';
 
@@ -41,27 +42,46 @@ import { MenuItemQueryKey } from '../types/MenuItemQueryKey';
 
 export const inventoryKey = ['inventory'] as const;
 
-function useInventoryQuery<T>(path: string, schema: ZodType<T>, params?: object, enabled = true) {
+function useInventoryQuery<T>(
+  path: string,
+  schema: ZodType<T>,
+  params?: object,
+  enabled = true,
+  /** Keep showing the last result while a new search or page loads. */
+  keepPrevious = false,
+) {
   return useQuery({
     queryKey: [...inventoryKey, path, params],
     queryFn: async ({ signal }) =>
       schema.parse((await api.get(`/inventory/${path}`, { params, signal })).data),
     enabled,
+    ...(keepPrevious && { placeholderData: keepPreviousData }),
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
 }
 
 export function useInventoryItems(query: InventoryItemQuery) {
-  return useInventoryQuery('items', inventoryItemsSchema, query);
+  return useInventoryQuery('items', inventoryItemsSchema, query, true, true);
 }
 
-export function useInventoryBatches(query: InventoryBatchQuery) {
-  return useInventoryQuery('batches', inventoryBatchesSchema, query);
+/** Ingredient count per status chip (after the search) and open purchase orders. */
+export function useInventoryItemSummary(q: string, enabled = true) {
+  return useInventoryQuery(
+    'items/summary',
+    inventoryItemSummarySchema,
+    { q: q || undefined },
+    enabled,
+    true,
+  );
 }
 
-export function useInventoryMovements(query: InventoryMovementQuery) {
-  return useInventoryQuery('movements', inventoryMovementsSchema, query);
+export function useInventoryBatches(query: InventoryBatchQuery, enabled = true) {
+  return useInventoryQuery('batches', inventoryBatchesSchema, query, enabled);
+}
+
+export function useInventoryMovements(query: InventoryMovementQuery, enabled = true) {
+  return useInventoryQuery('movements', inventoryMovementsSchema, query, enabled);
 }
 
 export function useInventorySuppliers(query: InventorySupplierQuery) {

@@ -28,8 +28,15 @@ import {
   useUpiQrImage,
 } from '@/services/api/requests/qr-orders';
 
-type Method = 'UPI' | 'CASH' | 'CARD';
-const METHOD_LABEL: Record<Method, string> = { UPI: 'UPI', CASH: 'Cash', CARD: 'Card' };
+// WALLET is recorded by staff and shown on paid shares; the guest-facing choices below stay UPI, cash and card.
+type Method = 'UPI' | 'CASH' | 'CARD' | 'WALLET';
+const METHOD_LABEL: Record<Method, string> = {
+  UPI: 'UPI',
+  CASH: 'Cash',
+  CARD: 'Card',
+  WALLET: 'Wallet',
+};
+const PAID_LABEL: Record<Method | 'RAZORPAY', string> = { ...METHOD_LABEL, RAZORPAY: 'Online' };
 
 const SPLIT_TITLE: Record<NonNullable<QrStaffBill['splitMode']>, (n: number) => string> = {
   FULL: () => 'Paying in full',
@@ -94,8 +101,18 @@ export default function QrBillView({ sessionId }: { sessionId: string }): ReactE
             </div>
             <div className="mt-4 flex items-end justify-between gap-3 border-t pt-3.5">
               <span className="text-[13px] text-muted-foreground">
-                Total · CGST {formatRupees(data.totals.cgst, { paise: 'always' })} · SGST{' '}
-                {formatRupees(data.totals.sgst, { paise: 'always' })}
+                Total
+                {Number(data.totals.cgst) + Number(data.totals.sgst) > 0 && (
+                  <>
+                    {' '}
+                    · CGST {formatRupees(data.totals.cgst, { paise: 'always' })} · SGST{' '}
+                    {formatRupees(data.totals.sgst, { paise: 'always' })}
+                  </>
+                )}
+                {Number(data.totals.vat) > 0 &&
+                  ` · VAT ${formatRupees(data.totals.vat, { paise: 'always' })}`}
+                {Number(data.totals.serviceCharge) > 0 &&
+                  ` · Service charge (optional) ${formatRupees(data.totals.serviceCharge, { paise: 'always' })}`}
                 {Number(data.totals.roundOff) !== 0 && ` · round off ${data.totals.roundOff}`}
               </span>
               <b className="text-[22px]">{formatRupees(data.payable)}</b>
@@ -139,10 +156,16 @@ export default function QrBillView({ sessionId }: { sessionId: string }): ReactE
                     )}
                   </div>
                   <b>{formatRupees(share.paidAmount ?? share.amount)}</b>
+                  {Number(share.tipAmount) > 0 && (
+                    <span className="text-xs text-muted-foreground">
+                      + {formatRupees(share.tipAmount)} tip
+                      {share.tipRecipientName && ` · ${share.tipRecipientName}`}
+                    </span>
+                  )}
                   {share.status === 'PAID' ? (
                     <QrStatusPill
                       status="ready"
-                      label={`Paid · ${METHOD_LABEL[share.paymentMethod ?? 'CASH']}`}
+                      label={`Paid · ${PAID_LABEL[share.paymentMethod ?? 'CASH']}`}
                     />
                   ) : (
                     <>

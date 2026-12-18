@@ -7,6 +7,7 @@ import {
   type QrRoundOtherPartyError,
   qrRoundOtherPartyErrorSchema,
 } from '@rms/api-contract';
+import { computeBillTotals } from '@rms/shared';
 import { cn } from 'cn';
 import {
   ArrowLeft,
@@ -46,10 +47,6 @@ import { useTableBoard } from '@/services/api/requests/tables';
 import { QueueOrderCard } from './QueueCard';
 
 type Edit = { quantity: number; outOfStock: boolean };
-
-function roundMoney(value: number): number {
-  return Math.round(value * 100) / 100;
-}
 
 /** Order review (C3a–C3d): edit, approve & send, reject with reason, or "I’m on my way". */
 export default function QrRoundReview({ roundId }: { roundId: string }): ReactElement {
@@ -129,12 +126,23 @@ function ReviewBody({ detail, now }: { detail: QrRoundDetail; now: number }): Re
   const bar = lines.filter((line) => line.destination === 'BAR' && line.quantity > 0);
   const count = (items: typeof lines): number =>
     items.reduce((sum, line) => sum + line.quantity, 0);
-  const totals = useMemo(() => {
-    const subtotal = lines.reduce((sum, line) => sum + Number(line.unitPrice) * line.quantity, 0);
-    const rate = Number(detail.totals.gstRate);
-    const gst = roundMoney((subtotal * rate) / 100);
-    return { subtotal, gst, total: roundMoney(subtotal + gst), rate };
-  }, [lines, detail.totals.gstRate]);
+  // Same arithmetic as the bill (REST-133): GST and liquor VAT by tax class, optional service charge.
+  const totals = useMemo(
+    () =>
+      computeBillTotals({
+        lines: lines.map((line) => ({
+          unitPrice: line.unitPrice,
+          billedUnits: line.quantity,
+          compedUnits: 0,
+          taxClass: line.taxClass,
+        })),
+        discountAmount: '0.00',
+        gstRate: detail.totals.gstRate,
+        vatRate: detail.totals.vatRate,
+        serviceChargeRate: detail.totals.serviceChargeRate,
+      }),
+    [lines, detail.totals.gstRate, detail.totals.vatRate, detail.totals.serviceChargeRate],
+  );
   const changed = Object.keys(edits).length > 0;
 
   function setQuantity(id: string, quantity: number): void {
@@ -367,13 +375,29 @@ function ReviewBody({ detail, now }: { detail: QrRoundDetail; now: number }): Re
             </span>
             <span>{formatRupees(totals.subtotal)}</span>
           </div>
-          <div className="flex justify-between">
-            <span className="text-muted-foreground">GST {totals.rate}%</span>
-            <span>{formatRupees(totals.gst)}</span>
-          </div>
+          {totals.gstAmount !== '0.00' && (
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">GST {Number(detail.totals.gstRate)}%</span>
+              <span>{formatRupees(totals.gstAmount)}</span>
+            </div>
+          )}
+          {totals.vatAmount !== '0.00' && (
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">VAT {Number(detail.totals.vatRate)}%</span>
+              <span>{formatRupees(totals.vatAmount)}</span>
+            </div>
+          )}
+          {totals.serviceChargeAmount !== '0.00' && (
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">
+                Service charge (optional) {Number(detail.totals.serviceChargeRate)}%
+              </span>
+              <span>{formatRupees(totals.serviceChargeAmount)}</span>
+            </div>
+          )}
           <div className="flex justify-between">
             <b>Total</b>
-            <b className="text-lg">{formatRupees(totals.total)}</b>
+            <b className="text-lg">{formatRupees(totals.totalAmount)}</b>
           </div>
         </div>
       </div>

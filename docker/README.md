@@ -23,6 +23,30 @@ Unset defaults to `docker-compose.yml`. Production also requires
 `POSTGRES_PASSWORD`, `JWT_SECRET` and `RATE_LIMIT_HASH_SECRET`, and
 `NEXT_PUBLIC_API_URL` set to the browser-facing API URL before building.
 
+### Restaurant Razorpay accounts
+
+Set `RAZORPAY_ENCRYPTION_KEY` on the API to a stable value generated with
+`openssl rand -hex 32`. Use the same value across API replicas and keep it with
+the deployment secrets so database restores can still decrypt credentials.
+
+Each restaurant uses its own Razorpay merchant account and receives settlement
+through that account. The Account Owner configures payments in
+**Restaurant Settings → Billing → Payments**.
+
+1. Generate keys in the restaurant's Razorpay Dashboard and enable automatic capture.
+2. Save the Key ID, Key Secret and webhook secret in Restro.
+3. Add the displayed webhook URL in the matching Razorpay Dashboard mode.
+   Subscribe to `payment.captured`, `payment.failed`, and `payment_link.paid`.
+4. Enable payments in Restro after configuring the webhook.
+
+Webhook delivery requires a public URL. Use a staging API URL when testing
+delivery from Razorpay. Finish or cancel open payments before changing accounts
+or revoking old credentials.
+
+Before migrating from a previously used Route build, reconcile its outstanding
+payments and retain any existing Route onboarding or destination records.
+The configuration must then be set up with each restaurant's own merchant keys.
+
 ## Usage
 
 ```bash

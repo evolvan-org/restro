@@ -48,6 +48,7 @@ function fakeTx(options: Options) {
             id: 'starter',
             name: 'Paneer Tikka',
             itemType: 'FOOD',
+            category: { taxClass: 'GST' },
             recipeRequired: false,
             recipeItems: [],
           },
@@ -106,7 +107,7 @@ function fakeTx(options: Options) {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       update: jest.fn(),
     },
-    bill: { findUnique: jest.fn().mockResolvedValue(null) },
+    bill: { findFirst: jest.fn().mockResolvedValue(null) },
     orderItem: { create: jest.fn().mockResolvedValue({ id: 'item-1' }) },
   };
   return { tx, sql };

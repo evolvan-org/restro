@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { stockCountLabel } from '@rms/api-contract';
 import { type KotStatus, Prisma } from '@rms/db';
 
+import { LIVE_SPLIT_CHILDREN } from '../bills/bills.repository';
 import { PrismaService } from '../common/database/prisma.service';
 import { Decimal, ZERO } from '../stock/stock-ledger';
 import type {
@@ -324,8 +325,9 @@ export class LossEvidenceRepository {
 
   private async bills(restaurantId: string, orderIds: readonly string[]): Promise<EvidenceBill[]> {
     if (!orderIds.length) return [];
+    // Roots only: a split order's guests are child bills, and the root carries the order-wide totals.
     const rows = await this.prisma.bill.findMany({
-      where: { restaurantId, orderId: { in: [...orderIds] } },
+      where: { restaurantId, orderId: { in: [...orderIds] }, parentBillId: null },
       select: {
         id: true,
         billNumber: true,
@@ -335,6 +337,14 @@ export class LossEvidenceRepository {
         totalAmount: true,
         order: { select: { guestCount: true } },
         payments: { where: { status: 'COMPLETED' }, select: { paymentMethod: true } },
+        // Guest bills an unsplit cancelled are not part of the current split.
+        children: {
+          where: LIVE_SPLIT_CHILDREN,
+          select: {
+            status: true,
+            payments: { where: { status: 'COMPLETED' }, select: { paymentMethod: true } },
+          },
+        },
         events: {
           where: { kind: 'DISCOUNT_CHANGED' },
           select: { createdAt: true, reason: true, data: true, actor: person },
@@ -347,24 +357,35 @@ export class LossEvidenceRepository {
         data && typeof data === 'object' && !Array.isArray(data) ? data[key] : undefined;
       return typeof value === 'string' || typeof value === 'number' ? new Decimal(value) : ZERO;
     };
-    return rows.map((row) => ({
-      billId: row.id,
-      billNumber: row.billNumber,
-      orderId: row.orderId,
-      status: row.status,
-      subtotal: row.subtotal,
-      totalAmount: row.totalAmount,
-      guestCount: row.order.guestCount,
-      paymentMethods: [...new Set(row.payments.map((p) => p.paymentMethod))],
-      // Every order here came from SALE movements, so its food was cooked.
-      cooked: true,
-      discounts: row.events.map((event) => ({
-        actor: event.actor,
-        at: event.createdAt,
-        before: amount(event.data, 'discountBefore'),
-        after: amount(event.data, 'discountAfter'),
-        reason: event.reason,
-      })),
-    }));
+    return rows.map((row) => {
+      // A split root is paid only once every child is paid; its payments live on the children.
+      const isSplit = row.status === 'SPLIT';
+      const childPayments = row.children.flatMap((child) => child.payments);
+      const status = isSplit
+        ? row.children.length > 0 && row.children.every((child) => child.status === 'PAID')
+          ? 'PAID'
+          : 'OPEN'
+        : row.status;
+      const payments = isSplit ? childPayments : row.payments;
+      return {
+        billId: row.id,
+        billNumber: row.billNumber,
+        orderId: row.orderId,
+        status,
+        subtotal: row.subtotal,
+        totalAmount: row.totalAmount,
+        guestCount: row.order.guestCount,
+        paymentMethods: [...new Set(payments.map((p) => p.paymentMethod))],
+        // Every order here came from SALE movements, so its food was cooked.
+        cooked: true,
+        discounts: row.events.map((event) => ({
+          actor: event.actor,
+          at: event.createdAt,
+          before: amount(event.data, 'discountBefore'),
+          after: amount(event.data, 'discountAfter'),
+          reason: event.reason,
+        })),
+      };
+    });
   }
 }

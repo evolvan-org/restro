@@ -56,6 +56,11 @@ import {
   inventoryItemQuerySchema,
   inventoryItemSchema,
   inventoryItemsSchema,
+  type InventoryItemSummary,
+  type InventoryItemSummaryQuery,
+  inventoryItemSummaryQuerySchema,
+  inventoryItemSummarySchema,
+  type InventoryListItem,
   type InventoryMovement,
   type InventoryMovementQuery,
   inventoryMovementQuerySchema,
@@ -135,8 +140,20 @@ export class InventoryController {
   items(
     @CurrentActor() actor: Actor,
     @Query(new ZodValidationPipe(inventoryItemQuerySchema)) query: InventoryItemQuery,
-  ): Promise<Paginated<InventoryItem>> {
+  ): Promise<Paginated<InventoryListItem>> {
     return this.inventory.items(actor, query);
+  }
+
+  @Get('items/summary')
+  @ApiOperation({ summary: 'Ingredient count per status filter, and open purchase orders' })
+  @ApiZodQuery(inventoryItemSummaryQuerySchema)
+  @ApiOkResponse({ schema: zodOpenApiSchema(inventoryItemSummarySchema) })
+  itemSummary(
+    @CurrentActor() actor: Actor,
+    @Query(new ZodValidationPipe(inventoryItemSummaryQuerySchema))
+    query: InventoryItemSummaryQuery,
+  ): Promise<InventoryItemSummary> {
+    return this.inventory.itemSummary(actor, query);
   }
 
   @Get('items/export')

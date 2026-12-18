@@ -21,12 +21,18 @@ import {
   type QrJoinResponse,
   type QrMenuResponse,
   type QrOrderingState,
+  type QrPaymentOptionsResponse,
+  type QrRazorpayOrderRequest,
+  type QrRazorpayOrderResponse,
+  type QrRazorpayShareLinkRequest,
+  type QrRazorpayVerifyRequest,
   type QrRequestPaymentRequest,
   type QrResolveResponse,
   type QrSessionResponse,
   type QrSplitRequest,
   type QrSubmitRoundRequest,
   type QrUpdateCartItemRequest,
+  type RazorpayLink,
   type SendPhoneOtpRequest,
   type SendPhoneOtpResponse,
   type VerifyPhoneOtpRequest,
@@ -35,11 +41,15 @@ import {
 import { Prisma } from '@rms/db';
 import { formatRupees, readableBrandColor } from '@rms/shared';
 
-import { isOrderServed } from '../bills/billing-calc';
+import { isOrderServed, restaurantBillRates } from '../bills/billing-calc';
 import { isOrderable } from '../common/database/menu-setup';
 import { RateLimitService } from '../common/rate-limit/rate-limit.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import { activeQuantity } from '../orders/orders.mapper';
+import {
+  type GuestPaymentContext,
+  RazorpayPaymentsService,
+} from '../payments/razorpay-payments.service';
 import {
   type OtpScope,
   PhoneVerificationService,
@@ -91,6 +101,7 @@ export class QrGuestService {
     private readonly realtime: QrRealtimePublisher,
     private readonly rateLimit: RateLimitService,
     private readonly escalation: QrEscalationService,
+    private readonly payments: RazorpayPaymentsService,
     private readonly phoneVerification: PhoneVerificationService,
   ) {}
 
@@ -355,7 +366,14 @@ export class QrGuestService {
           captainId,
           available,
           itemCount: items.reduce((count, item) => count + item.quantity, 0),
-          total: computeTotals({ subtotal, gstRate: table.restaurant.defaultGstRate }).payable,
+          total: computeTotals({
+            lines: cart.map((line) => ({
+              quantity: line.quantity,
+              unitPrice: line.menuItem.price,
+              taxClass: line.menuItem.category.taxClass,
+            })),
+            rates: restaurantBillRates(table.restaurant),
+          }).payable,
         };
       },
       table.id,
@@ -469,7 +487,7 @@ export class QrGuestService {
     }
     if (!isOrderServed(session.order.kots)) throw new ConflictException(GUEST_NOT_SERVED_MESSAGE);
     if (await this.repository.markBillRequested(restaurantId, sessionId)) {
-      const bill = computeSessionBill(session, context.table.restaurant.defaultGstRate);
+      const bill = computeSessionBill(session, restaurantBillRates(context.table.restaurant));
       await this.notifier.toCaptain({
         restaurantId,
         captainUserId: context.table.captainUserId,
@@ -495,7 +513,7 @@ export class QrGuestService {
     const context = await this.authenticate(token, secret);
     await this.consumeWrite(context.guest.guestId);
     const { restaurantId, sessionId, guestId, displayName } = context.guest;
-    const gstRate = context.table.restaurant.defaultGstRate;
+    const rates = restaurantBillRates(context.table.restaurant);
 
     await this.repository.withLockedSession(restaurantId, sessionId, async (tx, locked) => {
       if (locked?.status !== 'OPEN') throw new GoneException('This visit has ended');
@@ -504,7 +522,7 @@ export class QrGuestService {
       if (!isOrderServed(session.order.kots)) {
         throw new ConflictException(GUEST_NOT_SERVED_MESSAGE);
       }
-      const bill = computeSessionBill(session, gstRate);
+      const bill = computeSessionBill(session, rates);
       if (bill.settled) throw new ConflictException('This bill is already paid');
       const anyPaid = session.shares.some((share) => share.status === 'PAID');
 
@@ -648,6 +666,87 @@ export class QrGuestService {
     return this.buildSession(context);
   }
 
+  // ----- Online payment (REST-121) -----
+
+  async paymentOptions(
+    token: string,
+    secret: string | undefined,
+  ): Promise<QrPaymentOptionsResponse> {
+    const context = await this.authenticate(token, secret);
+    return this.payments.guestOptions(this.paymentContext(context));
+  }
+
+  async createRazorpayOrder(
+    token: string,
+    secret: string | undefined,
+    input: QrRazorpayOrderRequest,
+  ): Promise<QrRazorpayOrderResponse> {
+    const context = await this.authenticate(token, secret);
+    await this.rateLimit.consume(
+      'QR_GUEST_WRITE_MINUTE',
+      `pay:${context.guest.guestId}`,
+      10,
+      60_000,
+    );
+    return this.payments.createGuestOrder(this.paymentContext(context), input);
+  }
+
+  /** A Razorpay QR for an unpaid share at the table, for a tablemate to scan and pay. */
+  async createRazorpayShareLink(
+    token: string,
+    secret: string | undefined,
+    input: QrRazorpayShareLinkRequest,
+  ): Promise<RazorpayLink> {
+    const context = await this.authenticate(token, secret);
+    await this.rateLimit.consume(
+      'QR_GUEST_WRITE_MINUTE',
+      `pay:${context.guest.guestId}`,
+      10,
+      60_000,
+    );
+    return this.payments.createGuestShareLink(this.paymentContext(context), input.shareId);
+  }
+
+  /** Fake mode only: pretend someone scanned the share's QR and paid. */
+  async simulateRazorpayShareLink(
+    token: string,
+    secret: string | undefined,
+    input: QrRazorpayShareLinkRequest,
+  ): Promise<QrSessionResponse> {
+    const context = await this.authenticate(token, secret);
+    await this.consumeWrite(context.guest.guestId);
+    await this.payments.simulateGuestShareLinkPaid(this.paymentContext(context), input.shareId);
+    return this.buildSession(context);
+  }
+
+  /** Checkout success on the phone: verify the signature, mark the share paid, maybe settle. */
+  async verifyRazorpayPayment(
+    token: string,
+    secret: string | undefined,
+    input: QrRazorpayVerifyRequest,
+  ): Promise<QrSessionResponse> {
+    // A closed visit is fine here: the payment may be what just settled it.
+    const context = await this.authenticate(token, secret, { allowClosed: true });
+    await this.consumeWrite(context.guest.guestId);
+    await this.payments.verifyGuestPayment(this.paymentContext(context), input);
+    return this.buildSession(context);
+  }
+
+  private paymentContext({ table, guest }: GuestContext): GuestPaymentContext {
+    return {
+      restaurantId: guest.restaurantId,
+      sessionId: guest.sessionId,
+      guestId: guest.guestId,
+      guestName: guest.displayName,
+      tableId: table.id,
+      tableNumber: table.tableNumber,
+      captainUserId: table.captain?.status === 'ACTIVE' ? table.captain.id : null,
+      restaurantName: table.restaurant.name,
+      currency: table.restaurant.currency,
+      rates: restaurantBillRates(table.restaurant),
+    };
+  }
+
   // -------------------------------------------------------------------------
 
   private async findTable(token: string): Promise<QrTableContext> {
@@ -730,7 +829,7 @@ export class QrGuestService {
   private async buildSession({ table, guest }: GuestContext): Promise<QrSessionResponse> {
     const session = await this.repository.findSessionView(guest.restaurantId, guest.sessionId);
     if (!session) throw new GoneException('This visit has ended');
-    const gstRate = table.restaurant.defaultGstRate;
+    const rates = restaurantBillRates(table.restaurant);
     const previousIds = session.rounds
       .map((round) => round.reassignedFromUserId)
       .filter((id): id is string => id !== null);
@@ -755,12 +854,12 @@ export class QrGuestService {
       cart: {
         lines: cart.lines,
         itemCount: cart.itemCount,
-        totals: toTotalsDto(computeTotals({ subtotal: cart.subtotal, gstRate })),
+        totals: toTotalsDto(computeTotals({ lines: cart.totalsLines, rates })),
       },
-      rounds: session.rounds.map((round) => guestRound(round, gstRate, previousNames)),
+      rounds: session.rounds.map((round) => guestRound(round, rates, previousNames)),
       billRequestedAt: session.billRequestedAt?.toISOString() ?? null,
       allServed: Boolean(session.order?.items.length) && isOrderServed(session.order?.kots ?? []),
-      bill: guestBill(session, gstRate, guest.guestId),
+      bill: guestBill(session, rates, guest.guestId),
       realtimeChannel: this.realtime.sessionChannel(session.id),
       serverTime: new Date().toISOString(),
     };

@@ -27,7 +27,7 @@ export default function Margins(): ReactElement | null {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-sm font-medium text-muted-foreground">Menu</p>
-          <h1 className="mt-1 text-3xl font-semibold tracking-tight">
+          <h1 className="mt-1 text-3xl font-semibold tracking-tight" data-tour="margins-title">
             Margins{' '}
             <ContextualHelp topic="Margins">
               {'Selling price and recipe ingredient cost determine the estimated margin.'}

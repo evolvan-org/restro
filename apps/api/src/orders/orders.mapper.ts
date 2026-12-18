@@ -33,7 +33,8 @@ export function lineName(name: string, variantName: string | null | undefined): 
 }
 
 export function toOrder(record: OrderRecord): Order {
-  const { kots, reservation, qrSessions, restaurant, bill, ...order } = record;
+  const { kots, reservation, qrSessions, restaurant, bills, ...order } = record;
+  const bill = bills[0];
   const openBill = bill && bill.status !== 'CANCELLED' ? bill : null;
   const qrSession = qrSessions?.[0] ?? null;
   return {
@@ -63,6 +64,15 @@ export function toOrder(record: OrderRecord): Order {
       : null,
     billing: {
       gstRate: (openBill?.gstRate ?? restaurant.defaultGstRate).toFixed(2),
+      vatRate: (openBill?.vatRate ?? restaurant.liquorVatRate).toFixed(2),
+      serviceChargeRate: (openBill
+        ? openBill.serviceChargeRemoved
+          ? new Prisma.Decimal(0)
+          : openBill.serviceChargeRate
+        : restaurant.serviceChargeEnabled
+          ? restaurant.serviceChargePercent
+          : new Prisma.Decimal(0)
+      ).toFixed(2),
       discountAmount: (openBill?.discountAmount ?? 0).toFixed(2),
     },
     readyToServe: kots.length > 0 && kots.every((ticket) => ticket.status === 'COMPLETED'),
@@ -77,11 +87,13 @@ export function toOrder(record: OrderRecord): Order {
         kotItems,
         nameSnapshot,
         itemTypeSnapshot,
+        taxClassSnapshot,
         selectionSnapshot,
         voids,
         ...item
       }) => ({
         ...item,
+        taxClass: taxClassSnapshot ?? menuItem.category.taxClass,
         kitchenWaste: voids.map((entry) => ({ voidId: entry.id, quantity: entry.quantity })),
         sentQuantity: sentQuantity(kotItems, item.sentQuantity),
         kitchen: kitchenStages(kotItems, selectionSnapshot),
@@ -268,13 +280,14 @@ export function toCaptainOrderSummary(record: CaptainOrderRecord): CaptainOrderS
   const lineTotal = active
     .reduce((total, item) => total.plus(orderItemTotal(item)), new Prisma.Decimal(0))
     .toFixed(2);
-  const paidTotal = record.bill?.status === 'PAID' ? record.bill.totalAmount.toFixed(2) : null;
+  const bill = record.bills[0];
+  const paidTotal = bill?.status === 'PAID' ? bill.totalAmount.toFixed(2) : null;
 
   return {
     id: record.id,
     table: toTableRef(record.table),
     status: record.status,
-    bill: record.bill ? { billNumber: record.bill.billNumber, status: record.bill.status } : null,
+    bill: bill ? { billNumber: bill.billNumber, status: bill.status } : null,
     itemCount: active.reduce((count, item) => count + activeQuantity(item), 0),
     itemNames: [
       ...new Set(

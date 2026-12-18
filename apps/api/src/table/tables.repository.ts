@@ -131,7 +131,11 @@ const restaurantTableSelect = (
         status: true,
         openedAt: true,
         completedAt: true,
-        bill: { select: { id: true, billNumber: true, status: true } },
+        bills: {
+          where: { parentBillId: null },
+          take: 1,
+          select: { id: true, billNumber: true, status: true },
+        },
         _count: { select: { kots: { where: { restaurantId, status: 'READY' } } } },
         // Any ticket the kitchen started blocks voiding the whole order (REST-115).
         kots: {

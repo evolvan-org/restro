@@ -1,8 +1,9 @@
 import { z } from 'zod';
 
-import { billMoneySchema, paymentMethodSchema } from './bills';
+import { billMoneySchema, paymentMethodSchema, settledPaymentMethodSchema } from './bills';
 import { API_ERROR_CODES, errorResponseSchema } from './common';
 import { kotDestinationSchema } from './orders';
+import { taxClassSchema } from './menu-categories';
 import {
   e164PhoneSchema,
   optionalE164PhoneSchema,
@@ -131,6 +132,12 @@ const moneyTotalsSchema = z
     gstRate: z.string(),
     cgst: billMoneySchema,
     sgst: billMoneySchema,
+    /** Liquor VAT rate in percent and amount (REST-133); "0.00" when none. */
+    vatRate: z.string(),
+    vat: billMoneySchema,
+    /** Optional service charge rate and amount (REST-133); "0.00" when off or removed. */
+    serviceChargeRate: z.string(),
+    serviceCharge: billMoneySchema,
     /** Signed rounding to the nearest rupee, e.g. "0.50" or "-0.25". */
     roundOff: z.string().regex(/^-?\d{1,10}\.\d{2}$/),
     total: billMoneySchema,
@@ -307,8 +314,13 @@ export const qrShareSchema = z
     amount: billMoneySchema,
     status: qrShareStatusSchema,
     requestedMethod: paymentMethodSchema.nullable(),
-    paymentMethod: paymentMethodSchema.nullable(),
+    paymentMethod: settledPaymentMethodSchema.nullable(),
+    /** The share's part of the bill that was paid; never includes the tip. */
     paidAmount: billMoneySchema.nullable(),
+    tipAmount: billMoneySchema,
+    tipRecipientName: z.string().nullable(),
+    /** Set only for shares paid online. */
+    razorpayPaymentId: z.string().nullable(),
     paidAt: z.string().datetime().nullable(),
     claimedItems: z
       .array(z.object({ orderItemId: z.string().uuid(), quantity: z.number().int().positive() }))
@@ -410,8 +422,10 @@ export const qrSplitRequestSchema = z
   );
 export type QrSplitRequest = z.infer<typeof qrSplitRequestSchema>;
 
+/** Guests at the table pay by UPI, cash or card. Wallet is recorded by staff only (REST-132). */
+export const qrGuestPaymentMethodSchema = z.enum(['UPI', 'CASH', 'CARD']);
 export const qrRequestPaymentRequestSchema = z
-  .object({ method: paymentMethodSchema })
+  .object({ method: qrGuestPaymentMethodSchema })
   .strict()
   .describe('Asks the captain to come and collect: UPI (they bring the QR), CASH or CARD.');
 export type QrRequestPaymentRequest = z.infer<typeof qrRequestPaymentRequestSchema>;
@@ -502,6 +516,8 @@ export const qrReviewItemSchema = z
     name: z.string(),
     isVeg: z.boolean().nullable(),
     destination: kotDestinationSchema,
+    /** How the dish is taxed, so the captain's edit preview totals like the bill (REST-133). */
+    taxClass: taxClassSchema,
     requestedQuantity: z.number().int().positive(),
     quantity: z.number().int().nonnegative(),
     unitPrice: billMoneySchema,

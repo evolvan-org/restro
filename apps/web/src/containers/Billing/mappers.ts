@@ -2,12 +2,16 @@ import {
   type Bill,
   type BillCancellationReasonsResponse,
   cancelBillRequestSchema,
+  type ManagerApproval,
   type RecordPaymentRequest,
   recordPaymentRequestSchema,
   type UpdateBillRequest,
   updateBillRequestSchema,
 } from '@rms/api-contract';
+import { discountToAmount } from '@rms/shared';
 import { z } from 'zod';
+
+export type { ManagerApproval };
 
 export const discountFormSchema = z.object({
   type: z.enum(['AMOUNT', 'PERCENT']),
@@ -21,8 +25,37 @@ export type DiscountFormValues = z.infer<typeof discountFormSchema>;
 export function discountDefaults(bill: Bill): DiscountFormValues {
   return { type: 'AMOUNT', value: bill.discountAmount, reason: '' };
 }
-export function toDiscountRequest({ reason, ...discount }: DiscountFormValues): UpdateBillRequest {
-  return updateBillRequestSchema.parse({ discount, ...(reason && { discountReason: reason }) });
+export function toDiscountRequest(
+  { reason, ...discount }: DiscountFormValues,
+  approval?: ManagerApproval,
+): UpdateBillRequest {
+  return updateBillRequestSchema.parse({
+    discount,
+    ...(reason && { discountReason: reason }),
+    ...(approval && { approval }),
+  });
+}
+
+/** The discount as ₹ (2dp), or null when it can't be resolved (e.g. over 100%). */
+export function discountAmountOf(values: DiscountFormValues, bill: Bill): string | null {
+  try {
+    return discountToAmount({ type: values.type, value: values.value }, bill.subtotal);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Mirrors the API (REST-133): above the staff limit, or the whole subtotal, needs
+ * bill:approve-discount or a manager's approval.
+ */
+export function discountNeedsApproval(values: DiscountFormValues, bill: Bill): boolean {
+  const amount = discountAmountOf(values, bill);
+  if (amount === null) return false;
+  const cap = discountToAmount({ type: 'PERCENT', value: bill.maxDiscountPercent }, bill.subtotal);
+  return (
+    Number(amount) > 0 && (Number(amount) >= Number(bill.subtotal) || Number(amount) > Number(cap))
+  );
 }
 export const CUSTOM_CANCELLATION_REASON = '__custom__';
 export const cancellationFormSchema = z.object({
@@ -46,7 +79,7 @@ export function toCancellationRequest(
 }
 
 export function billStatusLabel(status: Bill['status']): string {
-  return { OPEN: 'Open', PAID: 'Paid', CANCELLED: 'Cancelled' }[status];
+  return { OPEN: 'Open', PAID: 'Paid', CANCELLED: 'Cancelled', SPLIT: 'Split' }[status];
 }
 
 const optionalPaymentAmount = z
@@ -59,18 +92,23 @@ export const splitPaymentFields = [
   { method: 'CASH', label: 'Cash', amount: 'cashAmount', reference: null },
   { method: 'CARD', label: 'Card', amount: 'cardAmount', reference: 'cardReference' },
   { method: 'UPI', label: 'UPI', amount: 'upiAmount', reference: 'upiReference' },
+  { method: 'WALLET', label: 'Wallet', amount: 'walletAmount', reference: 'walletReference' },
 ] as const;
 
 export const paymentFormSchema = z
   .object({
-    paymentMethod: z.enum(['CASH', 'CARD', 'UPI', 'MIXED']),
+    paymentMethod: z.enum(['CASH', 'CARD', 'UPI', 'WALLET', 'MIXED']),
+    /** The amount this payment settles, before tip. Defaults to the balance due (REST-132). */
+    payNow: optionalPaymentAmount,
     tip: optionalPaymentAmount,
     referenceNumber: optionalPaymentReference,
     cashAmount: z.string(),
     cardAmount: z.string(),
     upiAmount: z.string(),
+    walletAmount: z.string(),
     cardReference: optionalPaymentReference,
     upiReference: optionalPaymentReference,
+    walletReference: optionalPaymentReference,
     /** '' = send to the guest's number on file (if any); a number = send there instead. */
     waPhone: z.union([
       z.literal(''),
@@ -93,22 +131,25 @@ export const paymentFormSchema = z
     }
   });
 export type PaymentFormValues = z.infer<typeof paymentFormSchema>;
-export function paymentDefaults(): PaymentFormValues {
+export function paymentDefaults(balance = ''): PaymentFormValues {
   return {
     paymentMethod: 'CASH',
+    payNow: balance,
     referenceNumber: '',
     tip: '',
     cashAmount: '',
     cardAmount: '',
     upiAmount: '',
+    walletAmount: '',
     cardReference: '',
     upiReference: '',
+    walletReference: '',
     waPhone: '',
     waSendReceipt: true,
   };
 }
 export function paymentNeedsReference(method: PaymentFormValues['paymentMethod']): boolean {
-  return method === 'CARD' || method === 'UPI';
+  return method === 'CARD' || method === 'UPI' || method === 'WALLET';
 }
 function cents(value: string): bigint {
   const [whole = '', decimal = ''] = value.trim().split('.');
@@ -146,11 +187,21 @@ export function summarizeSplitPayment(total: string, values: Partial<PaymentForm
     ready: balance === 0n && tenders.length >= 2,
   };
 }
-export function toPaymentRequest(values: PaymentFormValues, total: string): RecordPaymentRequest {
-  const split = values.paymentMethod === 'MIXED' ? summarizeSplitPayment(total, values) : null;
+/** What the guest hands over for a payment: the amount to pay now plus the tip. */
+export function receivedAmount(payNow: string, tip: string): string | null {
+  return paymentTotalWithTip(payNow, tip);
+}
+
+export function toPaymentRequest(
+  values: PaymentFormValues,
+  idempotencyKey: string,
+): RecordPaymentRequest {
+  const received = receivedAmount(values.payNow, values.tip) ?? '';
+  const split = values.paymentMethod === 'MIXED' ? summarizeSplitPayment(received, values) : null;
   return recordPaymentRequestSchema.parse({
     paymentMethod: split?.tenders[0]?.method ?? values.paymentMethod,
-    amount: total,
+    amount: received,
+    idempotencyKey,
     ...(split && { tenders: split.tenders }),
     ...(values.tip && { tipAmount: paymentTotalWithTip('0.00', values.tip) }),
     ...(paymentNeedsReference(values.paymentMethod) &&
@@ -160,4 +211,39 @@ export function toPaymentRequest(values: PaymentFormValues, total: string): Reco
       ? values.waPhone && { waPhone: values.waPhone }
       : { waSendReceipt: false }),
   });
+}
+
+/** Balance left after a payment, paise-exact. Never negative. */
+export function balanceAfter(balance: string, payNow: string): string {
+  const left = cents(balance) - cents(payNow);
+  return asPaymentAmount(left < 0n ? 0n : left);
+}
+
+/** True when the amount to pay now is more than the balance due. */
+export function exceedsBalance(payNow: string, balance: string): boolean {
+  return cents(payNow) > cents(balance);
+}
+
+/** Received amount less the tip: the part that settles the bill. */
+export function appliedAmount(received: string, tip: string): string {
+  const left = cents(received) - cents(tip);
+  return asPaymentAmount(left < 0n ? 0n : left);
+}
+
+/**
+ * Custom split: how much of the bill is still unassigned. `over` means the guests' amounts add up
+ * to more than the bill; a split is valid only when `remaining` is 0.00 and nothing is over.
+ */
+export function customSplitRemaining(
+  total: string,
+  amounts: readonly string[],
+): { remaining: string; over: boolean } {
+  const assigned = amounts.reduce((sum, amount) => sum + cents(amount), 0n);
+  const left = cents(total) - assigned;
+  return { remaining: asPaymentAmount(left < 0n ? -left : left), over: left < 0n };
+}
+
+/** Units of a line not yet given to any guest. Zero when the line is fully assigned. */
+export function lineUnitsLeft(quantity: number, perGuest: readonly number[]): number {
+  return quantity - perGuest.reduce((sum, units) => sum + units, 0);
 }

@@ -1,4 +1,5 @@
 import type { KotStatus, Order, OrderItem } from '@rms/api-contract';
+import { type BillTotalsLine, computeBillTotals } from '@rms/shared';
 
 /** Kitchen chip on a sent line (REST-115 design: Pending in kitchen / Already preparing / …). */
 export function kitchenChip(item: OrderItem): {
@@ -116,23 +117,48 @@ export type BillPreview = {
   discount: number;
   cgst: number;
   sgst: number;
+  vat: number;
+  serviceCharge: number;
   total: number;
 };
 
-const round2 = (value: number): number => Math.round((value + Number.EPSILON) * 100) / 100;
-
-/** The staff bill's arithmetic: GST on (subtotal − discount), shown as equal CGST and SGST halves. */
-export function billFor(order: Order, removed = 0): BillPreview {
-  const subtotal = round2(Number(order.total) - removed);
-  const rate = Number(order.billing?.gstRate ?? 0);
-  const discount = Math.min(Number(order.billing?.discountAmount ?? 0), subtotal);
-  const gst = round2(((subtotal - discount) * rate) / 100);
-  const cgst = round2(gst / 2);
+/**
+ * The staff bill's arithmetic (`computeBillTotals`, REST-133): GST and liquor VAT by tax class, the
+ * optional service charge, comps excluded. `removed` takes billed units off the given lines.
+ */
+export function billFor(
+  order: Order,
+  removed: readonly { itemId: string; units: number }[] = [],
+): BillPreview {
+  const lines: BillTotalsLine[] = order.items
+    .filter((item) => item.status === 'ACTIVE')
+    .map((item) => {
+      const gone = removed
+        .filter((entry) => entry.itemId === item.id)
+        .reduce((sum, entry) => sum + entry.units, 0);
+      const billed = Math.max(0, activeUnits(item) + (item.chargedVoidQuantity ?? 0) - gone);
+      return {
+        unitPrice: item.unitPrice,
+        billedUnits: billed,
+        compedUnits: Math.min(item.compedQuantity, billed),
+        taxClass: item.taxClass,
+      };
+    });
+  const rates = {
+    gstRate: order.billing?.gstRate ?? '0.00',
+    vatRate: order.billing?.vatRate ?? '0.00',
+    serviceChargeRate: order.billing?.serviceChargeRate ?? '0.00',
+  };
+  const subtotal = computeBillTotals({ lines, discountAmount: '0.00', ...rates }).subtotal;
+  const discount = Math.min(Number(order.billing?.discountAmount ?? 0), Number(subtotal));
+  const totals = computeBillTotals({ lines, discountAmount: discount.toFixed(2), ...rates });
   return {
-    subtotal,
-    discount,
-    cgst,
-    sgst: round2(gst - cgst),
-    total: round2(subtotal - discount + gst),
+    subtotal: Number(totals.subtotal),
+    discount: Number(totals.discountAmount),
+    cgst: Number(totals.cgstAmount),
+    sgst: Number(totals.sgstAmount),
+    vat: Number(totals.vatAmount),
+    serviceCharge: Number(totals.serviceChargeAmount),
+    total: Number(totals.totalAmount),
   };
 }

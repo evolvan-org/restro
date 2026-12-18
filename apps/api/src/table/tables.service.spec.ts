@@ -471,7 +471,7 @@ describe('TablesService.board QR session mapping', () => {
             status: 'SUBMITTED',
             openedAt: qrStartedAt,
             completedAt: null,
-            bill: null,
+            bills: [],
             kots: [],
             _count: { kots: 0 },
           },

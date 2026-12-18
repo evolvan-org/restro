@@ -53,6 +53,10 @@ export const API_ERROR_CODES = {
   OTP_DELIVERY_UNAVAILABLE: 'OTP_DELIVERY_UNAVAILABLE',
   /** A guest phone opened the old table after its session moved; `movedTo` is attached (409). */
   QR_TABLE_MOVED: 'QR_TABLE_MOVED',
+  /** Needs a manager's approval; resend with approval {email,pin} (403). */
+  APPROVAL_REQUIRED: 'APPROVAL_REQUIRED',
+  /** Approver email/PIN wrong, approver inactive or lacking bill:approve-discount, or approver = actor (403). */
+  APPROVAL_INVALID: 'APPROVAL_INVALID',
 } as const;
 
 export const apiErrorCodeSchema = z.nativeEnum(API_ERROR_CODES);

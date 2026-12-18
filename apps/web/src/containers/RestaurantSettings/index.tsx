@@ -12,12 +12,13 @@ import {
 import { Permission } from '@rms/permissions';
 import { Store } from 'lucide-react';
 import { type ReactElement, useEffect, useMemo } from 'react';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -39,7 +40,10 @@ function toFormValues(settings: RestaurantSettingsResponse): UpdateRestaurantSet
     timezone: settings.timezone,
     gstNumber: settings.gstNumber ?? '',
     defaultGstRate: settings.defaultGstRate,
+    liquorVatRate: settings.liquorVatRate,
     maxDiscountPercent: settings.maxDiscountPercent,
+    serviceChargeEnabled: settings.serviceChargeEnabled,
+    serviceChargePercent: settings.serviceChargePercent,
     address: settings.address ?? '',
     targetFoodCostMin: settings.targetFoodCostMin,
     targetFoodCostMax: settings.targetFoodCostMax,
@@ -92,11 +96,15 @@ export default function RestaurantSettings({
       timezone: '',
       gstNumber: '',
       defaultGstRate: 0,
+      liquorVatRate: 0,
       address: '',
       maxDiscountPercent: 20,
+      serviceChargeEnabled: false,
+      serviceChargePercent: 0,
     },
   });
   const { errors, isDirty } = form.formState;
+  const serviceChargeEnabled = form.watch('serviceChargeEnabled');
 
   const currencyOptions = useCurrencyOptions(settings.data?.currency ?? '');
   const timezoneOptions = useTimezoneOptions(settings.data?.timezone ?? '');
@@ -292,11 +300,11 @@ export default function RestaurantSettings({
                     <FieldLabel
                       htmlFor="restaurant-gst-rate"
                       help={{
-                        topic: 'Default GST rate',
-                        text: 'This rate applies by default when you generate a bill.',
+                        topic: 'Food GST rate',
+                        text: 'GST on categories taxed as GST. It applies when you generate a bill.',
                       }}
                     >
-                      Default GST rate (%)
+                      Food GST rate (%)
                     </FieldLabel>
                     <Input
                       id="restaurant-gst-rate"
@@ -309,21 +317,46 @@ export default function RestaurantSettings({
                       aria-invalid={Boolean(errors.defaultGstRate)}
                       {...form.register('defaultGstRate', { valueAsNumber: true })}
                     />
+                    <FieldDescription>CGST + SGST, split equally.</FieldDescription>
+                    <FieldError>{errors.defaultGstRate?.message}</FieldError>
+                  </Field>
+
+                  <Field data-invalid={Boolean(errors.liquorVatRate)}>
+                    <FieldLabel
+                      htmlFor="restaurant-vat-rate"
+                      help={{
+                        topic: 'Liquor VAT rate',
+                        text: 'Liquor is outside GST and carries state VAT. It applies to categories taxed as Liquor (VAT).',
+                      }}
+                    >
+                      Liquor VAT rate (%)
+                    </FieldLabel>
+                    <Input
+                      id="restaurant-vat-rate"
+                      type="number"
+                      inputMode="decimal"
+                      step="0.01"
+                      min={GST_RATE_MIN}
+                      max={GST_RATE_MAX}
+                      disabled={!canEdit}
+                      aria-invalid={Boolean(errors.liquorVatRate)}
+                      {...form.register('liquorVatRate', { valueAsNumber: true })}
+                    />
                     <FieldDescription>
                       Enter {GST_RATE_MIN}–{GST_RATE_MAX}, up to 2 decimal places.
                     </FieldDescription>
-                    <FieldError>{errors.defaultGstRate?.message}</FieldError>
+                    <FieldError>{errors.liquorVatRate?.message}</FieldError>
                   </Field>
 
                   <Field data-invalid={Boolean(errors.maxDiscountPercent)}>
                     <FieldLabel
                       htmlFor="restaurant-discount-cap"
                       help={{
-                        topic: 'Maximum bill discount',
-                        text: 'This cap applies to fixed-amount and percentage discounts. It is calculated from the bill subtotal before GST.',
+                        topic: 'Staff discount limit',
+                        text: "Applies to fixed-amount and percentage discounts, calculated from the bill subtotal before tax. Bigger discounts need a manager's approval.",
                       }}
                     >
-                      Maximum bill discount (%)
+                      Staff discount limit (%)
                     </FieldLabel>
                     <Input
                       id="restaurant-discount-cap"
@@ -336,8 +369,48 @@ export default function RestaurantSettings({
                       aria-invalid={Boolean(errors.maxDiscountPercent)}
                       {...form.register('maxDiscountPercent', { valueAsNumber: true })}
                     />
-                    <FieldDescription>Enter 0–100, up to 2 decimal places.</FieldDescription>
+                    <FieldDescription>
+                      Bigger discounts and complimentary items need a manager&apos;s approval.
+                    </FieldDescription>
                     <FieldError>{errors.maxDiscountPercent?.message}</FieldError>
+                  </Field>
+
+                  <Field data-invalid={Boolean(errors.serviceChargePercent)}>
+                    <div className="flex items-center justify-between gap-3">
+                      <FieldLabel htmlFor="restaurant-service-charge">
+                        Service charge (%)
+                      </FieldLabel>
+                      <Controller
+                        control={form.control}
+                        name="serviceChargeEnabled"
+                        render={({ field }) => (
+                          <Switch
+                            aria-label="Add a service charge to new bills"
+                            checked={field.value}
+                            onCheckedChange={field.onChange}
+                            disabled={!canEdit}
+                          />
+                        )}
+                      />
+                    </div>
+                    <Input
+                      id="restaurant-service-charge"
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      max={100}
+                      step="0.01"
+                      disabled={!canEdit}
+                      // Not `disabled`: react-hook-form would drop the value and fail validation.
+                      readOnly={!serviceChargeEnabled}
+                      className={serviceChargeEnabled ? undefined : 'opacity-50'}
+                      aria-invalid={Boolean(errors.serviceChargePercent)}
+                      {...form.register('serviceChargePercent', { valueAsNumber: true })}
+                    />
+                    <FieldDescription>
+                      Shown to guests as optional. No GST is charged on it.
+                    </FieldDescription>
+                    <FieldError>{errors.serviceChargePercent?.message}</FieldError>
                   </Field>
 
                   <Field

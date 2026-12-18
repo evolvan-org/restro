@@ -53,3 +53,4 @@ export * from './operating-tasks';
 
 export * from './authenticator';
 export * from './thermal-printing';
+export * from './razorpay';

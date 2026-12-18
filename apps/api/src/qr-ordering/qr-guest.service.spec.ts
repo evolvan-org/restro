@@ -8,6 +8,7 @@ import { Prisma } from '@rms/db';
 
 import type { RateLimitService } from '../common/rate-limit/rate-limit.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
+import type { RazorpayPaymentsService } from '../payments/razorpay-payments.service';
 import type { PhoneVerificationService } from '../phone-verification/phone-verification.service';
 import type { QrEscalationService } from './qr-escalation.service';
 import type { QrGuestRepository, QrTableContext } from './qr-guest.repository';
@@ -44,6 +45,9 @@ function table(overrides: Partial<QrTableContext> = {}): QrTableContext {
       status: 'ACTIVE',
       currency: 'INR',
       defaultGstRate: new Prisma.Decimal(5),
+      liquorVatRate: new Prisma.Decimal(0),
+      serviceChargeEnabled: false,
+      serviceChargePercent: new Prisma.Decimal(0),
       qrOrderingEnabled: true,
       qrEscalationMinutes: 3,
       guestPhone: '+91 80 4123 4567',
@@ -85,6 +89,7 @@ function setup(context: QrTableContext = table()) {
           isActive: true,
           name: 'Paneer Tikka',
           restaurantId: 'r1',
+          category: { taxClass: 'GST' as const },
           ...SET_UP,
         },
       },
@@ -122,6 +127,7 @@ function setup(context: QrTableContext = table()) {
     realtime as unknown as QrRealtimePublisher,
     rateLimit as unknown as RateLimitService,
     escalation as unknown as QrEscalationService,
+    {} as unknown as RazorpayPaymentsService,
     phoneVerification as unknown as PhoneVerificationService,
   );
   return { service, repository, notifier, escalation, rateLimit, phoneVerification };
@@ -349,6 +355,7 @@ describe('QrGuestService.submitRound', () => {
           isActive: true,
           name: 'Hara Bhara Kebab',
           restaurantId: 'r1',
+          category: { taxClass: 'GST' as const },
           ...SET_UP,
         },
       },
@@ -381,6 +388,7 @@ describe('QrGuestService.submitRound', () => {
           isActive: true,
           name: 'Chef Special',
           restaurantId: 'r1',
+          category: { taxClass: 'GST' as const },
           ...SET_UP,
           recipeSource: 'AI_DRAFT' as const,
         },
@@ -439,8 +447,10 @@ describe('QrGuestService.split (paise-exact shares)', () => {
   const line = (id: string, price: string) => ({
     id,
     quantity: 1,
+    compedQuantity: 0,
+    taxClassSnapshot: 'GST' as const,
     unitPrice: new Prisma.Decimal(price),
-    menuItem: { name: `Dish ${id.slice(-1)}` },
+    menuItem: { name: `Dish ${id.slice(-1)}`, category: { taxClass: 'GST' as const } },
     qrRoundItems: [],
   });
   const view = (items: ReturnType<typeof line>[], shares: unknown[] = []) => ({
@@ -451,7 +461,7 @@ describe('QrGuestService.split (paise-exact shares)', () => {
       { id: 'g1', displayName: 'Riya' },
       { id: 'g2', displayName: 'Kabir' },
     ],
-    order: { id: 'o1', items, kots: [{ status: 'COMPLETED' }], bill: null },
+    order: { id: 'o1', items, kots: [{ status: 'COMPLETED' }], bills: [] },
     shares,
   });
 

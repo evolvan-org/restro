@@ -5,6 +5,7 @@ import type { LossFlagService } from '../loss/loss-flag.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import type { WhatsAppSettingsRepository } from '../restaurant/whatsapp-settings.repository';
 import type { WhatsAppService } from '../whatsapp/whatsapp.service';
+import type { BillApprovalService } from './bill-approval.service';
 import type { BillsRepository, ReceiptContacts } from './bills.repository';
 import { BillsService } from './bills.service';
 import { sampleReceiptInvoice } from './receipt-pdf';
@@ -37,6 +38,7 @@ function setup(contacts: ReceiptContacts, receiptsEnabled = true) {
     {} as LossFlagService,
     whatsApp as unknown as WhatsAppService,
     waRepo as unknown as WhatsAppSettingsRepository,
+    {} as BillApprovalService,
   );
   const invoice: BillInvoice = sampleReceiptInvoice({
     name: 'Spice Garden',
@@ -44,9 +46,9 @@ function setup(contacts: ReceiptContacts, receiptsEnabled = true) {
     gstNumber: null,
   });
   jest.spyOn(service, 'invoice').mockResolvedValue(invoice);
-  // The settlement itself is covered in bills.service.spec; here it just succeeds.
+  // The settlement itself is covered in bills.service.spec; here it just succeeds and clears the bill.
   const settle = jest.fn().mockResolvedValue({
-    response: { bill: { table: { id: 't1' } } } as unknown as RecordPaymentResponse,
+    response: { bill: { status: 'PAID', table: { id: 't1' } } } as unknown as RecordPaymentResponse,
     closedSessions: [],
   });
   Object.assign(service, { settle });

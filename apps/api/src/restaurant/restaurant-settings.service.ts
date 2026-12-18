@@ -97,7 +97,9 @@ function toResponse(settings: RestaurantSettingsRecord | null): RestaurantSettin
   return {
     ...settings,
     defaultGstRate: settings.defaultGstRate.toNumber(),
+    liquorVatRate: settings.liquorVatRate.toNumber(),
     maxDiscountPercent: settings.maxDiscountPercent.toNumber(),
+    serviceChargePercent: settings.serviceChargePercent.toNumber(),
     targetFoodCostMin: settings.targetFoodCostMin.toNumber(),
     targetFoodCostMax: settings.targetFoodCostMax.toNumber(),
   };

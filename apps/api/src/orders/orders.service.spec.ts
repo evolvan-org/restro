@@ -29,7 +29,7 @@ function record(overrides: Partial<CaptainOrderRecord> = {}): CaptainOrderRecord
     openedAt: new Date('2026-11-24T10:00:00Z'),
     completedAt: null,
     table: { id: '22222222-2222-4222-8222-222222222222', tableNumber: 'T2', mergedTables: [] },
-    bill: null,
+    bills: [],
     kots: [{ status: 'READY' }, { status: 'PREPARING' }, { status: 'READY' }],
     items: [
       { quantity: 2, unitPrice: D('150.00'), status: 'ACTIVE', menuItem: { name: 'Naan' } },
@@ -83,7 +83,7 @@ describe('OrdersService.captainOrders', () => {
       items: [
         record({
           status: 'COMPLETED',
-          bill: { billNumber: 'B-7', status: 'PAID', totalAmount: D('413.00') },
+          bills: [{ billNumber: 'B-7', status: 'PAID', totalAmount: D('413.00') }],
         }),
       ],
       openCount: 0,

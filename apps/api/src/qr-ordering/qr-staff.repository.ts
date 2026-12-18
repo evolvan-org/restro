@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { QrApproveRoundRequest, QrRoundOtherPartyError } from '@rms/api-contract';
-import { Prisma } from '@rms/db';
+import { type PaymentMethod, Prisma } from '@rms/db';
 
 import { roleAccessSelect } from '../common/auth/role-access';
 import { createKotTickets, groupByDestination } from '../common/database/kot-tickets';
@@ -43,7 +43,15 @@ const roundCardSelect = {
       unitPrice: true,
       specialInstructions: true,
       status: true,
-      menuItem: { select: { name: true, isVeg: true, itemType: true, isAvailable: true } },
+      menuItem: {
+        select: {
+          name: true,
+          isVeg: true,
+          itemType: true,
+          isAvailable: true,
+          category: { select: { taxClass: true } },
+        },
+      },
       addedBy: { select: { displayName: true } },
     },
     orderBy: { id: 'asc' },
@@ -52,6 +60,16 @@ const roundCardSelect = {
 } satisfies Prisma.QrRoundSelect;
 
 export type QrRoundCardRecord = Prisma.QrRoundGetPayload<{ select: typeof roundCardSelect }>;
+
+/** QR switches plus the rates guest totals are computed with (REST-133). */
+export type QrRestaurantState = {
+  qrOrderingEnabled: boolean;
+  qrEscalationMinutes: number;
+  defaultGstRate: Prisma.Decimal;
+  liquorVatRate: Prisma.Decimal;
+  serviceChargeEnabled: boolean;
+  serviceChargePercent: Prisma.Decimal;
+};
 
 const billCardSelect = {
   id: true,
@@ -86,7 +104,13 @@ const alertSelect = {
       subtotal: true,
       submittedAt: true,
       owner: { select: { id: true, name: true } },
-      items: { select: { quantity: true } },
+      items: {
+        select: {
+          quantity: true,
+          unitPrice: true,
+          menuItem: { select: { category: { select: { taxClass: true } } } },
+        },
+      },
       session: { select: { _count: { select: { guests: true } } } },
     },
   },
@@ -140,14 +164,17 @@ export type LockedRoundContext = {
 export class QrStaffRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  findRestaurantQrState(restaurantId: string): Promise<{
-    qrOrderingEnabled: boolean;
-    qrEscalationMinutes: number;
-    defaultGstRate: Prisma.Decimal;
-  } | null> {
+  findRestaurantQrState(restaurantId: string): Promise<QrRestaurantState | null> {
     return this.prisma.restaurant.findUnique({
       where: { id: restaurantId },
-      select: { qrOrderingEnabled: true, qrEscalationMinutes: true, defaultGstRate: true },
+      select: {
+        qrOrderingEnabled: true,
+        qrEscalationMinutes: true,
+        defaultGstRate: true,
+        liquorVatRate: true,
+        serviceChargeEnabled: true,
+        serviceChargePercent: true,
+      },
     });
   }
 
@@ -361,7 +388,14 @@ export class QrStaffRepository {
         unitPrice: true,
         specialInstructions: true,
         menuItemId: true,
-        menuItem: { select: { ...recipeObservationSelect, name: true, itemType: true } },
+        menuItem: {
+          select: {
+            ...recipeObservationSelect,
+            name: true,
+            itemType: true,
+            category: { select: { taxClass: true } },
+          },
+        },
       },
       orderBy: { id: 'asc' },
     });
@@ -443,8 +477,8 @@ export class QrStaffRepository {
       return { kind: 'other-party', ...(await this.otherPartyDetails(tx, sessionId, seatedIds)) };
     }
     if (order) {
-      const bill = await tx.bill.findUnique({
-        where: { orderId: order.id },
+      const bill = await tx.bill.findFirst({
+        where: { orderId: order.id, parentBillId: null },
         select: { status: true },
       });
       if (bill?.status === 'PAID') return { kind: 'table-busy' };
@@ -484,6 +518,7 @@ export class QrStaffRepository {
           quantity: line.quantity,
           unitPrice: line.unitPrice,
           specialInstructions: line.specialInstructions,
+          taxClassSnapshot: line.menuItem.category.taxClass,
           recipeSnapshot: {
             version: 1,
             menu: recipeObservation(line.menuItem),
@@ -1071,7 +1106,7 @@ export class QrStaffRepository {
     tx: Tx,
     shareId: string,
     data: {
-      method: 'CASH' | 'CARD' | 'UPI';
+      method: PaymentMethod;
       amount: Prisma.Decimal;
       referenceNumber: string | null;
       userId: string;
@@ -1098,7 +1133,7 @@ export class QrStaffRepository {
       restaurantId: string;
       sessionId: string;
       label: string;
-      method: 'CASH' | 'CARD' | 'UPI';
+      method: PaymentMethod;
       amount: Prisma.Decimal;
       referenceNumber: string | null;
       userId: string;

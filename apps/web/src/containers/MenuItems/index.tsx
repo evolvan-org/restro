@@ -159,6 +159,7 @@ export default function MenuItems(): ReactElement | null {
           )}
           {canScan && (
             <Link
+              data-tour="menu-import"
               href="/menu/import"
               className={buttonVariants({ variant: 'outline', size: 'sm' })}
             >
@@ -167,7 +168,7 @@ export default function MenuItems(): ReactElement | null {
             </Link>
           )}
           {canWrite && (
-            <Button type="button" size="sm" onClick={() => showForm()}>
+            <Button type="button" size="sm" onClick={() => showForm()} data-tour="menu-add">
               <Plus aria-hidden />
               Add item
             </Button>
