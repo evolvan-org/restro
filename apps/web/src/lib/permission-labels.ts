@@ -23,6 +23,7 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
     items: [
       { permission: Permission.DASHBOARD_READ, label: 'View dashboard' },
       { permission: Permission.REPORT_READ, label: 'View sales and GST reports' },
+      { permission: Permission.GUEST_READ, label: 'View guest statistics and phone numbers' },
     ],
   },
   {

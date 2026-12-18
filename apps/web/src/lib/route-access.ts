@@ -23,6 +23,7 @@ export const ROUTE_RULES: readonly RouteRule[] = [
     path: '/guest-feedback',
     permissions: [Permission.QR_SETTINGS_WRITE, Permission.RESTAURANT_WRITE],
   },
+  { path: '/guests', permissions: [Permission.GUEST_READ] },
   { path: '/billing', permissions: [Permission.BILL_READ] },
   { path: '/menu', permissions: [Permission.MENU_READ] },
   { path: '/menu/import', permissions: [Permission.MENU_SCAN] },

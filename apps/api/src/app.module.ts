@@ -8,6 +8,7 @@ import { BillsModule } from './bills/bills.module';
 import { validateEnv } from './config/env.validation';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { DemoRequestsModule } from './demo-requests/demo-requests.module';
+import { GuestStatisticsModule } from './guest-statistics/guest-statistics.module';
 import { LossModule } from './loss/loss.module';
 import { MenuModule } from './menu/menu.module';
 import { NotificationsModule } from './notifications/notifications.module';
@@ -41,6 +42,7 @@ import { WasteModule } from './waste/waste.module';
     AuthModule,
     DashboardModule,
     ReportsModule,
+    GuestStatisticsModule,
     UsersModule,
     RolesModule,
     RestaurantModule,

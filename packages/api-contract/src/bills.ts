@@ -37,7 +37,7 @@ const billDateRangeFields = {
     .describe('Inclusive restaurant-local end date (YYYY-MM-DD). Supply both dates or omit both.'),
 };
 
-function validateBillDateRange(
+export function validateBillDateRange(
   { from, to }: { from?: string; to?: string },
   context: z.RefinementCtx,
 ): void {
