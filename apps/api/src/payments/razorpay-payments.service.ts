@@ -9,6 +9,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  type OnModuleInit,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import {
@@ -96,7 +97,7 @@ export function toPaise(amount: Prisma.Decimal): number {
  * status), and the bill keeps its one COMPLETED payment (partial unique index).
  */
 @Injectable()
-export class RazorpayPaymentsService {
+export class RazorpayPaymentsService implements OnModuleInit {
   private readonly logger = new Logger(RazorpayPaymentsService.name);
 
   constructor(
@@ -106,6 +107,39 @@ export class RazorpayPaymentsService {
     private readonly bills: BillsService,
     private readonly realtime: QrRealtimePublisher,
   ) {}
+
+  onModuleInit(): void {
+    // BillsModule can't import this module (it imports BillsModule), so bills ask through a hook.
+    this.bills.useOpenPaymentLinkCloser((restaurantId, billId) =>
+      this.closeOpenLinks(restaurantId, { billId }),
+    );
+  }
+
+  /**
+   * Closes the payment links still payable on a bill (the staff link/QR and guest share QRs) or on
+   * one share, before staff settle, cancel or re-price it another way, so a guest can't pay twice
+   * or pay a stale total. Throws 409 when Razorpay reports one was just paid, and 503 while a
+   * close isn't confirmed. A link past its expiry is only checked: Razorpay no longer takes it.
+   */
+  async closeOpenLinks(
+    restaurantId: string,
+    target: { billId: string } | { qrShareId: string },
+  ): Promise<void> {
+    const paidMessage =
+      'qrShareId' in target
+        ? 'This share was just paid online'
+        : 'This bill was just paid online. Refresh to see it.';
+    const links = await this.repository.findOpenLinks(restaurantId, target);
+    for (const link of links) {
+      if (link.expiresAt && link.expiresAt.getTime() <= Date.now()) {
+        const latest = await this.reconcileLink(link);
+        if (latest.status === 'CAPTURED') throw new ConflictException(paidMessage);
+        if (latest.status === 'CREATED') await this.repository.markCancelled(link.id);
+        continue;
+      }
+      await this.cancelLink(link, paidMessage);
+    }
+  }
 
   private async requireGateway(restaurantId: string): Promise<RestaurantGateway> {
     const active = await this.settings.active(restaurantId);
@@ -981,7 +1015,10 @@ export class RazorpayPaymentsService {
     return (await this.repository.findById(link.restaurantId, link.id)) ?? link;
   }
 
-  private async cancelLink(link: GatewayTransaction): Promise<void> {
+  private async cancelLink(
+    link: GatewayTransaction,
+    paidMessage = 'This bill was just paid',
+  ): Promise<void> {
     if (!link.razorpayPaymentLinkId) {
       throw new ConflictException('There is no payment link to cancel');
     }
@@ -996,7 +1033,7 @@ export class RazorpayPaymentsService {
       // Already paid/expired links refuse to cancel; the status check below sorts it out.
       this.logger.warn('Razorpay link could not be cancelled', errorDiagnostics(error));
       const latest = await this.reconcileLink(link);
-      if (latest.status === 'CAPTURED') throw new ConflictException('This bill was just paid');
+      if (latest.status === 'CAPTURED') throw new ConflictException(paidMessage);
       if (latest.status === 'CANCELLED') return;
       throw new ServiceUnavailableException(
         'Razorpay hasn’t confirmed that the previous payment link is closed. Try again shortly.',

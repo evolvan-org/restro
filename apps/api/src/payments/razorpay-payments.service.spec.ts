@@ -778,6 +778,107 @@ describe('RazorpayPaymentsService', () => {
     });
   });
 
+  describe('closing open links when staff take the money another way', () => {
+    const staffLink = (over: Partial<GatewayTransaction> = {}) =>
+      transaction({
+        source: 'STAFF_POS',
+        qrSessionId: null,
+        qrShareId: null,
+        razorpayOrderId: null,
+        razorpayPaymentLinkId: 'plink_1',
+        expiresAt: new Date(Date.now() + 10 * 60_000),
+        ...over,
+      });
+
+    function withOpenLinks(links: GatewayTransaction[], gateway?: RazorpayGateway) {
+      const env = setup({ stored: links[0], ...(gateway && { gateway }) });
+      Object.assign(env.repository, { findOpenLinks: jest.fn().mockResolvedValue(links) });
+      return env;
+    }
+
+    it('registers itself so bills close open links before cash, cancellation or a discount', () => {
+      const { service, bills } = setup();
+      Object.assign(bills, { useOpenPaymentLinkCloser: jest.fn() });
+      service.onModuleInit();
+      expect(
+        (bills as unknown as { useOpenPaymentLinkCloser: jest.Mock }).useOpenPaymentLinkCloser,
+      ).toHaveBeenCalledWith(expect.any(Function));
+    });
+
+    it('cancels the staff link with Razorpay before cash is recorded', async () => {
+      const gateway = new FakeRazorpayGateway();
+      const cancel = jest.spyOn(gateway, 'cancelPaymentLink');
+      const link = staffLink();
+      const { service, repository } = withOpenLinks([link], gateway);
+      await service.closeOpenLinks('r1', { billId: 'b1' });
+      expect(
+        (repository as unknown as { findOpenLinks: jest.Mock }).findOpenLinks,
+      ).toHaveBeenCalledWith('r1', { billId: 'b1' });
+      expect(cancel).toHaveBeenCalledWith('plink_1');
+      expect(repository.markCancelled).toHaveBeenCalledWith('tx1');
+    });
+
+    it('refuses the cash payment when the guest paid the link first, and settles the bill online', async () => {
+      const gateway = new FakeRazorpayGateway();
+      jest.spyOn(gateway, 'cancelPaymentLink').mockRejectedValue(new Error('already paid'));
+      jest
+        .spyOn(gateway, 'fetchPaymentLink')
+        .mockResolvedValue({ status: 'paid', paymentId: 'pay_9', method: 'upi' });
+      const { service, repository, bills } = withOpenLinks([staffLink()], gateway);
+      Object.assign(repository, {
+        findBill: jest
+          .fn()
+          .mockResolvedValue({ id: 'b1', status: 'OPEN', order: { table: { id: 't1' } } }),
+      });
+      await expect(service.closeOpenLinks('r1', { billId: 'b1' })).rejects.toThrow(
+        'This bill was just paid online',
+      );
+      expect(bills.recordPayment).toHaveBeenCalledWith(
+        { restaurantId: 'r1', userId: null },
+        'b1',
+        expect.objectContaining({ paymentMethod: 'RAZORPAY', referenceNumber: 'pay_9' }),
+      );
+    });
+
+    it('blocks the payment while Razorpay has not confirmed the link is closed', async () => {
+      const gateway = new FakeRazorpayGateway();
+      jest.spyOn(gateway, 'cancelPaymentLink').mockRejectedValue(new Error('timeout'));
+      jest.spyOn(gateway, 'fetchPaymentLink').mockRejectedValue(new Error('timeout'));
+      const { service, repository } = withOpenLinks([staffLink()], gateway);
+      await expect(service.closeOpenLinks('r1', { billId: 'b1' })).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+      expect(repository.markCancelled).not.toHaveBeenCalled();
+    });
+
+    it('retires an expired link without cancelling it, even when its credentials are gone', async () => {
+      const gateway = new FakeRazorpayGateway();
+      const cancel = jest.spyOn(gateway, 'cancelPaymentLink');
+      const expired = staffLink({ expiresAt: new Date(Date.now() - 60_000) });
+      const { service, repository, settings } = withOpenLinks([expired], gateway);
+      settings.forTransaction.mockResolvedValue(null);
+      await service.closeOpenLinks('r1', { billId: 'b1' });
+      expect(cancel).not.toHaveBeenCalled();
+      expect(repository.markCancelled).toHaveBeenCalledWith('tx1');
+    });
+
+    it('closes a guest share QR before staff mark that share paid', async () => {
+      const gateway = new FakeRazorpayGateway();
+      const cancel = jest.spyOn(gateway, 'cancelPaymentLink');
+      const shareLink = transaction({
+        razorpayOrderId: null,
+        razorpayPaymentLinkId: 'plink_share',
+        expiresAt: new Date(Date.now() + 10 * 60_000),
+      });
+      const { service, repository } = withOpenLinks([shareLink], gateway);
+      await service.closeOpenLinks('r1', { qrShareId: SHARE_ID });
+      expect(
+        (repository as unknown as { findOpenLinks: jest.Mock }).findOpenLinks,
+      ).toHaveBeenCalledWith('r1', { qrShareId: SHARE_ID });
+      expect(cancel).toHaveBeenCalledWith('plink_share');
+    });
+  });
+
   describe('Route (paid through Restro)', () => {
     const route = { accountId: 'acc_restaurant1', feePercent: D('2') };
 

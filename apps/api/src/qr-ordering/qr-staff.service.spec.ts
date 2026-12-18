@@ -6,6 +6,7 @@ import type { BillsService } from '../bills/bills.service';
 import type { Actor } from '../common/auth/authenticated-request';
 import type { NotificationsService } from '../notifications/notifications.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
+import type { RazorpayPaymentsService } from '../payments/razorpay-payments.service';
 import type { ThermalPrintingService } from '../thermal-printing/thermal-printing.service';
 import type { QrGuestRepository } from './qr-guest.repository';
 import type { QrNotifier } from './qr-notifier.service';
@@ -67,6 +68,7 @@ function setup(round: { status: string; ownerCaptainUserId: string | null }) {
     {} as BillsService,
     notifications as unknown as NotificationsService,
     { scheduleAutomatic: jest.fn() } as unknown as ThermalPrintingService,
+    { closeOpenLinks: jest.fn() } as unknown as RazorpayPaymentsService,
   );
   return { service, repository, notifications, approveRound };
 }
@@ -236,6 +238,7 @@ describe('QrStaffService payments', () => {
       sendQrSettlementReceipts: jest.fn(),
     };
     const notifier = { live: jest.fn() };
+    const payments = { closeOpenLinks: jest.fn().mockResolvedValue(undefined) };
     const service = new QrStaffService(
       repository as unknown as QrStaffRepository,
       guests as unknown as QrGuestRepository,
@@ -244,11 +247,32 @@ describe('QrStaffService payments', () => {
       bills as unknown as BillsService,
       {} as NotificationsService,
       { scheduleAutomatic: jest.fn() } as unknown as ThermalPrintingService,
+      payments as unknown as RazorpayPaymentsService,
     );
     const finalBill = { settled: true } as Awaited<ReturnType<QrStaffService['bill']>>;
     jest.spyOn(service, 'bill').mockResolvedValue(finalBill);
-    return { service, repository, guests, bills, notifier, tx, finalBill };
+    return { service, repository, guests, bills, notifier, payments, tx, finalBill };
   }
+
+  it('closes the share’s open payment QR before staff record the share paid', async () => {
+    const { service, repository, payments } = paymentSetup(billView(null));
+    await service.recordSharePayment(captain('arjun'), 'sh1', { method: 'CASH', amount: '399.00' });
+    expect(payments.closeOpenLinks).toHaveBeenCalledWith('r1', { qrShareId: 'sh1' });
+    expect(payments.closeOpenLinks.mock.invocationCallOrder[0]).toBeLessThan(
+      repository.markSharePaid.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('does not record the share when its payment QR was just paid online', async () => {
+    const { service, repository, payments } = paymentSetup(billView(null));
+    payments.closeOpenLinks.mockRejectedValue(
+      new ConflictException('This share was just paid online'),
+    );
+    await expect(
+      service.recordSharePayment(captain('arjun'), 'sh1', { method: 'CASH', amount: '399.00' }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(repository.markSharePaid).not.toHaveBeenCalled();
+  });
 
   it('rejects a collection above what is still owed (₹399 payable)', async () => {
     const { service, repository, bills } = paymentSetup(billView(null));

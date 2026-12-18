@@ -269,6 +269,18 @@ export class PaymentGatewayRepository {
     });
   }
 
+  /** Payment links (staff link/QR and guest share QRs) still payable on a bill or one share. */
+  findOpenLinks(
+    restaurantId: string,
+    target: { billId: string } | { qrShareId: string },
+  ): Promise<GatewayTransaction[]> {
+    return this.prisma.paymentGatewayTransaction.findMany({
+      where: { restaurantId, ...target, razorpayPaymentLinkId: { not: null }, status: 'CREATED' },
+      select: transactionSelect,
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+  }
+
   /** An unexpired checkout for the same share and amounts, to reuse on a retried "Pay". */
   findReusableGuestOrder(input: {
     restaurantId: string;

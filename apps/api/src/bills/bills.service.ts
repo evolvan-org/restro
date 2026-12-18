@@ -66,9 +66,16 @@ export type SettlementInput = Omit<RecordPaymentRequest, 'paymentMethod'> & {
   tipBreakdown?: TipBreakdownEntry[];
 };
 
+/**
+ * Closes a bill's open online payment links (REST-121). Throws when one was just paid or can't be
+ * confirmed closed, so staff never take a second payment for a bill a guest can still pay online.
+ */
+export type OpenPaymentLinkCloser = (restaurantId: string, billId: string) => Promise<void>;
+
 @Injectable()
 export class BillsService {
   private readonly logger = new Logger(BillsService.name);
+  private closeOpenPaymentLinks: OpenPaymentLinkCloser = async () => undefined;
 
   constructor(
     private readonly repository: BillsRepository,
@@ -77,6 +84,11 @@ export class BillsService {
     private readonly whatsApp: WhatsAppService,
     private readonly waRepo: WhatsAppSettingsRepository,
   ) {}
+
+  /** Registered by the payments module, which depends on this one (so it can't be injected). */
+  useOpenPaymentLinkCloser(closer: OpenPaymentLinkCloser): void {
+    this.closeOpenPaymentLinks = closer;
+  }
 
   cancellationReasons(actor: Actor): Promise<BillCancellationReasonsResponse> {
     return this.repository.cancellationReasons(actor.restaurantId);
@@ -207,6 +219,8 @@ export class BillsService {
   async update(actor: Actor, billId: string, input: UpdateBillRequest): Promise<Bill> {
     if (input.discount && !actorCan(actor, Permission.BILL_DISCOUNT))
       throw new ForbiddenException('Missing bill discount permission');
+    // A discount or resync can change the total, so a link for the old total must not stay payable.
+    await this.closeOpenPaymentLinks(actor.restaurantId, billId);
     const { bill, discountChanged } = await this.repository.withLockedOrder(
       actor.restaurantId,
       { billId },
@@ -256,6 +270,7 @@ export class BillsService {
   }
 
   async cancel(actor: Actor, billId: string, input: CancelBillRequest): Promise<Bill> {
+    await this.closeOpenPaymentLinks(actor.restaurantId, billId);
     const cancelled = await this.repository.withLockedOrder(
       actor.restaurantId,
       { billId },
@@ -284,6 +299,10 @@ export class BillsService {
     input: SettlementInput,
     qrSessionId?: string,
   ): Promise<RecordPaymentResponse> {
+    // A Razorpay settlement comes from the captured link itself; any other payment closes them.
+    if (input.paymentMethod !== 'RAZORPAY') {
+      await this.closeOpenPaymentLinks(actor.restaurantId, billId);
+    }
     const { response, closedSessions } = await this.settle(actor, billId, input, qrSessionId);
     await this.announceClosedSessions(actor.restaurantId, response.bill.table.id, closedSessions);
 

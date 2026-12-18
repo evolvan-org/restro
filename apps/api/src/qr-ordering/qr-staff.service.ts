@@ -39,6 +39,7 @@ import { roleCan } from '../common/auth/role-access';
 import { errorDiagnostics } from '../common/logging/error-diagnostics';
 import { NotificationsService } from '../notifications/notifications.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
+import { RazorpayPaymentsService } from '../payments/razorpay-payments.service';
 import { ThermalPrintingService } from '../thermal-printing/thermal-printing.service';
 import { computeTotals, lineSubtotal, toTotalsDto } from './qr-billing';
 import { QrGuestRepository } from './qr-guest.repository';
@@ -77,6 +78,7 @@ export class QrStaffService {
     private readonly bills: BillsService,
     private readonly notifications: NotificationsService,
     private readonly printing: ThermalPrintingService,
+    private readonly payments: RazorpayPaymentsService,
   ) {}
 
   /** Owner captain of the round, or anyone who can manage QR ordering (managers). */
@@ -322,6 +324,8 @@ export class QrStaffService {
     if (!share) throw new NotFoundException('Share not found');
     await this.requireSessionActor(actor, share.sessionId);
     const amount = this.positiveAmount(input.amount);
+    // A QR shown for this share must not stay payable once staff take the money another way.
+    await this.payments.closeOpenLinks(actor.restaurantId, { qrShareId: shareId });
     const settlement = await this.repository.withLockedSession(
       actor.restaurantId,
       share.sessionId,

@@ -200,6 +200,67 @@ describe('BillsService.recordPayment', () => {
   });
 });
 
+describe('BillsService with an open online payment link (REST-121)', () => {
+  const open = { status: 'OPEN', subtotal: D('100.00'), totalAmount: D('118.00') };
+  const justPaid = new ConflictException('This bill was just paid online. Refresh to see it.');
+
+  it('closes the open link before recording cash', async () => {
+    const { service, createPayment } = setup(open);
+    const closer = jest.fn().mockResolvedValue(undefined);
+    service.useOpenPaymentLinkCloser(closer);
+    await service
+      .recordPayment(actor, 'b', { paymentMethod: 'CASH', amount: '118.00' })
+      .catch(() => undefined);
+    expect(closer).toHaveBeenCalledWith('r1', 'b');
+    expect(closer.mock.invocationCallOrder[0]).toBeLessThan(
+      createPayment.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('records no cash when the guest just paid the link', async () => {
+    const { service, createPayment } = setup(open);
+    service.useOpenPaymentLinkCloser(jest.fn().mockRejectedValue(justPaid));
+    await expect(
+      service.recordPayment(actor, 'b', { paymentMethod: 'CASH', amount: '118.00' }),
+    ).rejects.toBe(justPaid);
+    expect(createPayment).not.toHaveBeenCalled();
+  });
+
+  it('leaves links alone when the Razorpay link payment itself settles the bill', async () => {
+    const { service } = setup(open);
+    const closer = jest.fn();
+    service.useOpenPaymentLinkCloser(closer);
+    await service
+      .recordPayment({ restaurantId: 'r1', userId: null }, 'b', {
+        paymentMethod: 'RAZORPAY',
+        amount: '118.00',
+      })
+      .catch(() => undefined);
+    expect(closer).not.toHaveBeenCalled();
+  });
+
+  it('closes the link before a cancellation or a discount, and stops when it was just paid', async () => {
+    const withLockedOrder = jest.fn();
+    const service = new BillsService(
+      { withLockedOrder } as unknown as BillsRepository,
+      {} as QrRealtimePublisher,
+      {} as LossFlagService,
+      stubWa,
+      stubWaRepo,
+    );
+    const closer = jest.fn().mockRejectedValue(justPaid);
+    service.useOpenPaymentLinkCloser(closer);
+    await expect(service.cancel(actor, 'b', {})).rejects.toBe(justPaid);
+    await expect(
+      service.update({ ...actor, isOwner: true }, 'b', {
+        discount: { type: 'AMOUNT', value: '10.00' },
+      }),
+    ).rejects.toBe(justPaid);
+    expect(closer).toHaveBeenCalledTimes(2);
+    expect(withLockedOrder).not.toHaveBeenCalled();
+  });
+});
+
 describe('BillsService settlement for online payments (REST-121)', () => {
   // QR shares settle the bill to the paisa (no rupee round-off); tips sit on top.
   const fractional = { id: 'b', status: 'OPEN', subtotal: D('100.00'), totalAmount: D('118.40') };
