@@ -39,7 +39,8 @@ export class ReportsRepository {
         SELECT bill.business_date AS day,
           SUM(bill.total_amount) AS revenue,
           COUNT(*)::integer AS orders,
-          SUM(bill.subtotal - bill.discount_amount) AS taxable_value,
+          -- GST-class value only: liquor (VAT) and the service charge are not GST-taxable (REST-133).
+          SUM(bill.gst_taxable_amount) AS taxable_value,
           SUM(bill.gst_amount) AS gst_collected
         FROM report_range
         JOIN bills bill ON bill.restaurant_id = report_range.id

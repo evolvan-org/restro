@@ -1,0 +1,110 @@
+import type { InventoryListItem } from '@rms/api-contract';
+
+import {
+  alertFor,
+  itemStatus,
+  primaryAction,
+  shortfall,
+  stockBarPercent,
+  stockValue,
+} from './inventory-view';
+
+function item(overrides: Partial<InventoryListItem> = {}): InventoryListItem {
+  return {
+    id: '00000000-0000-4000-8000-000000000001',
+    name: 'Paneer',
+    sku: 'DAI-014',
+    baseUnit: 'G',
+    reorderLevel: '5000',
+    currentStock: '8000',
+    averageUnitCost: '0.32',
+    openedAt: '2026-12-01T00:00:00.000Z',
+    isActive: true,
+    lowStock: false,
+    wasteBufferPct: '0',
+    unitVolumeMl: null,
+    recountNeeded: false,
+    storageArea: 'Walk-in',
+    lossTolerancePct: null,
+    spotCountUntil: null,
+    expiringSoon: false,
+    lastSupplier: null,
+    ...overrides,
+  };
+}
+
+describe('itemStatus', () => {
+  it('follows the existing order: archived, setup, opening, recount, low, in stock', () => {
+    expect(itemStatus(item({ isActive: false, baseUnit: null }))).toBe('archived');
+    expect(itemStatus(item({ baseUnit: null, openedAt: null }))).toBe('setup');
+    expect(itemStatus(item({ openedAt: null, recountNeeded: true }))).toBe('opening');
+    expect(itemStatus(item({ recountNeeded: true, lowStock: true }))).toBe('recount');
+    expect(itemStatus(item({ lowStock: true }))).toBe('low');
+    expect(itemStatus(item())).toBe('ok');
+  });
+});
+
+describe('primaryAction', () => {
+  it('orders a purchase for low or healthy stock', () => {
+    expect(primaryAction(item({ lowStock: true }))).toBe('purchase');
+    expect(primaryAction(item())).toBe('purchase');
+  });
+
+  it('logs waste when expiring, over low stock but not over a recount', () => {
+    expect(primaryAction(item({ lowStock: true, expiringSoon: true }))).toBe('waste');
+    expect(primaryAction(item({ recountNeeded: true, expiringSoon: true }))).toBe('recount');
+  });
+
+  it('sets up, opens or restores the ingredient first', () => {
+    expect(primaryAction(item({ baseUnit: null, openedAt: null }))).toBe('setup');
+    expect(primaryAction(item({ openedAt: null }))).toBe('opening');
+    expect(primaryAction(item({ isActive: false }))).toBe('restore');
+  });
+});
+
+describe('stock figures', () => {
+  it('fills the bar against twice the reorder level and clamps it', () => {
+    expect(stockBarPercent(item({ currentStock: '5000' }))).toBe(50);
+    expect(stockBarPercent(item({ currentStock: '20000' }))).toBe(100);
+    expect(stockBarPercent(item({ currentStock: '-10' }))).toBe(0);
+  });
+
+  it('shows a full bar for stock without a reorder level', () => {
+    expect(stockBarPercent(item({ reorderLevel: '0' }))).toBe(100);
+    expect(stockBarPercent(item({ reorderLevel: '0', currentStock: '0' }))).toBe(0);
+  });
+
+  it('reports the shortfall only below the reorder level', () => {
+    expect(shortfall(item({ currentStock: '2400' }))).toBe('2600');
+    expect(shortfall(item())).toBeNull();
+  });
+
+  it('values stock at the average cost, or not at all without one', () => {
+    expect(stockValue(item())).toContain('2,560');
+    expect(stockValue(item({ averageUnitCost: null }))).toBeNull();
+  });
+});
+
+describe('alertFor', () => {
+  it('warns about low stock with the shortfall', () => {
+    expect(alertFor(item({ lowStock: true, currentStock: '2400' }))).toEqual({
+      tone: 'low',
+      text: 'Below reorder level by 2600 g.',
+    });
+  });
+
+  it('names the batch that is expiring', () => {
+    expect(
+      alertFor(item({ expiringSoon: true }), {
+        batchNumber: 'B-1042',
+        expiryDate: '2026-12-17',
+        expired: false,
+      })?.text,
+    ).toContain('Batch B-1042 expires on 2026-12-17');
+  });
+
+  it('stays quiet for healthy and archived ingredients', () => {
+    expect(alertFor(item())).toBeNull();
+    expect(alertFor(item({ isActive: false, lowStock: true }))).toBeNull();
+  });
+});

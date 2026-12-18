@@ -36,6 +36,10 @@ export const API_ERROR_CODES = {
   QR_TABLE_MOVED: 'QR_TABLE_MOVED',
   /** The bill's business day is closed; reopen it (owner) before changing the bill (409). */
   BUSINESS_DAY_CLOSED: 'BUSINESS_DAY_CLOSED',
+  /** Needs a manager's approval; resend with approval {email,pin} (403). */
+  APPROVAL_REQUIRED: 'APPROVAL_REQUIRED',
+  /** Approver email/PIN wrong, approver inactive or lacking bill:approve-discount, or approver = actor (403). */
+  APPROVAL_INVALID: 'APPROVAL_INVALID',
 } as const;
 
 export const apiErrorCodeSchema = z.nativeEnum(API_ERROR_CODES);

@@ -35,7 +35,7 @@ import {
 import { Prisma } from '@rms/db';
 import { formatRupees, readableBrandColor } from '@rms/shared';
 
-import { isOrderServed } from '../bills/billing-calc';
+import { isOrderServed, restaurantBillRates } from '../bills/billing-calc';
 import { isOrderable } from '../common/database/menu-setup';
 import { RateLimitService } from '../common/rate-limit/rate-limit.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
@@ -354,7 +354,14 @@ export class QrGuestService {
           captainId,
           available,
           itemCount: items.reduce((count, item) => count + item.quantity, 0),
-          total: computeTotals({ subtotal, gstRate: table.restaurant.defaultGstRate }).payable,
+          total: computeTotals({
+            lines: cart.map((line) => ({
+              quantity: line.quantity,
+              unitPrice: line.menuItem.price,
+              taxClass: line.menuItem.category.taxClass,
+            })),
+            rates: restaurantBillRates(table.restaurant),
+          }).payable,
         };
       },
     );
@@ -462,7 +469,7 @@ export class QrGuestService {
     }
     if (!isOrderServed(session.order.kots)) throw new ConflictException(GUEST_NOT_SERVED_MESSAGE);
     if (await this.repository.markBillRequested(restaurantId, sessionId)) {
-      const bill = computeSessionBill(session, context.table.restaurant.defaultGstRate);
+      const bill = computeSessionBill(session, restaurantBillRates(context.table.restaurant));
       await this.notifier.toCaptain({
         restaurantId,
         captainUserId: context.table.captainUserId,
@@ -488,7 +495,7 @@ export class QrGuestService {
     const context = await this.authenticate(token, secret);
     await this.consumeWrite(context.guest.guestId);
     const { restaurantId, sessionId, guestId, displayName } = context.guest;
-    const gstRate = context.table.restaurant.defaultGstRate;
+    const rates = restaurantBillRates(context.table.restaurant);
 
     await this.repository.withLockedSession(restaurantId, sessionId, async (tx, locked) => {
       if (locked?.status !== 'OPEN') throw new GoneException('This visit has ended');
@@ -497,7 +504,7 @@ export class QrGuestService {
       if (!isOrderServed(session.order.kots)) {
         throw new ConflictException(GUEST_NOT_SERVED_MESSAGE);
       }
-      const bill = computeSessionBill(session, gstRate);
+      const bill = computeSessionBill(session, rates);
       if (bill.settled) throw new ConflictException('This bill is already paid');
       const anyPaid = session.shares.some((share) => share.status === 'PAID');
 
@@ -723,7 +730,7 @@ export class QrGuestService {
   private async buildSession({ table, guest }: GuestContext): Promise<QrSessionResponse> {
     const session = await this.repository.findSessionView(guest.restaurantId, guest.sessionId);
     if (!session) throw new GoneException('This visit has ended');
-    const gstRate = table.restaurant.defaultGstRate;
+    const rates = restaurantBillRates(table.restaurant);
     const previousIds = session.rounds
       .map((round) => round.reassignedFromUserId)
       .filter((id): id is string => id !== null);
@@ -748,12 +755,12 @@ export class QrGuestService {
       cart: {
         lines: cart.lines,
         itemCount: cart.itemCount,
-        totals: toTotalsDto(computeTotals({ subtotal: cart.subtotal, gstRate })),
+        totals: toTotalsDto(computeTotals({ lines: cart.totalsLines, rates })),
       },
-      rounds: session.rounds.map((round) => guestRound(round, gstRate, previousNames)),
+      rounds: session.rounds.map((round) => guestRound(round, rates, previousNames)),
       billRequestedAt: session.billRequestedAt?.toISOString() ?? null,
       allServed: Boolean(session.order?.items.length) && isOrderServed(session.order?.kots ?? []),
-      bill: guestBill(session, gstRate, guest.guestId),
+      bill: guestBill(session, rates, guest.guestId),
       realtimeChannel: this.realtime.sessionChannel(session.id),
       serverTime: new Date().toISOString(),
     };

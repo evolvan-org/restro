@@ -20,16 +20,18 @@ import type {
   BillTotals,
   BillTotalsQuery,
   CancelBillRequest,
+  CompBillLineRequest,
   PaymentTender,
   RecordPaymentRequest,
   RecordPaymentResponse,
   UpdateBillRequest,
+  UpdateServiceChargeRequest,
   WaPaymentExtension,
 } from '@rms/api-contract';
 import { paymentTendersSchema } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 import { Permission } from '@rms/permissions';
-import { buildPageMeta } from '@rms/shared';
+import { BillTotalsError, buildPageMeta, discountToAmount, percentRateOf } from '@rms/shared';
 
 import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
@@ -37,12 +39,18 @@ import { LossFlagService } from '../loss/loss-flag.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import { WhatsAppSettingsRepository } from '../restaurant/whatsapp-settings.repository';
 import { WhatsAppService } from '../whatsapp/whatsapp.service';
+import { BillApprovalService } from './bill-approval.service';
 import {
+  billedUnits,
   billingSubtotal,
+  billRates,
   calculateBill,
+  clampSavedDiscount,
   financialYear,
   isOrderServed,
+  needsDiscountApproval,
   ORDER_NOT_SERVED_MESSAGE,
+  restaurantBillRates,
   roundMoney,
 } from './billing-calc';
 import { toBill, toPayment } from './bills.mapper';
@@ -66,6 +74,7 @@ export class BillsService {
     private readonly flags: LossFlagService,
     private readonly whatsApp: WhatsAppService,
     private readonly waRepo: WhatsAppSettingsRepository,
+    private readonly approval: BillApprovalService,
   ) {}
 
   cancellationReasons(actor: Actor): Promise<BillCancellationReasonsResponse> {
@@ -86,17 +95,18 @@ export class BillsService {
           throw new ConflictException('Paid bills cannot be regenerated');
         if (context.bill?.status === 'OPEN') return toBill(context.bill);
         const restaurant = await context.restaurant();
-        const gstRate = context.bill?.gstRate ?? restaurant.defaultGstRate;
+        // A regenerated bill keeps its snapshot rates, so its tax can't change under the guest.
+        const rates = context.bill ? billRates(context.bill) : restaurantBillRates(restaurant);
         const amounts = calculateBill({
-          subtotal: billingSubtotal(context.order.items),
-          gstRate,
-          savedDiscount: new Prisma.Decimal(0),
-          maxDiscountPercent: restaurant.maxDiscountPercent,
+          lines: context.order.items,
+          rates,
+          discountAmount: new Prisma.Decimal(0),
         });
         if (context.bill) {
           await context.assertDayOpen(context.bill.businessDate);
           const regenerated = await context.update({
             ...amounts,
+            discountApprovedById: null,
             status: 'OPEN',
             cancellationReason: null,
             // A cancelled bill that is billed again belongs to the day it is regenerated on.
@@ -115,7 +125,11 @@ export class BillsService {
         );
         const created = await context.create({
           ...amounts,
-          gstRate,
+          gstRate: rates.gstRate,
+          vatRate: rates.vatRate,
+          serviceChargeRate: rates.serviceChargeRate,
+          serviceChargeRemoved: false,
+          discountApprovedById: null,
           billNumber,
           generatedAt,
           businessDate: await context.resolveBusinessDate(generatedAt),
@@ -203,25 +217,50 @@ export class BillsService {
       async (context) => {
         const current = this.requireOpen(context.bill);
         await context.assertDayOpen(current.businessDate);
+        if (!input.resyncItems) this.requireItemsInSync(current);
         const restaurant = await context.restaurant();
-        const amounts = calculateBill({
-          subtotal: input.resyncItems ? billingSubtotal(current.order.items) : current.subtotal,
-          gstRate: current.gstRate,
-          savedDiscount: current.discountAmount,
-          maxDiscountPercent: restaurant.maxDiscountPercent,
-          discount: input.discount,
-        });
-        const updated = await context.update(amounts);
+        const items = current.order.items;
+        const subtotal = billingSubtotal(items);
+        let discountAmount: Prisma.Decimal;
+        let discountApprovedById = current.discountApprovedById;
+        let approvedById: string | null = null;
+        if (input.discount) {
+          discountAmount = new Prisma.Decimal(
+            toDiscountAmount(input.discount, subtotal.toFixed(2)),
+          );
+          if (discountAmount.gt(subtotal)) {
+            throw new BadRequestException('Discount cannot exceed the bill subtotal');
+          }
+          // Approval runs inside the transaction: a 403 rolls the whole change back.
+          if (needsDiscountApproval(discountAmount, subtotal, restaurant.maxDiscountPercent)) {
+            approvedById = await this.approval.approve(actor, input.approval);
+          }
+          discountApprovedById = approvedById;
+        } else {
+          discountAmount = clampSavedDiscount(
+            current.discountAmount,
+            subtotal,
+            restaurant.maxDiscountPercent,
+            current.discountApprovedById !== null,
+          );
+        }
+        const amounts = calculateBill({ lines: items, rates: billRates(current), discountAmount });
+        const updated = await context.update({ ...amounts, discountApprovedById });
         const changed = !amounts.discountAmount.equals(current.discountAmount);
         if (changed) {
           await context.addEvent({
             kind: 'DISCOUNT_CHANGED',
             actorId: actor.userId,
+            approvedById,
             reason: input.discountReason || null,
             data: {
               subtotal: amounts.subtotal.toFixed(2),
               discountBefore: current.discountAmount.toFixed(2),
               discountAfter: amounts.discountAmount.toFixed(2),
+              discountPercent: percentRateOf(
+                amounts.discountAmount.toFixed(2),
+                amounts.subtotal.toFixed(2),
+              ),
             },
           });
         }
@@ -232,6 +271,97 @@ export class BillsService {
       await this.flags.onDiscount(actor.restaurantId, bill.id, actor.userId);
     }
     return bill;
+  }
+
+  /** Removes (guest declined) or restores the optional service charge (REST-133). */
+  updateServiceCharge(
+    actor: Actor,
+    billId: string,
+    input: UpdateServiceChargeRequest,
+  ): Promise<Bill> {
+    return this.repository.withLockedOrder(actor.restaurantId, { billId }, async (context) => {
+      const current = this.requireOpen(context.bill);
+      if (current.serviceChargeRate.isZero())
+        throw new ConflictException('This bill has no service charge');
+      const removed = !input.applied;
+      if (current.serviceChargeRemoved === removed) return toBill(current);
+      this.requireItemsInSync(current);
+      const amounts = calculateBill({
+        lines: current.order.items,
+        rates: billRates({ ...current, serviceChargeRemoved: removed }),
+        discountAmount: current.discountAmount,
+      });
+      const updated = await context.update({ ...amounts, serviceChargeRemoved: removed });
+      await context.addEvent({
+        kind: removed ? 'SERVICE_CHARGE_REMOVED' : 'SERVICE_CHARGE_RESTORED',
+        actorId: actor.userId,
+        reason: input.reason || null,
+        data: {
+          serviceChargeBefore: current.serviceChargeAmount.toFixed(2),
+          serviceChargeAfter: amounts.serviceChargeAmount.toFixed(2),
+          totalAmount: amounts.totalAmount.toFixed(2),
+        },
+      });
+      return toBill(updated);
+    });
+  }
+
+  /**
+   * Sets how many billed units of a line are free (REST-133). An increase needs approval unless the
+   * actor holds bill:approve-discount; reducing a comp does not.
+   */
+  compLine(
+    actor: Actor,
+    billId: string,
+    orderItemId: string,
+    input: CompBillLineRequest,
+  ): Promise<Bill> {
+    if (!actorCan(actor, Permission.BILL_DISCOUNT))
+      throw new ForbiddenException('Missing bill discount permission');
+    return this.repository.withLockedOrder(actor.restaurantId, { billId }, async (context) => {
+      const current = this.requireOpen(context.bill);
+      this.requireItemsInSync(current);
+      const line = current.order.items.find((item) => item.id === orderItemId);
+      if (!line) throw new NotFoundException('Bill line not found');
+      if (input.quantity > billedUnits(line))
+        throw new BadRequestException('Cannot comp more units than are billed');
+      const compedBefore = line.compedQuantity;
+      if (input.quantity === compedBefore) return toBill(current);
+      const approvedById =
+        input.quantity > compedBefore ? await this.approval.approve(actor, input.approval) : null;
+      await context.setCompedQuantity(orderItemId, input.quantity);
+
+      // `current` was read before the write, so total the in-memory lines with the new comp.
+      const lines = current.order.items.map((item) =>
+        item.id === orderItemId ? { ...item, compedQuantity: input.quantity } : item,
+      );
+      const restaurant = await context.restaurant();
+      const amounts = calculateBill({
+        lines,
+        rates: billRates(current),
+        discountAmount: clampSavedDiscount(
+          current.discountAmount,
+          billingSubtotal(lines),
+          restaurant.maxDiscountPercent,
+          current.discountApprovedById !== null,
+        ),
+      });
+      const updated = await context.update(amounts);
+      await context.addEvent({
+        kind: 'ITEM_COMPED',
+        actorId: actor.userId,
+        approvedById,
+        reason: input.reason,
+        data: {
+          orderItemId,
+          name: line.nameSnapshot ?? line.menuItem.name,
+          compedBefore,
+          compedAfter: input.quantity,
+          compAmount: amounts.compAmount.toFixed(2),
+        },
+      });
+      return toBill(updated);
+    });
   }
 
   async cancel(actor: Actor, billId: string, input: CancelBillRequest): Promise<Bill> {
@@ -618,6 +748,15 @@ export class BillsService {
       },
       cgst: { rate: formattedRate, amount: cgst.toFixed(2) },
       sgst: { rate: formattedRate, amount: bill.gstAmount.minus(cgst).toFixed(2) },
+      vat: bill.vatAmount.gt(0)
+        ? { rate: bill.vatRate.toFixed(2), amount: bill.vatAmount.toFixed(2) }
+        : null,
+      serviceCharge: bill.serviceChargeAmount.gt(0)
+        ? {
+            rate: bill.serviceChargeRate.toFixed(2),
+            amount: bill.serviceChargeAmount.toFixed(2),
+          }
+        : null,
       payment: payment
         ? {
             method: payment.paymentMethod,
@@ -675,6 +814,12 @@ export class BillsService {
     return record;
   }
 
+  /** The bill's lines must still add up to its subtotal; otherwise it needs a resync first. */
+  private requireItemsInSync(bill: BillRecord): void {
+    if (!billingSubtotal(bill.order.items).equals(bill.subtotal))
+      throw new ConflictException('Order items have changed. Resync the bill first.');
+  }
+
   private requireOpen(record: BillRecord | null): BillRecord {
     const bill = this.requireBill(record);
     if (bill.status !== 'OPEN') throw new ConflictException('Only open bills can be changed');
@@ -711,4 +856,17 @@ function addTotals(left: BillTotals, right: BillTotals): BillTotals {
     pendingCount: left.pendingCount + right.pendingCount,
     cancelledCount: left.cancelledCount + right.cancelledCount,
   };
+}
+
+/** Resolves a requested discount to a ₹ amount; a malformed or >100% value is a 400. */
+function toDiscountAmount(
+  discount: NonNullable<UpdateBillRequest['discount']>,
+  subtotal: string,
+): string {
+  try {
+    return discountToAmount(discount, subtotal);
+  } catch (error) {
+    if (error instanceof BillTotalsError) throw new BadRequestException(error.message);
+    throw error;
+  }
 }

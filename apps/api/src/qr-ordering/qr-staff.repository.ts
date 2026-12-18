@@ -37,7 +37,15 @@ const roundCardSelect = {
       unitPrice: true,
       specialInstructions: true,
       status: true,
-      menuItem: { select: { name: true, isVeg: true, itemType: true, isAvailable: true } },
+      menuItem: {
+        select: {
+          name: true,
+          isVeg: true,
+          itemType: true,
+          isAvailable: true,
+          category: { select: { taxClass: true } },
+        },
+      },
       addedBy: { select: { displayName: true } },
     },
     orderBy: { id: 'asc' },
@@ -46,6 +54,16 @@ const roundCardSelect = {
 } satisfies Prisma.QrRoundSelect;
 
 export type QrRoundCardRecord = Prisma.QrRoundGetPayload<{ select: typeof roundCardSelect }>;
+
+/** QR switches plus the rates guest totals are computed with (REST-133). */
+export type QrRestaurantState = {
+  qrOrderingEnabled: boolean;
+  qrEscalationMinutes: number;
+  defaultGstRate: Prisma.Decimal;
+  liquorVatRate: Prisma.Decimal;
+  serviceChargeEnabled: boolean;
+  serviceChargePercent: Prisma.Decimal;
+};
 
 const billCardSelect = {
   id: true,
@@ -80,7 +98,13 @@ const alertSelect = {
       subtotal: true,
       submittedAt: true,
       owner: { select: { id: true, name: true } },
-      items: { select: { quantity: true } },
+      items: {
+        select: {
+          quantity: true,
+          unitPrice: true,
+          menuItem: { select: { category: { select: { taxClass: true } } } },
+        },
+      },
       session: { select: { _count: { select: { guests: true } } } },
     },
   },
@@ -129,14 +153,17 @@ export type LockedRoundContext = {
 export class QrStaffRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  findRestaurantQrState(restaurantId: string): Promise<{
-    qrOrderingEnabled: boolean;
-    qrEscalationMinutes: number;
-    defaultGstRate: Prisma.Decimal;
-  } | null> {
+  findRestaurantQrState(restaurantId: string): Promise<QrRestaurantState | null> {
     return this.prisma.restaurant.findUnique({
       where: { id: restaurantId },
-      select: { qrOrderingEnabled: true, qrEscalationMinutes: true, defaultGstRate: true },
+      select: {
+        qrOrderingEnabled: true,
+        qrEscalationMinutes: true,
+        defaultGstRate: true,
+        liquorVatRate: true,
+        serviceChargeEnabled: true,
+        serviceChargePercent: true,
+      },
     });
   }
 
@@ -310,7 +337,14 @@ export class QrStaffRepository {
         unitPrice: true,
         specialInstructions: true,
         menuItemId: true,
-        menuItem: { select: { ...recipeObservationSelect, name: true, itemType: true } },
+        menuItem: {
+          select: {
+            ...recipeObservationSelect,
+            name: true,
+            itemType: true,
+            category: { select: { taxClass: true } },
+          },
+        },
       },
       orderBy: { id: 'asc' },
     });
@@ -389,6 +423,7 @@ export class QrStaffRepository {
           quantity: line.quantity,
           unitPrice: line.unitPrice,
           specialInstructions: line.specialInstructions,
+          taxClassSnapshot: line.menuItem.category.taxClass,
           recipeSnapshot: {
             version: 1,
             menu: recipeObservation(line.menuItem),

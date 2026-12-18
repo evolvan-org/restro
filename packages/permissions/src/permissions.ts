@@ -85,6 +85,8 @@ export const Permission = {
   BILL_UPDATE: 'bill:update',
   BILL_CANCEL: 'bill:cancel',
   BILL_DISCOUNT: 'bill:discount',
+  /** Approve discounts above the staff limit and complimentary items (REST-133). */
+  BILL_APPROVE_DISCOUNT: 'bill:approve-discount',
 
   // Payments
   PAYMENT_READ: 'payment:read',
