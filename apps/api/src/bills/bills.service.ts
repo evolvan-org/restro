@@ -12,6 +12,7 @@ import type {
   BillInvoice,
   BillListQuery,
   BillListResponse,
+  BillPayments,
   BillReceiptRecipient,
   BillSectionTotals,
   BillTableTotalsResponse,
@@ -22,9 +23,13 @@ import type {
   CancelBillRequest,
   CompBillLineRequest,
   PaymentTender,
+  RecordFailedPaymentRequest,
+  RecordFailedPaymentResponse,
   RecordPaymentRequest,
   RecordPaymentResponse,
   SettledPaymentMethod,
+  SplitBillRequest,
+  SplitBillResponse,
   TipBreakdownEntry,
   UpdateBillRequest,
   UpdateServiceChargeRequest,
@@ -42,7 +47,9 @@ import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import { WhatsAppSettingsRepository } from '../restaurant/whatsapp-settings.repository';
 import { WhatsAppService } from '../whatsapp/whatsapp.service';
 import { BillApprovalService } from './bill-approval.service';
+import { planSplit } from './bill-split';
 import {
+  balanceDue,
   billedUnits,
   billingSubtotal,
   billRates,
@@ -54,6 +61,7 @@ import {
   ORDER_NOT_SERVED_MESSAGE,
   restaurantBillRates,
   roundMoney,
+  summarizePayments,
 } from './billing-calc';
 import { toBill, toPayment } from './bills.mapper';
 import {
@@ -118,6 +126,8 @@ export class BillsService {
           throw new ConflictException('Only a submitted order can be billed');
         this.requireSentItems(context.order);
         this.requireServed(context.order);
+        if (context.bill?.status === 'SPLIT')
+          throw new ConflictException('This bill is split. Unsplit it to change the bill.');
         if (context.bill?.status === 'PAID')
           throw new ConflictException('Paid bills cannot be regenerated');
         if (context.bill?.status === 'OPEN') return toBill(context.bill);
@@ -240,7 +250,7 @@ export class BillsService {
       actor.restaurantId,
       { billId },
       async (context) => {
-        const current = this.requireOpen(context.bill);
+        const current = this.requireEditable(context.bill);
         if (!input.resyncItems) this.requireItemsInSync(current);
         const restaurant = await context.restaurant();
         const items = current.order.items;
@@ -317,7 +327,7 @@ export class BillsService {
   ): Promise<Bill> {
     await this.closeOpenPaymentLinks(actor.restaurantId, billId);
     return this.repository.withLockedOrder(actor.restaurantId, { billId }, async (context) => {
-      const current = this.requireOpen(context.bill);
+      const current = this.requireEditable(context.bill);
       if (current.serviceChargeRate.isZero())
         throw new ConflictException('This bill has no service charge');
       const removed = !input.applied;
@@ -357,7 +367,7 @@ export class BillsService {
       throw new ForbiddenException('Missing bill discount permission');
     await this.closeOpenPaymentLinks(actor.restaurantId, billId);
     return this.repository.withLockedOrder(actor.restaurantId, { billId }, async (context) => {
-      const current = this.requireOpen(context.bill);
+      const current = this.requireEditable(context.bill);
       this.requireItemsInSync(current);
       const line = current.order.items.find((item) => item.id === orderItemId);
       if (!line) throw new NotFoundException('Bill line not found');
@@ -408,7 +418,7 @@ export class BillsService {
       actor.restaurantId,
       { billId },
       async (context) => {
-        const bill = this.requireOpen(context.bill);
+        const bill = this.requireEditable(context.bill);
         const updated = await context.update({
           status: 'CANCELLED',
           cancellationReason: input.reason || null,
@@ -438,6 +448,8 @@ export class BillsService {
     }
     const { response, closedSessions } = await this.settle(actor, billId, input, qrSessionId);
     await this.announceClosedSessions(actor.restaurantId, response.bill.table.id, closedSessions);
+    // A part payment gets no receipt: the guest's receipt follows the payment that clears the bill.
+    if (response.bill.status !== 'PAID') return response;
 
     // Best-effort WhatsApp receipt, after the transaction commits: to the number the cashier
     // typed, else the guest's number on file. "Don't send" (waSendReceipt=false) skips it.
@@ -600,7 +612,7 @@ export class BillsService {
       : await this.repository.withLockedOrder(
           actor.restaurantId,
           { orderId },
-          async (context) => this.requireOpen(context.bill).id,
+          async (context) => this.requireEditable(context.bill).id,
           false,
           tx,
         );
@@ -644,7 +656,10 @@ export class BillsService {
     const bill = await this.generate({ restaurantId, userId: generatedByUserId }, orderId);
     if (bill.status !== 'OPEN') return bill;
     return this.repository.withLockedOrder(restaurantId, { orderId }, async (context) => {
-      const current = this.requireOpen(context.bill);
+      // Online payment covers the whole bill, so it is not offered once part of it is paid.
+      if (context.bill?.payments.length)
+        throw new ConflictException('This bill already has payments. Pay the rest at the table.');
+      const current = this.requireEditable(context.bill);
       const items = current.order.items;
       const subtotal = billingSubtotal(items);
       if (subtotal.equals(current.subtotal)) return toBill(current);
@@ -677,6 +692,10 @@ export class BillsService {
       async (context) => {
         const bill = this.requireBill(context.bill);
         if (bill.status === 'PAID') throw new ConflictException('Bill is already paid');
+        if (bill.status === 'SPLIT')
+          throw new ConflictException(
+            "This bill is split. Record each guest's payment on their bill.",
+          );
         if (bill.status !== 'OPEN')
           throw new ConflictException('Payments can only be recorded against open bills');
         const { order } = context;
@@ -684,16 +703,25 @@ export class BillsService {
           throw new ConflictException('Only a submitted order can be settled');
         this.requireSentItems(order);
         this.requireServed(order);
-        if (!billingSubtotal(order.items).equals(bill.subtotal))
+        // A split child shares its root's order, so the order must still match the root's subtotal.
+        if (!billingSubtotal(order.items).equals(bill.parent?.subtotal ?? bill.subtotal))
           throw new ConflictException(
             'Order items have changed. Resync the bill before recording payment.',
           );
+        if (qrSessionId && bill.payments.length) {
+          throw new ConflictException(
+            'This bill already has payments. Collect the rest at the table.',
+          );
+        }
         const paidShares = await context.paidQrShares(qrSessionId);
         if (!qrSessionId && paidShares.length) {
           throw new ConflictException('This bill has QR payments. Finish collecting in QR orders.');
         }
         let tip = new Prisma.Decimal(input.tipAmount ?? '0.00');
-        let paymentTotal = bill.totalAmount.plus(tip);
+        // `received` is what the guest hands over, tip included. A payment may clear the balance
+        // or only part of it (REST-132); QR shares always settle the whole bill.
+        let received = new Prisma.Decimal(input.amount);
+        const balance = balanceDue(bill.totalAmount, bill.payments);
         let tipBreakdown = input.tipBreakdown;
         let tenders: PaymentTender[] | undefined;
         if (qrSessionId) {
@@ -736,23 +764,31 @@ export class BillsService {
             tipBreakdown.push({ userId: null, name: null, amount: extraTip.toFixed(2) });
           }
           tip = shareTips.plus(extraTip);
-          paymentTotal = base.plus(shareTips);
+          received = base.plus(shareTips);
         } else {
-          if (paymentTotal.greaterThan('9999999999.99')) {
+          if (received.greaterThan('9999999999.99')) {
             throw new BadRequestException({
               message: ['tipAmount: Total with tip exceeds the payment limit'],
             });
           }
-          if (!new Prisma.Decimal(input.amount).equals(paymentTotal))
-            throw new BadRequestException({
-              message: ['amount: Payment must equal the bill total plus the optional tip'],
-            });
           tenders = input.tenders?.map((line) => ({
             method: line.method,
             amount: new Prisma.Decimal(line.amount).toFixed(2),
             referenceNumber: line.method === 'CASH' ? null : line.referenceNumber || null,
           }));
         }
+        const applied = received.minus(tip);
+        if (!applied.gt(0)) {
+          throw new BadRequestException({
+            message: ['amount: Payment must be more than the tip'],
+          });
+        }
+        if (applied.gt(balance)) {
+          throw new BadRequestException({
+            message: ['amount: Payment exceeds the balance due'],
+          });
+        }
+        const settlesBill = applied.equals(balance);
         let paymentMethod = input.paymentMethod;
         if (tenders) {
           const totals = new Map<PaymentTender['method'], Prisma.Decimal>();
@@ -766,8 +802,8 @@ export class BillsService {
             (total, amount) => total.plus(amount),
             new Prisma.Decimal(0),
           );
-          if (!tenders.length || !sum.equals(paymentTotal)) {
-            throw new BadRequestException('The tender amounts must add up to the full amount due');
+          if (!tenders.length || !sum.equals(received)) {
+            throw new BadRequestException('The tender amounts must add up to the amount received');
           }
           let largest = new Prisma.Decimal(0);
           for (const [method, amount] of totals) {
@@ -785,18 +821,40 @@ export class BillsService {
               paymentMethod,
               ...(tenders && { tenders }),
               ...(tipBreakdown?.length && { tipBreakdown }),
-              amount: paymentTotal,
+              amount: received,
               ...((input.tipAmount !== undefined || qrSessionId) && { tipAmount: tip }),
               referenceNumber:
                 tenders || paymentMethod === 'CASH' ? null : input.referenceNumber || null,
               recordedByUserId: actor.userId,
               status: 'COMPLETED',
               paidAt,
+              idempotencyKey: input.idempotencyKey ?? null,
             }),
           );
         } catch (error) {
           if (error instanceof PaymentConflictError) throw new ConflictException(error.message);
           throw error;
+        }
+        if (!settlesBill) {
+          // A part payment: the bill stays open and the order and table are left as they are.
+          const partial = await context.update({});
+          await context.addEvent({
+            kind: 'PAYMENT_PARTIAL',
+            actorId: actor.userId ?? bill.generatedByUserId,
+            data: {
+              amount: applied.toFixed(2),
+              method: paymentMethod,
+              balance: balance.minus(applied).toFixed(2),
+            },
+          });
+          return {
+            response: {
+              payment,
+              bill: toBill(partial),
+              order: { id: order.id, status: 'SUBMITTED', completedAt: null },
+            },
+            closedSessions: [],
+          };
         }
         const updated = await context.update({ status: 'PAID', paidAt });
         // Bill events need a user: a guest / gateway settlement is attributed to whoever generated
@@ -805,11 +863,25 @@ export class BillsService {
           kind: 'PAID',
           actorId: actor.userId ?? bill.generatedByUserId,
           data: {
-            amount: paymentTotal.toFixed(2),
+            amount: received.toFixed(2),
             method: paymentMethod,
             ...(actor.userId === null && { settledBy: 'online' }),
           },
         });
+        // A split guest's bill is paid, but the order completes only when every guest has paid.
+        if (
+          bill.parentBillId &&
+          (await context.children()).some((child) => child.status !== 'PAID')
+        ) {
+          return {
+            response: {
+              payment,
+              bill: toBill(updated),
+              order: { id: order.id, status: 'SUBMITTED', completedAt: null },
+            },
+            closedSessions: [],
+          };
+        }
         const completedAt = new Date();
         if (!(await context.completeOrder(order.status, completedAt))) {
           throw new ConflictException('Order status changed. Refresh the bill and try again.');
@@ -856,14 +928,15 @@ export class BillsService {
     const bill = this.requireBill(record);
     if (bill.status === 'CANCELLED')
       throw new ConflictException('Cancelled bills cannot be printed');
-    if (!billingSubtotal(bill.order.items).equals(bill.subtotal))
+    if (!billingSubtotal(bill.order.items).equals(bill.parent?.subtotal ?? bill.subtotal))
       throw new ConflictException(
         'Order items have changed. Resync the open bill before printing.',
       );
     const splitRate = bill.gstRate.div(2);
     const formattedRate = splitRate.toFixed(Math.max(2, splitRate.decimalPlaces()));
     const cgst = roundMoney(bill.gstAmount.div(2));
-    const payment = bill.status === 'PAID' ? record?.payments[0] : undefined;
+    // A paid bill may have been settled by several partial payments: print them as one settlement.
+    const payment = bill.status === 'PAID' ? summarizePayments(record?.payments ?? []) : null;
     return {
       bill: toBill(bill),
       restaurant: {
@@ -884,18 +957,188 @@ export class BillsService {
         : null,
       payment: payment
         ? {
-            method: payment.paymentMethod,
+            method: payment.method,
             ...(payment.tenders && { tenders: paymentTendersSchema.parse(payment.tenders) }),
             ...(payment.tipBreakdown && {
               tipBreakdown: tipBreakdownSchema.parse(payment.tipBreakdown),
             }),
-            tipAmount: payment.tipAmount?.toFixed(2) ?? '0.00',
-            amount: payment.amount?.toFixed(2) ?? bill.totalAmount.toFixed(2),
+            tipAmount: payment.tipAmount.toFixed(2),
+            amount: payment.amount.toFixed(2),
             referenceNumber: payment.referenceNumber,
             paidAt: payment.paidAt?.toISOString() ?? null,
           }
         : null,
     };
+  }
+
+  /** Splits an open root bill: equally, by custom amounts, or by the items each guest had (REST-132). */
+  async split(actor: Actor, billId: string, input: SplitBillRequest): Promise<SplitBillResponse> {
+    // Guest bills are collected by hand; a link for the whole bill must not stay payable.
+    await this.closeOpenPaymentLinks(actor.restaurantId, billId);
+    return this.repository.withLockedOrder(
+      actor.restaurantId,
+      { billId },
+      async (context) => {
+        const bill = this.requireBill(context.bill);
+        if (bill.parentBillId) throw new ConflictException('Split from the original bill');
+        if (bill.status !== 'OPEN') throw new ConflictException('Only an open bill can be split');
+        if (bill.payments.length)
+          throw new ConflictException('A bill with payments cannot be split');
+        const { order } = context;
+        if (order?.status !== 'SUBMITTED')
+          throw new ConflictException('Only a submitted order can be split');
+        this.requireSentItems(order);
+        this.requireServed(order);
+        if (!billingSubtotal(order.items).equals(bill.subtotal))
+          throw new ConflictException(
+            'Order items have changed. Resync the bill before splitting it.',
+          );
+        if ((await context.paidQrShares()).length) {
+          throw new ConflictException('This bill has QR payments. Finish collecting in QR orders.');
+        }
+        const plans = planSplit(
+          {
+            subtotal: bill.subtotal,
+            discountAmount: bill.discountAmount,
+            gstTaxableAmount: bill.gstTaxableAmount,
+            gstAmount: bill.gstAmount,
+            vatTaxableAmount: bill.vatTaxableAmount,
+            vatAmount: bill.vatAmount,
+            serviceChargeAmount: bill.serviceChargeAmount,
+            totalAmount: bill.totalAmount,
+          },
+          input,
+          order.items.map((item) => ({
+            id: item.id,
+            unitPrice: item.unitPrice,
+            quantity: item.quantity,
+            voidedQuantity: item.voidedQuantity,
+            chargedVoidQuantity: item.chargedVoidQuantity,
+            compedQuantity: item.compedQuantity,
+          })),
+        );
+        const restaurant = await context.restaurant();
+        const generatedAt = new Date();
+        const children: BillRecord[] = [];
+        for (const plan of plans) {
+          // Numbered one at a time: each child is written before the next number is read.
+          const billNumber = await context.nextNumber(
+            financialYear(generatedAt, restaurant.timezone),
+          );
+          const [child] = await context.createChildren([
+            {
+              subtotal: plan.subtotal,
+              discountAmount: plan.discountAmount,
+              discountApprovedById: bill.discountApprovedById,
+              gstRate: bill.gstRate,
+              gstTaxableAmount: plan.gstTaxableAmount,
+              gstAmount: plan.gstAmount,
+              vatRate: bill.vatRate,
+              vatTaxableAmount: plan.vatTaxableAmount,
+              vatAmount: plan.vatAmount,
+              serviceChargeRate: bill.serviceChargeRate,
+              serviceChargeAmount: plan.serviceChargeAmount,
+              serviceChargeRemoved: bill.serviceChargeRemoved,
+              totalAmount: plan.totalAmount,
+              generatedByUserId: actor.userId,
+              generatedAt,
+              billNumber,
+              splitLabel: plan.label,
+              ...(plan.claimedItems && { claimedItems: plan.claimedItems }),
+            },
+          ]);
+          if (child) children.push(child);
+        }
+        const parent = await context.updateRoot({ status: 'SPLIT' });
+        await context.addEvent({
+          kind: 'SPLIT',
+          actorId: actor.userId,
+          data: {
+            mode: input.mode,
+            parts: String(plans.length),
+            totalAmount: bill.totalAmount.toFixed(2),
+          },
+        });
+        return { parent: toBill(parent), children: children.map((child) => toBill(child)) };
+      },
+      true,
+    );
+  }
+
+  /** Undoes a split while no guest has paid anything; the children are cancelled. */
+  async unsplit(actor: Actor, billId: string): Promise<Bill> {
+    return this.repository.withLockedOrder(
+      actor.restaurantId,
+      { billId },
+      async (context) => {
+        const bill = this.requireBill(context.bill);
+        if (bill.parentBillId || bill.status !== 'SPLIT')
+          throw new ConflictException('Only a split bill can be unsplit');
+        if (bill.children.some((child) => child.status !== 'OPEN' || child.payments.length)) {
+          throw new ConflictException(
+            'A guest has already paid. This split can no longer be undone.',
+          );
+        }
+        await context.cancelChildren('Unsplit');
+        const restored = await context.updateRoot({ status: 'OPEN' });
+        await context.addEvent({
+          kind: 'UNSPLIT',
+          actorId: actor.userId,
+          data: { parts: String(bill.children.length) },
+        });
+        return toBill(restored);
+      },
+      true,
+    );
+  }
+
+  /**
+   * Logs an attempt that did not take the money (declined card, failed UPI). It is kept for the
+   * record and never counts toward the balance; the cashier retries as a new payment.
+   */
+  async recordFailedPayment(
+    actor: Actor,
+    billId: string,
+    input: RecordFailedPaymentRequest,
+  ): Promise<RecordFailedPaymentResponse> {
+    const payment = await this.repository.withLockedOrder(
+      actor.restaurantId,
+      { billId },
+      async (context) => {
+        const bill = this.requireBill(context.bill);
+        if (bill.status !== 'OPEN')
+          throw new ConflictException('Payments can only be recorded against open bills');
+        const failed = await context.createPayment({
+          paymentMethod: input.paymentMethod,
+          amount: new Prisma.Decimal(input.amount),
+          tipAmount: new Prisma.Decimal(input.tipAmount ?? '0.00'),
+          referenceNumber: input.referenceNumber || null,
+          recordedByUserId: actor.userId,
+          status: 'FAILED',
+          failureReason: input.failureReason,
+          paidAt: null,
+        });
+        await context.addEvent({
+          kind: 'PAYMENT_FAILED',
+          actorId: actor.userId,
+          reason: input.failureReason,
+          data: {
+            amount: new Prisma.Decimal(input.amount).toFixed(2),
+            method: input.paymentMethod,
+          },
+        });
+        return toPayment(failed);
+      },
+      true,
+    );
+    return { payment };
+  }
+
+  /** Every payment on a bill, newest first, including failed attempts. */
+  async listPayments(actor: Actor, billId: string): Promise<BillPayments> {
+    this.requireBill(await this.repository.find(actor.restaurantId, { id: billId }));
+    const payments = await this.repository.listPayments(actor.restaurantId, billId);
+    return payments.map((payment) => toPayment(payment));
   }
 
   async whatsAppMessages(
@@ -948,9 +1191,18 @@ export class BillsService {
       throw new ConflictException('Order items have changed. Resync the bill first.');
   }
 
-  private requireOpen(record: BillRecord | null): BillRecord {
+  /**
+   * Discount, resync, service charge, comps and cancel: only an open root bill with no payment
+   * yet. Once guests split the bill or anyone has paid, the bill is fixed (REST-132).
+   */
+  private requireEditable(record: BillRecord | null): BillRecord {
     const bill = this.requireBill(record);
     if (bill.status !== 'OPEN') throw new ConflictException('Only open bills can be changed');
+    if (bill.parentBillId)
+      throw new ConflictException(
+        'A guest bill from a split cannot be changed. Unsplit the bill first.',
+      );
+    if (bill.payments.length) throw new ConflictException('A bill with payments cannot be changed');
     return bill;
   }
 }

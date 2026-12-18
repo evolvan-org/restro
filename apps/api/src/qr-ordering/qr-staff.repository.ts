@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@rms/db';
+import { type PaymentMethod, Prisma } from '@rms/db';
 
 import { roleAccessSelect } from '../common/auth/role-access';
 import { createKotTickets, groupByDestination } from '../common/database/kot-tickets';
@@ -390,8 +390,8 @@ export class QrStaffRepository {
       });
     }
     if (order) {
-      const bill = await tx.bill.findUnique({
-        where: { orderId: order.id },
+      const bill = await tx.bill.findFirst({
+        where: { orderId: order.id, parentBillId: null },
         select: { status: true },
       });
       if (bill?.status === 'PAID') return { kind: 'table-busy' };
@@ -918,7 +918,7 @@ export class QrStaffRepository {
     tx: Tx,
     shareId: string,
     data: {
-      method: 'CASH' | 'CARD' | 'UPI';
+      method: PaymentMethod;
       amount: Prisma.Decimal;
       referenceNumber: string | null;
       userId: string;
@@ -945,7 +945,7 @@ export class QrStaffRepository {
       restaurantId: string;
       sessionId: string;
       label: string;
-      method: 'CASH' | 'CARD' | 'UPI';
+      method: PaymentMethod;
       amount: Prisma.Decimal;
       referenceNumber: string | null;
       userId: string;

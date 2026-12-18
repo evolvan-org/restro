@@ -47,7 +47,7 @@ function orderRecord(overrides: Partial<VoidOrderRecord> = {}): VoidOrderRecord 
     reservationId: 'res1',
     reservation: { id: 'res1', status: 'SEATED' },
     table: { tableNumber: 'T4', captainUserId: 'u-captain' },
-    bill: null,
+    bills: [],
     kots: [{ id: 'k1', status: 'PREPARING', voidedAt: null }],
     items: [
       {
@@ -172,13 +172,16 @@ describe('VoidsService.voidItem', () => {
   it('lets a manager void a started unit, asks for a resolution and re-totals the open bill', async () => {
     const { service, context } = setup(
       orderRecord({
-        bill: {
-          id: 'b1',
-          status: 'OPEN',
-          gstRate: new Prisma.Decimal(5),
-          discountAmount: new Prisma.Decimal(0),
-          ...NO_EXTRAS,
-        },
+        bills: [
+          {
+            id: 'b1',
+            status: 'OPEN',
+            gstRate: new Prisma.Decimal(5),
+            discountAmount: new Prisma.Decimal(0),
+            ...NO_EXTRAS,
+            payments: [],
+          },
+        ],
       }),
     );
     await service
@@ -209,12 +212,13 @@ describe('VoidsService.voidItem', () => {
     gstRate: new Prisma.Decimal(5),
     discountAmount: new Prisma.Decimal(0),
     ...NO_EXTRAS,
+    payments: [],
   };
   const manager = actor([Permission.ORDER_VOID, Permission.ORDER_VOID_SENT]);
 
   it('keeps an approved discount above the staff cap after a void (REST-133)', async () => {
     const order = orderRecord({
-      bill: { ...openBill, discountAmount: new Prisma.Decimal(390), discountApprovedById: 'm1' },
+      bills: [{ ...openBill, discountAmount: new Prisma.Decimal(390), discountApprovedById: 'm1' }],
     });
     const { service, context } = setup(order);
     await service
@@ -227,7 +231,7 @@ describe('VoidsService.voidItem', () => {
   });
 
   it('clamps comped units to the billed units left after a void (REST-133)', async () => {
-    const order = orderRecord({ bill: openBill });
+    const order = orderRecord({ bills: [openBill] });
     order.items[0] = { ...order.items[0]!, compedQuantity: 3 };
     const { service, context } = setup(order);
     await service
@@ -244,7 +248,7 @@ describe('VoidsService.voidItem', () => {
   });
 
   it('keeps a started unit on the bill when the reason presets "guest still pays"', async () => {
-    const order = orderRecord({ bill: openBill });
+    const order = orderRecord({ bills: [openBill] });
     order.items[0] = {
       ...order.items[0]!,
       quantity: 1,
@@ -268,7 +272,7 @@ describe('VoidsService.voidItem', () => {
   });
 
   it('lets the user switch the preset off and takes the unit off the bill', async () => {
-    const { service, context } = setup(orderRecord({ bill: openBill }), true);
+    const { service, context } = setup(orderRecord({ bills: [openBill] }), true);
     await service
       .voidItem(manager, 'o1', 'oi1', { quantity: 1, reasonId: REASON.id, chargeGuest: false })
       .catch(() => undefined);
@@ -340,13 +344,16 @@ describe('VoidsService.voidOrder', () => {
   it('soft-deletes a pending order, cancels its bill and frees the table', async () => {
     const order = orderRecord({
       kots: [{ id: 'k1', status: 'PENDING', voidedAt: null }],
-      bill: {
-        id: 'b1',
-        status: 'OPEN',
-        gstRate: new Prisma.Decimal(5),
-        discountAmount: new Prisma.Decimal(0),
-        ...NO_EXTRAS,
-      },
+      bills: [
+        {
+          id: 'b1',
+          status: 'OPEN',
+          gstRate: new Prisma.Decimal(5),
+          discountAmount: new Prisma.Decimal(0),
+          ...NO_EXTRAS,
+          payments: [],
+        },
+      ],
       qrSessions: [{ id: 's1', shares: [] }],
     });
     order.items[0] = {
@@ -556,12 +563,13 @@ describe('VoidsService.wasteItem', () => {
     gstRate: new Prisma.Decimal(5),
     discountAmount: new Prisma.Decimal(0),
     ...NO_EXTRAS,
+    payments: [],
   };
   const captain = actor([Permission.ORDER_READ, Permission.WASTE_LOG]);
   const cook = { ...actor([Permission.KOT_UPDATE_STATUS, Permission.WASTE_LOG]), userId: 'u-cook' };
 
   it('lets a captain waste a started dish with a photo and takes it off the bill', async () => {
-    const { service, context, waste } = setup(orderRecord({ bill: openBill }));
+    const { service, context, waste } = setup(orderRecord({ bills: [openBill] }));
     await service
       .wasteItem(
         captain,
@@ -624,7 +632,7 @@ describe('VoidsService.wasteItem', () => {
   });
 
   it('keeps a dish wasted at the station on the bill and tells the captain', async () => {
-    const { service, context, waste, notifications } = setup(orderRecord({ bill: openBill }));
+    const { service, context, waste, notifications } = setup(orderRecord({ bills: [openBill] }));
     await service
       .wasteItem(
         cook,
@@ -651,7 +659,7 @@ describe('VoidsService.wasteItem', () => {
   });
 
   it('keeps a dish on the bill when the guest still pays, and tells no one', async () => {
-    const { service, context, notifications } = setup(orderRecord({ bill: openBill }));
+    const { service, context, notifications } = setup(orderRecord({ bills: [openBill] }));
     await service
       .wasteItem(
         captain,
@@ -681,10 +689,11 @@ describe('VoidsService.settleKitchenWaste', () => {
     gstRate: new Prisma.Decimal(5),
     discountAmount: new Prisma.Decimal(0),
     ...NO_EXTRAS,
+    payments: [],
   };
   const captain = actor([Permission.ORDER_WRITE]);
   function wastedOrder() {
-    const order = orderRecord({ bill: openBill });
+    const order = orderRecord({ bills: [openBill] });
     Object.assign(order.items[0]!, { voidedQuantity: 1, chargedVoidQuantity: 1 });
     return order;
   }

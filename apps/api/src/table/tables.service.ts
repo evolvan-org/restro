@@ -677,9 +677,9 @@ function toRestaurantTable(record: TableRecord, actor: Actor, asOf = new Date())
         b.id.localeCompare(a.id),
     )[0];
   const bill = currentOrder
-    ? currentOrder.bill
+    ? currentOrder.bills[0]
     : record.currentStatus.code === 'NEEDS_CLEANING'
-      ? completedOrder?.bill
+      ? completedOrder?.bills[0]
       : null;
   return {
     id: record.id,

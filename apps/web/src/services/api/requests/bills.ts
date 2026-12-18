@@ -8,6 +8,8 @@ import {
   type BillListQuery,
   type BillListResponse,
   billListResponseSchema,
+  type BillPayments,
+  billPaymentsResponseSchema,
   type BillRazorpayState,
   billRazorpayStateSchema,
   billSchema,
@@ -27,10 +29,18 @@ import {
   generateBillRequestSchema,
   type RazorpayLink,
   razorpayLinkSchema,
+  type RecordFailedPaymentRequest,
+  recordFailedPaymentRequestSchema,
+  type RecordFailedPaymentResponse,
+  recordFailedPaymentResponseSchema,
   type RecordPaymentRequest,
   recordPaymentRequestSchema,
   type RecordPaymentResponse,
   recordPaymentResponseSchema,
+  type SplitBillRequest,
+  splitBillRequestSchema,
+  type SplitBillResponse,
+  splitBillResponseSchema,
   type UpdateBillRequest,
   updateBillRequestSchema,
   type UpdateServiceChargeRequest,
@@ -129,6 +139,19 @@ export function useBillTimeline(
     },
     enabled: query !== undefined,
     retry: false,
+  });
+}
+
+export function useBillPayments(id: string, enabled: boolean): UseQueryResult<BillPayments> {
+  return useQuery({
+    queryKey: [BILL_QUERY_KEY, 'payments', id],
+    queryFn: async ({ signal }) => {
+      const response = await api.get(`/bills/${id}/payments`, { signal, errorDisplay: 'inline' });
+      return billPaymentsResponseSchema.parse(response.data);
+    },
+    enabled,
+    retry: false,
+    staleTime: 0,
   });
 }
 
@@ -295,6 +318,63 @@ export function useRecordPayment(): UseMutationResult<
         queryClient.invalidateQueries({ queryKey: [TODAY_SUMMARY_QUERY_KEY] }),
       ]);
     },
+  });
+}
+
+/** Splitting or unsplitting changes the root, its guest bills and the table they sit on. */
+function invalidateBillState(queryClient: ReturnType<typeof useQueryClient>): Promise<unknown> {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: [BILL_QUERY_KEY] }),
+    queryClient.invalidateQueries({ queryKey: [TableQueryKey.Tables] }),
+    queryClient.invalidateQueries({ queryKey: [ReservationQueryKey.Reservations] }),
+  ]);
+}
+
+export function useSplitBill(): UseMutationResult<
+  SplitBillResponse,
+  Error,
+  { id: string; input: SplitBillRequest }
+> {
+  const queryClient = useQueryClient();
+  const showApiError = useShowApiError('Unable to split the bill.');
+  return useMutation<SplitBillResponse, Error, { id: string; input: SplitBillRequest }>({
+    mutationFn: async ({ id, input }) => {
+      const response = await api.post(`/bills/${id}/split`, splitBillRequestSchema.parse(input));
+      return splitBillResponseSchema.parse(response.data);
+    },
+    onError: showApiError,
+    onSuccess: () => invalidateBillState(queryClient),
+  });
+}
+
+export function useUnsplitBill(): UseMutationResult<Bill, Error, string> {
+  return useBillMutation(async (id) => {
+    const response = await api.post(`/bills/${id}/unsplit`);
+    return billSchema.parse(response.data);
+  });
+}
+
+export function useRecordFailedPayment(): UseMutationResult<
+  RecordFailedPaymentResponse,
+  Error,
+  { id: string; input: RecordFailedPaymentRequest }
+> {
+  const queryClient = useQueryClient();
+  const showApiError = useShowApiError('Unable to log the failed attempt.');
+  return useMutation<
+    RecordFailedPaymentResponse,
+    Error,
+    { id: string; input: RecordFailedPaymentRequest }
+  >({
+    mutationFn: async ({ id, input }) => {
+      const response = await api.post(
+        `/bills/${id}/payments/failed`,
+        recordFailedPaymentRequestSchema.parse(input),
+      );
+      return recordFailedPaymentResponseSchema.parse(response.data);
+    },
+    onError: showApiError,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: [BILL_QUERY_KEY] }),
   });
 }
 

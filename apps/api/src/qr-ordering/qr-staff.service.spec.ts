@@ -198,7 +198,7 @@ describe('QrStaffService payments', () => {
           qrRoundItems: [],
         },
       ],
-      bill: null,
+      bills: [],
     },
     shares: paid
       ? [

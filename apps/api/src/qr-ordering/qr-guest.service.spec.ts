@@ -461,7 +461,7 @@ describe('QrGuestService.split (paise-exact shares)', () => {
       { id: 'g1', displayName: 'Riya' },
       { id: 'g2', displayName: 'Kabir' },
     ],
-    order: { id: 'o1', items, kots: [{ status: 'COMPLETED' }], bill: null },
+    order: { id: 'o1', items, kots: [{ status: 'COMPLETED' }], bills: [] },
     shares,
   });
 

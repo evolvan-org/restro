@@ -458,6 +458,14 @@ export class RazorpayPaymentsService implements OnModuleInit {
     const input = createRazorpayLinkRequestSchema.parse(rawInput);
     const bill = await this.requireBill(actor.restaurantId, billId);
     if (bill.status !== 'OPEN') throw new ConflictException('Only open bills can be collected');
+    // A link charges the whole bill, so guest bills from a split and part-paid bills are collected
+    // by hand (REST-132).
+    if (bill.parentBillId)
+      throw new ConflictException(
+        "Record this guest's payment by hand. Online links are for whole bills.",
+      );
+    if (bill.payments.length)
+      throw new ConflictException('This bill already has payments. Record the rest by hand.');
     const items = await this.bills.get(actor, { id: billId });
     const liveSubtotal = items.lines.reduce(
       (sum, line) => sum.plus(line.amount),

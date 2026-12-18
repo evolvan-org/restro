@@ -346,7 +346,7 @@ export const captainOrderSummarySchema = z
     bill: z
       .object({
         billNumber: z.string(),
-        status: z.enum(['OPEN', 'PAID', 'CANCELLED']),
+        status: z.enum(['OPEN', 'PAID', 'CANCELLED', 'SPLIT']),
       })
       .strict()
       .nullable(),
