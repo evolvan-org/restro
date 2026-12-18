@@ -12,7 +12,10 @@ const record = {
   timezone: 'Asia/Kolkata',
   gstNumber: null,
   defaultGstRate: new Prisma.Decimal(5),
+  liquorVatRate: new Prisma.Decimal(20),
   maxDiscountPercent: new Prisma.Decimal(20),
+  serviceChargeEnabled: false,
+  serviceChargePercent: new Prisma.Decimal(0),
   address: null,
   targetFoodCostMin: new Prisma.Decimal(30),
   targetFoodCostMax: new Prisma.Decimal(35),
@@ -37,11 +40,24 @@ function setup() {
       Promise.resolve(settings),
     ),
     // Like the database: the stored row comes back, with the new grace when one was sent.
-    update: jest.fn((_id: string, details: { reservationGraceMinutes?: number }) =>
-      Promise.resolve({
-        ...record,
-        reservationGraceMinutes: details.reservationGraceMinutes ?? record.reservationGraceMinutes,
-      }),
+    update: jest.fn(
+      (
+        _id: string,
+        details: {
+          reservationGraceMinutes?: number;
+          liquorVatRate: number;
+          serviceChargeEnabled: boolean;
+          serviceChargePercent: number;
+        },
+      ) =>
+        Promise.resolve({
+          ...record,
+          liquorVatRate: new Prisma.Decimal(details.liquorVatRate),
+          serviceChargeEnabled: details.serviceChargeEnabled,
+          serviceChargePercent: new Prisma.Decimal(details.serviceChargePercent),
+          reservationGraceMinutes:
+            details.reservationGraceMinutes ?? record.reservationGraceMinutes,
+        }),
     ),
   };
   const service = new RestaurantSettingsService(
@@ -56,9 +72,46 @@ const input = {
   timezone: 'Asia/Kolkata',
   gstNumber: null,
   defaultGstRate: 5,
+  liquorVatRate: 20,
   maxDiscountPercent: 20,
+  serviceChargeEnabled: false,
+  serviceChargePercent: 0,
   address: null,
 };
+
+describe('RestaurantSettingsService tax and service charge (REST-133)', () => {
+  it('returns the liquor VAT and service charge settings as numbers', async () => {
+    const { service } = setup();
+    await expect(service.get(actor)).resolves.toMatchObject({
+      liquorVatRate: 20,
+      serviceChargeEnabled: false,
+      serviceChargePercent: 0,
+    });
+  });
+
+  it('round-trips new liquor VAT and service charge values', async () => {
+    const { service, repository } = setup();
+    const result = await service.update(actor, {
+      ...input,
+      liquorVatRate: 18.5,
+      serviceChargeEnabled: true,
+      serviceChargePercent: 10,
+    });
+    expect(repository.update).toHaveBeenCalledWith(
+      'r1',
+      expect.objectContaining({
+        liquorVatRate: 18.5,
+        serviceChargeEnabled: true,
+        serviceChargePercent: 10,
+      }),
+    );
+    expect(result).toMatchObject({
+      liquorVatRate: 18.5,
+      serviceChargeEnabled: true,
+      serviceChargePercent: 10,
+    });
+  });
+});
 
 describe('RestaurantSettingsService late-arrival grace (REST-143)', () => {
   it('returns the grace with the settings', async () => {

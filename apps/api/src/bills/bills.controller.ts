@@ -7,6 +7,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -51,6 +52,8 @@ import {
   billTotalsQuerySchema,
   type CancelBillRequest,
   cancelBillRequestSchema,
+  type CompBillLineRequest,
+  compBillLineRequestSchema,
   type GenerateBillRequest,
   generateBillRequestSchema,
   type RecordFailedPaymentRequest,
@@ -67,6 +70,8 @@ import {
   splitBillResponseSchema,
   type UpdateBillRequest,
   updateBillRequestSchema,
+  type UpdateServiceChargeRequest,
+  updateServiceChargeRequestSchema,
   type WhatsAppMessage,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
@@ -184,7 +189,10 @@ export class BillsController {
   @Patch('bills/:id')
   @Header('Cache-Control', 'no-store')
   @RequirePermissions(Permission.BILL_UPDATE)
-  @ApiOperation({ summary: 'Edit an open bill; a discount additionally requires bill:discount' })
+  @ApiOperation({
+    summary:
+      "Edit an open bill; a discount additionally requires bill:discount; above the staff limit needs bill:approve-discount or a manager's approval",
+  })
   @ApiBody({ schema: zodOpenApiSchema(updateBillRequestSchema) })
   @ApiOkResponse({ schema: zodOpenApiSchema(billSchema) })
   update(
@@ -207,6 +215,41 @@ export class BillsController {
     @Body(new ZodValidationPipe(cancelBillRequestSchema)) input: CancelBillRequest,
   ): Promise<Bill> {
     return this.bills.cancel(actor, id, input);
+  }
+
+  @Patch('bills/:id/service-charge')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.BILL_UPDATE)
+  @ApiOperation({
+    summary: 'Remove (with a reason) or restore the optional service charge on an open bill',
+  })
+  @ApiBody({ schema: zodOpenApiSchema(updateServiceChargeRequestSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(billSchema) })
+  updateServiceCharge(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(updateServiceChargeRequestSchema))
+    input: UpdateServiceChargeRequest,
+  ): Promise<Bill> {
+    return this.bills.updateServiceCharge(actor, id, input);
+  }
+
+  @Put('bills/:id/lines/:orderItemId/comp')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.BILL_UPDATE)
+  @ApiOperation({
+    summary:
+      "Set the complimentary units on a bill line; requires bill:discount, and an increase needs bill:approve-discount or a manager's approval",
+  })
+  @ApiBody({ schema: zodOpenApiSchema(compBillLineRequestSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(billSchema) })
+  compLine(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('orderItemId', ParseUUIDPipe) orderItemId: string,
+    @Body(new ZodValidationPipe(compBillLineRequestSchema)) input: CompBillLineRequest,
+  ): Promise<Bill> {
+    return this.bills.compLine(actor, id, orderItemId, input);
   }
 
   @Post('bills/:id/payments')

@@ -282,9 +282,13 @@ function TableBillingContent({
                           }).format(new Date(date));
                           const detail =
                             bill.status === 'PAID' && bill.paymentMethod
-                              ? { CASH: 'Cash', CARD: 'Card', UPI: 'UPI', WALLET: 'Wallet' }[
-                                  bill.paymentMethod
-                                ]
+                              ? {
+                                  CASH: 'Cash',
+                                  CARD: 'Card',
+                                  UPI: 'UPI',
+                                  WALLET: 'Wallet',
+                                  RAZORPAY: 'Razorpay',
+                                }[bill.paymentMethod]
                               : billStatusLabel(bill.status);
                           return (
                             <li key={bill.id} data-bill-status={bill.status}>

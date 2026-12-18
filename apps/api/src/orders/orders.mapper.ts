@@ -41,6 +41,15 @@ export function toOrder(record: OrderRecord): Order {
     table: toTableRef(order.table),
     billing: {
       gstRate: (openBill?.gstRate ?? restaurant.defaultGstRate).toFixed(2),
+      vatRate: (openBill?.vatRate ?? restaurant.liquorVatRate).toFixed(2),
+      serviceChargeRate: (openBill
+        ? openBill.serviceChargeRemoved
+          ? new Prisma.Decimal(0)
+          : openBill.serviceChargeRate
+        : restaurant.serviceChargeEnabled
+          ? restaurant.serviceChargePercent
+          : new Prisma.Decimal(0)
+      ).toFixed(2),
       discountAmount: (openBill?.discountAmount ?? 0).toFixed(2),
     },
     readyToServe: kots.length > 0 && kots.every((ticket) => ticket.status === 'COMPLETED'),
@@ -55,11 +64,13 @@ export function toOrder(record: OrderRecord): Order {
         kotItems,
         nameSnapshot,
         itemTypeSnapshot,
+        taxClassSnapshot,
         selectionSnapshot,
         voids,
         ...item
       }) => ({
         ...item,
+        taxClass: taxClassSnapshot ?? menuItem.category.taxClass,
         kitchenWaste: voids.map((entry) => ({ voidId: entry.id, quantity: entry.quantity })),
         sentQuantity: sentQuantity(kotItems, item.sentQuantity),
         kitchen: kitchenStages(kotItems, selectionSnapshot),

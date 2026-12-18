@@ -133,8 +133,14 @@ function estimatePurchaseTotal(lines: readonly LineDraft[]): string | null {
 export function DocumentForm({
   mode,
   purchase,
+  initialStockItemId,
   onClose,
-}: Close & { mode: 'purchase' | 'receipt'; purchase?: InventoryPurchase }): ReactElement {
+}: Close & {
+  mode: 'purchase' | 'receipt';
+  purchase?: InventoryPurchase;
+  /** Starts the first line with this ingredient (an order made from its detail panel). */
+  initialStockItemId?: string;
+}): ReactElement {
   const { mutateAsync: saveDocument, isPending, isSuccess } = useInventoryCommand();
   const options = useInventoryOptions(!purchase);
   const form = useForm<DocumentDraft>({
@@ -143,7 +149,7 @@ export function DocumentForm({
       supplierId: purchase?.supplier.id ?? '',
       expectedDate: '',
       notes: '',
-      lines: [emptyLine()],
+      lines: [{ ...emptyLine(), stockItemId: initialStockItemId ?? '' }],
     },
   });
   const { fields, append, remove } = useFieldArray({ control: form.control, name: 'lines' });

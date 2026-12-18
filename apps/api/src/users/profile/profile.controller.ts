@@ -1,8 +1,19 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Patch, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Patch,
+  Post,
+  Put,
+  UseGuards,
+} from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
   ApiBody,
+  ApiForbiddenResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -15,13 +26,20 @@ import {
   changePasswordResponseSchema,
   type ProfileResponse,
   profileResponseSchema,
+  type SetApprovalPinRequest,
+  setApprovalPinRequestSchema,
   type UpdateProfileRequest,
   updateProfileRequestSchema,
 } from '@rms/api-contract';
+import { Permission } from '@rms/permissions';
 
 import { AllowDuringSetup } from '../../common/auth/allow-during-setup.decorator';
+import type { Actor } from '../../common/auth/authenticated-request';
+import { CurrentActor } from '../../common/auth/current-actor.decorator';
 import { CurrentUserId } from '../../common/auth/current-user-id.decorator';
 import { JwtAuthGuard } from '../../common/auth/jwt-auth.guard';
+import { PermissionsGuard } from '../../common/auth/permissions.guard';
+import { RequirePermissions } from '../../common/auth/require-permissions.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { apiError, zodOpenApiSchema } from '../../common/swagger/zod-openapi';
 import { ProfileService } from './profile.service';
@@ -61,6 +79,18 @@ export class ProfileController {
     return this.profileService.updateProfile(userId, input);
   }
 
+  @Post('tour')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Mark the welcome tour finished or skipped for the authenticated user' })
+  @ApiOkResponse({
+    description: 'The updated user profile',
+    schema: zodOpenApiSchema(profileResponseSchema),
+  })
+  @ApiUnauthorizedResponse(apiError('Authentication failed or the account is inactive'))
+  completeTour(@CurrentUserId() userId: string): Promise<ProfileResponse> {
+    return this.profileService.completeTour(userId);
+  }
+
   @Patch('password')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Change the authenticated user password' })
@@ -76,5 +106,27 @@ export class ProfileController {
     @Body(new ZodValidationPipe(changePasswordRequestSchema)) input: ChangePasswordRequest,
   ): Promise<ChangePasswordResponse> {
     return this.profileService.changePassword(userId, input);
+  }
+
+  @Put('approval-pin')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions(Permission.BILL_APPROVE_DISCOUNT)
+  @ApiOperation({
+    summary: "Set or change the caller's manager approval PIN (needs bill:approve-discount)",
+  })
+  @ApiBody({ schema: zodOpenApiSchema(setApprovalPinRequestSchema) })
+  @ApiOkResponse({
+    description: 'The approval PIN was saved',
+    schema: zodOpenApiSchema(changePasswordResponseSchema),
+  })
+  @ApiBadRequestResponse(apiError('The PIN is invalid or the current password is incorrect'))
+  @ApiForbiddenResponse(apiError('Missing bill:approve-discount'))
+  @ApiUnauthorizedResponse(apiError('Authentication failed or the account is inactive'))
+  setApprovalPin(
+    @CurrentActor() actor: Actor,
+    @Body(new ZodValidationPipe(setApprovalPinRequestSchema)) input: SetApprovalPinRequest,
+  ): Promise<ChangePasswordResponse> {
+    return this.profileService.setApprovalPin(actor, input);
   }
 }

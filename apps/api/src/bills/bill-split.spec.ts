@@ -9,7 +9,11 @@ const D = (value: string): Prisma.Decimal => new Prisma.Decimal(value);
 const discountedRoot: SplitRoot = {
   subtotal: D('1000.00'),
   discountAmount: D('100.00'),
+  gstTaxableAmount: D('900.00'),
   gstAmount: D('162.00'),
+  vatTaxableAmount: D('0'),
+  vatAmount: D('0'),
+  serviceChargeAmount: D('0'),
   totalAmount: D('1062.00'),
 };
 
@@ -17,7 +21,11 @@ const discountedRoot: SplitRoot = {
 const itemRoot: SplitRoot = {
   subtotal: D('250.00'),
   discountAmount: D('0.00'),
+  gstTaxableAmount: D('250.00'),
   gstAmount: D('12.50'),
+  vatTaxableAmount: D('0'),
+  vatAmount: D('0'),
+  serviceChargeAmount: D('0'),
   totalAmount: D('262.50'),
 };
 
@@ -28,6 +36,7 @@ const lines: SplitLine[] = [
     quantity: 2,
     voidedQuantity: 0,
     chargedVoidQuantity: 0,
+    compedQuantity: 0,
   },
   {
     id: 'line-b',
@@ -35,6 +44,7 @@ const lines: SplitLine[] = [
     quantity: 1,
     voidedQuantity: 0,
     chargedVoidQuantity: 0,
+    compedQuantity: 0,
   },
 ];
 
@@ -98,6 +108,36 @@ describe('planSplit EQUAL', () => {
     expect(sumOf(children.map((child) => child.subtotal)).toFixed(2)).toBe('1000.00');
   });
 
+  it('shares VAT and the service charge in proportion, and still adds up to the root', () => {
+    // Food 800 at 5% GST, liquor 200 at 20% VAT, 10% service charge: 1000 + 40 + 40 + 100.
+    const root: SplitRoot = {
+      subtotal: D('1000.00'),
+      discountAmount: D('0'),
+      gstTaxableAmount: D('800.00'),
+      gstAmount: D('40.00'),
+      vatTaxableAmount: D('200.00'),
+      vatAmount: D('40.00'),
+      serviceChargeAmount: D('100.00'),
+      totalAmount: D('1180.00'),
+    };
+    const children = planSplit(root, { mode: 'EQUAL', guests: 3 }, []);
+    for (const child of children) {
+      expect(
+        child.subtotal
+          .minus(child.discountAmount)
+          .plus(child.gstAmount)
+          .plus(child.vatAmount)
+          .plus(child.serviceChargeAmount)
+          .toFixed(2),
+      ).toBe(child.totalAmount.toFixed(2));
+    }
+    expect(sumOf(children.map((child) => child.vatAmount)).toFixed(2)).toBe('40.00');
+    expect(sumOf(children.map((child) => child.vatTaxableAmount)).toFixed(2)).toBe('200.00');
+    expect(sumOf(children.map((child) => child.gstTaxableAmount)).toFixed(2)).toBe('800.00');
+    expect(sumOf(children.map((child) => child.serviceChargeAmount)).toFixed(2)).toBe('100.00');
+    expect(sumOf(children.map((child) => child.subtotal)).toFixed(2)).toBe('1000.00');
+  });
+
   it('refuses a label list that does not match the guest count', () => {
     expect(() =>
       planSplit(discountedRoot, { mode: 'EQUAL', guests: 3, labels: ['A', 'B'] }, []),
@@ -107,7 +147,14 @@ describe('planSplit EQUAL', () => {
   it('refuses to split a zero bill', () => {
     expect(() =>
       planSplit(
-        { subtotal: D('0'), discountAmount: D('0'), gstAmount: D('0'), totalAmount: D('0') },
+        {
+          ...discountedRoot,
+          subtotal: D('0'),
+          discountAmount: D('0'),
+          gstTaxableAmount: D('0'),
+          gstAmount: D('0'),
+          totalAmount: D('0'),
+        },
         { mode: 'EQUAL', guests: 2 },
         [],
       ),
@@ -195,6 +242,23 @@ describe('planSplit BY_ITEM', () => {
           ],
         },
         lines,
+      ),
+    ).toThrow(/More units/);
+  });
+
+  it('counts comped units out of what can be claimed', () => {
+    const comped: SplitLine[] = [{ ...lines[0]!, compedQuantity: 1 }, lines[1]!];
+    expect(() =>
+      planSplit(
+        itemRoot,
+        {
+          mode: 'BY_ITEM',
+          shares: [
+            { label: 'Asha', items: [{ orderItemId: 'line-a', quantity: 2 }] },
+            { label: 'Ravi', items: [{ orderItemId: 'line-b', quantity: 1 }] },
+          ],
+        },
+        comped,
       ),
     ).toThrow(/More units/);
   });

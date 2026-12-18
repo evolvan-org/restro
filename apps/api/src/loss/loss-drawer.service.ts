@@ -138,7 +138,7 @@ export class LossDrawerService {
           at(
             p.createdAt,
             `Payment ${words(p.status)}`,
-            p.recordedByUser.name,
+            p.recordedByUser?.name ?? null,
             `${p.paymentMethod} ${rupees(p.amount)}`,
           ),
         ),

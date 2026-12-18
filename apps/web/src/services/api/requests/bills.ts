@@ -1,4 +1,5 @@
 import {
+  API_ERROR_CODES,
   type Bill,
   type BillCancellationReasonsResponse,
   billCancellationReasonsResponseSchema,
@@ -9,6 +10,8 @@ import {
   billListResponseSchema,
   type BillPayments,
   billPaymentsResponseSchema,
+  type BillRazorpayState,
+  billRazorpayStateSchema,
   billSchema,
   type BillTableTotalsResponse,
   billTableTotalsResponseSchema,
@@ -18,7 +21,14 @@ import {
   type BillTotalsQuery,
   type CancelBillRequest,
   cancelBillRequestSchema,
+  type CompBillLineRequest,
+  compBillLineRequestSchema,
+  type CreateRazorpayLinkRequest,
+  createRazorpayLinkRequestSchema,
+  errorResponseSchema,
   generateBillRequestSchema,
+  type RazorpayLink,
+  razorpayLinkSchema,
   type RecordFailedPaymentRequest,
   recordFailedPaymentRequestSchema,
   type RecordFailedPaymentResponse,
@@ -33,6 +43,8 @@ import {
   splitBillResponseSchema,
   type UpdateBillRequest,
   updateBillRequestSchema,
+  type UpdateServiceChargeRequest,
+  updateServiceChargeRequestSchema,
 } from '@rms/api-contract';
 import {
   keepPreviousData,
@@ -46,6 +58,7 @@ import axios from 'axios';
 
 import useShowApiError from '@/hooks/api/useShowApiError';
 import { api } from '@/lib/api';
+import { getApiErrorBody } from '@/lib/api-error';
 
 import { OrderQueryKey } from '../types/OrderQueryKey';
 import { ReservationQueryKey } from '../types/ReservationQueryKey';
@@ -199,7 +212,11 @@ function useBillMutation<T>(
   const showApiError = useShowApiError('Unable to save the bill.');
   return useMutation<Bill, Error, T>({
     mutationFn: request,
-    onError: showApiError,
+    // The manager approval dialog shows approval errors itself (REST-133).
+    onError: (error) => {
+      if (isApprovalError(error)) return;
+      showApiError(error);
+    },
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: [BILL_QUERY_KEY] }),
@@ -224,6 +241,42 @@ export function useUpdateBill(): UseMutationResult<
 > {
   return useBillMutation(async ({ id, input }) => {
     const response = await api.patch(`/bills/${id}`, updateBillRequestSchema.parse(input));
+    return billSchema.parse(response.data);
+  });
+}
+
+/** True for APPROVAL_REQUIRED / APPROVAL_INVALID: a manager's email and PIN are needed. */
+export function isApprovalError(error: unknown): boolean {
+  const code = getApiErrorBody(error, errorResponseSchema)?.code;
+  return code === API_ERROR_CODES.APPROVAL_REQUIRED || code === API_ERROR_CODES.APPROVAL_INVALID;
+}
+
+/** Removes (guest declined, reason required) or restores the optional service charge. */
+export function useUpdateServiceCharge(): UseMutationResult<
+  Bill,
+  Error,
+  { id: string; input: UpdateServiceChargeRequest }
+> {
+  return useBillMutation(async ({ id, input }) => {
+    const response = await api.patch(
+      `/bills/${id}/service-charge`,
+      updateServiceChargeRequestSchema.parse(input),
+    );
+    return billSchema.parse(response.data);
+  });
+}
+
+/** Sets the free units on one bill line; an increase may need a manager's approval. */
+export function useCompBillLine(): UseMutationResult<
+  Bill,
+  Error,
+  { id: string; orderItemId: string; input: CompBillLineRequest }
+> {
+  return useBillMutation(async ({ id, orderItemId, input }) => {
+    const response = await api.put(
+      `/bills/${id}/lines/${orderItemId}/comp`,
+      compBillLineRequestSchema.parse(input),
+    );
     return billSchema.parse(response.data);
   });
 }
@@ -322,5 +375,85 @@ export function useRecordFailedPayment(): UseMutationResult<
     },
     onError: showApiError,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [BILL_QUERY_KEY] }),
+  });
+}
+
+// ----- Razorpay payment link / dynamic QR (REST-121) -----
+
+/**
+ * Online collection state for a bill. While a link waits for payment this polls, asking the API to
+ * check with Razorpay too, so the bill settles here even if a webhook is slow.
+ */
+export function useBillRazorpay(id: string, enabled: boolean): UseQueryResult<BillRazorpayState> {
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: [BILL_QUERY_KEY, 'razorpay', id],
+    queryFn: async ({ signal }) => {
+      const previous = queryClient.getQueryData<BillRazorpayState>([
+        BILL_QUERY_KEY,
+        'razorpay',
+        id,
+      ]);
+      const response = await api.get(`/bills/${id}/razorpay`, {
+        signal,
+        params: previous?.link?.status === 'CREATED' ? { refresh: 'true' } : undefined,
+        errorDisplay: 'inline',
+      });
+      const state = billRazorpayStateSchema.parse(response.data);
+      if (previous?.link?.status === 'CREATED' && state.link?.status === 'CAPTURED') {
+        await invalidateAfterPayment(queryClient);
+      }
+      return state;
+    },
+    enabled,
+    retry: false,
+    refetchInterval: (query) => (query.state.data?.link?.status === 'CREATED' ? 5_000 : false),
+  });
+}
+
+async function invalidateAfterPayment(
+  queryClient: ReturnType<typeof useQueryClient>,
+): Promise<void> {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: [BILL_QUERY_KEY], refetchType: 'active' }),
+    queryClient.invalidateQueries({ queryKey: [TableQueryKey.Tables] }),
+    queryClient.invalidateQueries({ queryKey: [OrderQueryKey.Current] }),
+    queryClient.invalidateQueries({ queryKey: [ReservationQueryKey.Reservations] }),
+    queryClient.invalidateQueries({ queryKey: [TODAY_SUMMARY_QUERY_KEY] }),
+  ]);
+}
+
+export function useCreateRazorpayLink(): UseMutationResult<
+  RazorpayLink,
+  Error,
+  { id: string; input: CreateRazorpayLinkRequest }
+> {
+  const queryClient = useQueryClient();
+  const showApiError = useShowApiError('Unable to create the payment link.');
+  return useMutation<RazorpayLink, Error, { id: string; input: CreateRazorpayLinkRequest }>({
+    mutationFn: async ({ id, input }) => {
+      const response = await api.post(
+        `/bills/${id}/razorpay/link`,
+        createRazorpayLinkRequestSchema.parse(input),
+      );
+      return razorpayLinkSchema.parse(response.data);
+    },
+    onError: showApiError,
+    onSuccess: (link, { id }) => {
+      queryClient.setQueryData<BillRazorpayState>([BILL_QUERY_KEY, 'razorpay', id], (state) =>
+        state ? { ...state, link } : state,
+      );
+    },
+  });
+}
+
+export function useSimulateRazorpayLink(): UseMutationResult<RazorpayLink, Error, string> {
+  const queryClient = useQueryClient();
+  const showApiError = useShowApiError('Unable to simulate the payment.');
+  return useMutation<RazorpayLink, Error, string>({
+    mutationFn: async (id) =>
+      razorpayLinkSchema.parse((await api.post(`/bills/${id}/razorpay/link/simulate`)).data),
+    onError: showApiError,
+    onSuccess: async () => invalidateAfterPayment(queryClient),
   });
 }

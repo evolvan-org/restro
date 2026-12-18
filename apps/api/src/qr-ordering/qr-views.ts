@@ -10,8 +10,9 @@ import type {
 import { Prisma } from '@rms/db';
 import { z } from 'zod';
 
+import { type BillRates, billRates } from '../bills/billing-calc';
 import { activeQuantity } from '../orders/orders.mapper';
-import { computeTotals, lineSubtotal, type QrTotals, toTotalsDto } from './qr-billing';
+import { computeTotals, type QrTotals, type QrTotalsLine, toTotalsDto } from './qr-billing';
 import type { QrSessionView } from './qr-guest.repository';
 import type { QrRoundCardRecord } from './qr-staff.repository';
 import { firstName, roundDisplayStatus } from './qr-status';
@@ -57,7 +58,7 @@ function latest(dates: readonly (Date | null)[]): Date | null {
 export function cartLines(
   session: QrSessionView,
   meId: string,
-): { lines: QrCartLine[]; itemCount: number; subtotal: Prisma.Decimal } {
+): { lines: QrCartLine[]; itemCount: number; totalsLines: QrTotalsLine[] } {
   const names = new Map(session.guests.map((guest) => [guest.id, guest.displayName]));
   const lines = session.cartItems.map((item) => {
     const unitPrice = item.menuItem.price;
@@ -81,18 +82,17 @@ export function cartLines(
   return {
     lines,
     itemCount: session.cartItems.reduce((count, item) => count + item.quantity, 0),
-    subtotal: lineSubtotal(
-      session.cartItems.map((item) => ({
-        quantity: item.quantity,
-        unitPrice: item.menuItem.price,
-      })),
-    ),
+    totalsLines: session.cartItems.map((item) => ({
+      quantity: item.quantity,
+      unitPrice: item.menuItem.price,
+      taxClass: item.menuItem.category.taxClass,
+    })),
   };
 }
 
 export function guestRound(
   round: QrSessionView['rounds'][number],
-  gstRate: Prisma.Decimal,
+  rates: BillRates,
   previousCaptainNames: ReadonlyMap<string, string>,
 ): QrGuestRound {
   const status = roundDisplayStatus(round, round.kots);
@@ -102,9 +102,11 @@ export function guestRound(
   );
   const qty = (item: (typeof round.items)[number]): number =>
     round.status === 'APPROVED' ? item.quantity : item.requestedQuantity;
-  const subtotal = lineSubtotal(
-    counted.map((item) => ({ quantity: qty(item), unitPrice: item.unitPrice })),
-  );
+  const totalsLines = counted.map((item) => ({
+    quantity: qty(item),
+    unitPrice: item.unitPrice,
+    taxClass: item.menuItem.category.taxClass,
+  }));
   const readyAt = ['ready', 'served'].includes(status)
     ? latest(round.kots.map((kot) => kot.guestNotifiedAt ?? kot.updatedAt))
     : null;
@@ -138,7 +140,7 @@ export function guestRound(
       status: item.status,
       addedBy: item.addedBy.displayName,
     })),
-    totals: toTotalsDto(computeTotals({ subtotal, gstRate })),
+    totals: toTotalsDto(computeTotals({ lines: totalsLines, rates })),
   };
 }
 
@@ -154,23 +156,21 @@ export type BillComputation = {
  * The table's bill from the staff order it feeds: same lines, rate and discount as the Billing
  * screen, so guest totals always equal the server-computed bill.
  */
-export function computeSessionBill(
-  session: QrSessionView,
-  defaultGstRate: Prisma.Decimal,
-): BillComputation {
+export function computeSessionBill(session: QrSessionView, rates: BillRates): BillComputation {
   const order = session.order;
-  // Units voided after sending are not charged (REST-115).
+  // Units voided after sending are not charged (REST-115); comped units are free (REST-133).
   const items = (order?.items ?? []).map((item) => ({
     ...item,
     quantity: activeQuantity(item),
+    taxClass: item.taxClassSnapshot ?? item.menuItem.category.taxClass,
   }));
   const bill = order?.bills[0];
   // A PAID bill keeps its discount: dropping it would raise the payable above what was paid and
   // show a settled table as owing money again.
   const live = bill && bill.status !== 'CANCELLED' ? bill : null;
   const totals = computeTotals({
-    subtotal: lineSubtotal(items),
-    gstRate: live ? live.gstRate : defaultGstRate,
+    lines: items,
+    rates: live ? billRates(live) : rates,
     discount: live ? live.discountAmount : ZERO,
   });
   const paid = session.shares
@@ -183,7 +183,7 @@ export function computeSessionBill(
       name: item.menuItem.name,
       quantity: item.quantity,
       unitPrice: item.unitPrice.toFixed(2),
-      lineTotal: item.unitPrice.mul(item.quantity).toFixed(2),
+      lineTotal: item.unitPrice.mul(item.quantity - item.compedQuantity).toFixed(2),
       addedBy: item.qrRoundItems[0]?.addedBy.displayName ?? null,
     })),
     totals,
@@ -201,9 +201,12 @@ export function shareDtos(session: QrSessionView, meId: string | null): QrShare[
     isMine: meId !== null && share.guestId === meId,
     amount: share.amount.toFixed(2),
     status: share.status,
-    requestedMethod: share.requestedMethod,
+    requestedMethod: share.requestedMethod === 'RAZORPAY' ? null : share.requestedMethod,
     paymentMethod: share.paymentMethod,
     paidAmount: share.paidAmount?.toFixed(2) ?? null,
+    tipAmount: share.tipAmount.toFixed(2),
+    tipRecipientName: share.tipRecipient ? firstName(share.tipRecipient.name) : null,
+    razorpayPaymentId: share.paymentMethod === 'RAZORPAY' ? share.referenceNumber : null,
     paidAt: iso(share.paidAt),
     claimedItems: parseClaimedItems(share.claimedItems),
   }));
@@ -211,11 +214,11 @@ export function shareDtos(session: QrSessionView, meId: string | null): QrShare[
 
 export function guestBill(
   session: QrSessionView,
-  defaultGstRate: Prisma.Decimal,
+  rates: BillRates,
   meId: string,
 ): QrGuestBill | null {
   if (!session.order || session.order.items.length === 0) return null;
-  const bill = computeSessionBill(session, defaultGstRate);
+  const bill = computeSessionBill(session, rates);
   return {
     roundCount: session.rounds.filter((round) => round.status === 'APPROVED').length,
     lines: bill.lines,
@@ -240,7 +243,7 @@ export function itemsSummary(items: readonly { name: string; quantity: number }[
 
 export function queueCard(
   round: QrRoundCardRecord,
-  gstRate: Prisma.Decimal,
+  rates: BillRates,
   canAct: boolean,
 ): QrQueueCard {
   const status = roundDisplayStatus(round, round.kots);
@@ -249,9 +252,11 @@ export function queueCard(
   );
   const qty = (item: (typeof round.items)[number]): number =>
     round.status === 'APPROVED' ? item.quantity : item.requestedQuantity;
-  const subtotal = lineSubtotal(
-    counted.map((item) => ({ quantity: qty(item), unitPrice: item.unitPrice })),
-  );
+  const totalsLines = counted.map((item) => ({
+    quantity: qty(item),
+    unitPrice: item.unitPrice,
+    taxClass: item.menuItem.category.taxClass,
+  }));
   return {
     roundId: round.id,
     sessionId: round.sessionId,
@@ -260,7 +265,7 @@ export function queueCard(
     status,
     guestCount: round.session._count.guests,
     itemCount: counted.reduce((count, item) => count + qty(item), 0),
-    total: computeTotals({ subtotal, gstRate }).payable.toFixed(2),
+    total: computeTotals({ lines: totalsLines, rates }).payable.toFixed(2),
     itemsSummary: itemsSummary(
       counted.map((item) => ({ name: item.menuItem.name, quantity: qty(item) })),
     ),

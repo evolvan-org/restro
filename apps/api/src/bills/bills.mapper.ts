@@ -1,5 +1,5 @@
 import type { Bill, Payment } from '@rms/api-contract';
-import { paymentTendersSchema } from '@rms/api-contract';
+import { paymentTendersSchema, tipBreakdownSchema } from '@rms/api-contract';
 import { z } from 'zod';
 
 import { activeQuantity, lineName, toTableRef } from '../orders/orders.mapper';
@@ -29,6 +29,15 @@ export function toBill(record: BillRecord): Bill {
     discountAmount: record.discountAmount.toFixed(2),
     gstRate: record.gstRate.toFixed(2),
     gstAmount: record.gstAmount.toFixed(2),
+    compAmount: record.compAmount.toFixed(2),
+    gstTaxableAmount: record.gstTaxableAmount.toFixed(2),
+    vatRate: record.vatRate.toFixed(2),
+    vatTaxableAmount: record.vatTaxableAmount.toFixed(2),
+    vatAmount: record.vatAmount.toFixed(2),
+    serviceChargeRate: record.serviceChargeRate.toFixed(2),
+    serviceChargeAmount: record.serviceChargeAmount.toFixed(2),
+    serviceChargeRemoved: record.serviceChargeRemoved,
+    discountApprovedById: record.discountApprovedById,
     totalAmount: record.totalAmount.toFixed(2),
     cancellationReason: record.cancellationReason,
     paidAmount: paid.toFixed(2),
@@ -61,6 +70,7 @@ function billLines(record: BillRecord): Bill['lines'] {
     const line = record.order.items.find((item) => item.id === claim.orderItemId);
     if (!line) return [];
     const unitPrice = line.unitPrice;
+    // A split claims chargeable units only, so a guest bill line carries no comp.
     return [
       {
         id: line.id,
@@ -68,6 +78,8 @@ function billLines(record: BillRecord): Bill['lines'] {
         quantity: claim.quantity,
         unitPrice: unitPrice.toFixed(2),
         amount: unitPrice.mul(claim.quantity).toFixed(2),
+        taxClass: line.taxClassSnapshot ?? line.menuItem.category.taxClass,
+        compedQuantity: 0,
       },
     ];
   });
@@ -79,7 +91,9 @@ function orderLines(record: BillRecord): Bill['lines'] {
     name: line.nameSnapshot ?? lineName(line.menuItem.name, line.variantName),
     quantity: activeQuantity(line),
     unitPrice: line.unitPrice.toFixed(2),
-    amount: line.unitPrice.mul(activeQuantity(line)).toFixed(2),
+    amount: line.unitPrice.mul(activeQuantity(line) - line.compedQuantity).toFixed(2),
+    taxClass: line.taxClassSnapshot ?? line.menuItem.category.taxClass,
+    compedQuantity: line.compedQuantity,
   }));
 }
 
@@ -90,6 +104,7 @@ export function toPayment(record: PaymentRecord): Payment {
     recordedByUserId: record.recordedByUserId,
     paymentMethod: record.paymentMethod,
     ...(record.tenders && { tenders: paymentTendersSchema.parse(record.tenders) }),
+    ...(record.tipBreakdown && { tipBreakdown: tipBreakdownSchema.parse(record.tipBreakdown) }),
     amount: record.amount.toFixed(2),
     tipAmount: record.tipAmount?.toFixed(2) ?? '0.00',
     status: record.status,

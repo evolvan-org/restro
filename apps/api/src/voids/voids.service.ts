@@ -28,7 +28,14 @@ import { NotificationEntity, NotificationType, Prisma, type VoidReasonScope } fr
 import { Permission } from '@rms/permissions';
 
 import { detectImageType } from '../ai/storage/scan-image.store';
-import { billingSubtotal, calculateBill } from '../bills/billing-calc';
+import {
+  type BillAmounts,
+  billedUnits,
+  billingSubtotal,
+  billRates,
+  calculateBill,
+  clampSavedDiscount,
+} from '../bills/billing-calc';
 import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
 import { errorDiagnostics } from '../common/logging/error-diagnostics';
@@ -284,10 +291,16 @@ export class VoidsService {
           allocation.unsentUnits > 0 && keepLine
             ? item.quantity - allocation.unsentUnits
             : item.quantity;
+        // Comps can't outlive the units they were on (REST-133).
+        const compedAfter = Math.min(
+          item.compedQuantity,
+          Math.max(0, activeAfter + item.chargedVoidQuantity + chargedUnits),
+        );
         await context.updateLine(item.id, {
           ...(newQuantity !== item.quantity && { quantity: newQuantity }),
           voidedQuantity: allocation.sentUnits,
           ...(chargedUnits > 0 && { chargedVoidQuantity: chargedUnits }),
+          ...(compedAfter !== item.compedQuantity && { compedQuantity: compedAfter }),
           cancel: !keepLine,
         });
         await context.retireEmptyTickets(
@@ -311,14 +324,11 @@ export class VoidsService {
                       quantity: newQuantity,
                       voidedQuantity: line.voidedQuantity + allocation.sentUnits,
                       chargedVoidQuantity: line.chargedVoidQuantity + chargedUnits,
+                      compedQuantity: compedAfter,
                     },
                   ],
           );
-          const totals = this.retotal(
-            billingSubtotal(lines),
-            bill,
-            await context.maxDiscountPercent(),
-          );
+          const totals = this.retotal(lines, bill, await context.maxDiscountPercent());
           await context.updateBill(totals, {
             kind: 'ITEM_VOIDED',
             actorId: actor.userId,
@@ -420,9 +430,14 @@ export class VoidsService {
         }
         const activeAfter = item.quantity - item.voidedQuantity - input.quantity;
         const chargedAfter = item.chargedVoidQuantity + (charge ? input.quantity : 0);
+        const wasteCompedAfter = Math.min(
+          item.compedQuantity,
+          Math.max(0, activeAfter + chargedAfter),
+        );
         await context.updateLine(item.id, {
           voidedQuantity: input.quantity,
           ...(charge && { chargedVoidQuantity: input.quantity }),
+          ...(wasteCompedAfter !== item.compedQuantity && { compedQuantity: wasteCompedAfter }),
           cancel: activeAfter <= 0 && chargedAfter <= 0,
         });
         const reasonName = `Waste · ${reason.name}`;
@@ -544,9 +559,17 @@ export class VoidsService {
           };
         }
         const activeAfter = item.quantity - item.voidedQuantity;
+        const chargedLeft = item.chargedVoidQuantity - wasted.quantity;
+        const takenOffCompedAfter = Math.min(
+          item.compedQuantity,
+          Math.max(0, activeAfter + chargedLeft),
+        );
         await context.updateLine(item.id, {
           chargedVoidQuantity: -wasted.quantity,
-          cancel: activeAfter <= 0 && item.chargedVoidQuantity - wasted.quantity <= 0,
+          ...(takenOffCompedAfter !== item.compedQuantity && {
+            compedQuantity: takenOffCompedAfter,
+          }),
+          cancel: activeAfter <= 0 && chargedLeft <= 0,
         });
         await this.rebill(
           context,
@@ -648,16 +671,20 @@ export class VoidsService {
   ): Promise<void> {
     const bill = order.bills[0];
     if (bill?.status !== 'OPEN') return;
-    const lines = order.items.map((line) =>
-      line.id !== itemId
-        ? line
-        : {
-            ...line,
-            voidedQuantity: line.voidedQuantity + (change.voided ?? 0),
-            chargedVoidQuantity: line.chargedVoidQuantity - (change.uncharged ?? 0),
-          },
-    );
-    const totals = this.retotal(billingSubtotal(lines), bill, await context.maxDiscountPercent());
+    const lines = order.items.map((line) => {
+      if (line.id !== itemId) return line;
+      const changed = {
+        ...line,
+        voidedQuantity: line.voidedQuantity + (change.voided ?? 0),
+        chargedVoidQuantity: line.chargedVoidQuantity - (change.uncharged ?? 0),
+      };
+      // Mirrors the clamp the caller persisted with the line change (REST-133).
+      return {
+        ...changed,
+        compedQuantity: Math.min(changed.compedQuantity, Math.max(0, billedUnits(changed))),
+      };
+    });
+    const totals = this.retotal(lines, bill, await context.maxDiscountPercent());
     await context.updateBill(totals, {
       kind: 'ITEM_VOIDED',
       actorId: actor.userId,
@@ -865,24 +892,21 @@ export class VoidsService {
   }
 
   /**
-   * New totals after a void. A saved discount that is now above the cap (or the subtotal) is
-   * lowered to the cap rather than blocking the void.
+   * New totals after a void. A saved discount that is now above the staff cap (or the subtotal)
+   * is lowered rather than blocking the void; an approved one only to the subtotal (REST-133).
    */
   private retotal(
-    subtotal: Prisma.Decimal,
+    lines: readonly VoidOrderRecord['items'][number][],
     bill: VoidOrderRecord['bills'][number],
     maxDiscountPercent: Prisma.Decimal,
-  ) {
-    const cap = Prisma.Decimal.min(
-      subtotal,
-      subtotal.mul(maxDiscountPercent).div(100).toDecimalPlaces(2, Prisma.Decimal.ROUND_DOWN),
-    );
-    return calculateBill({
-      subtotal,
-      gstRate: bill.gstRate,
-      savedDiscount: Prisma.Decimal.min(bill.discountAmount, cap),
+  ): BillAmounts {
+    const discountAmount = clampSavedDiscount(
+      bill.discountAmount,
+      billingSubtotal(lines),
       maxDiscountPercent,
-    });
+      bill.discountApprovedById !== null,
+    );
+    return calculateBill({ lines, rates: billRates(bill), discountAmount });
   }
 
   private async afterCommit(restaurantId: string, committed: CommittedVoid): Promise<void> {

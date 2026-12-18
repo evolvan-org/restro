@@ -32,6 +32,8 @@ export class MenuCategoriesService {
     const created = await this.repository.create(actor.restaurantId, {
       name: input.name,
       categoryType: input.categoryType,
+      // Liquor is outside GST and carries state VAT; bar-routed soft drinks can be switched back.
+      taxClass: input.taxClass ?? (input.categoryType === 'BAR' ? 'LIQUOR_VAT' : 'GST'),
       sortOrder,
     });
     return toMenuCategory(created);

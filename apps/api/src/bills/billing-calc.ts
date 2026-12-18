@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
-import type { UpdateBillRequest } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
+import { type BillTotals, BillTotalsError, computeBillTotals, type TaxClass } from '@rms/shared';
 
 import { dominantMethod } from '../qr-ordering/qr-billing';
 
@@ -10,65 +10,160 @@ export function roundMoney(value: Prisma.Decimal): Prisma.Decimal {
   return value.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
 }
 
+/** An order line as billing sees it (REST-133: comps and the tax class are optional for callers). */
+export type BillingLine = {
+  unitPrice: Prisma.Decimal;
+  quantity: number;
+  voidedQuantity?: number;
+  chargedVoidQuantity?: number;
+  compedQuantity?: number;
+  taxClassSnapshot?: TaxClass | null;
+  menuItem?: { category: { taxClass: TaxClass } };
+};
+
+/** Units on the bill: quantity − voided + voids the guest still pays for (REST-115/151). */
+export function billedUnits(line: BillingLine): number {
+  return line.quantity - (line.voidedQuantity ?? 0) + (line.chargedVoidQuantity ?? 0);
+}
+
+function lineTaxClass(line: BillingLine): TaxClass {
+  return line.taxClassSnapshot ?? line.menuItem?.category.taxClass ?? 'GST';
+}
+
 /**
- * Σ unit price × billed units. Units voided after sending (REST-115) are not charged, unless the
- * guest still pays for them (REST-151).
+ * Σ unit price × chargeable units. Units voided after sending (REST-115) are not charged, unless the
+ * guest still pays for them (REST-151); comped units (REST-133) are free.
  */
-export function billingSubtotal(
-  lines: readonly {
-    quantity: number;
-    voidedQuantity?: number;
-    chargedVoidQuantity?: number;
-    unitPrice: Prisma.Decimal;
-  }[],
-): Prisma.Decimal {
+export function billingSubtotal(lines: readonly BillingLine[]): Prisma.Decimal {
   return checkedMoney(
     lines.reduce(
-      (sum, line) =>
-        sum.plus(
-          line.unitPrice.mul(
-            line.quantity - (line.voidedQuantity ?? 0) + (line.chargedVoidQuantity ?? 0),
-          ),
-        ),
+      (sum, line) => sum.plus(line.unitPrice.mul(billedUnits(line) - (line.compedQuantity ?? 0))),
       new Prisma.Decimal(0),
     ),
   );
 }
 
-export function calculateBill(input: {
-  subtotal: Prisma.Decimal;
+export type BillRates = {
   gstRate: Prisma.Decimal;
-  savedDiscount: Prisma.Decimal;
-  maxDiscountPercent: Prisma.Decimal;
-  discount?: UpdateBillRequest['discount'];
-}): {
-  subtotal: Prisma.Decimal;
-  discountAmount: Prisma.Decimal;
-  gstAmount: Prisma.Decimal;
-  totalAmount: Prisma.Decimal;
-} {
-  const { subtotal, gstRate, maxDiscountPercent, discount } = input;
-  const value = discount ? new Prisma.Decimal(discount.value) : input.savedDiscount;
-  if (discount?.type === 'PERCENT' && value.gt(100)) {
-    throw new BadRequestException('Discount percentage cannot exceed 100');
-  }
-  const discountAmount = roundMoney(
-    discount?.type === 'PERCENT' ? subtotal.mul(value).div(100) : value,
-  );
-  if (
-    discountAmount.gt(subtotal) ||
-    discountAmount.gt(roundMoney(subtotal.mul(maxDiscountPercent).div(100)))
-  ) {
-    throw new BadRequestException('Discount exceeds the subtotal or restaurant discount cap');
-  }
-  const base = subtotal.minus(discountAmount);
-  const gstAmount = checkedMoney(roundMoney(base.mul(gstRate).div(100)));
+  vatRate: Prisma.Decimal;
+  serviceChargeRate: Prisma.Decimal;
+};
+
+/** Current restaurant rates, for a new bill or a guest total before a bill exists. */
+export function restaurantBillRates(restaurant: {
+  defaultGstRate: Prisma.Decimal;
+  liquorVatRate: Prisma.Decimal;
+  serviceChargeEnabled: boolean;
+  serviceChargePercent: Prisma.Decimal;
+}): BillRates {
   return {
-    subtotal: checkedMoney(subtotal),
-    discountAmount: checkedMoney(discountAmount),
-    gstAmount,
-    totalAmount: checkedMoney(base.plus(gstAmount)),
+    gstRate: restaurant.defaultGstRate,
+    vatRate: restaurant.liquorVatRate,
+    serviceChargeRate: restaurant.serviceChargeEnabled
+      ? restaurant.serviceChargePercent
+      : new Prisma.Decimal(0),
   };
+}
+
+/** A bill's snapshotted rates; the service charge is 0 while the guest has it removed. */
+export function billRates(bill: {
+  gstRate: Prisma.Decimal;
+  vatRate: Prisma.Decimal;
+  serviceChargeRate: Prisma.Decimal;
+  serviceChargeRemoved: boolean;
+}): BillRates {
+  return {
+    gstRate: bill.gstRate,
+    vatRate: bill.vatRate,
+    serviceChargeRate: bill.serviceChargeRemoved ? new Prisma.Decimal(0) : bill.serviceChargeRate,
+  };
+}
+
+export type BillAmounts = {
+  subtotal: Prisma.Decimal;
+  compAmount: Prisma.Decimal;
+  discountAmount: Prisma.Decimal;
+  gstTaxableAmount: Prisma.Decimal;
+  gstAmount: Prisma.Decimal;
+  vatTaxableAmount: Prisma.Decimal;
+  vatAmount: Prisma.Decimal;
+  serviceChargeAmount: Prisma.Decimal;
+  totalAmount: Prisma.Decimal;
+};
+
+/**
+ * Totals a bill with the shared calculator. The rates themselves are written at generation and are
+ * not part of the result. The staff discount limit is checked by the caller, not here.
+ */
+export function calculateBill(input: {
+  lines: readonly BillingLine[];
+  rates: BillRates;
+  discountAmount: Prisma.Decimal;
+}): BillAmounts {
+  let totals: BillTotals;
+  try {
+    totals = computeBillTotals({
+      lines: input.lines.map((line) => ({
+        unitPrice: line.unitPrice.toFixed(2),
+        billedUnits: billedUnits(line),
+        compedUnits: line.compedQuantity ?? 0,
+        taxClass: lineTaxClass(line),
+      })),
+      discountAmount: roundMoney(input.discountAmount).toFixed(2),
+      gstRate: input.rates.gstRate.toFixed(2),
+      vatRate: input.rates.vatRate.toFixed(2),
+      serviceChargeRate: input.rates.serviceChargeRate.toFixed(2),
+    });
+  } catch (error) {
+    if (error instanceof BillTotalsError) throw new BadRequestException(error.message);
+    throw error;
+  }
+  const money = (value: string): Prisma.Decimal => checkedMoney(new Prisma.Decimal(value));
+  return {
+    subtotal: money(totals.subtotal),
+    compAmount: money(totals.compAmount),
+    discountAmount: money(totals.discountAmount),
+    gstTaxableAmount: money(totals.gstTaxableAmount),
+    gstAmount: money(totals.gstAmount),
+    vatTaxableAmount: money(totals.vatTaxableAmount),
+    vatAmount: money(totals.vatAmount),
+    serviceChargeAmount: money(totals.serviceChargeAmount),
+    totalAmount: money(totals.totalAmount),
+  };
+}
+
+/** The most a staff member may discount without approval. */
+export function staffDiscountCap(
+  subtotal: Prisma.Decimal,
+  maxDiscountPercent: Prisma.Decimal,
+): Prisma.Decimal {
+  return roundMoney(subtotal.mul(maxDiscountPercent).div(100));
+}
+
+/** Above the staff limit, or the whole subtotal, needs bill:approve-discount or a manager. */
+export function needsDiscountApproval(
+  amount: Prisma.Decimal,
+  subtotal: Prisma.Decimal,
+  maxDiscountPercent: Prisma.Decimal,
+): boolean {
+  return (
+    amount.gt(0) &&
+    (amount.gte(subtotal) || amount.gt(staffDiscountCap(subtotal, maxDiscountPercent)))
+  );
+}
+
+/**
+ * A saved discount re-applied after the subtotal changed (resync, void, comp). An approved discount
+ * only shrinks to the subtotal; an unapproved one also to the staff cap.
+ */
+export function clampSavedDiscount(
+  saved: Prisma.Decimal,
+  subtotal: Prisma.Decimal,
+  maxDiscountPercent: Prisma.Decimal,
+  approved: boolean,
+): Prisma.Decimal {
+  const limit = approved ? subtotal : staffDiscountCap(subtotal, maxDiscountPercent);
+  return Prisma.Decimal.min(saved, limit);
 }
 
 function checkedMoney(value: Prisma.Decimal): Prisma.Decimal {
@@ -114,6 +209,7 @@ export function summarizePayments<TMethod extends string>(
     referenceNumber: string | null;
     paidAt: Date | null;
     tenders: unknown;
+    tipBreakdown?: unknown;
   }[],
 ): {
   method: TMethod;
@@ -122,6 +218,7 @@ export function summarizePayments<TMethod extends string>(
   referenceNumber: string | null;
   paidAt: Date | null;
   tenders: unknown[] | undefined;
+  tipBreakdown: unknown[] | undefined;
 } | null {
   const [first] = payments;
   if (!first) return null;
@@ -148,6 +245,9 @@ export function summarizePayments<TMethod extends string>(
             ],
       )
     : undefined;
+  const tipBreakdown = payments.flatMap((p) =>
+    Array.isArray(p.tipBreakdown) ? (p.tipBreakdown as unknown[]) : [],
+  );
   return {
     method,
     amount,
@@ -155,6 +255,7 @@ export function summarizePayments<TMethod extends string>(
     referenceNumber: payments.length === 1 ? first.referenceNumber : null,
     paidAt: latestPaidAt,
     tenders,
+    tipBreakdown: tipBreakdown.length ? tipBreakdown : undefined,
   };
 }
 

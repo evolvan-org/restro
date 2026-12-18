@@ -11,7 +11,11 @@ const ZERO = new Prisma.Decimal(0);
 export type SplitRoot = {
   subtotal: Decimal;
   discountAmount: Decimal;
+  gstTaxableAmount: Decimal;
   gstAmount: Decimal;
+  vatTaxableAmount: Decimal;
+  vatAmount: Decimal;
+  serviceChargeAmount: Decimal;
   totalAmount: Decimal;
 };
 
@@ -22,14 +26,23 @@ export type SplitLine = {
   quantity: number;
   voidedQuantity: number;
   chargedVoidQuantity: number;
+  /** Free units (REST-133): not claimable, since nobody pays for them. */
+  compedQuantity: number;
 };
 
-/** A child bill to create. Its totals satisfy `totalAmount = subtotal − discount + gst`. */
+/**
+ * A child bill to create. Its totals satisfy
+ * `totalAmount = subtotal − discount + gst + vat + service charge`.
+ */
 export type SplitChild = {
   label: string;
   subtotal: Decimal;
   discountAmount: Decimal;
+  gstTaxableAmount: Decimal;
   gstAmount: Decimal;
+  vatTaxableAmount: Decimal;
+  vatAmount: Decimal;
+  serviceChargeAmount: Decimal;
   totalAmount: Decimal;
   /** BY_ITEM children only: the units this child claims. */
   claimedItems: { orderItemId: string; quantity: number }[] | null;
@@ -172,7 +185,10 @@ function planByItem(
   );
 }
 
-/** Each child's total, with its share of the discount and GST, adding up to the root. */
+/**
+ * Each child's total, with its share of the discount, GST, VAT and service charge (in proportion
+ * to its total), adding up to the root.
+ */
 function buildChildren(
   root: SplitRoot,
   parts: readonly {
@@ -188,16 +204,31 @@ function buildChildren(
   }
   const totals = parts.map((part) => part.totalAmount);
   const discounts = allocate(root.discountAmount, totals);
+  const gstTaxables = allocate(root.gstTaxableAmount, totals);
   const gsts = allocate(root.gstAmount, totals);
+  const vatTaxables = allocate(root.vatTaxableAmount, totals);
+  const vats = allocate(root.vatAmount, totals);
+  const serviceCharges = allocate(root.serviceChargeAmount, totals);
   return parts.map((part, index) => {
     const discountAmount = discounts[index] ?? ZERO;
     const gstAmount = gsts[index] ?? ZERO;
+    const vatAmount = vats[index] ?? ZERO;
+    const serviceChargeAmount = serviceCharges[index] ?? ZERO;
     return {
       label: part.label,
-      // subtotal − discount + gst = total, so the children's subtotals add up to the root's.
-      subtotal: part.totalAmount.plus(discountAmount).minus(gstAmount),
+      // subtotal − discount + gst + vat + service charge = total, so the children's subtotals add
+      // up to the root's.
+      subtotal: part.totalAmount
+        .plus(discountAmount)
+        .minus(gstAmount)
+        .minus(vatAmount)
+        .minus(serviceChargeAmount),
       discountAmount,
+      gstTaxableAmount: gstTaxables[index] ?? ZERO,
       gstAmount,
+      vatTaxableAmount: vatTaxables[index] ?? ZERO,
+      vatAmount,
+      serviceChargeAmount,
       totalAmount: part.totalAmount,
       claimedItems: part.claimedItems,
     };
@@ -211,8 +242,9 @@ function requireDivisibleTotal(root: SplitRoot): Decimal {
   return root.totalAmount;
 }
 
+/** Units a guest pays for: billed units (as `billedUnits`) less comped ones. */
 function billableUnits(line: SplitLine): number {
-  return line.quantity - line.voidedQuantity + line.chargedVoidQuantity;
+  return line.quantity - line.voidedQuantity + line.chargedVoidQuantity - line.compedQuantity;
 }
 
 function mergeClaims(

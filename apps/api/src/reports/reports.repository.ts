@@ -38,7 +38,8 @@ export class ReportsRepository {
           SUM(bill.total_amount) AS revenue,
           -- A split order has several PAID child bills; it is still one order.
           COUNT(DISTINCT bill.order_id)::integer AS orders,
-          SUM(bill.subtotal - bill.discount_amount) AS taxable_value,
+          -- GST-class value only: liquor (VAT) and the service charge are not GST-taxable (REST-133).
+          SUM(bill.gst_taxable_amount) AS taxable_value,
           SUM(bill.gst_amount) AS gst_collected
         FROM report_range
         JOIN bills bill ON bill.restaurant_id = report_range.id

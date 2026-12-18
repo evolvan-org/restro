@@ -18,6 +18,13 @@ import LineItems from './LineItems';
 import { withBillingReturnTo } from './navigation';
 import QueryState from './QueryState';
 
+const METHOD_NAME: Record<string, string> = {
+  CASH: 'Cash',
+  CARD: 'Card',
+  UPI: 'UPI',
+  RAZORPAY: 'Razorpay (online)',
+};
+
 export default function Invoice({
   id,
   returnTo,
@@ -82,12 +89,34 @@ export default function Invoice({
             <dl className={`${layout.totals} ${styles.totals}`}>
               <dt>Subtotal</dt>
               <dd className="text-right">{bill.subtotal}</dd>
+              {bill.compAmount !== '0.00' && (
+                <>
+                  <dt>Complimentary</dt>
+                  <dd className="text-right">{bill.compAmount}</dd>
+                </>
+              )}
               <dt>Discount</dt>
               <dd className="text-right">{bill.discountAmount}</dd>
-              <dt>CGST ({invoice.cgst.rate}%)</dt>
-              <dd className="text-right">{invoice.cgst.amount}</dd>
-              <dt>SGST ({invoice.sgst.rate}%)</dt>
-              <dd className="text-right">{invoice.sgst.amount}</dd>
+              {bill.gstAmount !== '0.00' && (
+                <>
+                  <dt>CGST ({invoice.cgst.rate}%)</dt>
+                  <dd className="text-right">{invoice.cgst.amount}</dd>
+                  <dt>SGST ({invoice.sgst.rate}%)</dt>
+                  <dd className="text-right">{invoice.sgst.amount}</dd>
+                </>
+              )}
+              {invoice.vat && (
+                <>
+                  <dt>VAT ({invoice.vat.rate}%)</dt>
+                  <dd className="text-right">{invoice.vat.amount}</dd>
+                </>
+              )}
+              {invoice.serviceCharge && (
+                <>
+                  <dt>Service charge (optional) ({invoice.serviceCharge.rate}%)</dt>
+                  <dd className="text-right">{invoice.serviceCharge.amount}</dd>
+                </>
+              )}
               <dt className={layout.totalLabel}>Total</dt>
               <dd className={layout.totalValue}>
                 {bill.currency} {bill.totalAmount}
@@ -100,6 +129,15 @@ export default function Invoice({
                     <p>
                       Tip: {bill.currency} {invoice.payment.tipAmount}
                     </p>
+                    {invoice.payment.tipBreakdown?.length ? (
+                      <ul aria-label="Tips by waiter" className="mb-1 space-y-0.5 pl-4">
+                        {invoice.payment.tipBreakdown.map((tip, index) => (
+                          <li key={tip.qrShareId ?? `${tip.userId ?? 'team'}-${index}`}>
+                            {bill.currency} {tip.amount} to {tip.name ?? 'the team'}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
                     <p>
                       Total received: {bill.currency} {invoice.payment.amount}
                     </p>
@@ -112,16 +150,25 @@ export default function Invoice({
                         className="break-words"
                         key={tender.qrShareId ?? `${tender.method}-${index}`}
                       >
-                        {tender.method} {bill.currency} {tender.amount}
+                        {METHOD_NAME[tender.method] ?? tender.method} {bill.currency}{' '}
+                        {tender.amount}
+                        {tender.tipAmount && ` (incl. ${tender.tipAmount} tip)`}
                         {tender.referenceNumber && ` · ${tender.referenceNumber}`}
                       </li>
                     ))}
                   </ul>
                 ) : (
                   <>
-                    <p>Paid{invoice.payment && ` by ${invoice.payment.method}`}</p>
+                    <p>
+                      Paid
+                      {invoice.payment &&
+                        ` by ${METHOD_NAME[invoice.payment.method] ?? invoice.payment.method}`}
+                    </p>
                     {invoice.payment?.referenceNumber && (
-                      <p className="break-all">Reference: {invoice.payment.referenceNumber}</p>
+                      <p className="break-all">
+                        {invoice.payment.method === 'RAZORPAY' ? 'Razorpay ref' : 'Reference'}:{' '}
+                        {invoice.payment.referenceNumber}
+                      </p>
                     )}
                   </>
                 )}

@@ -7,6 +7,7 @@ import {
   paginationQuerySchema,
 } from './common';
 import { servingTypeSchema } from './serving-types';
+import { taxClassSchema } from './menu-categories';
 import { kotStatusSchema, preparationSchema } from './preparation';
 import { orderSelectionSnapshotSchema } from './order-selections';
 import { thermalTicketPrintStatusSchema } from './thermal-printing';
@@ -40,6 +41,10 @@ export const orderItemSchema = z
       .min(0)
       .default(0)
       .describe('Of the voided units, those still billed ("guest still pays", REST-151)'),
+    /** How the line is taxed: GST or liquor VAT (REST-133). */
+    taxClass: taxClassSchema,
+    /** Billed units given free (REST-133). */
+    compedQuantity: z.number().int().min(0),
     /**
      * Units the kitchen or bar wasted from its display, still on the bill until the captain picks
      * Remake or Take off bill (REST-151).
@@ -92,8 +97,19 @@ export const orderSchema = z
     updatedAt: z.string().datetime(),
     items: z.array(orderItemSchema),
     total: z.string().describe('Sum of ACTIVE lines as a decimal string with 2 fraction digits'),
-    /** GST rate and saved discount the bill uses (the restaurant default before a bill exists). */
-    billing: z.object({ gstRate: z.string(), discountAmount: z.string() }).strict().optional(),
+    /**
+     * Rates and saved discount the bill uses (the restaurant defaults before a bill exists).
+     * `serviceChargeRate` is '0.00' when off or removed (REST-133).
+     */
+    billing: z
+      .object({
+        gstRate: z.string(),
+        vatRate: z.string(),
+        serviceChargeRate: z.string(),
+        discountAmount: z.string(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 

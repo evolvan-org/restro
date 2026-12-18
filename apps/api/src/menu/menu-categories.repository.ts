@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { CategoryType } from '@rms/api-contract';
+import type { CategoryType, TaxClass } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 
 import { PrismaService } from '../common/database/prisma.service';
@@ -8,6 +8,7 @@ const menuCategorySelect = {
   id: true,
   name: true,
   categoryType: true,
+  taxClass: true,
   sortOrder: true,
   isActive: true,
   createdAt: true,
@@ -21,6 +22,7 @@ export type MenuCategoryRecord = Prisma.MenuCategoryGetPayload<{
 export type MenuCategoryChanges = {
   name?: string;
   categoryType?: CategoryType;
+  taxClass?: TaxClass;
   sortOrder?: number;
   isActive?: boolean;
 };
@@ -28,6 +30,7 @@ export type MenuCategoryChanges = {
 export type NewMenuCategory = {
   name: string;
   categoryType: CategoryType;
+  taxClass: TaxClass;
   sortOrder: number;
 };
 
