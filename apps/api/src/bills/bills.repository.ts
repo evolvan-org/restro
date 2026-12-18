@@ -10,7 +10,7 @@ import { type BillEventKind, Prisma, type ReservationStatus } from '@rms/db';
 import { resolveDateRangePreset, todayInTimeZone } from '@rms/shared';
 
 import { type RoleAccess, roleAccessSelect } from '../common/auth/role-access';
-import { type ResolvedLocalRange,resolveLocalRange } from '../common/database/local-range';
+import { type ResolvedLocalRange, resolveLocalRange } from '../common/database/local-range';
 import { lockOrderLifecycle, lockRestaurantPayments } from '../common/database/order-lifecycle';
 import { PrismaService } from '../common/database/prisma.service';
 import {
