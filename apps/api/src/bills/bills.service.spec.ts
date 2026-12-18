@@ -1,4 +1,9 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { recordPaymentRequestSchema } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 
@@ -7,8 +12,11 @@ import type { LossFlagService } from '../loss/loss-flag.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import type { WhatsAppSettingsRepository } from '../restaurant/whatsapp-settings.repository';
 import type { WhatsAppService } from '../whatsapp/whatsapp.service';
+import type { BillApprovalService } from './bill-approval.service';
 import { type BillsRepository, PaymentConflictError } from './bills.repository';
 import { BillsService } from './bills.service';
+
+const stubApproval = { approve: jest.fn() } as unknown as BillApprovalService;
 
 const stubWa = {
   sendBillPaidReceipt: jest.fn().mockResolvedValue({ metaMessageId: null, senderReason: null }),
@@ -49,7 +57,7 @@ function setup(
     onDiscount: jest.fn(),
   } as unknown as LossFlagService;
   return {
-    service: new BillsService(repository, qrRealtime, flags, stubWa, stubWaRepo),
+    service: new BillsService(repository, qrRealtime, flags, stubWa, stubWaRepo, stubApproval),
     createPayment,
     flags,
   };
@@ -194,6 +202,7 @@ describe('BillsService.settleQrSession', () => {
       {} as unknown as LossFlagService,
       stubWa,
       stubWaRepo,
+      stubApproval,
     );
     jest
       .spyOn(service, 'generate')
@@ -260,6 +269,7 @@ describe('BillsService.announceClosedSessions', () => {
       {} as unknown as LossFlagService,
       stubWa,
       stubWaRepo,
+      stubApproval,
     );
     await service.announceClosedSessions('r1', 't7', []);
     expect(publish).not.toHaveBeenCalled();
@@ -268,6 +278,207 @@ describe('BillsService.announceClosedSessions', () => {
       kind: 'session.closed',
       tableId: 't7',
     });
+  });
+});
+
+describe('BillsService discount approval, service charge and comps (REST-133)', () => {
+  const restaurant = {
+    maxDiscountPercent: D('20'),
+    currency: 'INR',
+    timezone: 'Asia/Kolkata',
+  };
+  const item = (id: string, price: string, quantity: number, compedQuantity = 0) => ({
+    id,
+    quantity,
+    voidedQuantity: 0,
+    chargedVoidQuantity: 0,
+    compedQuantity,
+    taxClassSnapshot: 'GST' as const,
+    nameSnapshot: null,
+    variantName: null,
+    unitPrice: D(price),
+    kotItems: [{ quantity }],
+    menuItem: { name: `Dish ${id}`, category: { taxClass: 'GST' as const } },
+  });
+
+  function billRecord(overrides: Record<string, unknown> = {}) {
+    const items = [item('11111111-1111-4111-8111-111111111111', '500.00', 2)];
+    return {
+      id: 'b1',
+      orderId: 'o1',
+      billNumber: 'INV-2026-000001',
+      generatedByUserId: 'u1',
+      generatedAt: new Date('2026-12-01T10:00:00Z'),
+      paidAt: null,
+      updatedAt: new Date('2026-12-01T10:00:00Z'),
+      status: 'OPEN',
+      subtotal: D('1000.00'),
+      compAmount: D('0'),
+      discountAmount: D('0'),
+      gstRate: D('5'),
+      gstTaxableAmount: D('1000.00'),
+      gstAmount: D('50.00'),
+      vatRate: D('0'),
+      vatTaxableAmount: D('0'),
+      vatAmount: D('0'),
+      serviceChargeRate: D('10'),
+      serviceChargeAmount: D('100.00'),
+      serviceChargeRemoved: false,
+      discountApprovedById: null,
+      totalAmount: D('1150.00'),
+      cancellationReason: null,
+      restaurant,
+      order: {
+        status: 'SUBMITTED',
+        table: { id: 't1', tableNumber: '1', mergedTables: [] },
+        items,
+        kots: [{ status: 'COMPLETED' }],
+      },
+      ...overrides,
+    };
+  }
+
+  function billingSetup(bill = billRecord(), approve = jest.fn().mockResolvedValue('m1')) {
+    const update = jest.fn((data: Record<string, unknown>) =>
+      Promise.resolve({ ...bill, ...data }),
+    );
+    const addEvent = jest.fn();
+    const setCompedQuantity = jest.fn();
+    const repository = {
+      withLockedOrder: (_r: string, _t: unknown, run: (c: unknown) => unknown) =>
+        run({
+          bill,
+          order: bill.order,
+          restaurant: async () => restaurant,
+          update,
+          addEvent,
+          setCompedQuantity,
+        }),
+    } as unknown as BillsRepository;
+    const service = new BillsService(
+      repository,
+      { publish: jest.fn() } as unknown as QrRealtimePublisher,
+      { onDiscount: jest.fn() } as unknown as LossFlagService,
+      stubWa,
+      stubWaRepo,
+      { approve } as unknown as BillApprovalService,
+    );
+    return { service, update, addEvent, setCompedQuantity, approve };
+  }
+
+  const discounter = {
+    ...actor,
+    isOwner: false,
+    permissions: ['bill:discount'],
+  } as unknown as Actor;
+
+  it('applies a discount within the staff limit without asking for approval', async () => {
+    const { service, approve, update } = billingSetup();
+    await service.update(discounter, 'b1', { discount: { type: 'PERCENT', value: '20' } });
+    expect(approve).not.toHaveBeenCalled();
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ discountAmount: D('200.00'), discountApprovedById: null }),
+    );
+  });
+
+  it('asks for approval above the staff limit and fails with APPROVAL_REQUIRED', async () => {
+    const approve = jest
+      .fn()
+      .mockRejectedValue(new ForbiddenException({ code: 'APPROVAL_REQUIRED', message: 'x' }));
+    const { service, update } = billingSetup(billRecord(), approve);
+    const error = await service
+      .update(discounter, 'b1', { discount: { type: 'PERCENT', value: '25' } })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ForbiddenException);
+    expect((error as ForbiddenException).getResponse()).toMatchObject({
+      code: 'APPROVAL_REQUIRED',
+    });
+    expect(approve).toHaveBeenCalledWith(discounter, undefined);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('records the approver on the bill and the DISCOUNT_CHANGED event', async () => {
+    const { service, update, addEvent } = billingSetup();
+    const approval = { email: 'manager@example.com', pin: '1234' };
+    await service.update(discounter, 'b1', {
+      discount: { type: 'PERCENT', value: '50' },
+      approval,
+    });
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ discountAmount: D('500.00'), discountApprovedById: 'm1' }),
+    );
+    expect(addEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'DISCOUNT_CHANGED',
+        approvedById: 'm1',
+        data: expect.objectContaining({ discountPercent: '50.00' }),
+      }),
+    );
+  });
+
+  it('removes the service charge with a reason and retotals', async () => {
+    const { service, update, addEvent } = billingSetup();
+    await service.updateServiceCharge(actor, 'b1', { applied: false, reason: 'Guest asked' });
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        serviceChargeRemoved: true,
+        serviceChargeAmount: D('0.00'),
+        totalAmount: D('1050.00'),
+      }),
+    );
+    expect(addEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'SERVICE_CHARGE_REMOVED',
+        reason: 'Guest asked',
+        data: { serviceChargeBefore: '100.00', serviceChargeAfter: '0.00', totalAmount: '1050.00' },
+      }),
+    );
+  });
+
+  it('asks for approval to comp more units, and writes ITEM_COMPED', async () => {
+    const { service, approve, setCompedQuantity, update, addEvent } = billingSetup();
+    const lineId = '11111111-1111-4111-8111-111111111111';
+    await service.compLine(discounter, 'b1', lineId, { quantity: 1, reason: 'Birthday' });
+    expect(approve).toHaveBeenCalled();
+    expect(setCompedQuantity).toHaveBeenCalledWith(lineId, 1);
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ subtotal: D('500.00'), compAmount: D('500.00') }),
+    );
+    expect(addEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'ITEM_COMPED',
+        approvedById: 'm1',
+        data: expect.objectContaining({ compedBefore: 0, compedAfter: 1 }),
+      }),
+    );
+  });
+
+  it('reduces a comp without approval', async () => {
+    const lineId = '11111111-1111-4111-8111-111111111111';
+    const bill = billRecord({
+      subtotal: D('500.00'),
+      order: {
+        status: 'SUBMITTED',
+        table: { id: 't1', tableNumber: '1', mergedTables: [] },
+        items: [item(lineId, '500.00', 2, 1)],
+        kots: [{ status: 'COMPLETED' }],
+      },
+    });
+    const { service, approve, setCompedQuantity } = billingSetup(bill);
+    await service.compLine(discounter, 'b1', lineId, { quantity: 0, reason: 'Mistake' });
+    expect(approve).not.toHaveBeenCalled();
+    expect(setCompedQuantity).toHaveBeenCalledWith(lineId, 0);
+  });
+
+  it('400s when comping more units than are billed', async () => {
+    const { service, setCompedQuantity } = billingSetup();
+    await expect(
+      service.compLine(discounter, 'b1', '11111111-1111-4111-8111-111111111111', {
+        quantity: 3,
+        reason: 'Too many',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(setCompedQuantity).not.toHaveBeenCalled();
   });
 });
 

@@ -1,4 +1,5 @@
 import {
+  API_ERROR_CODES,
   type Bill,
   type BillCancellationReasonsResponse,
   billCancellationReasonsResponseSchema,
@@ -16,6 +17,9 @@ import {
   type BillTotalsQuery,
   type CancelBillRequest,
   cancelBillRequestSchema,
+  type CompBillLineRequest,
+  compBillLineRequestSchema,
+  errorResponseSchema,
   generateBillRequestSchema,
   type RecordPaymentRequest,
   recordPaymentRequestSchema,
@@ -23,6 +27,8 @@ import {
   recordPaymentResponseSchema,
   type UpdateBillRequest,
   updateBillRequestSchema,
+  type UpdateServiceChargeRequest,
+  updateServiceChargeRequestSchema,
 } from '@rms/api-contract';
 import {
   keepPreviousData,
@@ -36,6 +42,7 @@ import axios from 'axios';
 
 import useShowApiError from '@/hooks/api/useShowApiError';
 import { api } from '@/lib/api';
+import { getApiErrorBody } from '@/lib/api-error';
 
 import { OrderQueryKey } from '../types/OrderQueryKey';
 import { ReservationQueryKey } from '../types/ReservationQueryKey';
@@ -176,7 +183,11 @@ function useBillMutation<T>(
   const showApiError = useShowApiError('Unable to save the bill.');
   return useMutation<Bill, Error, T>({
     mutationFn: request,
-    onError: showApiError,
+    // The manager approval dialog shows approval errors itself (REST-133).
+    onError: (error) => {
+      if (isApprovalError(error)) return;
+      showApiError(error);
+    },
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: [BILL_QUERY_KEY] }),
@@ -201,6 +212,42 @@ export function useUpdateBill(): UseMutationResult<
 > {
   return useBillMutation(async ({ id, input }) => {
     const response = await api.patch(`/bills/${id}`, updateBillRequestSchema.parse(input));
+    return billSchema.parse(response.data);
+  });
+}
+
+/** True for APPROVAL_REQUIRED / APPROVAL_INVALID: a manager's email and PIN are needed. */
+export function isApprovalError(error: unknown): boolean {
+  const code = getApiErrorBody(error, errorResponseSchema)?.code;
+  return code === API_ERROR_CODES.APPROVAL_REQUIRED || code === API_ERROR_CODES.APPROVAL_INVALID;
+}
+
+/** Removes (guest declined, reason required) or restores the optional service charge. */
+export function useUpdateServiceCharge(): UseMutationResult<
+  Bill,
+  Error,
+  { id: string; input: UpdateServiceChargeRequest }
+> {
+  return useBillMutation(async ({ id, input }) => {
+    const response = await api.patch(
+      `/bills/${id}/service-charge`,
+      updateServiceChargeRequestSchema.parse(input),
+    );
+    return billSchema.parse(response.data);
+  });
+}
+
+/** Sets the free units on one bill line; an increase may need a manager's approval. */
+export function useCompBillLine(): UseMutationResult<
+  Bill,
+  Error,
+  { id: string; orderItemId: string; input: CompBillLineRequest }
+> {
+  return useBillMutation(async ({ id, orderItemId, input }) => {
+    const response = await api.put(
+      `/bills/${id}/lines/${orderItemId}/comp`,
+      compBillLineRequestSchema.parse(input),
+    );
     return billSchema.parse(response.data);
   });
 }

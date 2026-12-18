@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { billMoneySchema, paymentMethodSchema } from './bills';
 import { kotDestinationSchema } from './orders';
+import { taxClassSchema } from './menu-categories';
 import {
   e164PhoneSchema,
   optionalE164PhoneSchema,
@@ -130,6 +131,12 @@ const moneyTotalsSchema = z
     gstRate: z.string(),
     cgst: billMoneySchema,
     sgst: billMoneySchema,
+    /** Liquor VAT rate in percent and amount (REST-133); "0.00" when none. */
+    vatRate: z.string(),
+    vat: billMoneySchema,
+    /** Optional service charge rate and amount (REST-133); "0.00" when off or removed. */
+    serviceChargeRate: z.string(),
+    serviceCharge: billMoneySchema,
     /** Signed rounding to the nearest rupee, e.g. "0.50" or "-0.25". */
     roundOff: z.string().regex(/^-?\d{1,10}\.\d{2}$/),
     total: billMoneySchema,
@@ -501,6 +508,8 @@ export const qrReviewItemSchema = z
     name: z.string(),
     isVeg: z.boolean().nullable(),
     destination: kotDestinationSchema,
+    /** How the dish is taxed, so the captain's edit preview totals like the bill (REST-133). */
+    taxClass: taxClassSchema,
     requestedQuantity: z.number().int().positive(),
     quantity: z.number().int().nonnegative(),
     unitPrice: billMoneySchema,

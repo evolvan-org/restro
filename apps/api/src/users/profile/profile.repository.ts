@@ -13,6 +13,8 @@ const profileSelect = {
   status: true,
   emailVerifiedAt: true,
   mustChangePassword: true,
+  // Only checked for presence (`hasApprovalPin`); never returned.
+  approvalPinHash: true,
   tourCompletedAt: true,
   restaurant: { select: { onboardingCompletedAt: true } },
   role: { select: roleAccessSelect },
@@ -57,6 +59,14 @@ export class ProfileRepository {
     return this.prisma.user.findUnique({
       where: { id: userId },
       select: passwordSelect,
+    });
+  }
+
+  /** Stores the bcrypt hash of the manager approval PIN (REST-133). */
+  async setApprovalPinHash(userId: string, restaurantId: string, pinHash: string): Promise<void> {
+    await this.prisma.user.update({
+      where: { id: userId, restaurantId },
+      data: { approvalPinHash: pinHash },
     });
   }
 

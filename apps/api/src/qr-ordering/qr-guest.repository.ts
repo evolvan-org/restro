@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@rms/db';
+import { Prisma, type TaxClass } from '@rms/db';
 import { formatTableLabel } from '@rms/shared';
 
 import { type MenuSetupRecord, menuSetupSelect } from '../common/database/menu-setup';
@@ -23,6 +23,9 @@ const tableContextSelect = {
       status: true,
       currency: true,
       defaultGstRate: true,
+      liquorVatRate: true,
+      serviceChargeEnabled: true,
+      serviceChargePercent: true,
       qrOrderingEnabled: true,
       qrEscalationMinutes: true,
       guestPhone: true,
@@ -84,7 +87,14 @@ const sessionViewSelect = {
       specialInstructions: true,
       addedByGuestId: true,
       menuItem: {
-        select: { name: true, price: true, isVeg: true, isAvailable: true, isActive: true },
+        select: {
+          name: true,
+          price: true,
+          isVeg: true,
+          isAvailable: true,
+          isActive: true,
+          category: { select: { taxClass: true } },
+        },
       },
     },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -115,7 +125,9 @@ const sessionViewSelect = {
           unitPrice: true,
           specialInstructions: true,
           status: true,
-          menuItem: { select: { name: true, isVeg: true } },
+          menuItem: {
+            select: { name: true, isVeg: true, category: { select: { taxClass: true } } },
+          },
           addedBy: { select: { displayName: true } },
         },
         orderBy: { id: 'asc' },
@@ -135,8 +147,10 @@ const sessionViewSelect = {
           quantity: true,
           voidedQuantity: true,
           chargedVoidQuantity: true,
+          compedQuantity: true,
+          taxClassSnapshot: true,
           unitPrice: true,
-          menuItem: { select: { name: true } },
+          menuItem: { select: { name: true, category: { select: { taxClass: true } } } },
           qrRoundItems: { select: { addedBy: { select: { displayName: true } } }, take: 1 },
         },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -150,6 +164,9 @@ const sessionViewSelect = {
           discountAmount: true,
           gstRate: true,
           gstAmount: true,
+          vatRate: true,
+          serviceChargeRate: true,
+          serviceChargeRemoved: true,
           totalAmount: true,
         },
       },
@@ -456,6 +473,7 @@ export class QrGuestRepository {
         isActive: boolean;
         name: string;
         restaurantId: string;
+        category: { taxClass: TaxClass };
       };
     }[]
   > {
@@ -474,6 +492,7 @@ export class QrGuestRepository {
             isActive: true,
             name: true,
             restaurantId: true,
+            category: { select: { taxClass: true } },
             ...menuSetupSelect,
           },
         },
