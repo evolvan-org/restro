@@ -8,12 +8,12 @@ import { API_ERROR_CODES, recordPaymentRequestSchema } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 
 import type { Actor } from '../common/auth/authenticated-request';
+import type { RateLimitService } from '../common/rate-limit/rate-limit.service';
+import type { EmailService } from '../email/email.service';
 import type { LossFlagService } from '../loss/loss-flag.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import type { WhatsAppSettingsRepository } from '../restaurant/whatsapp-settings.repository';
 import type { WhatsAppService } from '../whatsapp/whatsapp.service';
-import type { RateLimitService } from '../common/rate-limit/rate-limit.service';
-import type { EmailService } from '../email/email.service';
 import type { BillApprovalService } from './bill-approval.service';
 import {
   type BillsRepository,
