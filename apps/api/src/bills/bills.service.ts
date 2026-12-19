@@ -5,6 +5,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import type {
   Bill,
@@ -30,6 +31,8 @@ import type {
   RecordFailedPaymentResponse,
   RecordPaymentRequest,
   RecordPaymentResponse,
+  SendBillReceiptRequest,
+  SendBillReceiptResponse,
   SettledPaymentMethod,
   SplitBillRequest,
   SplitBillResponse,
@@ -45,6 +48,9 @@ import { BillTotalsError, buildPageMeta, discountToAmount, percentRateOf } from 
 
 import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
+import { RateLimitService } from '../common/rate-limit/rate-limit.service';
+import { EmailService } from '../email/email.service';
+import { EmailDeliveryError } from '../email/email.types';
 import { LossFlagService } from '../loss/loss-flag.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import { WhatsAppSettingsRepository } from '../restaurant/whatsapp-settings.repository';
@@ -75,7 +81,7 @@ import {
   type TableTotalsRow,
 } from './bills.repository';
 import { formatMoney, paymentMethodLabel, receiptFileName, renderReceiptPdf } from './receipt-pdf';
-import { pickReceiptRecipient, qrSettlementRecipients } from './receipt-recipients';
+import { maskRecipient, pickReceiptRecipient, qrSettlementRecipients } from './receipt-recipients';
 
 /** Who is acting on a bill. `userId` is null when a guest or the payment gateway settles it. */
 export type BillingActor = Pick<Actor, 'restaurantId'> & { userId: string | null };
@@ -104,6 +110,8 @@ export class BillsService {
     private readonly whatsApp: WhatsAppService,
     private readonly waRepo: WhatsAppSettingsRepository,
     private readonly approval: BillApprovalService,
+    private readonly limits: RateLimitService,
+    private readonly email: EmailService,
   ) {}
 
   /** Registered by the payments module, which depends on this one (so it can't be injected). */
@@ -590,24 +598,7 @@ export class BillsService {
       const targets = await recipients();
       if (!targets.length) return;
 
-      const invoice = await this.invoice(actor, billId);
-      const pdf = {
-        bytes: await renderReceiptPdf(invoice),
-        filename: receiptFileName(invoice.bill.billNumber),
-      };
-      const paidAt = new Date(invoice.payment?.paidAt ?? invoice.bill.paidAt ?? Date.now());
-      const dateTime = paidAt.toLocaleString('en-IN', {
-        timeZone: invoice.bill.timezone || 'Asia/Kolkata',
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-      const amount = `${invoice.bill.currency} ${formatMoney(invoice.payment?.amount ?? invoice.bill.totalAmount)}`;
-      const method = invoice.payment?.tenders?.length
-        ? invoice.payment.tenders.map((tender) => paymentMethodLabel(tender.method)).join(' + ')
-        : paymentMethodLabel(invoice.payment?.method ?? 'CASH');
+      const { invoice, pdf, amount, method, dateTime } = await this.receiptPayload(actor, billId);
 
       for (const target of targets) {
         const result = await this.whatsApp.sendBillPaidReceipt({
@@ -641,6 +632,143 @@ export class BillsService {
         error: String(err),
       });
     }
+  }
+
+  /** The receipt PDF and the template fields for a bill (REST-119), marked DUPLICATE on request. */
+  private async receiptPayload(
+    actor: Pick<Actor, 'restaurantId'>,
+    billId: string,
+    duplicate = false,
+  ): Promise<{
+    invoice: BillInvoice;
+    pdf: { bytes: Buffer; filename: string };
+    amount: string;
+    method: string;
+    dateTime: string;
+  }> {
+    const invoice = await this.invoice(actor, billId);
+    const pdf = {
+      bytes: await renderReceiptPdf(invoice, { duplicate }),
+      filename: receiptFileName(invoice.bill.billNumber),
+    };
+    const paidAt = new Date(invoice.payment?.paidAt ?? invoice.bill.paidAt ?? Date.now());
+    const dateTime = paidAt.toLocaleString('en-IN', {
+      timeZone: invoice.bill.timezone || 'Asia/Kolkata',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    const amount = `${invoice.bill.currency} ${formatMoney(invoice.payment?.amount ?? invoice.bill.totalAmount)}`;
+    const method = invoice.payment?.tenders?.length
+      ? invoice.payment.tenders.map((tender) => paymentMethodLabel(tender.method)).join(' + ')
+      : paymentMethodLabel(invoice.payment?.method ?? 'CASH');
+    return { invoice, pdf, amount, method, dateTime };
+  }
+
+  /**
+   * Emails or re-WhatsApps a paid bill's receipt on request (REST-134). Each send is new (never
+   * deduplicated against the automatic one), and the PDF is marked DUPLICATE once the bill has
+   * been printed.
+   */
+  async sendReceipt(
+    actor: Actor,
+    billId: string,
+    input: SendBillReceiptRequest,
+  ): Promise<SendBillReceiptResponse> {
+    const bill = this.requireBill(await this.repository.find(actor.restaurantId, { id: billId }));
+    if (bill.status !== 'PAID') {
+      throw new ConflictException('Only paid bills have a receipt to send');
+    }
+    await this.limits.consume('BILL_RECEIPT_SEND', billId, 10, 10 * 60_000);
+    const duplicate = bill.paidPrintCount >= 1;
+    const known = pickReceiptRecipient(
+      await this.repository.receiptContacts(actor.restaurantId, billId),
+    );
+
+    let status: SendBillReceiptResponse['status'];
+    let to: string;
+    if (input.channel === 'EMAIL') {
+      const { invoice, pdf, amount, method, dateTime } = await this.receiptPayload(
+        actor,
+        billId,
+        duplicate,
+      );
+      const guestName = known?.name.trim() || 'Guest';
+      try {
+        await this.email.send({
+          to: { email: input.email, name: guestName },
+          template: 'BILL_RECEIPT',
+          variables: {
+            guestName,
+            restaurantName: invoice.restaurant.name,
+            billNumber: invoice.bill.billNumber,
+            amount,
+            paymentMethod: method,
+            dateTime,
+          },
+          attachments: [{ name: pdf.filename, content: pdf.bytes }],
+          idempotencyKey: `bill_receipt_email_${billId}_${Date.now()}`,
+        });
+      } catch (error) {
+        if (error instanceof EmailDeliveryError) {
+          throw new ServiceUnavailableException('The email could not be sent. Try again.');
+        }
+        throw error;
+      }
+      if (input.saveToGuest && known?.guestId) {
+        await this.repository.saveGuestEmail(actor.restaurantId, known.guestId, input.email);
+      }
+      status = 'SENT';
+      to = input.email;
+    } else {
+      const waSettings = await this.waRepo.findByRestaurant(actor.restaurantId);
+      if (!waSettings?.waGuestReceiptsEnabled) {
+        throw new ConflictException('WhatsApp receipts are switched off in Settings');
+      }
+      if (!this.whatsApp.sendingAvailable) {
+        throw new ServiceUnavailableException('WhatsApp is not available right now');
+      }
+      const { invoice, pdf, amount, method, dateTime } = await this.receiptPayload(
+        actor,
+        billId,
+        duplicate,
+      );
+      const result = await this.whatsApp.sendBillPaidReceipt({
+        restaurantId: actor.restaurantId,
+        restaurantName: invoice.restaurant.name,
+        guestPhone: input.phone,
+        guestName: known?.phone === input.phone ? known.name.trim() || 'Guest' : 'Guest',
+        billNumber: invoice.bill.billNumber,
+        amount,
+        paymentMethod: method,
+        dateTime,
+        guestReceiptsEnabled: true,
+        pdf,
+        idempotencySuffix: `resend${Date.now()}`,
+      });
+      await this.waRepo.createMessage({
+        restaurant: { connect: { id: actor.restaurantId } },
+        bill: { connect: { id: billId } },
+        sender: 'RESTRO',
+        senderReason: result.senderReason,
+        toPhone: input.phone,
+        metaMessageId: result.metaMessageId ?? undefined,
+        templateName: result.templateName,
+        status: result.metaMessageId ? 'QUEUED' : 'FAILED',
+        failReason: result.metaMessageId ? undefined : 'WhatsApp did not accept the message',
+      });
+      status = result.metaMessageId ? 'SENT' : 'FAILED';
+      to = input.phone;
+    }
+
+    await this.repository.recordEvent(actor.restaurantId, billId, {
+      kind: 'RECEIPT_SENT',
+      actorId: actor.userId,
+      data: { channel: input.channel, to: maskRecipient(to), duplicate: String(duplicate), status },
+    });
+    return { channel: input.channel, status };
   }
 
   /**

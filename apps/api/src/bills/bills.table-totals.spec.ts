@@ -7,6 +7,8 @@ import type { LossFlagService } from '../loss/loss-flag.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import type { WhatsAppSettingsRepository } from '../restaurant/whatsapp-settings.repository';
 import type { WhatsAppService } from '../whatsapp/whatsapp.service';
+import type { RateLimitService } from '../common/rate-limit/rate-limit.service';
+import type { EmailService } from '../email/email.service';
 import type { BillApprovalService } from './bill-approval.service';
 import type { BillsRepository, ResolvedLocalRange, TableTotalsRow } from './bills.repository';
 import { BillsService } from './bills.service';
@@ -58,6 +60,8 @@ function setup(rows: TableTotalsRow[]): { service: BillsService; tableTotals: je
       stubWa,
       stubWaRepo,
       {} as BillApprovalService,
+      { consume: jest.fn() } as unknown as RateLimitService,
+      { send: jest.fn() } as unknown as EmailService,
     ),
     tableTotals,
   };

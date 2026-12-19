@@ -1,6 +1,10 @@
+import { ConflictException, ServiceUnavailableException } from '@nestjs/common';
 import type { BillInvoice, RecordPaymentResponse } from '@rms/api-contract';
 
 import type { Actor } from '../common/auth/authenticated-request';
+import type { RateLimitService } from '../common/rate-limit/rate-limit.service';
+import type { EmailService } from '../email/email.service';
+import { EmailDeliveryError } from '../email/email.types';
 import type { LossFlagService } from '../loss/loss-flag.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import type { WhatsAppSettingsRepository } from '../restaurant/whatsapp-settings.repository';
@@ -15,9 +19,16 @@ const asha = { name: 'Asha', phone: '+919800000001', guestId: 'g-asha', email: n
 const ravi = { name: 'Ravi', phone: '+919800000002', guestId: 'g-ravi', email: null };
 const noContacts: ReceiptContacts = { reservationGuest: null, qrPayers: [], qrGuests: [] };
 
-function setup(contacts: ReceiptContacts, receiptsEnabled = true) {
+function setup(
+  contacts: ReceiptContacts,
+  receiptsEnabled = true,
+  bill: { status: string; paidPrintCount: number } = { status: 'PAID', paidPrintCount: 0 },
+) {
   const repository = {
     receiptContacts: jest.fn().mockResolvedValue(contacts),
+    find: jest.fn().mockResolvedValue({ id: 'b1', ...bill }),
+    recordEvent: jest.fn().mockResolvedValue(undefined),
+    saveGuestEmail: jest.fn().mockResolvedValue(undefined),
     linkOrderParty: jest.fn().mockResolvedValue(undefined),
   } as unknown as BillsRepository;
   const whatsApp = {
@@ -32,6 +43,8 @@ function setup(contacts: ReceiptContacts, receiptsEnabled = true) {
     findByRestaurant: jest.fn().mockResolvedValue({ waGuestReceiptsEnabled: receiptsEnabled }),
     createMessage: jest.fn().mockResolvedValue({}),
   };
+  const limits = { consume: jest.fn().mockResolvedValue(undefined) };
+  const email = { send: jest.fn().mockResolvedValue(undefined) };
   const service = new BillsService(
     repository,
     { publish: jest.fn() } as unknown as QrRealtimePublisher,
@@ -39,6 +52,8 @@ function setup(contacts: ReceiptContacts, receiptsEnabled = true) {
     whatsApp as unknown as WhatsAppService,
     waRepo as unknown as WhatsAppSettingsRepository,
     {} as BillApprovalService,
+    limits as unknown as RateLimitService,
+    email as unknown as EmailService,
   );
   const invoice: BillInvoice = sampleReceiptInvoice({
     name: 'Spice Garden',
@@ -52,7 +67,7 @@ function setup(contacts: ReceiptContacts, receiptsEnabled = true) {
     closedSessions: [],
   });
   Object.assign(service, { settle });
-  return { service, whatsApp, waRepo };
+  return { service, whatsApp, waRepo, repository, limits, email };
 }
 
 const pay = { paymentMethod: 'UPI' as const, amount: '500.00' };
@@ -149,6 +164,95 @@ describe('BillsService.receiptRecipient', () => {
     await expect(ctx.service.receiptRecipient(actor, 'b1')).resolves.toMatchObject({
       phone: null,
       source: null,
+    });
+  });
+});
+
+describe('BillsService.sendReceipt (REST-134)', () => {
+  const byEmail = { channel: 'EMAIL' as const, email: 'asha@example.com', saveToGuest: false };
+
+  it('emails the Bill receipt template with the PDF attached', async () => {
+    const ctx = setup({ ...noContacts, reservationGuest: asha });
+    await expect(ctx.service.sendReceipt(actor, 'b1', byEmail)).resolves.toEqual({
+      channel: 'EMAIL',
+      status: 'SENT',
+    });
+    expect(ctx.limits.consume).toHaveBeenCalledWith('BILL_RECEIPT_SEND', 'b1', 10, 10 * 60_000);
+    expect(ctx.email.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: { email: 'asha@example.com', name: 'Asha' },
+        template: 'BILL_RECEIPT',
+        variables: expect.objectContaining({ guestName: 'Asha', amount: 'INR 500.00' }),
+        attachments: [{ name: 'Receipt-INV-0000-000000.pdf', content: expect.any(Buffer) }],
+      }),
+    );
+  });
+
+  it('saves the email to the guest only when asked and the guest is known', async () => {
+    const known = setup({ ...noContacts, reservationGuest: asha });
+    await known.service.sendReceipt(actor, 'b1', { ...byEmail, saveToGuest: true });
+    expect(known.repository.saveGuestEmail).toHaveBeenCalledWith('r1', 'g-asha', byEmail.email);
+
+    const unknown = setup(noContacts);
+    await unknown.service.sendReceipt(actor, 'b1', { ...byEmail, saveToGuest: true });
+    expect(unknown.repository.saveGuestEmail).not.toHaveBeenCalled();
+
+    const unchecked = setup({ ...noContacts, reservationGuest: asha });
+    await unchecked.service.sendReceipt(actor, 'b1', byEmail);
+    expect(unchecked.repository.saveGuestEmail).not.toHaveBeenCalled();
+  });
+
+  it('turns an email delivery failure into a 503', async () => {
+    const ctx = setup({ ...noContacts, reservationGuest: asha });
+    ctx.email.send.mockRejectedValueOnce(new EmailDeliveryError(500));
+    await expect(ctx.service.sendReceipt(actor, 'b1', byEmail)).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+    expect(ctx.repository.recordEvent).not.toHaveBeenCalled();
+  });
+
+  it('resends over WhatsApp without deduplicating against the automatic send', async () => {
+    const ctx = setup({ ...noContacts, reservationGuest: asha });
+    await expect(
+      ctx.service.sendReceipt(actor, 'b1', { channel: 'WHATSAPP', phone: asha.phone }),
+    ).resolves.toEqual({ channel: 'WHATSAPP', status: 'SENT' });
+    expect(ctx.whatsApp.sendBillPaidReceipt).toHaveBeenCalledWith(
+      expect.objectContaining({
+        guestPhone: asha.phone,
+        guestName: 'Asha',
+        idempotencySuffix: expect.stringMatching(/^resend\d+$/),
+      }),
+    );
+    expect(ctx.waRepo.createMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ toPhone: asha.phone, status: 'QUEUED' }),
+    );
+  });
+
+  it('refuses a WhatsApp resend when receipts are switched off', async () => {
+    const ctx = setup({ ...noContacts, reservationGuest: asha }, false);
+    await expect(
+      ctx.service.sendReceipt(actor, 'b1', { channel: 'WHATSAPP', phone: asha.phone }),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('refuses an OPEN bill with 409', async () => {
+    const ctx = setup(noContacts, true, { status: 'OPEN', paidPrintCount: 0 });
+    await expect(ctx.service.sendReceipt(actor, 'b1', byEmail)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(ctx.limits.consume).not.toHaveBeenCalled();
+  });
+
+  it('records RECEIPT_SENT with a masked recipient and the duplicate flag', async () => {
+    const ctx = setup({ ...noContacts, reservationGuest: asha }, true, {
+      status: 'PAID',
+      paidPrintCount: 1,
+    });
+    await ctx.service.sendReceipt(actor, 'b1', byEmail);
+    expect(ctx.repository.recordEvent).toHaveBeenCalledWith('r1', 'b1', {
+      kind: 'RECEIPT_SENT',
+      actorId: 'u1',
+      data: { channel: 'EMAIL', to: 'a***@example.com', duplicate: 'true', status: 'SENT' },
     });
   });
 });

@@ -49,12 +49,15 @@ export function receiptFileName(billNumber: string): string {
  * charge, tip, total and how it was paid. Uses PDF's built-in
  * Helvetica, which has no ₹ glyph, so amounts carry the bill's currency code (e.g. "INR").
  */
-export function renderReceiptPdf(invoice: BillInvoice): Promise<Buffer> {
+export function renderReceiptPdf(
+  invoice: BillInvoice,
+  options: { duplicate?: boolean } = {},
+): Promise<Buffer> {
   const { bill, restaurant, payment } = invoice;
   const doc = new PDFDocument({
     // Receipt-roll shape: tall enough for the content (long names wrap onto a second page
     // only in extreme cases), so the PDF doesn't open as a mostly empty A4 sheet.
-    size: [298, receiptHeight(invoice)],
+    size: [298, receiptHeight(invoice) + (options.duplicate ? 14 : 0)],
     margins: { top: 28, bottom: 28, left: 22, right: 22 },
     info: { Title: `Receipt ${bill.billNumber}`, Author: restaurant.name },
     autoFirstPage: true,
@@ -110,6 +113,10 @@ export function renderReceiptPdf(invoice: BillInvoice): Promise<Buffer> {
   doc.fillColor('#000000');
   doc.moveDown(0.6);
   doc.font('Helvetica-Bold').fontSize(10).text('TAX INVOICE / RECEIPT', { align: 'center' });
+  if (options.duplicate) {
+    // REST-134: the bill was already printed, so this copy is a duplicate tax invoice.
+    doc.fillColor('#b00020').text('DUPLICATE / REPRINT', { align: 'center' }).fillColor('#000000');
+  }
   rule();
 
   doc.font('Helvetica').fontSize(9);

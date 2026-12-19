@@ -17,6 +17,8 @@ import { WalkInsService } from '../reservations/walk-ins/walk-ins.service';
 import type { WhatsAppSettingsRepository } from '../restaurant/whatsapp-settings.repository';
 import { TablesRepository } from '../table/tables.repository';
 import type { WhatsAppService } from '../whatsapp/whatsapp.service';
+import type { RateLimitService } from '../common/rate-limit/rate-limit.service';
+import type { EmailService } from '../email/email.service';
 import type { BillApprovalService } from './bill-approval.service';
 import { BillsRepository } from './bills.repository';
 import { BillsService } from './bills.service';
@@ -46,6 +48,8 @@ describeWithPostgres('QR visit checkout in PostgreSQL', () => {
     {} as WhatsAppService,
     { createMessage: jest.fn().mockResolvedValue({}) } as unknown as WhatsAppSettingsRepository,
     {} as BillApprovalService,
+    { consume: jest.fn() } as unknown as RateLimitService,
+    { send: jest.fn() } as unknown as EmailService,
   );
 
   let actor: Actor;
