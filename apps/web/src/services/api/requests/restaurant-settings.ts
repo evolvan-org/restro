@@ -3,12 +3,15 @@ import {
   dayClosingSettingsResponseSchema,
   type FloorBoardSettingsResponse,
   floorBoardSettingsResponseSchema,
+  type PegPresetsResponse,
+  pegPresetsResponseSchema,
   type RestaurantLogoResponse,
   restaurantLogoResponseSchema,
   type RestaurantSettingsResponse,
   restaurantSettingsResponseSchema,
   type UpdateDayClosingSettingsRequest,
   type UpdateFloorBoardSettingsRequest,
+  type UpdatePegPresetsRequest,
   type UpdateRestaurantSettingsRequest,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
@@ -129,6 +132,45 @@ export function useUpdateFloorBoardSettings(): UseMutationResult<
         (current) => (current ? { ...current, ...saved } : current),
       );
       toast.success('Floor board settings saved.');
+    },
+  });
+}
+
+/** REST-158: the liquor peg sizes the bottle-to-peg wizard offers (`settings:read`). */
+export function usePegPresets(enabled = true): UseQueryResult<PegPresetsResponse> {
+  const accessToken = useAccessToken();
+
+  return useQuery({
+    queryKey: [RestaurantQueryKey.PegPresets],
+    queryFn: async ({ signal }): Promise<PegPresetsResponse> => {
+      const response = await api.get('/restaurant/settings/peg-presets', { signal });
+      return pegPresetsResponseSchema.parse(response.data);
+    },
+    enabled: enabled && Boolean(accessToken),
+  });
+}
+
+export function useUpdatePegPresets(): UseMutationResult<
+  PegPresetsResponse,
+  Error,
+  UpdatePegPresetsRequest
+> {
+  const queryClient = useQueryClient();
+  const showApiError = useShowApiError('Unable to save peg sizes.');
+
+  return useMutation<PegPresetsResponse, Error, UpdatePegPresetsRequest>({
+    mutationFn: async (input): Promise<PegPresetsResponse> => {
+      const response = await api.put('/restaurant/settings/peg-presets', input);
+      return pegPresetsResponseSchema.parse(response.data);
+    },
+    onError: showApiError,
+    onSuccess: (saved) => {
+      queryClient.setQueryData([RestaurantQueryKey.PegPresets], saved);
+      queryClient.setQueryData<RestaurantSettingsResponse>(
+        [RestaurantQueryKey.Settings],
+        (current) => (current ? { ...current, ...saved } : current),
+      );
+      toast.success('Peg sizes saved.');
     },
   });
 }

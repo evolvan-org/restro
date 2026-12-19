@@ -11,8 +11,8 @@ import {
   type MenuItem,
   type Unit,
 } from '@rms/api-contract';
-import { Plus, Sparkles, Trash2 } from 'lucide-react';
-import { type ReactElement, useEffect } from 'react';
+import { Plus, Sparkles, Trash2, Wine } from 'lucide-react';
+import { type ReactElement, useEffect, useState } from 'react';
 import {
   type Control,
   Controller,
@@ -21,6 +21,7 @@ import {
   type UseFormRegister,
 } from 'react-hook-form';
 
+import LiquorPegWizard from '@/components/SidePanes/LiquorPegWizard';
 import { Button } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
@@ -134,6 +135,7 @@ export default function MenuItemFormSidePane({
   const variants = useFieldArray({ control: form.control, name: 'variants' });
   const { errors } = form.formState;
   const recipe = useFieldArray({ control: form.control, name: 'recipe' });
+  const [pegWizardOpen, setPegWizardOpen] = useState(false);
   const priceField = form.register('price', {
     setValueAs: (value: string | number) => (value === '' ? undefined : Number(value)),
   });
@@ -363,27 +365,54 @@ export default function MenuItemFormSidePane({
               </div>
             ))}
             <FieldError>{errors.variants?.root?.message ?? errors.variants?.message}</FieldError>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={variants.fields.length >= MENU_ITEM_MAX_VARIANTS}
-              onClick={() =>
-                variants.fields.length === 0
-                  ? variants.append([
-                      { name: 'Half', price: '', portionFactor: '0.5' },
-                      {
-                        name: 'Full',
-                        price: String(form.getValues('price') ?? ''),
-                        portionFactor: '1',
-                      },
-                    ])
-                  : variants.append({ name: '', price: '', portionFactor: '1' })
-              }
-            >
-              <Plus aria-hidden />
-              {variants.fields.length === 0 ? 'Add Half / Full' : 'Add portion'}
-            </Button>
+            {pegWizardOpen && (
+              <LiquorPegWizard
+                stockItems={stockItems.data ?? []}
+                existingBaseRecipe={rows}
+                existingVariants={portionRows}
+                onCancel={() => setPegWizardOpen(false)}
+                onApply={(payload) => {
+                  // REST-158: explicit factors on every portion; other base lines are kept.
+                  variants.replace(payload.variants);
+                  recipe.replace(payload.recipe);
+                  setPegWizardOpen(false);
+                }}
+              />
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={variants.fields.length >= MENU_ITEM_MAX_VARIANTS}
+                onClick={() =>
+                  variants.fields.length === 0
+                    ? variants.append([
+                        { name: 'Half', price: '', portionFactor: '0.5' },
+                        {
+                          name: 'Full',
+                          price: String(form.getValues('price') ?? ''),
+                          portionFactor: '1',
+                        },
+                      ])
+                    : variants.append({ name: '', price: '', portionFactor: '1' })
+                }
+              >
+                <Plus aria-hidden />
+                {variants.fields.length === 0 ? 'Add Half / Full' : 'Add portion'}
+              </Button>
+              {!isCombo && !pegWizardOpen && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPegWizardOpen(true)}
+                >
+                  <Wine aria-hidden />
+                  Set up as bottle
+                </Button>
+              )}
+            </div>
           </fieldset>
 
           {item?.recipeSource === 'AI_DRAFT' && !item.recipeReviewedAt && (

@@ -15,6 +15,8 @@ import {
   dayClosingSettingsResponseSchema,
   type FloorBoardSettingsResponse,
   floorBoardSettingsResponseSchema,
+  type PegPresetsResponse,
+  pegPresetsResponseSchema,
   type RestaurantLogoResponse,
   restaurantLogoResponseSchema,
   type RestaurantSettingsResponse,
@@ -23,6 +25,8 @@ import {
   updateDayClosingSettingsRequestSchema,
   type UpdateFloorBoardSettingsRequest,
   updateFloorBoardSettingsRequestSchema,
+  type UpdatePegPresetsRequest,
+  updatePegPresetsRequestSchema,
   type UpdateRestaurantSettingsRequest,
   updateRestaurantSettingsRequestSchema,
 } from '@rms/api-contract';
@@ -100,6 +104,44 @@ export class RestaurantSettingsController {
     input: UpdateFloorBoardSettingsRequest,
   ): Promise<FloorBoardSettingsResponse> {
     return this.restaurantSettingsService.updateFloorBoard(actor, input);
+  }
+
+  @Get('peg-presets')
+  @RequirePermissions(Permission.SETTINGS_READ)
+  @ApiOperation({
+    summary: 'View liquor peg presets',
+    description:
+      'Returns the peg sizes in ml offered when setting a liquor up by the peg and bottle (default 30/60/90). Requires `settings:read`.',
+  })
+  @ApiOkResponse({
+    description: 'The peg presets',
+    schema: zodOpenApiSchema(pegPresetsResponseSchema),
+  })
+  @ApiNotFoundResponse(apiError('The restaurant no longer exists'))
+  pegPresets(@CurrentActor() actor: Actor): Promise<PegPresetsResponse> {
+    return this.restaurantSettingsService.pegPresets(actor);
+  }
+
+  @Put('peg-presets')
+  @RequirePermissions(Permission.RESTAURANT_WRITE)
+  @ApiOperation({
+    summary: 'Update liquor peg presets',
+    description:
+      'Replaces the peg sizes (1-6 distinct values, 1-500 ml). Items already set up keep their portions. Requires `restaurant:write`.',
+  })
+  @ApiBody({ schema: zodOpenApiSchema(updatePegPresetsRequestSchema) })
+  @ApiOkResponse({
+    description: 'The updated peg presets',
+    schema: zodOpenApiSchema(pegPresetsResponseSchema),
+  })
+  @ApiBadRequestResponse(apiError('A peg size is duplicated, out of range or there are too many'))
+  @ApiNotFoundResponse(apiError('The restaurant no longer exists'))
+  updatePegPresets(
+    @CurrentActor() actor: Actor,
+    @Body(new ZodValidationPipe(updatePegPresetsRequestSchema))
+    input: UpdatePegPresetsRequest,
+  ): Promise<PegPresetsResponse> {
+    return this.restaurantSettingsService.updatePegPresets(actor, input);
   }
 
   @Get('day-closing')

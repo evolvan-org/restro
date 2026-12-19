@@ -53,6 +53,7 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
         ],
       },
       { label: 'Menu categories', segment: 'menu-categories', permission: Permission.MENU_READ },
+      { label: 'Peg sizes', segment: 'peg-sizes', permission: Permission.SETTINGS_READ },
       { label: 'QR ordering', segment: 'qr-ordering', permission: Permission.SETTINGS_READ },
       { label: 'Void reasons', segment: 'void-reasons', permission: Permission.SETTINGS_READ },
     ],
