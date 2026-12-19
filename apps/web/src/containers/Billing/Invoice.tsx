@@ -3,7 +3,7 @@
 import type { BillPrint } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 import { formatTableLabel } from '@rms/shared';
-import { ArrowLeft, Printer } from 'lucide-react';
+import { ArrowLeft, Mail, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { type ReactElement, useEffect, useState } from 'react';
 
@@ -11,6 +11,7 @@ import RestaurantLogo from '@/components/RestaurantLogo';
 import ThermalPrint from '@/components/ThermalPrint';
 import { Button } from '@/components/ui/button';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
+import usePermissions from '@/hooks/auth/usePermissions';
 import { useManagerApprovalRetry } from '@/hooks/billing/useManagerApprovalRetry';
 import { useBillInvoice, useRecordBillPrint } from '@/services/api/requests/bills';
 
@@ -19,6 +20,7 @@ import styles from './invoice.module.css';
 import LineItems from './LineItems';
 import { withBillingReturnTo } from './navigation';
 import QueryState from './QueryState';
+import SendReceiptDialog from './SendReceiptDialog';
 
 const METHOD_NAME: Record<string, string> = {
   CASH: 'Cash',
@@ -42,6 +44,8 @@ export default function Invoice({
   const { run, dialog } = useManagerApprovalRetry();
   // The server's verdict for the print in progress (REST-134); cleared once the dialog closes.
   const [print, setPrint] = useState<BillPrint | null>(null);
+  const [sendReceiptOpen, setSendReceiptOpen] = useState(false);
+  const { can } = usePermissions();
 
   useEffect(() => {
     if (!print) return;
@@ -82,9 +86,26 @@ export default function Invoice({
           {invoice && !query.isError && (
             <ThermalPrint id={id} kind="receipt" reprintNotice={reprintNotice} />
           )}
+          {bill?.status === 'PAID' && can(Permission.PAYMENT_WRITE) && (
+            <Button
+              variant="outline"
+              className={layout.touchButton}
+              onClick={() => setSendReceiptOpen(true)}
+            >
+              <Mail aria-hidden /> Send receipt
+            </Button>
+          )}
           {reprintNotice && <p className="w-full text-sm text-muted-foreground">{reprintNotice}</p>}
         </div>
         {dialog}
+        {sendReceiptOpen && bill && (
+          <SendReceiptDialog
+            billId={bill.id}
+            billNumber={bill.billNumber}
+            printCount={bill.printCount}
+            onClose={() => setSendReceiptOpen(false)}
+          />
+        )}
         <QueryState
           pending={query.isPending}
           error={query.error}
