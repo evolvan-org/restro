@@ -222,6 +222,7 @@ export function sampleReceiptInvoice(restaurant: BillInvoice['restaurant']): Bil
       serviceChargeRate: '0.00',
       serviceChargeAmount: '0.00',
       serviceChargeRemoved: false,
+      printCount: 0,
       discountApprovedById: null,
       totalAmount: '500.00',
       cancellationReason: null,

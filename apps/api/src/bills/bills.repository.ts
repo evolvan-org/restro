@@ -874,7 +874,9 @@ export class BillsRepository {
    * first).
    */
   async receiptContacts(restaurantId: string, billId: string): Promise<ReceiptContacts | null> {
-    const contact = { select: { guestName: true, phoneNumber: true } } as const;
+    const contact = {
+      select: { id: true, guestName: true, phoneNumber: true, email: true },
+    } as const;
     const bill = await this.prisma.bill.findFirst({
       where: { id: billId, restaurantId },
       select: {
@@ -897,9 +899,16 @@ export class BillsRepository {
       },
     });
     if (!bill) return null;
-    const toContact = (guest: { guestName: string; phoneNumber: string }): ReceiptContact => ({
+    const toContact = (guest: {
+      id: string;
+      guestName: string;
+      phoneNumber: string;
+      email: string | null;
+    }): ReceiptContact => ({
       name: guest.guestName,
       phone: guest.phoneNumber,
+      guestId: guest.id,
+      email: guest.email,
     });
     const sessions = bill.order.qrSessions;
     return {
@@ -910,9 +919,43 @@ export class BillsRepository {
       qrGuests: sessions.flatMap((session) => session.guests.map((g) => toContact(g.guest))),
     };
   }
+
+  /** Atomically bumps the paid print counter if it still equals `expected`; null on a lost race. */
+  async claimPaidPrint(
+    restaurantId: string,
+    billId: string,
+    expected: number,
+  ): Promise<number | null> {
+    const { count } = await this.prisma.bill.updateMany({
+      where: { id: billId, restaurantId, status: 'PAID', paidPrintCount: expected },
+      data: { paidPrintCount: { increment: 1 } },
+    });
+    return count === 1 ? expected + 1 : null;
+  }
+
+  /** Appends a history event outside an order lock (prints and receipts, REST-134). */
+  async recordEvent(
+    restaurantId: string,
+    billId: string,
+    event: {
+      kind: BillEventKind;
+      actorId: string;
+      approvedById?: string | null;
+      data?: Record<string, string | number | null>;
+    },
+  ): Promise<void> {
+    await this.prisma.billEvent.create({
+      data: { ...event, restaurantId, billId, data: event.data ?? {} },
+    });
+  }
+
+  /** Stores the guest's email from the send-receipt dialog (REST-134). */
+  async saveGuestEmail(restaurantId: string, guestId: string, email: string): Promise<void> {
+    await this.prisma.guest.updateMany({ where: { id: guestId, restaurantId }, data: { email } });
+  }
 }
 
-export type ReceiptContact = { name: string; phone: string };
+export type ReceiptContact = { name: string; phone: string; guestId: string; email: string | null };
 export type ReceiptContacts = {
   reservationGuest: ReceiptContact | null;
   qrPayers: ReceiptContact[];

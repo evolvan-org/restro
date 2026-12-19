@@ -13,6 +13,8 @@ import type {
   BillListQuery,
   BillListResponse,
   BillPayments,
+  BillPrint,
+  BillPrintChannel,
   BillReceiptRecipient,
   BillSectionTotals,
   BillTableTotalsResponse,
@@ -22,6 +24,7 @@ import type {
   BillTotalsQuery,
   CancelBillRequest,
   CompBillLineRequest,
+  ManagerApproval,
   PaymentTender,
   RecordFailedPaymentRequest,
   RecordFailedPaymentResponse,
@@ -187,6 +190,52 @@ export class BillsService {
 
   async get(actor: Actor, target: { id: string } | { orderId: string }): Promise<Bill> {
     return toBill(this.requireBill(await this.repository.find(actor.restaurantId, target)));
+  }
+
+  /**
+   * Records a print before it happens and decides its copy (REST-134). Proforma prints are only
+   * logged. The first paid print is the ORIGINAL; later ones are DUPLICATE and need bill:reprint or
+   * a manager's approval. The counter is claimed atomically, so concurrent first prints can't both
+   * be the original.
+   */
+  async recordPrint(
+    actor: Actor,
+    billId: string,
+    input: { channel: BillPrintChannel; approval?: ManagerApproval },
+  ): Promise<BillPrint> {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const bill = this.requireBill(await this.repository.find(actor.restaurantId, { id: billId }));
+      if (bill.status === 'CANCELLED') {
+        throw new ConflictException('Cancelled bills cannot be printed');
+      }
+      if (bill.status !== 'PAID') {
+        await this.repository.recordEvent(actor.restaurantId, billId, {
+          kind: 'PRINTED',
+          actorId: actor.userId,
+          data: { channel: input.channel, copy: 'PROFORMA' },
+        });
+        return { copy: 'PROFORMA', printCount: bill.paidPrintCount };
+      }
+      const approvedById =
+        bill.paidPrintCount >= 1
+          ? await this.approval.approve(actor, input.approval, Permission.BILL_REPRINT)
+          : null;
+      const printCount = await this.repository.claimPaidPrint(
+        actor.restaurantId,
+        billId,
+        bill.paidPrintCount,
+      );
+      if (printCount === null) continue; // another print won; re-read (and gate) once more
+      const copy = printCount === 1 ? 'ORIGINAL' : 'DUPLICATE';
+      await this.repository.recordEvent(actor.restaurantId, billId, {
+        kind: copy === 'ORIGINAL' ? 'PRINTED' : 'REPRINTED',
+        actorId: actor.userId,
+        approvedById: approvedById && approvedById !== actor.userId ? approvedById : null,
+        data: { channel: input.channel, copy, printNumber: printCount },
+      });
+      return { copy, printCount };
+    }
+    throw new ConflictException('The bill is being printed elsewhere. Try again.');
   }
 
   async list(actor: Actor, query: BillListQuery): Promise<BillListResponse> {
@@ -518,6 +567,8 @@ export class BillsService {
       phone: recipient?.phone ?? null,
       guestName: recipient?.name ?? null,
       source: recipient?.source ?? null,
+      email: recipient?.email ?? null,
+      guestId: recipient?.guestId ?? null,
       receiptsEnabled: settings?.waGuestReceiptsEnabled ?? false,
       sendingAvailable: this.whatsApp.sendingAvailable,
     };

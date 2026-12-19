@@ -37,6 +37,8 @@ import {
   billListResponseSchema,
   type BillPayments,
   billPaymentsResponseSchema,
+  type BillPrint,
+  billPrintSchema,
   type BillReceiptRecipient,
   billReceiptRecipientSchema,
   billSchema,
@@ -56,6 +58,8 @@ import {
   compBillLineRequestSchema,
   type GenerateBillRequest,
   generateBillRequestSchema,
+  type RecordBillPrintRequest,
+  recordBillPrintRequestSchema,
   type RecordFailedPaymentRequest,
   recordFailedPaymentRequestSchema,
   type RecordFailedPaymentResponse,
@@ -333,6 +337,22 @@ export class BillsController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<BillInvoice> {
     return this.bills.invoice(actor, id);
+  }
+
+  @Post('bills/:id/prints')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary:
+      'Record a print before it happens; a paid reprint needs bill:reprint or a manager approval and is marked DUPLICATE',
+  })
+  @ApiBody({ schema: zodOpenApiSchema(recordBillPrintRequestSchema) })
+  @ApiCreatedResponse({ schema: zodOpenApiSchema(billPrintSchema) })
+  recordPrint(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(recordBillPrintRequestSchema)) input: RecordBillPrintRequest,
+  ): Promise<BillPrint> {
+    return this.bills.recordPrint(actor, id, input);
   }
 
   @Get('bills/:id/whatsapp-recipient')

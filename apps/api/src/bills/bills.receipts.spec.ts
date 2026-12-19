@@ -11,8 +11,8 @@ import { BillsService } from './bills.service';
 import { sampleReceiptInvoice } from './receipt-pdf';
 
 const actor = { userId: 'u1', restaurantId: 'r1', role: 'RECEPTION' } as unknown as Actor;
-const asha = { name: 'Asha', phone: '+919800000001' };
-const ravi = { name: 'Ravi', phone: '+919800000002' };
+const asha = { name: 'Asha', phone: '+919800000001', guestId: 'g-asha', email: null };
+const ravi = { name: 'Ravi', phone: '+919800000002', guestId: 'g-ravi', email: null };
 const noContacts: ReceiptContacts = { reservationGuest: null, qrPayers: [], qrGuests: [] };
 
 function setup(contacts: ReceiptContacts, receiptsEnabled = true) {
@@ -137,6 +137,8 @@ describe('BillsService.receiptRecipient', () => {
       phone: ravi.phone,
       guestName: 'Ravi',
       source: 'QR_GUEST',
+      email: null,
+      guestId: 'g-ravi',
       receiptsEnabled: true,
       sendingAvailable: true,
     });

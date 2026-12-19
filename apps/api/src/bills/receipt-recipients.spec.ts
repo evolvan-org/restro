@@ -1,9 +1,9 @@
 import type { ReceiptContacts } from './bills.repository';
 import { pickReceiptRecipient, qrSettlementRecipients } from './receipt-recipients';
 
-const asha = { name: 'Asha', phone: '+919800000001' };
-const ravi = { name: 'Ravi', phone: '+919800000002' };
-const meera = { name: 'Meera', phone: '+919800000003' };
+const asha = { name: 'Asha', phone: '+919800000001', guestId: 'g-asha', email: null };
+const ravi = { name: 'Ravi', phone: '+919800000002', guestId: 'g-ravi', email: null };
+const meera = { name: 'Meera', phone: '+919800000003', guestId: 'g-meera', email: null };
 const none: ReceiptContacts = { reservationGuest: null, qrPayers: [], qrGuests: [] };
 
 describe('pickReceiptRecipient', () => {
