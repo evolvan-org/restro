@@ -19,6 +19,7 @@ import useShowApiError from '@/hooks/api/useShowApiError';
 import { api } from '@/lib/api';
 
 import { KotQueryKey } from '../types/KotQueryKey';
+import { BILL_QUERY_KEY, isApprovalError } from './bills';
 
 export function useThermalDocument(kind: ThermalKind, id: string, enabled: boolean) {
   return useQuery({
@@ -39,12 +40,17 @@ export function useDirectThermalPrint(kind: ThermalKind, id: string) {
       const { data } = await api.post(['/thermal-printing', kind, id].join('/'), input);
       return messageResponseSchema.parse(data);
     },
-    onError: showError,
+    // A paid reprint's approval error is shown by the manager approval dialog (REST-134).
+    onError: (error) => {
+      if (isApprovalError(error)) return;
+      showError(error);
+    },
     onSuccess: ({ message }) => {
       toast.success(message);
     },
     onSettled: () => {
       if (kind === 'ticket') return client.invalidateQueries({ queryKey: [KotQueryKey.Queue] });
+      if (kind === 'receipt') return client.invalidateQueries({ queryKey: [BILL_QUERY_KEY] });
     },
   });
 }
