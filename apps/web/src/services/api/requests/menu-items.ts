@@ -13,7 +13,7 @@ import {
   menuItemSearchResponseSchema,
   type MenuItemStock,
   menuItemStockSchema,
-  type StockItem,
+  type StockItemListRow,
   stockItemListResponseSchema,
   type UpdateAddOnRecipesRequest,
   type UpdateMenuItemAvailabilityRequest,
@@ -175,10 +175,10 @@ export function useAllMenuItemNames(enabled: boolean): UseQueryResult<string[]> 
 }
 
 /** The seeded ingredient feeds the recipe picker. */
-export function useStockItems(enabled: boolean): UseQueryResult<StockItem[]> {
+export function useStockItems(enabled: boolean): UseQueryResult<StockItemListRow[]> {
   return useQuery({
     queryKey: [MenuItemQueryKey.StockItems],
-    queryFn: async (): Promise<StockItem[]> => {
+    queryFn: async (): Promise<StockItemListRow[]> => {
       const response = await api.get('/stock-items');
       return stockItemListResponseSchema.parse(response.data);
     },

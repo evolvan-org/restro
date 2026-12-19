@@ -8,6 +8,8 @@ export type StockItemRecord = {
   name: string;
   wasteBufferPct: Prisma.Decimal;
   openedAt: Date | null;
+  baseUnit: StockItem['baseUnit'];
+  unitVolumeMl: Prisma.Decimal | null;
 };
 
 @Injectable()
@@ -17,7 +19,14 @@ export class StockItemsRepository {
   findActive(restaurantId: string): Promise<StockItemRecord[]> {
     return this.prisma.stockItem.findMany({
       where: { restaurantId, isActive: true },
-      select: { id: true, name: true, wasteBufferPct: true, openedAt: true },
+      select: {
+        id: true,
+        name: true,
+        wasteBufferPct: true,
+        openedAt: true,
+        baseUnit: true,
+        unitVolumeMl: true,
+      },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
     });
   }
