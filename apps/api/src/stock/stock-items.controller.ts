@@ -7,7 +7,7 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import { stockItemListResponseSchema,type StockItemListRow } from '@rms/api-contract';
+import { stockItemListResponseSchema, type StockItemListRow } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 
 import type { Actor } from '../common/auth/authenticated-request';

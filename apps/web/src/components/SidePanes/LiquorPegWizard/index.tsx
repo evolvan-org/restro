@@ -22,7 +22,7 @@ import { api } from '@/lib/api';
 import { useInventoryCommand } from '@/services/api/requests/inventory';
 import { usePegPresets } from '@/services/api/requests/restaurant-settings';
 
-import { bottleName, buildPegPayload, existingPegMl, pegName,type PegPayload } from './build-pegs';
+import { bottleName, buildPegPayload, existingPegMl, pegName, type PegPayload } from './build-pegs';
 
 export type LiquorPegWizardProps = {
   stockItems: readonly StockItemListRow[];
