@@ -37,6 +37,8 @@ import {
   billListResponseSchema,
   type BillPayments,
   billPaymentsResponseSchema,
+  type BillPrint,
+  billPrintSchema,
   type BillReceiptRecipient,
   billReceiptRecipientSchema,
   billSchema,
@@ -56,6 +58,8 @@ import {
   compBillLineRequestSchema,
   type GenerateBillRequest,
   generateBillRequestSchema,
+  type RecordBillPrintRequest,
+  recordBillPrintRequestSchema,
   type RecordFailedPaymentRequest,
   recordFailedPaymentRequestSchema,
   type RecordFailedPaymentResponse,
@@ -64,6 +68,10 @@ import {
   recordPaymentRequestSchema,
   type RecordPaymentResponse,
   recordPaymentResponseSchema,
+  type SendBillReceiptRequest,
+  sendBillReceiptRequestSchema,
+  type SendBillReceiptResponse,
+  sendBillReceiptResponseSchema,
   type SplitBillRequest,
   splitBillRequestSchema,
   type SplitBillResponse,
@@ -335,16 +343,49 @@ export class BillsController {
     return this.bills.invoice(actor, id);
   }
 
+  @Post('bills/:id/prints')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary:
+      'Record a print before it happens; a paid reprint needs bill:reprint or a manager approval and is marked DUPLICATE',
+  })
+  @ApiBody({ schema: zodOpenApiSchema(recordBillPrintRequestSchema) })
+  @ApiCreatedResponse({ schema: zodOpenApiSchema(billPrintSchema) })
+  recordPrint(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(recordBillPrintRequestSchema)) input: RecordBillPrintRequest,
+  ): Promise<BillPrint> {
+    return this.bills.recordPrint(actor, id, input);
+  }
+
   @Get('bills/:id/whatsapp-recipient')
   @Header('Cache-Control', 'no-store')
   @RequirePermissions(Permission.PAYMENT_READ)
-  @ApiOperation({ summary: 'Who the WhatsApp receipt goes to when this bill is paid' })
+  @ApiOperation({ summary: 'Who the receipt goes to (phone and email on file)' })
   @ApiOkResponse({ schema: zodOpenApiSchema(billReceiptRecipientSchema) })
   receiptRecipient(
     @CurrentActor() actor: Actor,
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<BillReceiptRecipient> {
     return this.bills.receiptRecipient(actor, id);
+  }
+
+  @Post('bills/:id/receipts')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.PAYMENT_WRITE)
+  @ApiOperation({
+    summary:
+      'Email or WhatsApp the paid receipt to a guest; the PDF is marked DUPLICATE once the bill has been printed',
+  })
+  @ApiBody({ schema: zodOpenApiSchema(sendBillReceiptRequestSchema) })
+  @ApiCreatedResponse({ schema: zodOpenApiSchema(sendBillReceiptResponseSchema) })
+  sendReceipt(
+    @CurrentActor() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(sendBillReceiptRequestSchema)) input: SendBillReceiptRequest,
+  ): Promise<SendBillReceiptResponse> {
+    return this.bills.sendReceipt(actor, id, input);
   }
 
   @Get('bills/:id/whatsapp-messages')

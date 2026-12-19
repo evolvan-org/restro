@@ -32,6 +32,18 @@ export type DemoRequestVariables = {
   requestId: string;
 };
 
+export type BillReceiptVariables = {
+  guestName: string;
+  restaurantName: string;
+  billNumber: string;
+  amount: string;
+  paymentMethod: string;
+  dateTime: string;
+};
+
+/** A file sent with the email; the adapter base64-encodes `content`. */
+export type EmailAttachment = { name: string; content: Buffer };
+
 export type EmailRequest =
   | {
       to: { email: string; name: string };
@@ -56,6 +68,13 @@ export type EmailRequest =
       template: 'DEMO_REQUEST' | 'DEMO_REQUEST_CONFIRMATION';
       variables: DemoRequestVariables;
       idempotencyKey: string;
+    }
+  | {
+      to: { email: string; name: string };
+      template: 'BILL_RECEIPT';
+      variables: BillReceiptVariables;
+      idempotencyKey: string;
+      attachments?: EmailAttachment[];
     };
 
 export type ProviderEmail = {
@@ -64,6 +83,7 @@ export type ProviderEmail = {
   templateKey: EmailRequest['template'];
   variables: Record<string, string | number>;
   idempotencyKey: string;
+  attachments?: EmailAttachment[];
 };
 
 export interface EmailAdapter {

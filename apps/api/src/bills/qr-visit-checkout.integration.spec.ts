@@ -5,6 +5,8 @@ import { Prisma, SYSTEM_TABLE_STATUSES } from '@rms/db';
 
 import type { Actor } from '../common/auth/authenticated-request';
 import { PrismaService } from '../common/database/prisma.service';
+import type { RateLimitService } from '../common/rate-limit/rate-limit.service';
+import type { EmailService } from '../email/email.service';
 import type { LossFlagService } from '../loss/loss-flag.service';
 import type { NotificationsService } from '../notifications/notifications.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
@@ -46,6 +48,8 @@ describeWithPostgres('QR visit checkout in PostgreSQL', () => {
     {} as WhatsAppService,
     { createMessage: jest.fn().mockResolvedValue({}) } as unknown as WhatsAppSettingsRepository,
     {} as BillApprovalService,
+    { consume: jest.fn() } as unknown as RateLimitService,
+    { send: jest.fn() } as unknown as EmailService,
   );
 
   let actor: Actor;

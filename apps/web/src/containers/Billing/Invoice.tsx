@@ -1,22 +1,26 @@
 'use client';
 
+import type { BillPrint } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 import { formatTableLabel } from '@rms/shared';
-import { ArrowLeft, Printer } from 'lucide-react';
+import { ArrowLeft, Mail, Printer } from 'lucide-react';
 import Link from 'next/link';
-import type { ReactElement } from 'react';
+import { type ReactElement, useEffect, useState } from 'react';
 
 import RestaurantLogo from '@/components/RestaurantLogo';
 import ThermalPrint from '@/components/ThermalPrint';
 import { Button } from '@/components/ui/button';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
-import { useBillInvoice } from '@/services/api/requests/bills';
+import usePermissions from '@/hooks/auth/usePermissions';
+import { useManagerApprovalRetry } from '@/hooks/billing/useManagerApprovalRetry';
+import { useBillInvoice, useRecordBillPrint } from '@/services/api/requests/bills';
 
 import layout from './billing.module.css';
 import styles from './invoice.module.css';
 import LineItems from './LineItems';
 import { withBillingReturnTo } from './navigation';
 import QueryState from './QueryState';
+import SendReceiptDialog from './SendReceiptDialog';
 
 const METHOD_NAME: Record<string, string> = {
   CASH: 'Cash',
@@ -24,6 +28,8 @@ const METHOD_NAME: Record<string, string> = {
   UPI: 'UPI',
   RAZORPAY: 'Razorpay (online)',
 };
+
+const REPRINT_NOTICE = 'This bill was printed before. The next print is marked DUPLICATE.';
 
 export default function Invoice({
   id,
@@ -34,9 +40,35 @@ export default function Invoice({
 }): ReactElement | null {
   const allowed = usePermissionGuard([Permission.BILL_READ]);
   const query = useBillInvoice(id, allowed);
+  const { mutateAsync: recordPrint, isPending: recording } = useRecordBillPrint();
+  const { run, dialog } = useManagerApprovalRetry();
+  // The server's verdict for the print in progress (REST-134); cleared once the dialog closes.
+  const [print, setPrint] = useState<BillPrint | null>(null);
+  const [sendReceiptOpen, setSendReceiptOpen] = useState(false);
+  const { can } = usePermissions();
+
+  useEffect(() => {
+    if (!print) return;
+    const clear = (): void => setPrint(null);
+    window.addEventListener('afterprint', clear, { once: true });
+    window.print();
+    return () => window.removeEventListener('afterprint', clear);
+  }, [print]);
+
   if (!allowed) return null;
   const invoice = query.data;
   const bill = invoice?.bill;
+  const reprintNotice = bill?.status === 'PAID' && bill.printCount >= 1 ? REPRINT_NOTICE : null;
+
+  function printInvoice(): void {
+    void run({
+      title: 'Manager approval',
+      summary: `Reprint ${bill?.billNumber ?? 'this bill'}. It will be marked DUPLICATE.`,
+      send: (approval) =>
+        recordPrint({ id, input: { channel: 'A4', ...(approval && { approval }) } }),
+      onDone: setPrint,
+    });
+  }
   return (
     <div className={`${layout.screen} ${styles.screen}`}>
       <div className={styles.content}>
@@ -46,13 +78,34 @@ export default function Invoice({
           </Link>
           <Button
             className={layout.touchButton}
-            disabled={!invoice || query.isError || query.isFetching}
-            onClick={() => window.print()}
+            disabled={!invoice || query.isError || query.isFetching || recording}
+            onClick={printInvoice}
           >
             <Printer aria-hidden /> Print invoice
           </Button>
-          {invoice && !query.isError && <ThermalPrint id={id} kind="receipt" />}
+          {invoice && !query.isError && (
+            <ThermalPrint id={id} kind="receipt" reprintNotice={reprintNotice} />
+          )}
+          {bill?.status === 'PAID' && can(Permission.PAYMENT_WRITE) && (
+            <Button
+              variant="outline"
+              className={layout.touchButton}
+              onClick={() => setSendReceiptOpen(true)}
+            >
+              <Mail aria-hidden /> Send receipt
+            </Button>
+          )}
+          {reprintNotice && <p className="w-full text-sm text-muted-foreground">{reprintNotice}</p>}
         </div>
+        {dialog}
+        {sendReceiptOpen && bill && (
+          <SendReceiptDialog
+            billId={bill.id}
+            billNumber={bill.billNumber}
+            printCount={bill.printCount}
+            onClose={() => setSendReceiptOpen(false)}
+          />
+        )}
         <QueryState
           pending={query.isPending}
           error={query.error}
@@ -60,7 +113,17 @@ export default function Invoice({
         />
         {invoice && bill && !query.isError && (
           <article className={styles.invoice} aria-label="Invoice">
+            {print?.copy === 'DUPLICATE' && (
+              <div className={styles.watermark} aria-hidden>
+                DUPLICATE
+              </div>
+            )}
             <header className="space-y-2 border-b pb-6">
+              {print?.copy === 'DUPLICATE' && (
+                <p className={styles.duplicateBanner}>
+                  DUPLICATE / REPRINT · Reprint no. {print.printCount - 1}
+                </p>
+              )}
               <RestaurantLogo className="size-14 object-contain" />
               <h1 className="break-words text-2xl font-semibold">{invoice.restaurant.name}</h1>
               {invoice.restaurant.address && (

@@ -8,6 +8,8 @@ import { API_ERROR_CODES, recordPaymentRequestSchema } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 
 import type { Actor } from '../common/auth/authenticated-request';
+import type { RateLimitService } from '../common/rate-limit/rate-limit.service';
+import type { EmailService } from '../email/email.service';
 import type { LossFlagService } from '../loss/loss-flag.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import type { WhatsAppSettingsRepository } from '../restaurant/whatsapp-settings.repository';
@@ -21,6 +23,8 @@ import {
 import { BillsService } from './bills.service';
 
 const stubApproval = { approve: jest.fn() } as unknown as BillApprovalService;
+const stubLimits = { consume: jest.fn() } as unknown as RateLimitService;
+const stubEmail = { send: jest.fn() } as unknown as EmailService;
 
 const stubWa = {
   sendBillPaidReceipt: jest.fn().mockResolvedValue({ metaMessageId: null, senderReason: null }),
@@ -179,7 +183,16 @@ function setup(
     onDiscount: jest.fn(),
   } as unknown as LossFlagService;
   return {
-    service: new BillsService(repository, qrRealtime, flags, stubWa, stubWaRepo, stubApproval),
+    service: new BillsService(
+      repository,
+      qrRealtime,
+      flags,
+      stubWa,
+      stubWaRepo,
+      stubApproval,
+      stubLimits,
+      stubEmail,
+    ),
     context,
     createPayment,
     flags,
@@ -234,6 +247,8 @@ describe('BillsService.update', () => {
       stubWa,
       stubWaRepo,
       stubApproval,
+      stubLimits,
+      stubEmail,
     );
 
     await expect(
@@ -651,6 +666,8 @@ describe('BillsService split, unsplit and split again', () => {
       stubWa,
       stubWaRepo,
       stubApproval,
+      stubLimits,
+      stubEmail,
     );
     return { service, bills, completeOrder };
   }
@@ -817,6 +834,8 @@ describe('BillsService with an open online payment link (REST-121)', () => {
       stubWa,
       stubWaRepo,
       stubApproval,
+      stubLimits,
+      stubEmail,
     );
     const closer = jest.fn().mockRejectedValue(justPaid);
     service.useOpenPaymentLinkCloser(closer);
@@ -967,6 +986,8 @@ describe('BillsService.settleQrSession', () => {
       stubWa,
       stubWaRepo,
       stubApproval,
+      stubLimits,
+      stubEmail,
     );
     jest
       .spyOn(service, 'generate')
@@ -1038,6 +1059,8 @@ describe('BillsService.announceClosedSessions', () => {
       stubWa,
       stubWaRepo,
       stubApproval,
+      stubLimits,
+      stubEmail,
     );
     await service.announceClosedSessions('r1', 't7', []);
     expect(publish).not.toHaveBeenCalled();
@@ -1139,6 +1162,8 @@ describe('BillsService discount approval, service charge and comps (REST-133)', 
       stubWa,
       stubWaRepo,
       { approve } as unknown as BillApprovalService,
+      stubLimits,
+      stubEmail,
     );
     return { service, update, addEvent, setCompedQuantity, approve };
   }
@@ -1309,6 +1334,8 @@ describe('BillsService.recordPayment · whose bill is it (REST-157)', () => {
       stubWa,
       stubWaRepo,
       stubApproval,
+      stubLimits,
+      stubEmail,
     );
     return { service, chosen };
   }
@@ -1401,6 +1428,8 @@ describe('BillsService business day (REST-131)', () => {
       stubWa,
       stubWaRepo,
       stubApproval,
+      stubLimits,
+      stubEmail,
     );
   }
 

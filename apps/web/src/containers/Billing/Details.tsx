@@ -18,6 +18,7 @@ import {
   Check,
   FileText,
   ListOrdered,
+  Mail,
   QrCode,
   RefreshCw,
   RotateCcw,
@@ -91,6 +92,7 @@ import { withBillingReturnTo } from './navigation';
 import QueryState from './QueryState';
 import RazorpayCollect, { RazorpayPaidPanel } from './RazorpayCollect';
 import ReceiptRecipientField from './ReceiptRecipientField';
+import SendReceiptDialog from './SendReceiptDialog';
 import SplitBillDialog from './SplitBillDialog';
 
 const METHOD_NAMES: Record<string, string> = {
@@ -169,6 +171,7 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
   const { mutateAsync: recordFailure, isPending: loggingFailure } = useRecordFailedPayment();
   const paymentsQuery = useBillPayments(bill.id, can(Permission.PAYMENT_READ));
   const [splitOpen, setSplitOpen] = useState(false);
+  const [sendReceiptOpen, setSendReceiptOpen] = useState(false);
   const [failureOpen, setFailureOpen] = useState(false);
   const [failureReason, setFailureReason] = useState('');
   const [failureError, setFailureError] = useState<string | null>(null);
@@ -617,6 +620,16 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
               <Link href={invoiceHref} className={`${buttonVariants()} ${styles.summaryAction}`}>
                 <FileText aria-hidden /> View / print invoice
               </Link>
+            )}
+            {bill.status === 'PAID' && can(Permission.PAYMENT_WRITE) && (
+              <Button
+                type="button"
+                variant="outline"
+                className={styles.summaryAction}
+                onClick={() => setSendReceiptOpen(true)}
+              >
+                <Mail aria-hidden /> Send receipt
+              </Button>
             )}
           </section>
           {canSplit && (
@@ -1300,6 +1313,14 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
         </aside>
       </div>
       {splitOpen && <SplitBillDialog bill={bill} onClose={() => setSplitOpen(false)} />}
+      {sendReceiptOpen && (
+        <SendReceiptDialog
+          billId={bill.id}
+          billNumber={bill.billNumber}
+          printCount={bill.printCount}
+          onClose={() => setSendReceiptOpen(false)}
+        />
+      )}
       {bill.status !== 'CANCELLED' && (
         <div className={styles.mobileBar}>
           <div>

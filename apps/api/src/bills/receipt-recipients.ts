@@ -31,3 +31,14 @@ export function qrSettlementRecipients(contacts: ReceiptContacts | null): Receip
   const single = pickReceiptRecipient(contacts);
   return single ? [single] : [];
 }
+
+/**
+ * Masks a receipt recipient for the audit log (REST-134): `a***@gmail.com`, `+91******0001`.
+ */
+export function maskRecipient(value: string): string {
+  const at = value.indexOf('@');
+  if (at > 0) return `${value.slice(0, 1)}***${value.slice(at)}`;
+  const digits = value.replace(/\D/g, '');
+  if (digits.length <= 6) return '*'.repeat(digits.length);
+  return `+${digits.slice(0, 2)}${'*'.repeat(digits.length - 6)}${digits.slice(-4)}`;
+}
