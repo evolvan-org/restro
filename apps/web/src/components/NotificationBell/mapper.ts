@@ -19,6 +19,7 @@ const CATEGORIES: Record<Notification['type'], string> = {
   'table.moved': 'Table moved',
   'kot.item-wasted': 'Kitchen waste',
   'day-closing.closed': 'Day closed',
+  'payment.received': 'Payment received',
 };
 
 /**
@@ -27,7 +28,7 @@ const CATEGORIES: Record<Notification['type'], string> = {
  */
 export function qrNotificationHref(
   notification: Notification,
-  permissions: { canReadQrOrders: boolean; canManageQrOrders: boolean },
+  permissions: { canReadQrOrders: boolean; canManageQrOrders: boolean; canReadBills: boolean },
 ): string | null {
   // Table moves only reach captains of the party (who hold order:read); open the new table's order.
   if (notification.type === 'table.moved' || notification.type === 'kot.item-wasted') {
@@ -44,6 +45,9 @@ export function qrNotificationHref(
     return `/inventory/stock-count/${notification.entityId}`;
   if (notification.type === 'qr.order.escalated' || notification.type === 'qr.no-captain') {
     return permissions.canManageQrOrders ? '/qr-orders/alerts' : null;
+  }
+  if (notification.entity === 'bill') {
+    return permissions.canReadBills ? `/billing/${notification.entityId}` : null;
   }
   if (!permissions.canReadQrOrders) return null;
   if (notification.entity === 'qr-round') return `/qr-orders/rounds/${notification.entityId}`;
@@ -62,34 +66,40 @@ export function notificationView(
     canWriteReservations: boolean;
     canReadQrOrders?: boolean;
     canManageQrOrders?: boolean;
+    canReadBills?: boolean;
   },
 ): { category: string; tone: string; action: string | null } {
   const category = CATEGORIES[notification.type];
   const qrHref = qrNotificationHref(notification, {
     canReadQrOrders: permissions.canReadQrOrders ?? false,
     canManageQrOrders: permissions.canManageQrOrders ?? false,
+    canReadBills: permissions.canReadBills ?? false,
   });
   const action =
-    notification.type === 'table.moved' || notification.type === 'kot.item-wasted'
-      ? 'View order'
-      : notification.type.startsWith('waste.')
-        ? notification.type === 'waste.needs-review'
-          ? 'Review'
-          : 'Open'
-        : notification.type.startsWith('qr.')
-          ? qrHref
-            ? notification.type === 'qr.order.submitted'
-              ? 'Review order'
-              : notification.type === 'qr.bill.requested' ||
-                  notification.type === 'qr.payment.requested'
-                ? 'Open bill'
-                : 'Open'
-            : null
-          : notification.entity === 'order' && notification.tableId && permissions.canReadOrders
-            ? 'View order'
-            : notification.entity === 'reservation' && permissions.canWriteReservations
-              ? 'View reservation'
-              : null;
+    notification.type === 'payment.received'
+      ? qrHref
+        ? 'Open bill'
+        : null
+      : notification.type === 'table.moved' || notification.type === 'kot.item-wasted'
+        ? 'View order'
+        : notification.type.startsWith('waste.')
+          ? notification.type === 'waste.needs-review'
+            ? 'Review'
+            : 'Open'
+          : notification.type.startsWith('qr.')
+            ? qrHref
+              ? notification.type === 'qr.order.submitted'
+                ? 'Review order'
+                : notification.type === 'qr.bill.requested' ||
+                    notification.type === 'qr.payment.requested'
+                  ? 'Open bill'
+                  : 'Open'
+              : null
+            : notification.entity === 'order' && notification.tableId && permissions.canReadOrders
+              ? 'View order'
+              : notification.entity === 'reservation' && permissions.canWriteReservations
+                ? 'View reservation'
+                : null;
   return {
     category,
     tone:
