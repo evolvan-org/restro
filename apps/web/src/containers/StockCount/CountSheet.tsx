@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  bottleVolumeLabel,
   stockCountLabel,
   type StockCountSheet,
   type StockCountSheetItem,
@@ -277,6 +278,11 @@ function FillExpected({ count }: { count: StockCountSheet }): ReactElement | nul
   );
 }
 
+/** A liquid stocked in ml with a bottle size (REST-158). */
+function isBottled(item: Pick<StockCountSheetItem, 'baseUnit' | 'unitVolumeMl'>): boolean {
+  return item.baseUnit === 'ML' && Boolean(item.unitVolumeMl && Number(item.unitVolumeMl) > 0);
+}
+
 /** Moves focus to the next count field, which saves this one on blur. */
 function focusNext(event: KeyboardEvent<HTMLInputElement>) {
   const fields = [...document.querySelectorAll<HTMLInputElement>('[data-count-field]')];
@@ -287,6 +293,9 @@ function focusNext(event: KeyboardEvent<HTMLInputElement>) {
 
 function CountRow({ countId, item }: { countId: string; item: StockCountSheetItem }): ReactElement {
   const units = unitsFor(item);
+  // REST-158: a liquid stocked in ml with a bottle size is counted in bottles first (ml and L
+  // still work). Only this sheet: waste logging keeps its own default.
+  const bottled = isBottled(item);
   const line = item.line;
   const saved = { value: line ? trim(line.enteredQuantity) : '', unit: line?.enteredUnit };
   // What the counter has typed but not saved yet; null shows the saved line.
@@ -295,7 +304,7 @@ function CountRow({ countId, item }: { countId: string; item: StockCountSheetIte
   const save = useSaveStockCountLine();
   const clear = useClearStockCountLine();
   const value = draft?.value ?? saved.value;
-  const unit: Unit = draft?.unit ?? saved.unit ?? units[0]?.value ?? 'UNIT';
+  const unit: Unit = draft?.unit ?? saved.unit ?? (bottled ? 'UNIT' : units[0]?.value) ?? 'UNIT';
   const hint = unitSizeHint(item);
 
   const commit = (next: { value: string; unit: Unit }) => {
@@ -334,7 +343,10 @@ function CountRow({ countId, item }: { countId: string; item: StockCountSheetIte
         <ItemName item={item} />
         {item.expectedQuantity !== null && (
           <p className="mt-1 text-sm text-muted-foreground">
-            Expected {baseQuantityLabel(item.expectedQuantity, item.baseUnit)}
+            Expected{' '}
+            {bottled && item.unitVolumeMl
+              ? bottleVolumeLabel(Number(item.expectedQuantity), Number(item.unitVolumeMl))
+              : baseQuantityLabel(item.expectedQuantity, item.baseUnit)}
           </p>
         )}
       </div>
