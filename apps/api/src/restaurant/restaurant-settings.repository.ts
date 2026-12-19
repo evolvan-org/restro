@@ -20,6 +20,7 @@ const restaurantSettingsSelect = {
   turnTargetMinutes: true,
   cleaningTargetMinutes: true,
   arrivingSoonMinutes: true,
+  pegPresets: true,
 } satisfies Prisma.RestaurantSelect;
 
 const floorBoardSettingsSelect = {
@@ -28,6 +29,10 @@ const floorBoardSettingsSelect = {
   arrivingSoonMinutes: true,
   reservationGraceMinutes: true,
 } satisfies Prisma.RestaurantSelect;
+
+const pegPresetsSelect = { pegPresets: true } satisfies Prisma.RestaurantSelect;
+
+export type PegPresetsRecord = Prisma.RestaurantGetPayload<{ select: typeof pegPresetsSelect }>;
 
 const dayClosingSettingsSelect = {
   dayClosingCutoffMinute: true,
@@ -110,6 +115,31 @@ export class RestaurantSettingsRepository {
         where: { id: restaurantId },
         data: settings,
         select: floorBoardSettingsSelect,
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  findPegPresets(restaurantId: string): Promise<PegPresetsRecord | null> {
+    return this.prisma.restaurant.findUnique({
+      where: { id: restaurantId },
+      select: pegPresetsSelect,
+    });
+  }
+
+  async updatePegPresets(
+    restaurantId: string,
+    pegPresets: number[],
+  ): Promise<PegPresetsRecord | null> {
+    try {
+      return await this.prisma.restaurant.update({
+        where: { id: restaurantId },
+        data: { pegPresets },
+        select: pegPresetsSelect,
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
