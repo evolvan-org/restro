@@ -74,6 +74,7 @@ export default function NotificationBell(): ReactElement {
     canWriteReservations: can(Permission.RESERVATION_WRITE),
     canReadQrOrders: can(Permission.QR_ORDER_READ),
     canManageQrOrders: can(Permission.QR_ORDER_MANAGE),
+    canReadBills: can(Permission.BILL_READ),
   };
   const panelDescription = notificationPanelDescription({
     canManageRestaurant: can(Permission.RESTAURANT_WRITE),
