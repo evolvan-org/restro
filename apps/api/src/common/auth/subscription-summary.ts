@@ -1,5 +1,5 @@
 import type { SubscriptionSummary } from '@rms/api-contract';
-import { subscriptionState,type SubscriptionStatus } from '@rms/entitlements';
+import { subscriptionState, type SubscriptionStatus } from '@rms/entitlements';
 
 /** The subscription columns both the actor and the profile select. */
 export type SubscriptionSummaryRecord = {
