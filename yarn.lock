@@ -2554,6 +2554,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@rms/api-contract@workspace:packages/api-contract"
   dependencies:
+    "@rms/entitlements": "workspace:*"
     "@rms/shared": "workspace:*"
     typescript: "npm:^5.6.2"
     zod: "npm:^3.25.0"
@@ -2576,6 +2577,7 @@ __metadata:
     "@nestjs/testing": "npm:^10.4.4"
     "@rms/api-contract": "workspace:*"
     "@rms/db": "workspace:*"
+    "@rms/entitlements": "workspace:*"
     "@rms/permissions": "workspace:*"
     "@rms/shared": "workspace:*"
     "@types/bcrypt": "npm:^6.0.0"
@@ -2613,6 +2615,7 @@ __metadata:
   resolution: "@rms/db@workspace:packages/db"
   dependencies:
     "@prisma/client": "npm:6.19.0"
+    "@rms/entitlements": "workspace:*"
     "@rms/permissions": "workspace:*"
     "@rms/shared": "workspace:*"
     "@types/bcrypt": "npm:^6.0.0"
@@ -2621,6 +2624,14 @@ __metadata:
     dotenv-cli: "npm:^7.4.2"
     prisma: "npm:6.19.0"
     ts-node: "npm:^10.9.2"
+    typescript: "npm:^5.6.2"
+  languageName: unknown
+  linkType: soft
+
+"@rms/entitlements@workspace:*, @rms/entitlements@workspace:packages/entitlements":
+  version: 0.0.0-use.local
+  resolution: "@rms/entitlements@workspace:packages/entitlements"
+  dependencies:
     typescript: "npm:^5.6.2"
   languageName: unknown
   linkType: soft
@@ -2659,6 +2670,7 @@ __metadata:
     "@react-three/fiber": "npm:^9.8.2"
     "@reduxjs/toolkit": "npm:^2.5.0"
     "@rms/api-contract": "workspace:*"
+    "@rms/entitlements": "workspace:*"
     "@rms/permissions": "workspace:*"
     "@rms/shared": "workspace:*"
     "@tailwindcss/postcss": "npm:^4.1.0"

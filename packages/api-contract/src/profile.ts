@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { onboardingStateSchema } from './auth';
+import { featureKeySchema, subscriptionSummarySchema } from './packages';
 import {
   PASSWORD_MAX_BYTES,
   userNameSchema,
@@ -27,6 +28,9 @@ export const profileResponseSchema = z
     hasApprovalPin: z.boolean(),
     /** When the user finished or skipped the welcome tour; null = show it on their next visit. */
     tourCompletedAt: z.string().datetime().nullable(),
+    /** Feature modules the restaurant's subscription entitles it to (REST-165). */
+    features: z.array(featureKeySchema),
+    subscription: subscriptionSummarySchema,
   })
   .strict();
 

@@ -28,6 +28,7 @@
     "@react-three/fiber": "^9.8.2",
     "@reduxjs/toolkit": "^2.5.0",
     "@rms/api-contract": "workspace:*",
+    "@rms/entitlements": "workspace:*",
     "@rms/permissions": "workspace:*",
     "@rms/shared": "workspace:*",
     "@tanstack/react-query": "^5.59.0",
