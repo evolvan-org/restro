@@ -117,6 +117,7 @@ enum NotificationType {
   TABLE_MOVED          @map("table.moved")
   KOT_ITEM_WASTED      @map("kot.item-wasted")
   DAY_CLOSED           @map("day-closing.closed")
+  PAYMENT_RECEIVED     @map("payment.received")
 }
 
 enum NotificationEntity {
@@ -131,6 +132,7 @@ enum NotificationEntity {
   LOSS_FLAG     @map("loss-flag")
   STOCK_COUNT   @map("stock-count")
   DAY_CLOSING   @map("day-closing")
+  BILL          @map("bill")
 }
 
 /// Where a kitchen ticket came from: a staff-entered order or an approved guest QR round.

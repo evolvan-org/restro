@@ -33,13 +33,14 @@ import {
   type TipBreakdownEntry,
   type TipRecipientOption,
 } from '@rms/api-contract';
-import { Prisma } from '@rms/db';
+import { NotificationEntity, NotificationType, Prisma } from '@rms/db';
 import { formatRupees } from '@rms/shared';
 
 import { type BillRates, restaurantBillRates } from '../bills/billing-calc';
 import { BillsService } from '../bills/bills.service';
 import type { Actor } from '../common/auth/authenticated-request';
 import { errorDiagnostics } from '../common/logging/error-diagnostics';
+import { NotificationsService } from '../notifications/notifications.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import { QrGuestRepository } from '../qr-ordering/qr-guest.repository';
 import { firstName } from '../qr-ordering/qr-status';
@@ -108,6 +109,7 @@ export class RazorpayPaymentsService implements OnModuleInit {
     private readonly qrGuests: QrGuestRepository,
     private readonly bills: BillsService,
     private readonly realtime: QrRealtimePublisher,
+    private readonly notifications: NotificationsService,
   ) {}
 
   onModuleInit(): void {
@@ -693,6 +695,7 @@ export class RazorpayPaymentsService implements OnModuleInit {
    * duplicate webhook, `/verify` racing the webhook) only retries the settlement step.
    */
   async capture(transaction: GatewayTransaction, payment: Capture): Promise<void> {
+    let applied = false;
     const outcome = await this.repository.withLockedTransaction(
       transaction,
       async (tx, locked, sessionOpen) => {
@@ -721,6 +724,7 @@ export class RazorpayPaymentsService implements OnModuleInit {
           capturedAt,
           note,
         });
+        applied = true;
         return locked;
       },
     );
@@ -728,6 +732,50 @@ export class RazorpayPaymentsService implements OnModuleInit {
       await this.settleSession(outcome.restaurantId, outcome.qrSessionId);
     } else if (outcome?.source === 'STAFF_POS') {
       await this.settleStaffLink(outcome, payment.razorpayPaymentId);
+    }
+    if (applied) await this.notifyPaymentReceived(transaction);
+  }
+
+  /** Tells the table's captain. Best effort: the payment has already committed. */
+  private async notifyPaymentReceived({
+    id,
+    restaurantId,
+    billId,
+  }: GatewayTransaction): Promise<void> {
+    try {
+      const [payment, bill] = await Promise.all([
+        this.repository.findById(restaurantId, id),
+        this.repository.findBill(restaurantId, billId),
+      ]);
+      if (!payment || !bill) return;
+      const { table, reservation } = bill.order;
+      const captainId = table.captainUserId ?? reservation?.captainUserId;
+      if (!captainId) return;
+      const tip = payment.tipAmount.gt(0)
+        ? `, including a ${formatRupees(payment.tipAmount.toFixed(2))} tip`
+        : '';
+      const received = `${formatRupees(payment.totalAmount.toFixed(2))} received online${tip}.`;
+      const title = payment.failureReason
+        ? `Payment needs attention · Table ${table.tableNumber}`
+        : bill.status === 'PAID'
+          ? `Table ${table.tableNumber} has paid in full`
+          : `Payment received · Table ${table.tableNumber}`;
+      await this.notifications.deliver(
+        restaurantId,
+        [captainId],
+        {
+          type: NotificationType.PAYMENT_RECEIVED,
+          title,
+          // The saved reason can be long; keep the alert short.
+          body: payment.failureReason ? `${received} Open the bill for details.` : received,
+          entity: NotificationEntity.BILL,
+          entityId: billId,
+          tableId: table.id,
+        },
+        { url: `/billing/${billId}`, tag: `payment-${id}` },
+      );
+    } catch (error) {
+      this.logger.warn('Payment notification failed', errorDiagnostics(error));
     }
   }
 
