@@ -94,14 +94,17 @@ import {
   type VerifyPhoneOtpResponse,
   verifyPhoneOtpResponseSchema,
 } from '@rms/api-contract';
+import { Feature } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 import type { Request, Response } from 'express';
 
 import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
 import { CurrentActor } from '../common/auth/current-actor.decorator';
+import { FeatureGuard } from '../common/auth/feature.guard';
 import { JwtAuthGuard } from '../common/auth/jwt-auth.guard';
 import { PermissionsGuard } from '../common/auth/permissions.guard';
+import { RequireFeature } from '../common/auth/require-feature.decorator';
 import { RequirePermissions } from '../common/auth/require-permissions.decorator';
 import { clientIp } from '../common/http/client-ip';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
@@ -118,9 +121,10 @@ import { QrStaffService } from './qr-staff.service';
  */
 @ApiTags('qr ordering (staff)')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard)
 @ApiUnauthorizedResponse(apiError('Authentication failed or the account is inactive'))
 @ApiForbiddenResponse(apiError('Missing the permission required by this route'))
+@RequireFeature(Feature.QR_ORDERING)
 @Controller('qr-orders')
 export class QrOrdersController {
   constructor(

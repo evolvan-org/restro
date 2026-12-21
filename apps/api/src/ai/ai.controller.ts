@@ -46,6 +46,7 @@ import {
   SCAN_MAX_PAGE_BYTES,
   SCAN_MAX_PAGES,
 } from '@rms/api-contract';
+import { Feature } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 import type { Response } from 'express';
 import { z } from 'zod';
@@ -53,8 +54,10 @@ import { z } from 'zod';
 import { AllowDuringSetup } from '../common/auth/allow-during-setup.decorator';
 import type { Actor } from '../common/auth/authenticated-request';
 import { CurrentActor } from '../common/auth/current-actor.decorator';
+import { FeatureGuard } from '../common/auth/feature.guard';
 import { JwtAuthGuard } from '../common/auth/jwt-auth.guard';
 import { PermissionsGuard } from '../common/auth/permissions.guard';
+import { RequireFeature } from '../common/auth/require-feature.decorator';
 import {
   RequireAnyPermission,
   RequirePermissions,
@@ -97,9 +100,10 @@ const cancelBodySchema = z.object({ purge: z.boolean().optional() }).strict();
  */
 @ApiTags('ai')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard)
 @AllowDuringSetup()
 @ApiUnauthorizedResponse(apiError('Authentication failed or the account is inactive'))
+@RequireFeature(Feature.AI_SCANS)
 @Controller('ai')
 export class AiController {
   constructor(
