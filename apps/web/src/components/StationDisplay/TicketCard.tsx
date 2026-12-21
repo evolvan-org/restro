@@ -1,6 +1,7 @@
 'use client';
 
 import type { KotQueueItem } from '@rms/api-contract';
+import { Feature } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 import { formatTableLabel } from '@rms/shared';
 import { useIsMutating } from '@tanstack/react-query';
@@ -21,6 +22,7 @@ import { toast } from 'sonner';
 
 import ThermalPrint from '@/components/ThermalPrint';
 import SendToWasteDialog from '@/components/VoidDialogs/SendToWasteDialog';
+import useFeatures from '@/hooks/auth/useFeatures';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { useTransitionKot } from '@/services/api/requests/kots';
 import { KotQueryKey } from '@/services/api/types/KotQueryKey';
@@ -85,7 +87,9 @@ function TicketCard({
   const [controlsOpen, setControlsOpen] = useState(false);
   // REST-151: a started dish can be sent to waste from the display; the captain then decides.
   const [wastingId, setWastingId] = useState<string | null>(null);
-  const canWaste = usePermissions().can(Permission.WASTE_LOG) && canAdvance && !disabled;
+  const hasWaste = useFeatures().has(Feature.WASTE);
+  const canWaste =
+    usePermissions().can(Permission.WASTE_LOG) && hasWaste && canAdvance && !disabled;
   const wasting = ticket.items.find((item) => item.id === wastingId) ?? null;
   const { mutateAsync: advanceTicket } = useTransitionKot(destination, ticket.id);
   const isPending =
