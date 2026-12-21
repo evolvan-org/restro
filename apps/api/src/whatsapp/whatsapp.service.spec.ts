@@ -1,5 +1,6 @@
 import type { ConfigService } from '@nestjs/config';
 
+import type { EntitlementsService } from '../entitlements/entitlements.service';
 import { WhatsAppService } from './whatsapp.service';
 import {
   META_TEMPLATE_MISSING,
@@ -15,11 +16,13 @@ function setup(env: Record<string, string> = { ...platform, WA_PROVIDER: 'meta' 
     send: jest.fn().mockResolvedValue({ metaMessageId: 'wamid.1' }),
     uploadMedia: jest.fn().mockResolvedValue({ mediaId: 'media-1' }),
   };
+  const entitlements = { hasFeature: jest.fn().mockResolvedValue(true) };
   const service = new WhatsAppService(
     adapter as unknown as WhatsAppAdapter,
     { get: (k: string) => env[k] } as unknown as ConfigService,
+    entitlements as unknown as EntitlementsService,
   );
-  return { service, adapter };
+  return { service, adapter, entitlements };
 }
 
 const receipt = {
@@ -36,6 +39,17 @@ const receipt = {
 const pdf = { bytes: Buffer.from('%PDF-1.3'), filename: 'Receipt-B-1.pdf' };
 
 describe('WhatsAppService.sendBillPaidReceipt', () => {
+  it('skips the receipt when WhatsApp is not in the package (REST-166)', async () => {
+    const ctx = setup();
+    ctx.entitlements.hasFeature.mockResolvedValue(false);
+    const result = await ctx.service.sendBillPaidReceipt(receipt);
+    expect(result).toMatchObject({
+      metaMessageId: null,
+      senderReason: 'WhatsApp is not in the plan',
+    });
+    expect(ctx.adapter.send).not.toHaveBeenCalled();
+  });
+
   it("sends the receipt from Restro's number with the restaurant's name", async () => {
     const ctx = setup();
     await expect(ctx.service.sendBillPaidReceipt(receipt)).resolves.toEqual({

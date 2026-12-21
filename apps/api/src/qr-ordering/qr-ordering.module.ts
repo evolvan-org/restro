@@ -4,6 +4,7 @@ import { BillsModule } from '../bills/bills.module';
 import { AuthorizationModule } from '../common/auth/authorization.module';
 import { DatabaseModule } from '../common/database/database.module';
 import { RateLimitModule } from '../common/rate-limit/rate-limit.module';
+import { EntitlementsModule } from '../entitlements/entitlements.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { PaymentsModule } from '../payments/payments.module';
 import { PhoneVerificationModule } from '../phone-verification/phone-verification.module';
@@ -30,6 +31,7 @@ import { QrStaffService } from './qr-staff.service';
     PaymentsModule,
     ThermalPrintingModule,
     PhoneVerificationModule,
+    EntitlementsModule,
   ],
   controllers: [QrGuestController, QrOrdersController],
   providers: [
