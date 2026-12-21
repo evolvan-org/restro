@@ -62,6 +62,54 @@ describe('EntitlementsService', () => {
   });
 });
 
+describe('EntitlementsService.listPackages', () => {
+  it('maps active packages to summaries, resolving all-access to the whole catalog', async () => {
+    const base = {
+      description: null,
+      monthlyPricePaise: 79_900,
+      annualPricePaise: 799_000,
+      isActive: true,
+    };
+    const findActivePackages = jest.fn().mockResolvedValue([
+      {
+        ...base,
+        id: 'p1',
+        key: 'silver',
+        name: 'Silver',
+        sortOrder: 1,
+        isAllAccess: false,
+        features: [{ featureKey: 'inventory' }, { featureKey: 'retired-module' }],
+      },
+      {
+        ...base,
+        id: 'p4',
+        key: 'diamond',
+        name: 'Diamond',
+        sortOrder: 4,
+        isAllAccess: true,
+        features: [],
+      },
+    ]);
+    const service = new EntitlementsService({
+      findActivePackages,
+    } as unknown as EntitlementsRepository);
+
+    const { data } = await service.listPackages();
+
+    expect(data.map((pkg) => pkg.key)).toEqual(['silver', 'diamond']);
+    expect(data[0]).toEqual({
+      ...base,
+      id: 'p1',
+      key: 'silver',
+      name: 'Silver',
+      sortOrder: 1,
+      isAllAccess: false,
+      features: [Feature.INVENTORY],
+    });
+    expect(data[1]?.features).toEqual([...ALL_FEATURES]);
+  });
+});
+
 const databaseUrl = process.env.RESERVATION_TEST_DATABASE_URL;
 const describeWithPostgres = databaseUrl ? describe : describe.skip;
 
