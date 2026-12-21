@@ -19,12 +19,15 @@ import {
   type WhatsAppSettings,
   whatsAppSettingsSchema,
 } from '@rms/api-contract';
+import { Feature } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 
 import type { Actor } from '../common/auth/authenticated-request';
 import { CurrentActor } from '../common/auth/current-actor.decorator';
+import { FeatureGuard } from '../common/auth/feature.guard';
 import { JwtAuthGuard } from '../common/auth/jwt-auth.guard';
 import { PermissionsGuard } from '../common/auth/permissions.guard';
+import { RequireFeature } from '../common/auth/require-feature.decorator';
 import { RequirePermissions } from '../common/auth/require-permissions.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { apiError, zodOpenApiSchema } from '../common/swagger/zod-openapi';
@@ -32,9 +35,10 @@ import { WhatsAppSettingsService } from './whatsapp-settings.service';
 
 @ApiTags('whatsapp')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard)
 @ApiUnauthorizedResponse(apiError('Authentication failed or the account is inactive'))
 @ApiForbiddenResponse(apiError('Missing the required permission'))
+@RequireFeature(Feature.WHATSAPP)
 @Controller('restaurant/whatsapp')
 export class WhatsAppSettingsController {
   constructor(private readonly service: WhatsAppSettingsService) {}

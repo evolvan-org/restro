@@ -2,12 +2,14 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import type { Env } from '../config/env.validation';
+import { EntitlementsModule } from '../entitlements/entitlements.module';
 import { FakeWhatsAppAdapter } from './fake-whatsapp.adapter';
 import { MetaCloudApiAdapter } from './meta-cloud-api.adapter';
 import { WhatsAppService } from './whatsapp.service';
 import { WHATSAPP_ADAPTER } from './whatsapp.types';
 
 @Module({
+  imports: [EntitlementsModule],
   providers: [
     FakeWhatsAppAdapter,
     {

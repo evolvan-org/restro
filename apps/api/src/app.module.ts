@@ -9,6 +9,7 @@ import { validateEnv } from './config/env.validation';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { DayClosingModule } from './day-closing/day-closing.module';
 import { DemoRequestsModule } from './demo-requests/demo-requests.module';
+import { EntitlementsModule } from './entitlements/entitlements.module';
 import { GuestStatisticsModule } from './guest-statistics/guest-statistics.module';
 import { LossModule } from './loss/loss.module';
 import { MenuModule } from './menu/menu.module';
@@ -67,6 +68,7 @@ import { WasteModule } from './waste/waste.module';
     AssistantModule,
     QrOrderingModule,
     DemoRequestsModule,
+    EntitlementsModule,
   ],
 })
 export class AppModule {}

@@ -16,6 +16,8 @@ function actor(overrides: Partial<Actor>): Actor {
     isOwner: false,
     permissions: [Permission.FLOOR_READ],
     emailVerifiedAt: null,
+    features: [],
+    subscription: null,
     ...overrides,
   };
 }

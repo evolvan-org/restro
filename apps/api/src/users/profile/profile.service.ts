@@ -10,15 +10,15 @@ import {
   type ProfileResponse,
   profileResponseSchema,
   type SetApprovalPinRequest,
-  type SubscriptionSummary,
   type UpdateProfileRequest,
 } from '@rms/api-contract';
-import { resolveFeatures, subscriptionState } from '@rms/entitlements';
+import { resolveFeatures } from '@rms/entitlements';
 import { compare, hash } from 'bcrypt';
 
 import type { Actor } from '../../common/auth/authenticated-request';
 import { BCRYPT_ROUNDS } from '../../common/auth/password';
 import { effectivePermissions } from '../../common/auth/role-access';
+import { toSubscriptionSummary } from '../../common/auth/subscription-summary';
 import { RateLimitService } from '../../common/rate-limit/rate-limit.service';
 import { type ProfileRecord, ProfileRepository } from './profile.repository';
 
@@ -127,20 +127,4 @@ export class ProfileService {
       throw new UnauthorizedException('User account is not active');
     }
   }
-}
-
-type SubscriptionRecord = NonNullable<ProfileRecord['restaurant']['subscription']>;
-
-function toSubscriptionSummary(sub: SubscriptionRecord, now: Date): SubscriptionSummary {
-  return {
-    package: { id: sub.package.id, key: sub.package.key, name: sub.package.name },
-    status: sub.status,
-    state: subscriptionState(sub, now),
-    interval: sub.interval,
-    trialEndsAt: sub.trialEndsAt?.toISOString() ?? null,
-    currentPeriodEnd: sub.currentPeriodEnd?.toISOString() ?? null,
-    complimentary: sub.status === 'COMPLIMENTARY',
-    pendingPackage: sub.pendingPackage,
-    pendingChangeAt: sub.pendingChangeAt?.toISOString() ?? null,
-  };
 }

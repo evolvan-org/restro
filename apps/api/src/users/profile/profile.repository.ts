@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@rms/db';
 
 import { roleAccessSelect } from '../../common/auth/role-access';
+import { subscriptionSummarySelect } from '../../common/auth/subscription-summary';
 import { PrismaService } from '../../common/database/prisma.service';
 
 const profileSelect = {
@@ -19,17 +20,7 @@ const profileSelect = {
   restaurant: {
     select: {
       onboardingCompletedAt: true,
-      subscription: {
-        select: {
-          status: true,
-          interval: true,
-          trialEndsAt: true,
-          currentPeriodEnd: true,
-          pendingChangeAt: true,
-          package: { select: { id: true, key: true, name: true, isAllAccess: true } },
-          pendingPackage: { select: { id: true, key: true, name: true } },
-        },
-      },
+      subscription: { select: subscriptionSummarySelect },
       entitlements: { select: { featureKey: true } },
     },
   },

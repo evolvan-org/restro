@@ -118,6 +118,8 @@ describe('OrdersService.list', () => {
       isOwner: false,
       permissions: [Permission.ORDER_READ],
       emailVerifiedAt: null,
+      features: [],
+      subscription: null,
       ...overrides,
     };
   }

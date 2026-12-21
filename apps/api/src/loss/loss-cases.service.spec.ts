@@ -17,6 +17,8 @@ const actor: Actor = {
   isOwner: false,
   permissions: [Permission.LOSS_READ, Permission.LOSS_MANAGE],
   emailVerifiedAt: null,
+  features: [],
+  subscription: null,
 };
 
 function state(overrides: Record<string, unknown> = {}) {

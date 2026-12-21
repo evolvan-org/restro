@@ -123,6 +123,8 @@ describeWithPostgres('Reservation lifecycle in PostgreSQL', () => {
       isOwner: true,
       permissions: [],
       emailVerifiedAt: null,
+      features: [],
+      subscription: null,
     };
     const section = await prisma.diningSection.create({ data: { restaurantId, name: 'Floor' } });
     sectionId = section.id;
