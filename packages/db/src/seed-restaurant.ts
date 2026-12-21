@@ -27,6 +27,7 @@ import { ALL_ROLES, Role, ROLE_PERMISSIONS, type Role as RoleName } from '@rms/p
 import { hash } from 'bcrypt';
 
 import { DINING_SECTIONS, RESTAURANT_PROFILE } from './seed/catalog';
+import { ensureComplimentaryDiamond, seedPackages } from './seed-packages';
 import { seedInventoryActivity, seedStockItems, seedSuppliers } from './seed/inventory';
 import { seedMenu } from './seed/menu';
 import { type SeedTable, type SeedUser, seedServiceHistory } from './seed/service-history';
@@ -311,6 +312,8 @@ async function main(): Promise<void> {
   const setupRestaurant = async (tx: Prisma.TransactionClient) => {
     const restaurantId = await resolveRestaurantId(tx);
     const billing = await seedRestaurantProfile(tx, restaurantId);
+    await seedPackages(tx);
+    await ensureComplimentaryDiamond(tx, restaurantId);
     const roleIds = await seedRoles(tx, restaurantId);
     const users = await seedUsers(tx, restaurantId, roleIds, passwordHash);
     const statusIds = await seedFloor(tx, restaurantId);
