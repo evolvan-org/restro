@@ -59,6 +59,10 @@ export const API_ERROR_CODES = {
   APPROVAL_REQUIRED: 'APPROVAL_REQUIRED',
   /** Approver email/PIN wrong, approver inactive or lacking bill:approve-discount, or approver = actor (403). */
   APPROVAL_INVALID: 'APPROVAL_INVALID',
+  /** The module isn't in the restaurant's package (403). */
+  FEATURE_NOT_IN_PLAN: 'FEATURE_NOT_IN_PLAN',
+  /** The restaurant's trial or subscription has lapsed; renew to continue (402). */
+  SUBSCRIPTION_REQUIRED: 'SUBSCRIPTION_REQUIRED',
 } as const;
 
 export const apiErrorCodeSchema = z.nativeEnum(API_ERROR_CODES);
