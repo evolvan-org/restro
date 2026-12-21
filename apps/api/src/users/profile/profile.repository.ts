@@ -16,7 +16,23 @@ const profileSelect = {
   // Only checked for presence (`hasApprovalPin`); never returned.
   approvalPinHash: true,
   tourCompletedAt: true,
-  restaurant: { select: { onboardingCompletedAt: true } },
+  restaurant: {
+    select: {
+      onboardingCompletedAt: true,
+      subscription: {
+        select: {
+          status: true,
+          interval: true,
+          trialEndsAt: true,
+          currentPeriodEnd: true,
+          pendingChangeAt: true,
+          package: { select: { id: true, key: true, name: true, isAllAccess: true } },
+          pendingPackage: { select: { id: true, key: true, name: true } },
+        },
+      },
+      entitlements: { select: { featureKey: true } },
+    },
+  },
   role: { select: roleAccessSelect },
 } satisfies Prisma.UserSelect;
 

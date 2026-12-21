@@ -1,12 +1,19 @@
-import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  InternalServerErrorException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import {
   type ChangePasswordRequest,
   type ChangePasswordResponse,
   type ProfileResponse,
   profileResponseSchema,
   type SetApprovalPinRequest,
+  type SubscriptionSummary,
   type UpdateProfileRequest,
 } from '@rms/api-contract';
+import { resolveFeatures, subscriptionState } from '@rms/entitlements';
 import { compare, hash } from 'bcrypt';
 
 import type { Actor } from '../../common/auth/authenticated-request';
@@ -87,6 +94,13 @@ export class ProfileService {
 
   private toProfileResponse(profile: ProfileRecord | null): ProfileResponse {
     this.assertActive(profile);
+    const { subscription, entitlements } = profile.restaurant;
+    // Every restaurant gets one at signup or from the REST-165 backfill; a gap is a data bug.
+    if (!subscription) {
+      throw new InternalServerErrorException(
+        `Restaurant ${profile.restaurantId} has no subscription`,
+      );
+    }
 
     return profileResponseSchema.parse({
       id: profile.id,
@@ -100,6 +114,11 @@ export class ProfileService {
       mustChangePassword: profile.mustChangePassword,
       hasApprovalPin: profile.approvalPinHash !== null,
       tourCompletedAt: profile.tourCompletedAt?.toISOString() ?? null,
+      features: resolveFeatures({
+        isAllAccess: subscription.package.isAllAccess,
+        keys: entitlements.map((entitlement) => entitlement.featureKey),
+      }),
+      subscription: toSubscriptionSummary(subscription, new Date()),
     });
   }
 
@@ -108,4 +127,20 @@ export class ProfileService {
       throw new UnauthorizedException('User account is not active');
     }
   }
+}
+
+type SubscriptionRecord = NonNullable<ProfileRecord['restaurant']['subscription']>;
+
+function toSubscriptionSummary(sub: SubscriptionRecord, now: Date): SubscriptionSummary {
+  return {
+    package: { id: sub.package.id, key: sub.package.key, name: sub.package.name },
+    status: sub.status,
+    state: subscriptionState(sub, now),
+    interval: sub.interval,
+    trialEndsAt: sub.trialEndsAt?.toISOString() ?? null,
+    currentPeriodEnd: sub.currentPeriodEnd?.toISOString() ?? null,
+    complimentary: sub.status === 'COMPLIMENTARY',
+    pendingPackage: sub.pendingPackage,
+    pendingChangeAt: sub.pendingChangeAt?.toISOString() ?? null,
+  };
 }
