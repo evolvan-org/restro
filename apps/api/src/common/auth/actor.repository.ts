@@ -3,6 +3,7 @@ import { Prisma } from '@rms/db';
 
 import { PrismaService } from '../database/prisma.service';
 import { roleAccessSelect } from './role-access';
+import { subscriptionSummarySelect } from './subscription-summary';
 
 const actorSelect = {
   restaurantId: true,
@@ -12,7 +13,14 @@ const actorSelect = {
   emailVerifiedAt: true,
   mustChangePassword: true,
   lastSeenAt: true,
-  restaurant: { select: { onboardingCompletedAt: true, lastActiveAt: true } },
+  restaurant: {
+    select: {
+      onboardingCompletedAt: true,
+      lastActiveAt: true,
+      subscription: { select: subscriptionSummarySelect },
+      entitlements: { select: { featureKey: true } },
+    },
+  },
   role: { select: roleAccessSelect },
 } satisfies Prisma.UserSelect;
 

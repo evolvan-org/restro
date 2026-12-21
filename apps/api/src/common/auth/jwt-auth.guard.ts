@@ -9,6 +9,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { API_ERROR_CODES } from '@rms/api-contract';
+import { resolveFeatures } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
@@ -23,6 +24,7 @@ import {
 import { ALLOW_DURING_SETUP_KEY } from './allow-during-setup.decorator';
 import type { AuthenticatedRequest } from './authenticated-request';
 import { effectivePermissions, roleCan } from './role-access';
+import { toSubscriptionSummary } from './subscription-summary';
 
 const jwtClaimsSchema = z.object({
   userId: z.string().uuid(),
@@ -58,6 +60,7 @@ export class JwtAuthGuard implements CanActivate {
     this.recordPresence(claims.userId, user.lastSeenAt);
     this.recordRestaurantActivity(user.restaurantId, user.restaurant.lastActiveAt);
 
+    const { subscription, entitlements } = user.restaurant;
     request.auth = { userId: claims.userId, authVersion: claims.authVersion };
     request.actor = {
       userId: claims.userId,
@@ -67,6 +70,14 @@ export class JwtAuthGuard implements CanActivate {
       isOwner: user.role.isOwner,
       permissions: effectivePermissions(user.role),
       emailVerifiedAt: user.emailVerifiedAt,
+      // A lapsed subscription keeps its features here; the read-only lock is enforced separately.
+      features: subscription
+        ? resolveFeatures({
+            isAllAccess: subscription.package.isAllAccess,
+            keys: entitlements.map((entitlement) => entitlement.featureKey),
+          })
+        : [],
+      subscription: subscription ? toSubscriptionSummary(subscription, new Date()) : null,
     };
     return true;
   }

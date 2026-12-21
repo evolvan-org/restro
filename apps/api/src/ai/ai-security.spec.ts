@@ -41,6 +41,8 @@ function actor(permissions: Permission[], overrides: Partial<Actor> = {}): Actor
     isOwner: false,
     permissions,
     emailVerifiedAt: new Date(),
+    features: [],
+    subscription: null,
     ...overrides,
   };
 }

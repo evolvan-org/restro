@@ -27,6 +27,8 @@ const captain = (userId: string): Actor =>
       Permission.TABLE_BE_CAPTAIN,
     ],
     emailVerifiedAt: null,
+    features: [],
+    subscription: null,
   }) as Actor;
 const manager: Actor = {
   ...captain('meera'),
