@@ -27,6 +27,7 @@
     "@nestjs/swagger": "^7.4.2",
     "@rms/api-contract": "workspace:*",
     "@rms/db": "workspace:*",
+    "@rms/entitlements": "workspace:*",
     "@rms/permissions": "workspace:*",
     "@rms/shared": "workspace:*",
     "ai": "^6.0.346",
