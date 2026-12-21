@@ -1,3 +1,4 @@
+import { Feature } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 import type { DriveStep } from 'driver.js';
 
@@ -50,6 +51,8 @@ export type TourStop = {
   anchor?: string;
   /** The role must hold all of these to see the stop (on top of seeing its page). */
   requires?: readonly Permission[];
+  /** The restaurant's package must include this module (on top of seeing its page). */
+  feature?: Feature;
   /** Left out below this viewport width (px), where its control is hidden by the layout. */
   minWidth?: number;
   title: string;
@@ -252,6 +255,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     href: '/menu/items',
     anchor: 'menu-import',
     requires: [Permission.MENU_WRITE, Permission.MENU_SCAN],
+    feature: Feature.AI_SCANS,
     title: 'Import from a photo',
     description: 'Snap your printed menu and Restro reads the dishes and prices for you to check.',
   },
@@ -271,6 +275,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     href: '/inventory',
     anchor: 'inventory-scan',
     requires: [Permission.INVENTORY_SCAN_INVOICE],
+    feature: Feature.AI_SCANS,
     title: 'Scan a supplier invoice',
     description:
       'Photograph an invoice to receive the stock and update ingredient costs in one step.',
@@ -339,14 +344,18 @@ export const TOUR_STOPS: readonly TourStop[] = [
   },
 ];
 
-/** Whether the role can open the page a stop lives on (pages outside the sidebar are open). */
+/**
+ * Whether the user can open the page a stop lives on: the role holds its permission and the
+ * package includes its module (pages outside the sidebar are open).
+ */
 export function canSeePage(
   href: string | undefined,
   can: (permission: Permission) => boolean,
+  has: (feature: Feature) => boolean,
 ): boolean {
   if (!href) return true;
   const item = NAV_ITEMS.find((candidate) => candidate.href === href);
-  return !item || isNavItemVisible(item, can);
+  return !item || isNavItemVisible(item, can, has);
 }
 
 export type TourOptions = {
@@ -362,12 +371,14 @@ export type TourOptions = {
  */
 export function visibleTourStops(
   can: (permission: Permission) => boolean,
+  has: (feature: Feature) => boolean,
   { sections, viewportWidth = Number.POSITIVE_INFINITY }: TourOptions = {},
 ): TourStop[] {
   const stops = TOUR_STOPS.filter(
     (stop) =>
-      canSeePage(stop.href, can) &&
+      canSeePage(stop.href, can, has) &&
       (stop.requires ?? []).every((permission) => can(permission)) &&
+      (!stop.feature || has(stop.feature)) &&
       viewportWidth >= (stop.minWidth ?? 0),
   );
   if (!stops.some((stop) => stop.group === 'service' || stop.group === 'manage')) return [];
@@ -387,9 +398,10 @@ export type TourSectionSummary = {
 /** The sections this role's tour has, with stop counts and a rough time each, for the welcome screen. */
 export function tourSections(
   can: (permission: Permission) => boolean,
+  has: (feature: Feature) => boolean,
   viewportWidth?: number,
 ): TourSectionSummary[] {
-  const stops = visibleTourStops(can, { viewportWidth });
+  const stops = visibleTourStops(can, has, { viewportWidth });
   return TOUR_SECTIONS.flatMap((section) => {
     const count = stops.filter((stop) => stop.group === section.id).length;
     return count
@@ -410,10 +422,11 @@ export function tourSections(
  */
 export function buildTourSteps(
   can: (permission: Permission) => boolean,
+  has: (feature: Feature) => boolean,
   translate: (message: string) => string = (message) => message,
   options: TourOptions = {},
 ): DriveStep[] {
-  return visibleTourStops(can, options).flatMap((stop): DriveStep[] => {
+  return visibleTourStops(can, has, options).flatMap((stop): DriveStep[] => {
     const element = stop.anchor ? `[data-tour="${stop.anchor}"]` : undefined;
     const base: TourStepData = { stopId: stop.id, ...(stop.href && { href: stop.href }) };
     const preview = stop.preview;

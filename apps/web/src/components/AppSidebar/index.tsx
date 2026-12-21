@@ -1,5 +1,6 @@
 'use client';
 
+import { Feature } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 import { cn } from 'cn';
 import {
@@ -20,6 +21,7 @@ import RestaurantLogo from '@/components/RestaurantLogo';
 import { useStaffLanguage } from '@/components/StaffPreferences';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import useFeatures from '@/hooks/auth/useFeatures';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { useNotifications } from '@/services/api/requests/notifications';
 import { useSetupChecklist } from '@/services/api/requests/onboarding';
@@ -127,6 +129,7 @@ function SidebarNav({
 }): ReactElement {
   const pathname = usePathname();
   const { can } = usePermissions();
+  const { has } = useFeatures();
   const t = useStaffLanguage();
   const notifications = useNotifications().data?.data;
   const attention = {
@@ -138,12 +141,14 @@ function SidebarNav({
   } as Partial<Record<string, number>>;
   const missingRecipes =
     useSetupChecklist(can(Permission.MENU_WRITE)).data?.missingRecipeCount ?? 0;
-  const qrWaiting = useQrSummary(can(Permission.QR_ORDER_READ), false).data?.myWaitingCount ?? 0;
-  const wasteReview = useWasteReviewCount(can(Permission.WASTE_REVIEW));
+  const qrWaiting =
+    useQrSummary(can(Permission.QR_ORDER_READ) && has(Feature.QR_ORDERING), false).data
+      ?.myWaitingCount ?? 0;
+  const wasteReview = useWasteReviewCount(can(Permission.WASTE_REVIEW) && has(Feature.WASTE));
 
   const visibleGroups = NAV_GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter((item) => isNavItemVisible(item, can)),
+    items: group.items.filter((item) => isNavItemVisible(item, can, has)),
   })).filter((group) => group.items.length > 0);
 
   return (
