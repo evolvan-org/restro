@@ -119,6 +119,7 @@ enum NotificationType {
   TABLE_MOVED          @map("table.moved")
   KOT_ITEM_WASTED      @map("kot.item-wasted")
   DAY_CLOSED           @map("day-closing.closed")
+  PAYMENT_RECEIVED     @map("payment.received")
 }
 
 enum NotificationEntity {
@@ -133,6 +134,7 @@ enum NotificationEntity {
   LOSS_FLAG     @map("loss-flag")
   STOCK_COUNT   @map("stock-count")
   DAY_CLOSING   @map("day-closing")
+  BILL          @map("bill")
 }
 
 /// Where a kitchen ticket came from: a staff-entered order or an approved guest QR round.
@@ -348,6 +350,12 @@ model Restaurant {
   dayClosingCutoffMinute  Int     @default(240) @map("day_closing_cutoff_minute")
   /// A cash variance larger than this (either direction) needs a note to close the day.
   dayClosingVarianceAlert Decimal @default(100) @map("day_closing_variance_alert") @db.Decimal(12, 2)
+
+  // ----- Packages and entitlements (REST-165) -----
+  /// Last authenticated activity by anyone in the restaurant; written at most every few minutes.
+  lastActiveAt DateTime?               @map("last_active_at") @db.Timestamptz(6)
+  subscription RestaurantSubscription?
+  entitlements RestaurantEntitlement[]
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -3665,4 +3673,96 @@ model AiUsageEvent {
   @@index([restaurantId, feature, localDay])
   @@index([userId, createdAt])
   @@map("ai_usage_events")
+}
+
+// ----- Packages and entitlements (REST-165) -----
+// Packages are platform data (not tenant scoped). A restaurant's entitlements are a snapshot
+// copied at subscribe time, so later package edits only affect new subscribers.
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  /// Free, no expiry (backfilled restaurants, sales gifts). Never lapses.
+  COMPLIMENTARY
+  EXPIRED
+  CANCELED
+}
+
+enum BillingInterval {
+  MONTHLY
+  ANNUAL
+}
+
+enum EntitlementSource {
+  PACKAGE
+  GRANT
+}
+
+model Package {
+  id                String   @id @default(uuid()) @db.Uuid
+  key               String   @unique @db.VarChar(50)
+  name              String   @db.VarChar(100)
+  description       String?  @db.VarChar(500)
+  sortOrder         Int      @default(0) @map("sort_order")
+  /// Ex-GST, integer paise.
+  monthlyPricePaise Int      @map("monthly_price_paise")
+  annualPricePaise  Int      @map("annual_price_paise")
+  /// Resolves to the whole feature catalog at runtime (Diamond), so new modules join automatically.
+  isAllAccess       Boolean  @default(false) @map("is_all_access")
+  isActive          Boolean  @default(true) @map("is_active")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  features             PackageFeature[]
+  subscriptions        RestaurantSubscription[] @relation("SubscriptionPackage")
+  pendingSubscriptions RestaurantSubscription[] @relation("PendingPackage")
+
+  @@map("packages")
+}
+
+model PackageFeature {
+  packageId  String  @map("package_id") @db.Uuid
+  featureKey String  @map("feature_key") @db.VarChar(50)
+  package    Package @relation(fields: [packageId], references: [id], onDelete: Cascade)
+
+  @@id([packageId, featureKey])
+  @@map("package_features")
+}
+
+model RestaurantSubscription {
+  restaurantId       String             @id @map("restaurant_id") @db.Uuid
+  packageId          String             @map("package_id") @db.Uuid
+  status             SubscriptionStatus
+  /// Term bought; null for trials and complimentary subscriptions.
+  interval           BillingInterval?
+  /// Price locked at purchase (ex-GST paise) for renewals.
+  pricePaise         Int?               @map("price_paise")
+  trialEndsAt        DateTime?          @map("trial_ends_at") @db.Timestamptz(6)
+  currentPeriodStart DateTime?          @map("current_period_start") @db.Timestamptz(6)
+  currentPeriodEnd   DateTime?          @map("current_period_end") @db.Timestamptz(6)
+  pendingPackageId   String?            @map("pending_package_id") @db.Uuid
+  pendingChangeAt    DateTime?          @map("pending_change_at") @db.Timestamptz(6)
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  restaurant     Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  package        Package    @relation("SubscriptionPackage", fields: [packageId], references: [id])
+  pendingPackage Package?   @relation("PendingPackage", fields: [pendingPackageId], references: [id])
+
+  @@index([packageId])
+  @@index([pendingPackageId])
+  @@index([status, currentPeriodEnd])
+  @@map("restaurant_subscriptions")
+}
+
+model RestaurantEntitlement {
+  restaurantId String            @map("restaurant_id") @db.Uuid
+  featureKey   String            @map("feature_key") @db.VarChar(50)
+  source       EntitlementSource @default(PACKAGE)
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  restaurant   Restaurant        @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@id([restaurantId, featureKey])
+  @@index([restaurantId])
+  @@map("restaurant_entitlements")
 }

@@ -72,6 +72,8 @@ describeWithPostgres('QR visit checkout in PostgreSQL', () => {
       isOwner: true,
       permissions: [],
       emailVerifiedAt: null,
+      features: [],
+      subscription: null,
     };
     const section = await prisma.diningSection.create({ data: { restaurantId, name: 'Floor' } });
     const rows = await prisma.tableStatus.createManyAndReturn({

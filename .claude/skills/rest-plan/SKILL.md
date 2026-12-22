@@ -33,13 +33,14 @@ Use the `anthropic-skills:deep-research` skill for broad, multi-source questions
 
 ## 3. Explore the codebase thoroughly
 
-This is where the implementer's time gets saved. Use Explore subagents in parallel for wide sweeps, and read the important files yourself. Collect:
+This is where the implementer's time gets saved. Use Explore subagents in parallel for wide sweeps, and read the important files yourself. Check what the subagents report against the files before it goes into the plan; a wrong path or name in the plan sends the implementer searching. Collect:
 
 - **Every file to change or create**, by exact path, with the existing functions, classes, components or schemas involved, by name.
 - **The pattern to copy**: the closest existing feature that does something similar (module, controller, service, repository, contract schema, web page, hook). Note its paths so the plan can say "mirror X".
 - **Data layer**: Prisma models and fields touched, new enums, indexes, whether a hand-written migration is needed (partial unique indexes and the like), and the tenant scoping (`restaurantId`).
 - **Contract**: Zod schemas in `@rms/api-contract` to add or change, and where the web parses them.
 - **Permissions**: catalog keys in `@rms/permissions`, the seed defaults in `ROLE_PERMISSIONS`, and the guards used. Never plan hard-coded role names.
+- **Package gating**: whether the feature is core or an add-on. For an add-on, name the `Feature` key, and plan `FeatureGuard`, `@RequireFeature(...)`, the `feature-coverage.spec.ts` entry and the web gating. If it isn't clear which package includes it, ask the user.
 - **Tests**: existing spec files near the change and how they set up data.
 - **For bugs**: the root cause, with file:line and the code path that produces it, and how to reproduce it.
 
@@ -140,4 +141,4 @@ Self-check before showing it: read the plan as rest-implement would. For every s
    - **Existing ticket**: `editJiraIssue` with the merged description. Keep the parts of the original the user didn't ask to change. Fetch it as HTML first if it has media.
 4. Reply with the ticket key and link, and a one-line pointer that `/rest-implement REST-<n>` is next.
 
-The user wants to give an explicit go before any code is written (see memory `no-code-without-explicit-go`), so finish here. Don't start implementing.
+The user gives an explicit go before any code is written (CLAUDE.md), so finish here. Don't start implementing.

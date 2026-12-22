@@ -1,3 +1,4 @@
+import { Feature } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 import {
   Box,
@@ -34,6 +35,8 @@ export type NavItem = {
   badge?: 'missing-recipes' | 'qr-waiting' | 'waste-review';
   /** Shown when the role holds any of these (instead of a single `permission`). */
   anyPermission?: readonly Permission[];
+  /** Shown only when the restaurant's package includes this module (hidden otherwise, no lock). */
+  feature?: Feature;
 };
 
 export type NavGroup = {
@@ -43,7 +46,8 @@ export type NavGroup = {
 
 /**
  * Primary navigation grouped by domain ("SERVICE" and "MANAGE").
- * An item appears only when its module has an `href` and the role holds its `permission`.
+ * An item appears only when its module has an `href`, the role holds its `permission` and the
+ * package includes its `feature`.
  */
 export const NAV_GROUPS: readonly NavGroup[] = [
   {
@@ -69,6 +73,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         label: 'QR orders',
         icon: QrCode,
         href: '/qr-orders',
+        feature: Feature.QR_ORDERING,
         permission: Permission.QR_ORDER_READ,
         badge: 'qr-waiting',
       },
@@ -94,6 +99,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         label: 'Waste',
         icon: Trash2,
         href: '/waste',
+        feature: Feature.WASTE,
         anyPermission: [Permission.WASTE_LOG, Permission.WASTE_READ],
         badge: 'waste-review',
       },
@@ -106,6 +112,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         label: 'Operating checks',
         icon: ClipboardList,
         href: '/operating-tasks',
+        feature: Feature.OPERATING_TASKS,
         permission: Permission.TASK_READ,
       },
       {
@@ -120,18 +127,21 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         label: 'Inventory',
         icon: Box,
         href: '/inventory',
+        feature: Feature.INVENTORY,
         permission: Permission.INVENTORY_MANAGE,
       },
       {
         label: 'Loss Detective',
         icon: SearchCheck,
         href: '/inventory/loss',
+        feature: Feature.LOSS_DETECTIVE,
         permission: Permission.LOSS_READ,
       },
       {
         label: 'Margins',
         icon: PieChart,
         href: '/margins',
+        feature: Feature.MARGINS,
         permission: Permission.REPORT_READ,
       },
       {
@@ -144,6 +154,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         label: 'Guest feedback',
         icon: MessageSquare,
         href: '/guest-feedback',
+        feature: Feature.QR_ORDERING,
         anyPermission: [Permission.QR_SETTINGS_WRITE, Permission.RESTAURANT_WRITE],
       },
     ],
@@ -153,13 +164,18 @@ export const NAV_GROUPS: readonly NavGroup[] = [
 /** Flat list of all navigation items across all groups. */
 export const NAV_ITEMS: readonly NavItem[] = NAV_GROUPS.flatMap((group) => group.items);
 
-/** Whether the role sees this item: it has a live page and the role holds its permission(s). */
+/**
+ * Whether the user sees this item: it has a live page, the role holds its permission(s) and the
+ * restaurant's package includes its feature. Roles and features are independent; both must pass.
+ */
 export function isNavItemVisible(
   item: NavItem,
   can: (permission: Permission) => boolean,
+  has: (feature: Feature) => boolean,
 ): item is NavItem & { href: string } {
   return (
     Boolean(item.href) &&
+    (!item.feature || has(item.feature)) &&
     (!item.permission || can(item.permission)) &&
     (!item.anyPermission || item.anyPermission.some((permission) => can(permission)))
   );

@@ -18,6 +18,8 @@ const actor: Actor = {
   isOwner: false,
   permissions: [],
   emailVerifiedAt: null,
+  features: [],
+  subscription: null,
 };
 // Party B, whom the host is recording.
 const input: CreateWalkInRequest = {

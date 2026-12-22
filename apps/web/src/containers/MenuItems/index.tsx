@@ -1,6 +1,7 @@
 'use client';
 
 import type { MenuItem } from '@rms/api-contract';
+import { Feature } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 import { cn } from 'cn';
 import { AlertTriangle, Camera, PieChart, Plus, Search } from 'lucide-react';
@@ -14,6 +15,7 @@ import MenuItemHistoryDialog from '@/components/MenuItemHistoryDialog';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import useShowApiError from '@/hooks/api/useShowApiError';
+import useFeatures from '@/hooks/auth/useFeatures';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useDebouncedValue from '@/hooks/useDebouncedValue';
@@ -50,8 +52,11 @@ export default function MenuItems(): ReactElement | null {
   const { can } = usePermissions();
   const canRead = can(Permission.MENU_READ);
   const canWrite = can(Permission.MENU_WRITE);
-  const canScan = canWrite && can(Permission.MENU_SCAN);
-  const canSeeMargins = can(Permission.REPORT_READ);
+  const { has } = useFeatures();
+  const canScan = canWrite && can(Permission.MENU_SCAN) && has(Feature.AI_SCANS);
+  const canSeeMargins = can(Permission.REPORT_READ) && has(Feature.MARGINS);
+  // Recipes and their stock deduction are part of the inventory module; menu items stay core.
+  const hasRecipes = has(Feature.INVENTORY);
 
   const [categoryId, setCategoryId] = useState('');
   const [filter, setFilter] = useState<MenuFilter>('all');
@@ -236,7 +241,7 @@ export default function MenuItems(): ReactElement | null {
             </div>
           </div>
 
-          {filter !== 'attention' && attention.length > 0 && (
+          {hasRecipes && filter !== 'attention' && attention.length > 0 && (
             <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
               <AlertTriangle className="size-5 flex-none text-amber-800" aria-hidden />
               <p className="min-w-64 flex-1 text-sm">
@@ -318,6 +323,7 @@ export default function MenuItems(): ReactElement | null {
               item={selected}
               categories={allCategories}
               canWrite={canWrite}
+              showRecipe={hasRecipes}
               pending={pendingId === selected.id}
               onClose={() => setSelectedId(null)}
               onToggle={toggleAvailability}

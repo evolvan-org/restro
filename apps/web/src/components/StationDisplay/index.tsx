@@ -2,10 +2,12 @@
 
 import './station-display.css';
 
+import { Feature } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 import { CircleCheck, WifiOff } from 'lucide-react';
 import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
 
+import useFeatures from '@/hooks/auth/useFeatures';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useQrRealtime from '@/hooks/useQrRealtime';
@@ -25,6 +27,7 @@ export default function StationDisplay({
 }): ReactElement | null {
   const allowed = usePermissionGuard([Permission.KOT_READ]);
   const { can } = usePermissions();
+  const { has } = useFeatures();
   const queue = useKotQueue(station.destination, allowed);
   // Approved QR rounds arrive within seconds instead of on the next poll.
   useQrRealtime(allowed);
@@ -106,7 +109,7 @@ export default function StationDisplay({
           </button>
         </div>
       )}
-      {can(Permission.WASTE_LOG) && !offline && (
+      {can(Permission.WASTE_LOG) && has(Feature.WASTE) && !offline && (
         <PendingVoids destination={station.destination} station={canAdvance} />
       )}
       <main className="px-6 pt-5 pb-7">

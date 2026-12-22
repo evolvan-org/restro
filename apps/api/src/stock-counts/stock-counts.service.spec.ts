@@ -32,6 +32,8 @@ function actor(permissions: Permission[] = [Permission.STOCK_COUNT_WRITE]): Acto
     isOwner: false,
     permissions,
     emailVerifiedAt: null,
+    features: [],
+    subscription: null,
   };
 }
 

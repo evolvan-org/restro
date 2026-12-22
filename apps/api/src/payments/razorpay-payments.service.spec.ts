@@ -7,6 +7,7 @@ import {
 import { Prisma } from '@rms/db';
 
 import type { BillsService } from '../bills/bills.service';
+import type { NotificationsService } from '../notifications/notifications.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import type { QrGuestRepository } from '../qr-ordering/qr-guest.repository';
 import { FakeRazorpayGateway } from './fake-razorpay.gateway';
@@ -134,6 +135,14 @@ function setup(
     updateRouteTransfer: jest.fn().mockResolvedValue({ count: 1 }),
     findOpenShareLink: jest.fn().mockResolvedValue(null),
     findById: jest.fn(async () => stored),
+    findBill: jest.fn().mockResolvedValue({
+      id: 'b1',
+      status: 'OPEN',
+      order: {
+        reservation: null,
+        table: { id: 't1', tableNumber: '7', captainUserId: WAITER_ID },
+      },
+    }),
     findCompletedPaymentReference: jest.fn().mockResolvedValue(null),
     setFailureReason: jest.fn(),
     markCancelled: jest.fn(),
@@ -147,9 +156,16 @@ function setup(
     recordWebhookEvent: jest.fn().mockResolvedValue(true),
     markSharePaidOnline: jest.fn().mockResolvedValue(true),
     createPaidOnlineShare: jest.fn(),
-    markCaptured: jest.fn(async (_tx, _id, data: { razorpayPaymentId: string }) => {
-      stored = { ...stored, status: 'CAPTURED', razorpayPaymentId: data.razorpayPaymentId };
-    }),
+    markCaptured: jest.fn(
+      async (_tx, _id, data: { razorpayPaymentId: string; note?: string | null }) => {
+        stored = {
+          ...stored,
+          status: 'CAPTURED',
+          razorpayPaymentId: data.razorpayPaymentId,
+          failureReason: data.note ?? null,
+        };
+      },
+    ),
     markFailed: jest.fn(),
   };
   const shares = [
@@ -178,6 +194,7 @@ function setup(
     recordPayment: jest.fn().mockResolvedValue({}),
   };
   const realtime = { publish: jest.fn() };
+  const notifications = { deliver: jest.fn().mockResolvedValue(undefined) };
   const allowed = gateway.provider === 'razorpay' || nodeEnv !== 'production';
   const settings = {
     active: jest.fn().mockResolvedValue(
@@ -202,6 +219,7 @@ function setup(
     qrGuests as unknown as QrGuestRepository,
     bills as unknown as BillsService,
     realtime as unknown as QrRealtimePublisher,
+    notifications as unknown as NotificationsService,
   );
   function deliver(
     eventId: string | undefined,
@@ -225,6 +243,7 @@ function setup(
     qrGuests,
     bills,
     realtime,
+    notifications,
     shares,
     current: () => stored,
   };
@@ -617,7 +636,8 @@ describe('RazorpayPaymentsService', () => {
 
   describe('capture idempotency (verify + webhook, duplicate deliveries)', () => {
     it('applies the payment once however often it is reported', async () => {
-      const { service, deliver, repository, bills, qrGuests, shares, current } = setup();
+      const { service, deliver, repository, bills, qrGuests, shares, current, notifications } =
+        setup();
       qrGuests.findSessionView.mockResolvedValueOnce(sessionView(shares.slice(0, 3)));
       qrGuests.findSessionView.mockResolvedValue(sessionView(shares));
       const body = {
@@ -637,10 +657,11 @@ describe('RazorpayPaymentsService', () => {
       expect(repository.recordWebhookEvent).toHaveBeenCalledWith({}, 'evt_1', 'tx1');
       // Settlement is retried each time (self-healing) but is itself idempotent in BillsService.
       expect(bills.settleQrSession).toHaveBeenCalled();
+      expect(notifications.deliver).toHaveBeenCalledTimes(1);
     });
 
     it('never applies a second, different payment for the same order', async () => {
-      const { deliver, repository } = setup({
+      const { deliver, repository, notifications } = setup({
         stored: transaction({ status: 'CAPTURED', razorpayPaymentId: 'pay_1' }),
       });
       await deliver('evt_2', {
@@ -649,6 +670,7 @@ describe('RazorpayPaymentsService', () => {
       });
       expect(repository.markCaptured).not.toHaveBeenCalled();
       expect(repository.markSharePaidOnline).not.toHaveBeenCalled();
+      expect(notifications.deliver).not.toHaveBeenCalled();
     });
 
     it('records a refund note instead of a share when the visit already closed', async () => {
@@ -734,6 +756,119 @@ describe('RazorpayPaymentsService', () => {
       await expect(deliver('evt', body)).rejects.toBeInstanceOf(BadRequestException);
       expect(repository.findByOrderId).not.toHaveBeenCalled();
       expect(repository.findByLinkId).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('payment received notification', () => {
+    const captured = { razorpayPaymentId: 'pay_1', method: 'upi' };
+
+    it('tells the captain a share was paid, with the amount and tip', async () => {
+      const { service, notifications } = setup();
+      await service.capture(transaction(), captured);
+      expect(notifications.deliver).toHaveBeenCalledTimes(1);
+      expect(notifications.deliver).toHaveBeenCalledWith(
+        'r1',
+        [WAITER_ID],
+        {
+          type: 'PAYMENT_RECEIVED',
+          title: 'Payment received · Table 7',
+          body: '₹690 received online, including a ₹50 tip.',
+          entity: 'BILL',
+          entityId: 'b1',
+          tableId: 't1',
+        },
+        { url: '/billing/b1', tag: 'payment-tx1' },
+      );
+    });
+
+    it('says the table has paid in full once the bill is paid', async () => {
+      const untipped = transaction({ tipAmount: D('0.00'), totalAmount: D('640.00') });
+      const { service, repository, notifications } = setup({ stored: untipped });
+      repository.findBill.mockResolvedValue({
+        id: 'b1',
+        status: 'PAID',
+        order: {
+          reservation: null,
+          table: { id: 't1', tableNumber: '7', captainUserId: WAITER_ID },
+        },
+      });
+      await service.capture(untipped, captured);
+      expect(notifications.deliver).toHaveBeenCalledWith(
+        'r1',
+        [WAITER_ID],
+        expect.objectContaining({
+          title: 'Table 7 has paid in full',
+          body: '₹640 received online.',
+        }),
+        expect.anything(),
+      );
+    });
+
+    it('flags a payment that could not be applied as needing attention', async () => {
+      const { service, repository, notifications } = setup();
+      repository.withLockedTransaction.mockImplementation(async (_payment, run) =>
+        run({}, transaction(), false),
+      );
+      await service.capture(transaction(), captured);
+      expect(notifications.deliver).toHaveBeenCalledWith(
+        'r1',
+        [WAITER_ID],
+        expect.objectContaining({
+          title: 'Payment needs attention · Table 7',
+          body: '₹690 received online, including a ₹50 tip. Open the bill for details.',
+        }),
+        expect.anything(),
+      );
+    });
+
+    it('notifies for a staff payment link', async () => {
+      const link = transaction({ source: 'STAFF_POS', qrSessionId: null, qrShareId: null });
+      const { service, notifications } = setup({ stored: link });
+      await service.capture(link, captured);
+      expect(notifications.deliver).toHaveBeenCalledWith(
+        'r1',
+        [WAITER_ID],
+        expect.objectContaining({ type: 'PAYMENT_RECEIVED', entityId: 'b1' }),
+        { url: '/billing/b1', tag: 'payment-tx1' },
+      );
+    });
+
+    it("falls back to the reservation's captain, and otherwise tells nobody", async () => {
+      const RESERVATION_CAPTAIN = '44444444-4444-4444-8444-444444444444';
+      const { service, repository, notifications } = setup();
+      repository.findBill.mockResolvedValue({
+        id: 'b1',
+        status: 'OPEN',
+        order: {
+          reservation: { captainUserId: RESERVATION_CAPTAIN },
+          table: { id: 't1', tableNumber: '7', captainUserId: null },
+        },
+      });
+      await service.capture(transaction(), captured);
+      expect(notifications.deliver).toHaveBeenCalledWith(
+        'r1',
+        [RESERVATION_CAPTAIN],
+        expect.anything(),
+        expect.anything(),
+      );
+
+      const nobody = setup();
+      nobody.repository.findBill.mockResolvedValue({
+        id: 'b1',
+        status: 'OPEN',
+        order: { reservation: null, table: { id: 't1', tableNumber: '7', captainUserId: null } },
+      });
+      await nobody.service.capture(transaction(), captured);
+      expect(nobody.repository.markCaptured).toHaveBeenCalledTimes(1);
+      expect(nobody.notifications.deliver).not.toHaveBeenCalled();
+    });
+
+    it('never fails the payment when the notification fails', async () => {
+      const { service, repository, notifications, current } = setup();
+      notifications.deliver.mockRejectedValue(new Error('push down'));
+      await expect(service.capture(transaction(), captured)).resolves.toBeUndefined();
+      expect(repository.markCaptured).toHaveBeenCalledTimes(1);
+      expect(current().status).toBe('CAPTURED');
     });
   });
 

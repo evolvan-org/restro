@@ -61,6 +61,8 @@ describe('tool permissions', () => {
     isOwner,
     permissions,
     emailVerifiedAt: null,
+    features: [],
+    subscription: null,
   });
 
   it('gives an actor without report:read no sales or dish data', () => {

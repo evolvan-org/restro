@@ -17,6 +17,7 @@ import {
 } from 'react';
 
 import { useStaffLanguage } from '@/components/StaffPreferences';
+import useFeatures from '@/hooks/auth/useFeatures';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { useCompleteTour, useProfile } from '@/services/api/requests/profile';
 
@@ -99,6 +100,7 @@ export default function ProductTourProvider({ children }: { children: ReactNode 
   const pathname = usePathname();
   const profile = useProfile();
   const { can } = usePermissions();
+  const { has } = useFeatures();
   const t = useStaffLanguage();
   const completeTour = useCompleteTour();
   const tourRef = useRef<Driver | null>(null);
@@ -110,9 +112,9 @@ export default function ProductTourProvider({ children }: { children: ReactNode 
   const [viewportWidth, setViewportWidth] = useState<number | undefined>(undefined);
 
   // Read through a ref so re-renders (new function identities) never tear down a running tour.
-  const latest = useRef({ can, t, pathname, router, userId, complete: completeTour.mutate });
+  const latest = useRef({ can, has, t, pathname, router, userId, complete: completeTour.mutate });
   useEffect(() => {
-    latest.current = { can, t, pathname, router, userId, complete: completeTour.mutate };
+    latest.current = { can, has, t, pathname, router, userId, complete: completeTour.mutate };
   });
 
   useEffect(() => {
@@ -122,14 +124,14 @@ export default function ProductTourProvider({ children }: { children: ReactNode 
     setProgress(readTourProgress(userId));
   }, [userId]);
 
-  const sections = useMemo(() => tourSections(can, viewportWidth), [can, viewportWidth]);
+  const sections = useMemo(() => tourSections(can, has, viewportWidth), [can, has, viewportWidth]);
   const hasTour = sections.length > 0;
 
   const startTour = useCallback((options: StartTourOptions = {}): void => {
-    const { can: canNow, t: translate, userId: user } = latest.current;
+    const { can: canNow, has: hasNow, t: translate, userId: user } = latest.current;
     const saved = options.resume && user ? readTourProgress(user) : null;
     const chosen = saved ? (saved.sections ?? undefined) : options.sections;
-    const steps = buildTourSteps(canNow, translate, {
+    const steps = buildTourSteps(canNow, hasNow, translate, {
       sections: chosen,
       viewportWidth: window.innerWidth,
     });

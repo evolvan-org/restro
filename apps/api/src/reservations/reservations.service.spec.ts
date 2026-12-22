@@ -14,6 +14,8 @@ const actor: Actor = {
   isOwner: true,
   permissions: [],
   emailVerifiedAt: new Date(),
+  features: [],
+  subscription: null,
 };
 
 const record = {

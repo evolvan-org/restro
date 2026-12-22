@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  InternalServerErrorException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import {
   type ChangePasswordRequest,
   type ChangePasswordResponse,
@@ -7,11 +12,13 @@ import {
   type SetApprovalPinRequest,
   type UpdateProfileRequest,
 } from '@rms/api-contract';
+import { resolveFeatures } from '@rms/entitlements';
 import { compare, hash } from 'bcrypt';
 
 import type { Actor } from '../../common/auth/authenticated-request';
 import { BCRYPT_ROUNDS } from '../../common/auth/password';
 import { effectivePermissions } from '../../common/auth/role-access';
+import { toSubscriptionSummary } from '../../common/auth/subscription-summary';
 import { RateLimitService } from '../../common/rate-limit/rate-limit.service';
 import { type ProfileRecord, ProfileRepository } from './profile.repository';
 
@@ -87,6 +94,13 @@ export class ProfileService {
 
   private toProfileResponse(profile: ProfileRecord | null): ProfileResponse {
     this.assertActive(profile);
+    const { subscription, entitlements } = profile.restaurant;
+    // Every restaurant gets one at signup or from the REST-165 backfill; a gap is a data bug.
+    if (!subscription) {
+      throw new InternalServerErrorException(
+        `Restaurant ${profile.restaurantId} has no subscription`,
+      );
+    }
 
     return profileResponseSchema.parse({
       id: profile.id,
@@ -100,6 +114,11 @@ export class ProfileService {
       mustChangePassword: profile.mustChangePassword,
       hasApprovalPin: profile.approvalPinHash !== null,
       tourCompletedAt: profile.tourCompletedAt?.toISOString() ?? null,
+      features: resolveFeatures({
+        isAllAccess: subscription.package.isAllAccess,
+        keys: entitlements.map((entitlement) => entitlement.featureKey),
+      }),
+      subscription: toSubscriptionSummary(subscription, new Date()),
     });
   }
 

@@ -39,11 +39,13 @@ import {
   type VerifyPhoneOtpResponse,
 } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
+import { Feature } from '@rms/entitlements';
 import { formatRupees, readableBrandColor } from '@rms/shared';
 
 import { isOrderServed, restaurantBillRates } from '../bills/billing-calc';
 import { isOrderable } from '../common/database/menu-setup';
 import { RateLimitService } from '../common/rate-limit/rate-limit.service';
+import { EntitlementsService } from '../entitlements/entitlements.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import { activeQuantity } from '../orders/orders.mapper';
 import {
@@ -103,7 +105,13 @@ export class QrGuestService {
     private readonly escalation: QrEscalationService,
     private readonly payments: RazorpayPaymentsService,
     private readonly phoneVerification: PhoneVerificationService,
+    private readonly entitlements: EntitlementsService,
   ) {}
+
+  /** REST-167: the setup checks only apply when the package includes inventory. */
+  private async tracksStock(restaurantId: string): Promise<boolean> {
+    return this.entitlements.hasFeature(restaurantId, Feature.INVENTORY);
+  }
 
   static state(table: QrTableContext): QrOrderingState {
     if (table.restaurant.status !== 'ACTIVE' || !table.restaurant.qrOrderingEnabled)
@@ -150,6 +158,7 @@ export class QrGuestService {
   async menu(token: string): Promise<QrMenuResponse> {
     const table = await this.findTable(token);
     const categories = await this.repository.findMenu(table.restaurantId);
+    const stockTracked = await this.tracksStock(table.restaurantId);
     return {
       categories: categories.map((category) => ({
         id: category.id,
@@ -161,7 +170,7 @@ export class QrGuestService {
           price: item.price.toFixed(2),
           isVeg: item.isVeg,
           // A dish that isn't set up yet (REST-102) shows as unavailable to guests.
-          available: item.isAvailable && isOrderable(item),
+          available: item.isAvailable && isOrderable(item, stockTracked),
           servingType: item.itemType,
         })),
       })),
@@ -239,7 +248,8 @@ export class QrGuestService {
     const { restaurantId, sessionId, guestId } = context.guest;
     const menuItem = await this.repository.findAvailableMenuItem(restaurantId, input.menuItemId);
     if (!menuItem) throw new NotFoundException('This dish is no longer on the menu');
-    if (!menuItem.isAvailable || !isOrderable(menuItem))
+    const stockTracked = await this.tracksStock(restaurantId);
+    if (!menuItem.isAvailable || !isOrderable(menuItem, stockTracked))
       throw new ConflictException('This dish is sold out today');
     const instructions = input.specialInstructions?.trim() || null;
 
@@ -309,6 +319,7 @@ export class QrGuestService {
     const { table } = context;
     const { restaurantId, sessionId, guestId } = context.guest;
     const now = new Date();
+    const stockTracked = await this.tracksStock(restaurantId);
 
     const result = await this.repository.withLockedSession(
       restaurantId,
@@ -328,7 +339,9 @@ export class QrGuestService {
         if (cart.length === 0) throw new BadRequestException('Your order is empty');
         const unavailable = cart.find(
           (line) =>
-            !line.menuItem.isActive || !line.menuItem.isAvailable || !isOrderable(line.menuItem),
+            !line.menuItem.isActive ||
+            !line.menuItem.isAvailable ||
+            !isOrderable(line.menuItem, stockTracked),
         );
         if (unavailable) {
           throw new ConflictException(
@@ -752,6 +765,15 @@ export class QrGuestService {
   private async findTable(token: string): Promise<QrTableContext> {
     const table = await this.repository.findTableByToken(token);
     if (!table) throw invalidQr();
+    // Every guest route resolves its table here, so this gates the whole guest API (REST-166).
+    if (!(await this.entitlements.hasFeature(table.restaurantId, Feature.QR_ORDERING))) {
+      throw new ForbiddenException({
+        message:
+          'Ordering from your phone isn’t available at this restaurant. Please ask staff to order.',
+        error: 'Forbidden',
+        code: API_ERROR_CODES.FEATURE_NOT_IN_PLAN,
+      });
+    }
     return table;
   }
 
