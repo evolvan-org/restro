@@ -1,10 +1,5 @@
-import { PlaceholderPage } from '@/components/PlaceholderPage';
+import { Restaurants } from '@/containers/Restaurants';
 
 export default function RestaurantsPage() {
-  return (
-    <PlaceholderPage
-      title="Restaurants"
-      subtitle="Every restaurant on Restro, its package and where its subscription stands."
-    />
-  );
+  return <Restaurants />;
 }
