@@ -13,6 +13,7 @@ const nextConfig = {
     '@rms/shared',
     '@rms/permissions',
     '@rms/entitlements',
+    '@rms/ui',
   ],
   webpack: (config) => {
     config.resolve.conditionNames = ['rms-source', '...'];
