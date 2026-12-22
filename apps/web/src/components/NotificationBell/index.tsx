@@ -2,6 +2,7 @@
 
 import { Popover } from '@base-ui/react/popover';
 import type { Notification } from '@rms/api-contract';
+import { Feature } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 import {
   ArrowUpRight,
@@ -18,6 +19,7 @@ import { useRouter } from 'next/navigation';
 import { type ReactElement, useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import useFeatures from '@/hooks/auth/useFeatures';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useNotificationFeedback from '@/hooks/useNotificationFeedback';
 import useNotificationSubscription from '@/hooks/useNotificationSubscription';
@@ -63,6 +65,7 @@ export default function NotificationBell(): ReactElement {
   } = useNotificationOrder();
   const showSidePane = useShowSidePane();
   const { can } = usePermissions();
+  const { has } = useFeatures();
   const router = useRouter();
   // Popover visibility is interaction state, independent of query/form state.
   const [open, setOpen] = useState(false);
@@ -72,8 +75,8 @@ export default function NotificationBell(): ReactElement {
   const presentationPermissions = {
     canReadOrders: can(Permission.ORDER_READ),
     canWriteReservations: can(Permission.RESERVATION_WRITE),
-    canReadQrOrders: can(Permission.QR_ORDER_READ),
-    canManageQrOrders: can(Permission.QR_ORDER_MANAGE),
+    canReadQrOrders: can(Permission.QR_ORDER_READ) && has(Feature.QR_ORDERING),
+    canManageQrOrders: can(Permission.QR_ORDER_MANAGE) && has(Feature.QR_ORDERING),
     canReadBills: can(Permission.BILL_READ),
   };
   const panelDescription = notificationPanelDescription({

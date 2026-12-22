@@ -14,10 +14,13 @@ import navigationStyles from '@/components/MobileBottomNavigation/navigation.mod
 import OnboardingChecklist from '@/components/OnboardingChecklist';
 import ProductTourProvider from '@/components/ProductTour';
 import QrOrdersWatcher from '@/components/QrOrdersWatcher';
+import TrialBanner from '@/components/TrialBanner';
+import UpgradePrompt from '@/components/UpgradePrompt';
 import useAccessibleHome from '@/hooks/auth/useAccessibleHome';
+import useFeatures from '@/hooks/auth/useFeatures';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useAppLayout from '@/hooks/useAppLayout';
-import { getRoutePermissions } from '@/lib/route-access';
+import { getRouteFeature, getRoutePermissions } from '@/lib/route-access';
 import { useProfile } from '@/services/api/requests/profile';
 import { useAccessToken } from '@/store/hooks/auth';
 
@@ -40,6 +43,7 @@ export default function ProtectedLayout({
   const { variant } = useAppLayout();
   const profile = useProfile();
   const { canAny } = usePermissions();
+  const { has } = useFeatures();
   const home = useAccessibleHome();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
@@ -74,6 +78,14 @@ export default function ProtectedLayout({
     if (accessToken && accessDenied && pathname !== home) router.replace(home);
   }, [accessToken, accessDenied, pathname, home, router]);
 
+  // A route the role may open but the restaurant's package doesn't include shows an upgrade prompt
+  // in place of the page (no redirect: the user is allowed, the plan isn't). The role check wins.
+  const requiredFeature = getRouteFeature(pathname);
+  const planBlocked =
+    !!profile.data && !setupRedirect && !!requiredFeature && !has(requiredFeature);
+  const content =
+    planBlocked && requiredFeature ? <UpgradePrompt feature={requiredFeature} /> : children;
+
   // Close the mobile drawer on any route change, including back-navigation that bypasses link clicks.
   useEffect(() => {
     setMobileNavOpen(false);
@@ -84,7 +96,7 @@ export default function ProtectedLayout({
   }
 
   if (variant === 'bare') {
-    return setupRedirect || accessDenied ? null : <>{children}</>;
+    return setupRedirect || accessDenied ? null : <>{content}</>;
   }
 
   // Wait for the profile so a pending owner never sees the app shell (or its 403 toasts) first.
@@ -97,15 +109,14 @@ export default function ProtectedLayout({
   return (
     <div className={cn('flex', tableOrder ? 'h-dvh' : 'min-h-svh', navigationStyles.shell)}>
       {variant === 'station' ? (
-        <div className={cn('min-w-0 flex-1', navigationStyles.contentWithBottomBar)}>
-          {children}
-        </div>
+        <div className={cn('min-w-0 flex-1', navigationStyles.contentWithBottomBar)}>{content}</div>
       ) : (
         <ChotuProvider>
           <ProductTourProvider>
             <AppSidebar mobileOpen={mobileNavOpen} onMobileOpenChange={setMobileNavOpen} />
             <div className="flex min-w-0 flex-1 flex-col">
               <AppHeader onMenuClick={() => setMobileNavOpen(true)} />
+              <TrialBanner />
               <EmailVerificationBanner />
               <QrOrdersWatcher />
               <OnboardingChecklist />
@@ -118,7 +129,7 @@ export default function ProtectedLayout({
                   navigationStyles.contentWithBottomBar,
                 )}
               >
-                {children}
+                {content}
               </main>
             </div>
           </ProductTourProvider>

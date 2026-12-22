@@ -11,6 +11,7 @@ import {
   type MenuItem,
   type Unit,
 } from '@rms/api-contract';
+import { Feature } from '@rms/entitlements';
 import { Plus, Sparkles, Trash2 } from 'lucide-react';
 import { type ReactElement, useEffect } from 'react';
 import {
@@ -29,6 +30,7 @@ import { SearchableSelect } from '@/components/ui/searchable-select';
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
 import { TomSelect } from '@/components/ui/tom-select';
+import useFeatures from '@/hooks/auth/useFeatures';
 import { useMenuCategories } from '@/services/api/requests/menu-categories';
 import {
   useCreateMenuItem,
@@ -75,9 +77,13 @@ export default function MenuItemFormSidePane({
   } = useUpdateMenuItem();
   const hideSidePane = useHideSidePane();
   const categories = useMenuCategories(true);
-  const stockItems = useStockItems(true);
+  // REST-167: recipes deduct stock, so they're part of the inventory module. Without it the form
+  // has no recipe fields, doesn't load the stock list and the dish needs no recipe to sell.
+  const hasInventory = useFeatures().has(Feature.INVENTORY);
+  const stockItems = useStockItems(hasInventory);
 
   const isCombo = (item?.customizations?.components.length ?? 0) > 0;
+  const showRecipe = hasInventory && !isCombo;
   const form = useForm<CreateMenuItemRequest>({
     resolver: zodResolver(createMenuItemRequestSchema),
     defaultValues: item
@@ -105,10 +111,10 @@ export default function MenuItemFormSidePane({
           isVeg: item.isVeg,
           // A combo's parts carry the recipes. Any other dish needs one (REST-151), so an item
           // imported without a recipe starts with an empty line to fill in.
-          recipeRequired: !isCombo,
+          recipeRequired: showRecipe,
           recipe:
             item.recipe.length ||
-            isCombo ||
+            !showRecipe ||
             (item.variants.length > 0 && item.variants.every((variant) => variant.recipe.length))
               ? item.recipe.map((row) => ({
                   stockItemId: row.stockItem.id,
@@ -124,11 +130,11 @@ export default function MenuItemFormSidePane({
           description: '',
           itemType: 'FOOD',
           isAvailable: true,
-          recipeRequired: true,
+          recipeRequired: hasInventory,
           dietType: null,
           variants: [],
           isVeg: null,
-          recipe: [{ ...EMPTY_ROW }],
+          recipe: hasInventory ? [{ ...EMPTY_ROW }] : [],
         },
   });
   const variants = useFieldArray({ control: form.control, name: 'variants' });
@@ -144,11 +150,16 @@ export default function MenuItemFormSidePane({
 
   const onSubmit = form.handleSubmit(async (values) => {
     const input = { ...values, description: values.description || undefined };
+    // Without inventory an edit leaves any stored recipe (from an earlier plan) untouched.
+    const { recipe: _recipe, recipeRequired: _recipeRequired, ...withoutRecipe } = input;
     try {
       if (item) {
         await updateItem({
           id: item.id,
-          input: { ...input, description: values.description || null },
+          input: {
+            ...(hasInventory ? input : withoutRecipe),
+            description: values.description || null,
+          },
         });
       } else {
         await createItem(input);
@@ -184,10 +195,12 @@ export default function MenuItemFormSidePane({
     <>
       <SheetHeader>
         <SheetTitle>{item ? 'Edit menu item' : 'Add menu item'}</SheetTitle>
-        <SheetDescription>
-          A recipe built from your ingredient list lets stock go down as the item sells. Saving does
-          not change stock.
-        </SheetDescription>
+        {hasInventory && (
+          <SheetDescription>
+            A recipe built from your ingredient list lets stock go down as the item sells. Saving
+            does not change stock.
+          </SheetDescription>
+        )}
       </SheetHeader>
 
       <form
@@ -349,7 +362,7 @@ export default function MenuItemFormSidePane({
                 >
                   <Trash2 aria-hidden />
                 </Button>
-                {!isCombo && (
+                {showRecipe && (
                   <div className="col-span-4">
                     <PortionRecipe
                       control={form.control}
@@ -386,7 +399,7 @@ export default function MenuItemFormSidePane({
             </Button>
           </fieldset>
 
-          {item?.recipeSource === 'AI_DRAFT' && !item.recipeReviewedAt && (
+          {hasInventory && item?.recipeSource === 'AI_DRAFT' && !item.recipeReviewedAt && (
             <p className="flex items-start gap-2 rounded-md border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-950">
               <Sparkles className="mt-0.5 size-4 flex-none" aria-hidden />
               This recipe is an AI draft nobody has reviewed yet. Check the quantities; saving marks
@@ -399,18 +412,19 @@ export default function MenuItemFormSidePane({
             Available for ordering
           </label>
 
-          {isCombo ? (
+          {hasInventory && isCombo && (
             <p className="rounded-md border bg-muted/30 p-3 text-sm text-muted-foreground">
               This is a combo: stock comes off through its dishes&apos; own recipes.
             </p>
-          ) : (
+          )}
+          {showRecipe && (
             <p className="text-xs text-muted-foreground">
               Every dish needs a recipe before it can be ordered, so stock goes down as it sells.
               For something sold as bought, like a bottle of water, use 1 unit of that item.
             </p>
           )}
 
-          <fieldset className="space-y-3" hidden={isCombo}>
+          <fieldset className="space-y-3" hidden={!showRecipe}>
             <div className="flex items-center justify-between">
               <legend className="text-sm font-medium">
                 {portionRows.length ? 'Recipe (portions using the factor)' : 'Recipe'}

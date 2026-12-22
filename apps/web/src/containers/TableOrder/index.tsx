@@ -10,6 +10,7 @@ import {
   type MenuItem,
   openQrVisitErrorSchema,
 } from '@rms/api-contract';
+import { Feature } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 import { formatTableLabel } from '@rms/shared';
 import {
@@ -42,6 +43,7 @@ import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import SendToWasteDialog from '@/components/VoidDialogs/SendToWasteDialog';
 import VoidItemDialog from '@/components/VoidDialogs/VoidItemDialog';
 import VoidOrderDialog from '@/components/VoidDialogs/VoidOrderDialog';
+import useFeatures from '@/hooks/auth/useFeatures';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useMobileLayout from '@/hooks/useMobileLayout';
@@ -106,6 +108,7 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const isAllowed = usePermissionGuard([Permission.ORDER_READ]);
   const { can } = usePermissions();
+  const { has } = useFeatures();
   const showChangeTable = useShowChangeTableModal();
   // Editor handles expose the existing RHF drafts; no duplicate form/error state.
   const itemEditors = useRef(new Map<string, OrderItemEditorsHandle>());
@@ -283,7 +286,7 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
   const voidingItem = activeItems.find((item) => item.id === voidingItemId) ?? null;
   // REST-151: anyone who logs waste can send a started dish to waste, with a photo as the proof.
   const orderOpen = Boolean(order && ['OPEN', 'SUBMITTED'].includes(order.status));
-  const canWasteItems = orderOpen && can(Permission.WASTE_LOG);
+  const canWasteItems = orderOpen && can(Permission.WASTE_LOG) && has(Feature.WASTE);
   const wastingItem = activeItems.find((item) => item.id === wastingItemId) ?? null;
   const error = current.error ?? table.error;
   const tableNumber = order

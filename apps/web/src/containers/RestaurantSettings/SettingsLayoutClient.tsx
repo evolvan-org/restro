@@ -11,6 +11,7 @@ import {
   SETTINGS_PATH,
   type SettingsNavItem,
 } from '@/app/(protected)/restaurant/settings/settings-nav';
+import useFeatures from '@/hooks/auth/useFeatures';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { formatRoleLabel } from '@/lib/utils';
 import { useProfile } from '@/services/api/requests/profile';
@@ -18,10 +19,12 @@ import { useProfile } from '@/services/api/requests/profile';
 export default function SettingsLayoutClient({ children }: { children: ReactNode }): ReactElement {
   const pathname = usePathname();
   const { can } = usePermissions();
+  const { has } = useFeatures();
   const { data: profile } = useProfile();
   const isIndex = pathname === SETTINGS_PATH;
   const segment = pathname.slice(SETTINGS_PATH.length + 1).split('/')[0] || 'profile';
-  const isVisible = (item: SettingsNavItem): boolean => !item.permission || can(item.permission);
+  const isVisible = (item: SettingsNavItem): boolean =>
+    (!item.permission || can(item.permission)) && (!item.feature || has(item.feature));
   const groups = SETTINGS_NAV_GROUPS.map((group) => ({
     ...group,
     items: group.items.flatMap((item) => {
