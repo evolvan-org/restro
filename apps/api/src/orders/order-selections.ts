@@ -84,6 +84,8 @@ export async function buildOrderLine(
   menuItem: OrderingMenuRecord,
   input: AddOrderItemRequest,
   findItem: (id: string) => Promise<OrderingMenuRecord | null>,
+  /** The package includes inventory, so combo parts must be set up (REST-102, REST-167). */
+  tracksStock: boolean,
 ): Promise<NewOrderLine> {
   const config = menuCustomizationsSchema.parse(menuItem.customizations);
   const portion = menuItem.variants.find((candidate) => candidate.id === input.variantId);
@@ -140,7 +142,7 @@ export async function buildOrderLine(
         await expand(child.menuItemId, multiplyQuantity(quantity, child.quantity), next);
       }
     } else {
-      assertOrderable(component, component.name);
+      assertOrderable(component, component.name, tracksStock);
       multiplyQuantity(quantity, input.quantity);
       components.push({
         menuItemId: component.id,
