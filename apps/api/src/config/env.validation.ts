@@ -10,6 +10,8 @@ export const envSchema = z.object({
   API_PORT: z.coerce.number().int().positive().default(3000),
   DATABASE_URL: z.string().url(),
   JWT_SECRET: z.string().min(1),
+  /** Signs Master Admin tokens (REST-168). Must differ from JWT_SECRET. */
+  ADMIN_JWT_SECRET: z.string().min(32),
   AUTHENTICATOR_ENCRYPTION_KEY: z.string().min(32).optional(),
   RATE_LIMIT_HASH_SECRET: z.string().min(16),
   EMAIL_PROVIDER_API_KEY: z.string().min(1),
@@ -47,6 +49,8 @@ export const envSchema = z.object({
     .optional(),
   NEXT_PUBLIC_API_URL: z.string().url().optional(),
   WEB_ORIGIN: z.string().optional(),
+  /** Origin(s) of the Master Admin app, allowed by CORS next to WEB_ORIGIN. Comma-separated. */
+  ADMIN_ORIGIN: z.string().optional(),
 
   // ----- AI assistance (REST-89) -----
   /** `fake` returns canned rows with delays: dev, CI, tests and offline demos. */
@@ -157,6 +161,9 @@ export function validateEnv(config: Record<string, unknown>): Env {
     .refine((env) => ROUTE_KEYS.every((key) => env[key]) || ROUTE_KEYS.every((key) => !env[key]), {
       message:
         'Set all of RAZORPAY_ROUTE_KEY_ID, RAZORPAY_ROUTE_KEY_SECRET and RAZORPAY_ROUTE_WEBHOOK_SECRET, or none',
+    })
+    .refine((env) => env.ADMIN_JWT_SECRET !== env.JWT_SECRET, {
+      message: 'ADMIN_JWT_SECRET must differ from JWT_SECRET',
     })
     .safeParse(config);
   if (!parsed.success) {

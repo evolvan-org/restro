@@ -3,6 +3,7 @@ import { validateEnv } from './env.validation';
 const base = {
   DATABASE_URL: 'postgresql://u:p@localhost:5433/rms',
   JWT_SECRET: 'x',
+  ADMIN_JWT_SECRET: 'a'.repeat(32),
   RATE_LIMIT_HASH_SECRET: 'a'.repeat(16),
   EMAIL_PROVIDER_API_KEY: 'k',
   EMAIL_FROM_ADDRESS: 'ops@example.com',
@@ -16,6 +17,16 @@ const base = {
   PUSHER_SECRET: 's',
   PUSHER_CLUSTER: 'ap2',
 };
+
+describe('validateEnv (Master Admin)', () => {
+  it('needs an admin secret of 32+ characters that is not the restaurant one', () => {
+    expect(() => validateEnv({ ...base, ADMIN_JWT_SECRET: undefined })).toThrow(/ADMIN_JWT_SECRET/);
+    expect(() => validateEnv({ ...base, ADMIN_JWT_SECRET: 'short' })).toThrow(/ADMIN_JWT_SECRET/);
+    expect(() => validateEnv({ ...base, JWT_SECRET: base.ADMIN_JWT_SECRET })).toThrow(
+      /must differ from JWT_SECRET/,
+    );
+  });
+});
 
 describe('validateEnv (Razorpay)', () => {
   it('defaults to the fake provider with no secrets', () => {

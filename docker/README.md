@@ -20,7 +20,8 @@ Local containerized stack: **postgres + api + web**.
 | `docker-compose.prod.yml` | production | 8000 | 5434     | 3001 |
 
 Unset defaults to `docker-compose.yml`. Production also requires
-`POSTGRES_PASSWORD`, `JWT_SECRET` and `RATE_LIMIT_HASH_SECRET`, and
+`POSTGRES_PASSWORD`, `JWT_SECRET`, `ADMIN_JWT_SECRET` (32+ characters, different
+from `JWT_SECRET`) and `RATE_LIMIT_HASH_SECRET`, and
 `NEXT_PUBLIC_API_URL` set to the browser-facing API URL before building.
 
 ### Restaurant Razorpay accounts
