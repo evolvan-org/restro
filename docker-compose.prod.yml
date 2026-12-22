@@ -69,6 +69,7 @@ services:
       # URL-encode the password if it contains characters like @ : / ? #
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rms}?schema=public
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET:?ADMIN_JWT_SECRET is required}
       RATE_LIMIT_HASH_SECRET: ${RATE_LIMIT_HASH_SECRET:?RATE_LIMIT_HASH_SECRET is required}
       EMAIL_PROVIDER_API_KEY: ${EMAIL_PROVIDER_API_KEY}
       EMAIL_FROM_ADDRESS: ${EMAIL_FROM_ADDRESS:-sabarjits@evolvan.com}
@@ -111,6 +112,8 @@ services:
       AI_DAILY_RECIPE_DRAFTS: ${AI_DAILY_RECIPE_DRAFTS:-10}
       # CORS: the origin browsers load the web app from.
       WEB_ORIGIN: ${WEB_ORIGIN:?WEB_ORIGIN is required (public web origin, for CORS)}
+      # Master Admin app origin; unset until that app is deployed.
+      ADMIN_ORIGIN: ${ADMIN_ORIGIN:-}
     volumes:
       - ai-uploads:/app/data/ai-uploads
       - waste-photos:/app/data/waste-photos

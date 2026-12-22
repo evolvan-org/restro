@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 
+import { AdminModule } from './admin/admin.module';
 import { AiModule } from './ai/ai.module';
 import { AssistantModule } from './assistant/assistant.module';
 import { AuthModule } from './auth/auth.module';
@@ -69,6 +70,7 @@ import { WasteModule } from './waste/waste.module';
     QrOrderingModule,
     DemoRequestsModule,
     EntitlementsModule,
+    AdminModule,
   ],
 })
 export class AppModule {}
