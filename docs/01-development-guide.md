@@ -44,6 +44,7 @@ template IDs are constants in `apps/api/src/email/email.service.ts` (`EMAIL_TEMP
 must replace it with an address on the project's authenticated domain.
 
 - Web: http://localhost:3001
+- Master Admin: http://localhost:3002
 - API: http://localhost:3000
 - API status: http://localhost:3000/status
 - Swagger: http://localhost:3000/api/docs
@@ -55,12 +56,14 @@ The API needs PostgreSQL. The `DATABASE_URL` in `.env.example` points at the com
 | Path                    | Workspace           | Purpose                      |
 | ----------------------- | ------------------- | ---------------------------- |
 | `apps/web`              | `@rms/web`          | Next.js frontend             |
+| `apps/admin`            | `@rms/admin`        | Master Admin frontend        |
 | `apps/api`              | `@rms/api`          | NestJS backend               |
 | `packages/api-contract` | `@rms/api-contract` | Zod schemas + inferred types |
 | `packages/permissions`  | `@rms/permissions`  | Roles & permission policy    |
 | `packages/shared`       | `@rms/shared`       | Framework-agnostic utilities |
 | `packages/entitlements` | `@rms/entitlements` | Package features and seeds   |
 | `packages/db`           | `@rms/db`           | Prisma schema + client       |
+| `packages/ui`           | `@rms/ui`           | Shared UI primitives + theme |
 
 Turborepo drives cross-workspace tasks (`yarn dev`, `yarn build`, `yarn lint`, `yarn typecheck`, `yarn test`).
 

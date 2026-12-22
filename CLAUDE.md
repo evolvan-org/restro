@@ -11,7 +11,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 All cross-workspace tasks run through Turborepo from the repo root:
 
 ```bash
-yarn dev         # web + api in watch mode (persistent, not cached)
+yarn dev         # web + admin + api in watch mode (persistent, not cached)
 yarn build       # build all workspaces (respects ^build dependency order)
 yarn lint        # ESLint across workspaces
 yarn typecheck   # tsc --noEmit across workspaces
@@ -33,7 +33,7 @@ yarn workspace @rms/db studio              # Prisma Studio
 yarn workspace @rms/db validate            # check schema.prisma is valid (doesn't compare it with the DB)
 ```
 
-Docker stack (postgres + api + web):
+Docker stack (postgres + api + web + admin):
 
 ```bash
 docker compose up --build   # api runs `prisma migrate deploy` on startup via docker/entrypoint-api.sh
@@ -42,24 +42,26 @@ docker compose down -v      # stop and wipe the db volume
 
 ## Ports (they differ by context — easy to trip on)
 
-- Web: **3001**. API: **3000** locally and inside containers; the production stack (`docker-compose.prod.yml`) publishes it on host port **8000** by default (`API_HOST_PORT`).
+- Web: **3001**. Admin: **3002** (local only; not in `docker-compose.prod.yml` yet). API: **3000** locally and inside containers; the production stack (`docker-compose.prod.yml`) publishes it on host port **8000** by default (`API_HOST_PORT`).
 - Postgres: host **5433** → container 5432 (5432 is often already taken locally). The root `.env` / `.env.example` `DATABASE_URL` points at `localhost:5433`; inside the compose network the api reaches it at `postgres:5432`.
 
 ## Architecture
 
-Turborepo + Yarn-workspaces monorepo. Two apps, five packages:
+Turborepo + Yarn-workspaces monorepo. Three apps, six packages:
 
-| Path                    | Workspace           | Role                                                           |
-| ----------------------- | ------------------- | -------------------------------------------------------------- |
-| `apps/api`              | `@rms/api`          | NestJS REST API                                                |
-| `apps/web`              | `@rms/web`          | Next.js 15 (App Router) + React 19 + Tailwind + TanStack Query |
-| `packages/api-contract` | `@rms/api-contract` | Zod schemas + inferred types (the API↔web contract)            |
-| `packages/permissions`  | `@rms/permissions`  | Roles + permission policy (pure data)                          |
-| `packages/shared`       | `@rms/shared`       | Framework-agnostic utilities (`Result`, pagination, strings)   |
-| `packages/entitlements` | `@rms/entitlements` | Gated feature catalog, seed packages, entitlement resolver     |
-| `packages/db`           | `@rms/db`           | Prisma schema + generated client                               |
+| Path                    | Workspace           | Role                                                                |
+| ----------------------- | ------------------- | ------------------------------------------------------------------- |
+| `apps/api`              | `@rms/api`          | NestJS REST API                                                     |
+| `apps/web`              | `@rms/web`          | Next.js 15 (App Router) + React 19 + Tailwind + TanStack Query      |
+| `apps/admin`            | `@rms/admin`        | Master Admin for the Restro team: Next.js 15 (App Router), no Redux |
+| `packages/api-contract` | `@rms/api-contract` | Zod schemas + inferred types (the API↔web contract)                 |
+| `packages/permissions`  | `@rms/permissions`  | Roles + permission policy (pure data)                               |
+| `packages/shared`       | `@rms/shared`       | Framework-agnostic utilities (`Result`, pagination, strings)        |
+| `packages/entitlements` | `@rms/entitlements` | Gated feature catalog, seed packages, entitlement resolver          |
+| `packages/db`           | `@rms/db`           | Prisma schema + generated client                                    |
+| `packages/ui`           | `@rms/ui`           | Shared UI primitives (shadcn) + Espresso theme, for web and admin   |
 
-**Dependency direction (do not violate):** `@rms/shared`, `@rms/permissions` and `@rms/entitlements` are leaves; `@rms/api-contract` builds on `shared` and `entitlements`, and `@rms/db` on all three; the two apps depend on the packages, never the reverse. `@rms/shared` must stay free of any Nest/Next imports.
+**Dependency direction (do not violate):** `@rms/shared`, `@rms/permissions`, `@rms/entitlements` and `@rms/ui` are leaves; `@rms/api-contract` builds on `shared` and `entitlements`, and `@rms/db` on all three; the apps depend on the packages, never the reverse. `@rms/shared` must stay free of any Nest/Next imports.
 
 ### Contract-first: `@rms/api-contract`
 
