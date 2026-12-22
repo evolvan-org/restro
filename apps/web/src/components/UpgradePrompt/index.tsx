@@ -1,6 +1,6 @@
 'use client';
 
-import { type Feature,FEATURE_META } from '@rms/entitlements';
+import { type Feature, FEATURE_META } from '@rms/entitlements';
 import { cn } from 'cn';
 import { Lock } from 'lucide-react';
 import Link from 'next/link';
