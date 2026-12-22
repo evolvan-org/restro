@@ -89,7 +89,7 @@ function Row({
 }): ReactElement {
   return (
     <div className="flex min-h-7.5 items-center gap-2.5">
-      <label className={`flex grow items-center gap-2.5 ${locked ? '' : 'cursor-pointer'}`}>
+      <label className={`flex grow items-center gap-2.5 text-sm ${locked ? '' : 'cursor-pointer'}`}>
         <Checkbox
           checked={checked}
           disabled={locked}

@@ -140,7 +140,11 @@ function PackageRow({ pkg, canEdit }: { pkg: AdminPackage; canEdit: boolean }): 
           <Link
             href={`/packages/${pkg.id}`}
             aria-label={`Edit ${pkg.name}`}
-            className={buttonVariants({ variant: 'outline', size: 'sm' })}
+            className={buttonVariants({
+              variant: 'outline',
+              size: 'sm',
+              className: 'border-border!',
+            })}
           >
             Edit
           </Link>

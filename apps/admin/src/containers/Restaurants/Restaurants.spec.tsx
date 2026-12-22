@@ -1,8 +1,7 @@
 import type { AdminRestaurantDetail, AdminRestaurantRow } from '@rms/api-contract';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 
-import { type ApiCall, apiError, renderAsAdmin } from '@/test/admin';
+import { type ApiCall, apiError, fill, renderAsAdmin, setupUser } from '@/test/admin';
 
 import { Restaurants } from '.';
 
@@ -66,7 +65,7 @@ function reply({ url }: ApiCall) {
 }
 
 async function openDrawer() {
-  await userEvent.setup().click(await screen.findByRole('button', { name: ROW.name }));
+  await setupUser().click(await screen.findByRole('button', { name: ROW.name }));
   const drawer = await screen.findByRole('dialog');
   await within(drawer).findByText('Subscription');
   return within(drawer);
@@ -84,7 +83,7 @@ afterEach(() => {
 describe('Restaurants list', () => {
   it('filters and pages on the server, going back to page 1 for a new filter', async () => {
     const calls = renderAsAdmin(<Restaurants />, 'SUPPORT', reply);
-    const user = userEvent.setup();
+    const user = setupUser();
 
     await screen.findByText(ROW.name);
     await user.click(screen.getByRole('button', { name: 'Next' }));
@@ -93,7 +92,7 @@ describe('Restaurants list', () => {
     await waitFor(() =>
       expect(restaurantLists(calls).at(-1)?.params).toMatchObject({ page: 1, state: 'TRIAL' }),
     );
-    await user.type(screen.getByLabelText('Search restaurants'), 'tandoor');
+    await fill('Search restaurants', 'tandoor');
     await waitFor(() =>
       expect(restaurantLists(calls).at(-1)?.params).toMatchObject({
         search: 'tandoor',
@@ -110,7 +109,7 @@ describe('Restaurants list', () => {
           ? list([])
           : reply(call),
     );
-    const user = userEvent.setup();
+    const user = setupUser();
 
     await screen.findByText(ROW.name);
     await user.click(screen.getByRole('button', { name: /^Trial/ }));
@@ -126,7 +125,7 @@ describe('Restaurants list', () => {
 
     expect((await screen.findByRole('alert')).textContent).toMatch(/503 · \/admin\/restaurants/);
     failing = false;
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+    await setupUser().click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText(ROW.name)).toBeTruthy();
   });
 });
@@ -148,14 +147,14 @@ describe('restaurant drawer', () => {
 
   it('needs a reason before extending', async () => {
     const calls = renderAsAdmin(<Restaurants />, 'SUPER_ADMIN', reply);
-    const user = userEvent.setup();
+    const user = setupUser();
     const drawer = await openDrawer();
 
     await user.click(drawer.getByRole('button', { name: 'Extend access' }));
     const confirm = await screen.findByRole('button', { name: 'Extend' });
-    await user.type(screen.getByLabelText('Reason'), 'ab');
+    await fill('Reason', 'ab');
     expect(confirm.matches(':disabled')).toBe(true);
-    await user.type(screen.getByLabelText('Reason'), 'c');
+    await fill('Reason', 'abc');
     await user.click(screen.getByRole('button', { name: 'One day more' }));
     await waitFor(() => expect(confirm.matches(':disabled')).toBe(false));
     await user.click(confirm);
@@ -192,18 +191,20 @@ describe('restaurant drawer', () => {
             };
       return { data: detail };
     });
-    const user = userEvent.setup();
+    const user = setupUser();
     const drawer = await openDrawer();
 
     await user.click(drawer.getByRole('button', { name: 'Grant or revoke a module' }));
     await user.click(await screen.findByRole('switch', { name: 'Margins' }));
     await user.click(screen.getByRole('switch', { name: 'WhatsApp messaging' }));
-    await user.type(screen.getByLabelText('Reason'), 'Owner request');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await fill('Reason', 'Owner request');
+    const save = screen.getByRole('button', { name: 'Save' });
+    await waitFor(() => expect(save.matches(':disabled')).toBe(false));
+    await user.click(save);
     expect((await screen.findByRole('alert')).textContent).toMatch(/1 of 2 changes saved/);
 
     refuse = false;
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(save);
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull());
     expect(writes(calls).map((call) => call.body)).toEqual([
       { featureKey: 'margins', enabled: true, reason: 'Owner request' },

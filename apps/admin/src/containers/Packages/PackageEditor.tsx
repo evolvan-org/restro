@@ -267,7 +267,7 @@ function PackageForm({
             {!isAllAccess && (
               <div className="flex items-start gap-3 border-t pt-3.5">
                 <div className="flex grow flex-col gap-0.5">
-                  <span className="font-medium">Active</span>
+                  <span className="text-sm font-medium">Active</span>
                   <span className="text-[12.5px] text-muted-foreground">
                     Inactive packages are hidden from the Plans page.
                   </span>
@@ -313,7 +313,10 @@ function PackageForm({
                   ? 'Saved as inactive: hidden from the Plans page until you switch it on.'
                   : ''}
             </span>
-            <Link href="/packages" className={buttonVariants({ variant: 'outline' })}>
+            <Link
+              href="/packages"
+              className={buttonVariants({ variant: 'outline', className: 'border-border!' })}
+            >
               Cancel
             </Link>
             <Button type="submit" disabled={incomplete || isSubmitting}>

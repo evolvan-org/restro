@@ -152,8 +152,8 @@ export function Restaurants(): ReactElement {
             <div className="flex flex-wrap items-center justify-between gap-3 text-[12.5px] text-muted-foreground">
               <span>
                 Showing {(list.page - 1) * list.pageSize + 1}–
-                {(list.page - 1) * list.pageSize + list.data.length} of {list.total} restaurants ·
-                sorted by last active
+                {(list.page - 1) * list.pageSize + list.data.length} of {list.total}{' '}
+                {list.total === 1 ? 'restaurant' : 'restaurants'} · sorted by last active
               </span>
               {lastPage > 1 && (
                 <nav aria-label="Pages" className="flex items-center gap-2">

@@ -1,9 +1,8 @@
 import type { AdminPackage } from '@rms/api-contract';
 import { ALL_FEATURES, Feature } from '@rms/entitlements';
 import { cleanup, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 
-import { apiError, renderAsAdmin } from '@/test/admin';
+import { apiError, fill, renderAsAdmin, setupUser } from '@/test/admin';
 
 import { EditPackage, NewPackage } from './PackageEditor';
 
@@ -37,21 +36,14 @@ afterEach(() => {
   push.mockClear();
 });
 
-async function retype(label: string, value: string): Promise<void> {
-  const user = userEvent.setup();
-  const input = await screen.findByLabelText(label);
-  await user.clear(input);
-  await user.type(input, value);
-}
-
 describe('PackageEditor', () => {
   it('blocks a negative price', async () => {
     const calls = renderAsAdmin(<EditPackage id={GOLD.id} />, 'SUPER_ADMIN', () => ({
       data: { data: [GOLD] },
     }));
 
-    await retype('Monthly (₹)', '-5');
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Save changes' }));
+    await fill('Monthly (₹)', '-5');
+    await setupUser().click(screen.getByRole('button', { name: 'Save changes' }));
 
     expect((await screen.findByRole('alert')).textContent).toMatch(/Enter a price/);
     expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
@@ -63,8 +55,8 @@ describe('PackageEditor', () => {
     );
 
     expect(((await screen.findByLabelText('Monthly (₹)')) as HTMLInputElement).value).toBe('1499');
-    await retype('Monthly (₹)', '1,599.50');
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Save changes' }));
+    await fill('Monthly (₹)', '1,599.50');
+    await setupUser().click(screen.getByRole('button', { name: 'Save changes' }));
 
     await waitFor(() => expect(push).toHaveBeenCalledWith('/packages'));
     expect(calls.find((call) => call.method === 'PATCH')).toMatchObject({
@@ -78,9 +70,9 @@ describe('PackageEditor', () => {
       method === 'GET' ? { data: { data: [DIAMOND] } } : { data: DIAMOND },
     );
 
-    await retype('Name', 'Diamond Plus');
+    await fill('Name', 'Diamond Plus');
     expect(screen.getByText(/includes everything/)).toBeTruthy();
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Save changes' }));
+    await setupUser().click(screen.getByRole('button', { name: 'Save changes' }));
 
     await waitFor(() => expect(push).toHaveBeenCalled());
     const body = calls.find((call) => call.method === 'PATCH')?.body;
@@ -91,14 +83,14 @@ describe('PackageEditor', () => {
   it('creates a package, with the annual price following the monthly one until typed', async () => {
     const calls = renderAsAdmin(<NewPackage />, 'SUPER_ADMIN', () => ({ data: GOLD }));
 
-    await retype('Name', 'Gold Lite');
-    await retype('Monthly (₹)', '999');
+    await fill('Name', 'Gold Lite');
+    await fill('Monthly (₹)', '999');
     const annual = screen.getByLabelText('Annual (₹)') as HTMLInputElement;
     expect(annual.value).toBe('9990');
-    await retype('Annual (₹)', '9000');
-    await retype('Monthly (₹)', '899');
+    await fill('Annual (₹)', '9000');
+    await fill('Monthly (₹)', '899');
     expect(annual.value).toBe('9000');
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Create package' }));
+    await setupUser().click(screen.getByRole('button', { name: 'Create package' }));
 
     await waitFor(() => expect(push).toHaveBeenCalledWith('/packages'));
     expect(calls).toEqual([
@@ -121,8 +113,8 @@ describe('PackageEditor', () => {
       method === 'GET' ? { data: { data: [GOLD] } } : apiError(409, 'Someone else changed it'),
     );
 
-    await retype('Name', 'Gold Max');
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Save changes' }));
+    await fill('Name', 'Gold Max');
+    await setupUser().click(screen.getByRole('button', { name: 'Save changes' }));
 
     expect((await screen.findByRole('alert')).textContent).toMatch(/Someone else changed it/);
     expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Gold Max');

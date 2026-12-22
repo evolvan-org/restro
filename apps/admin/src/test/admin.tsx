@@ -1,6 +1,7 @@
 import type { AdminProfile } from '@rms/api-contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { AxiosError, type AxiosResponse } from 'axios';
 import type { ReactElement } from 'react';
 
@@ -53,6 +54,19 @@ export function renderAsAdmin(
     </QueryClientProvider>,
   );
   return calls;
+}
+
+/** Skips user-event's per-step timers and style checks, which dominate on screens this size. */
+export function setupUser(): UserEvent {
+  return userEvent.setup({ delay: null, pointerEventsCheck: 0 });
+}
+
+/** Replaces a field's text in one step; typing key by key re-renders the whole form each time. */
+export async function fill(label: string, value: string): Promise<void> {
+  const user = setupUser();
+  const input = await screen.findByLabelText(label);
+  await user.clear(input);
+  await user.paste(value);
 }
 
 export function apiError(status: number, message: string): Reply {
