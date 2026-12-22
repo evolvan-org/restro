@@ -1,5 +1,5 @@
 # -----------------------------------------------------------------------------
-# RMS local stack: postgres + api + web.
+# RMS local stack: postgres + api + web + admin.
 #
 #   docker compose up --build          # build & start everything
 #   docker compose down                # stop (keeps the db volume)
@@ -137,6 +137,34 @@ services:
         [
           'CMD-SHELL',
           'node -e "fetch(''http://localhost:3001/'').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"',
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # Master Admin, for the Restro team.
+  admin:
+    image: rms-admin:local
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: admin
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:3000
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+    ports:
+      - '3002:3002'
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'node -e "fetch(''http://localhost:3002/login'').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"',
         ]
       interval: 10s
       timeout: 5s
