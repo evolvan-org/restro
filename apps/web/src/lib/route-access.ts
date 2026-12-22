@@ -77,6 +77,11 @@ export const ROUTE_RULES: readonly RouteRule[] = [
     ],
   },
   { path: '/restaurant/settings/general', permissions: [Permission.SETTINGS_READ] },
+  {
+    path: '/restaurant/settings/whatsapp',
+    permissions: [Permission.SETTINGS_READ],
+    feature: Feature.WHATSAPP,
+  },
   { path: '/restaurant/settings/team', permissions: [Permission.USER_READ] },
   { path: '/restaurant/settings/roles', permissions: [Permission.ROLE_READ] },
   { path: '/restaurant/settings/dining-sections', permissions: [Permission.SETTINGS_READ] },

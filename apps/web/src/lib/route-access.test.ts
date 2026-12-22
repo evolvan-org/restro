@@ -32,6 +32,7 @@ describe('getRouteFeature', () => {
     expect(getRouteFeature('/restaurant/settings/void-reasons')).toBe(Feature.VOID_CONTROLS);
     expect(getRouteFeature('/restaurant/settings/loss-detective')).toBe(Feature.LOSS_DETECTIVE);
     expect(getRouteFeature('/restaurant/settings/waste-reasons')).toBe(Feature.WASTE);
+    expect(getRouteFeature('/restaurant/settings/whatsapp')).toBe(Feature.WHATSAPP);
   });
 });
 
