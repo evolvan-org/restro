@@ -61,7 +61,7 @@ Turborepo + Yarn-workspaces monorepo. Three apps, six packages:
 | `packages/db`           | `@rms/db`           | Prisma schema + generated client                                    |
 | `packages/ui`           | `@rms/ui`           | Shared UI primitives (shadcn) + Espresso theme, for web and admin   |
 
-**Dependency direction (do not violate):** `@rms/shared`, `@rms/permissions`, `@rms/entitlements` and `@rms/ui` are leaves; `@rms/api-contract` builds on `shared` and `entitlements`, and `@rms/db` on all three; the apps depend on the packages, never the reverse. `@rms/shared` must stay free of any Nest/Next imports.
+**Dependency direction (do not violate):** `@rms/shared`, `@rms/permissions`, `@rms/entitlements` and `@rms/ui` are leaves; `@rms/api-contract` and `@rms/db` build on `shared`, `permissions` and `entitlements`; the apps depend on the packages, never the reverse. `@rms/shared` must stay free of any Nest/Next imports.
 
 ### Contract-first: `@rms/api-contract`
 

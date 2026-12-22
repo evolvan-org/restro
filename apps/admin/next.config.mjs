@@ -7,7 +7,13 @@ const nextConfig = {
   //   - conditionNames: prefer each package's `rms-source` export condition
   //     (./src/index.ts) over the compiled `dist`. `'...'` keeps Next's default
   //     conditions as the fallback for everything else.
-  transpilePackages: ['@rms/api-contract', '@rms/shared', '@rms/entitlements', '@rms/ui'],
+  transpilePackages: [
+    '@rms/api-contract',
+    '@rms/shared',
+    '@rms/permissions',
+    '@rms/entitlements',
+    '@rms/ui',
+  ],
   webpack: (config) => {
     config.resolve.conditionNames = ['rms-source', '...'];
     return config;

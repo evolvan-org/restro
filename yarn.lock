@@ -2693,6 +2693,7 @@ __metadata:
   resolution: "@rms/api-contract@workspace:packages/api-contract"
   dependencies:
     "@rms/entitlements": "workspace:*"
+    "@rms/permissions": "workspace:*"
     "@rms/shared": "workspace:*"
     typescript: "npm:^5.6.2"
     zod: "npm:^3.25.0"
