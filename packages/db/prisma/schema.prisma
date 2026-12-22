@@ -88,6 +88,9 @@ enum AuthRateLimitAction {
   PHONE_OTP_VERIFY_IP
   /// Manager approval PIN attempts per approver, and PIN changes per user (REST-133).
   BILL_APPROVAL_PIN
+  /// Master Admin sign-in attempts (REST-168).
+  ADMIN_LOGIN_IP
+  ADMIN_LOGIN_EMAIL
 }
 
 /// What a WhatsApp one-time code verifies a phone number for (REST-116).
@@ -3757,4 +3760,65 @@ model RestaurantEntitlement {
   @@id([restaurantId, featureKey])
   @@index([restaurantId])
   @@map("restaurant_entitlements")
+}
+
+// ===== Master Admin (REST-168) =====
+// The Restro team's own accounts and audit trail, separate from restaurant users and roles.
+
+enum PlatformAdminRole {
+  SUPER_ADMIN
+  /// Read-only.
+  SUPPORT
+}
+
+enum PlatformAdminStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum AdminAuditAction {
+  PACKAGE_CREATED
+  PACKAGE_UPDATED
+  SUBSCRIPTION_CHANGED
+  TRIAL_EXTENDED
+  ENTITLEMENT_GRANTED
+  ENTITLEMENT_REVOKED
+}
+
+model PlatformAdmin {
+  id           String              @id @default(uuid()) @db.Uuid
+  email        String              @unique @db.VarChar(255)
+  name         String              @db.VarChar(255)
+  /// Authentication-only; never expose through the API.
+  passwordHash String              @map("password_hash") @db.VarChar(255)
+  role         PlatformAdminRole   @default(SUPPORT)
+  status       PlatformAdminStatus @default(ACTIVE)
+  /// Bumped to invalidate issued tokens.
+  authVersion  Int                 @default(0) @map("auth_version")
+  lastLoginAt  DateTime?           @map("last_login_at") @db.Timestamptz(6)
+  createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  auditLogs AdminAuditLog[]
+
+  @@map("platform_admins")
+}
+
+/// Append-only. No foreign key to restaurants or packages: the log outlives them.
+model AdminAuditLog {
+  id           String           @id @default(uuid()) @db.Uuid
+  adminId      String           @map("admin_id") @db.Uuid
+  restaurantId String?          @map("restaurant_id") @db.Uuid
+  packageId    String?          @map("package_id") @db.Uuid
+  action       AdminAuditAction
+  reason       String?          @db.VarChar(500)
+  before       Json?
+  after        Json?
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  admin PlatformAdmin @relation(fields: [adminId], references: [id])
+
+  @@index([restaurantId, createdAt])
+  @@index([packageId, createdAt])
+  @@map("admin_audit_logs")
 }
