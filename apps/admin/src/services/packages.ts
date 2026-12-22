@@ -18,9 +18,12 @@ import { api } from '@/lib/api';
 
 import { AdminQueryKey } from './query-keys';
 
-/** Every package, including inactive ones. */
-export function useAdminPackages(): UseQueryResult<AdminPackageListResponse> {
+/** Every package, including inactive ones. `refetchOnMount` ignores how recent the cached list is. */
+export function useAdminPackages(
+  options: { refetchOnMount?: 'always' } = {},
+): UseQueryResult<AdminPackageListResponse> {
   return useQuery({
+    ...options,
     queryKey: [AdminQueryKey.Packages],
     queryFn: async (): Promise<AdminPackageListResponse> => {
       const { data } = await api.get<unknown>('/admin/packages');

@@ -1,7 +1,9 @@
 import type { AdminPackage } from '@rms/api-contract';
 import { ALL_FEATURES, Feature } from '@rms/entitlements';
+import { QueryClient } from '@tanstack/react-query';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 
+import { AdminQueryKey } from '@/services/query-keys';
 import { apiError, fill, renderAsAdmin, setupUser } from '@/test/admin';
 
 import { EditPackage, NewPackage } from './PackageEditor';
@@ -61,8 +63,46 @@ describe('PackageEditor', () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith('/packages'));
     expect(calls.find((call) => call.method === 'PATCH')).toMatchObject({
       url: `/admin/packages/${GOLD.id}`,
-      body: { monthlyPricePaise: 159_950, annualPricePaise: 1_499_000, features: ['waste'] },
+      body: { monthlyPricePaise: 159_950 },
     });
+  });
+
+  it("keeps another admin's changes when the cached package is out of date", async () => {
+    const current: AdminPackage = {
+      ...GOLD,
+      monthlyPricePaise: 179_900,
+      features: [Feature.WASTE, Feature.MARGINS],
+    };
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 60_000 } },
+    });
+    client.setQueryData([AdminQueryKey.Packages], { data: [GOLD] });
+    const calls = renderAsAdmin(
+      <EditPackage id={GOLD.id} />,
+      'SUPER_ADMIN',
+      ({ method }) => (method === 'GET' ? { data: { data: [current] } } : { data: current }),
+      client,
+    );
+
+    expect(((await screen.findByLabelText('Monthly (₹)')) as HTMLInputElement).value).toBe('1799');
+    await fill('Description', 'New words');
+    await setupUser().click(screen.getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/packages'));
+    expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({
+      description: 'New words',
+    });
+  });
+
+  it('sends nothing when nothing was changed', async () => {
+    const calls = renderAsAdmin(<EditPackage id={GOLD.id} />, 'SUPER_ADMIN', () => ({
+      data: { data: [GOLD] },
+    }));
+
+    await setupUser().click(await screen.findByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/packages'));
+    expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
   });
 
   it('leaves the module list out when saving an all-access package', async () => {
@@ -75,9 +115,7 @@ describe('PackageEditor', () => {
     await setupUser().click(screen.getByRole('button', { name: 'Save changes' }));
 
     await waitFor(() => expect(push).toHaveBeenCalled());
-    const body = calls.find((call) => call.method === 'PATCH')?.body;
-    expect(body).toMatchObject({ name: 'Diamond Plus' });
-    expect(body).not.toHaveProperty('features');
+    expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({ name: 'Diamond Plus' });
   });
 
   it('creates a package, with the annual price following the monthly one until typed', async () => {

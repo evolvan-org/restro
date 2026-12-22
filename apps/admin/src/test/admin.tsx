@@ -19,6 +19,7 @@ export function renderAsAdmin(
   ui: ReactElement,
   role: AdminProfile['role'],
   reply: (call: ApiCall) => Reply,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
 ): ApiCall[] {
   const calls: ApiCall[] = [];
   localStorage.setItem('rms-admin-token', 'token-1');
@@ -47,9 +48,7 @@ export function renderAsAdmin(
       : Promise.reject(new AxiosError('failed', undefined, config, null, response));
   };
   render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
+    <QueryClientProvider client={client}>
       <AuthProvider>{ui}</AuthProvider>
     </QueryClientProvider>,
   );

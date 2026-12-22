@@ -5,6 +5,7 @@ import {
   type AdminPackage,
   type AdminPackageCreate,
   adminPackageCreateSchema,
+  type AdminPackageWrite,
 } from '@rms/api-contract';
 import type { Feature } from '@rms/entitlements';
 import { formatRupees, paiseToRupees } from '@rms/shared';
@@ -16,7 +17,7 @@ import { Textarea } from '@rms/ui/textarea';
 import { Lock } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import type { ReactElement, ReactNode } from 'react';
+import { type ReactElement, type ReactNode, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 
@@ -34,12 +35,19 @@ const ANNUAL_MONTHS = 10;
 const NO_FEATURES: Feature[] = [];
 const PRICE_ERROR = { message: 'Enter a price between ₹0 and ₹1,00,00,000.' };
 
+/**
+ * Opens on data fetched for this visit, never on an older cached copy, then keeps that copy as what
+ * the edits are compared with: a later refetch must not change it under the form.
+ */
 export function EditPackage({ id }: { id: string }): ReactElement {
-  const packages = useAdminPackages();
-  const pkg = packages.data?.data.find((item) => item.id === id);
+  const packages = useAdminPackages({ refetchOnMount: 'always' });
+  const [opened, setOpened] = useState<AdminPackage | null>(null);
+  const fresh = packages.isFetchedAfterMount && !packages.isError;
+  const pkg = fresh ? packages.data?.data.find((item) => item.id === id) : undefined;
+  if (!opened && pkg) setOpened(pkg);
 
-  if (pkg) return <EditForm key={pkg.id} pkg={pkg} />;
-  if (packages.isError && !packages.data) {
+  if (opened) return <EditForm pkg={opened} />;
+  if (packages.isError) {
     return (
       <LoadError
         title="Couldn't load this package"
@@ -51,8 +59,8 @@ export function EditPackage({ id }: { id: string }): ReactElement {
     );
   }
   return (
-    <EditorFrame heading={packages.data ? 'Package not found' : 'Edit package'}>
-      {packages.data ? (
+    <EditorFrame heading={fresh ? 'Package not found' : 'Edit package'}>
+      {fresh ? (
         <p className="text-muted-foreground">It may have been removed. Go back to the list.</p>
       ) : (
         <div role="status" aria-label="Loading package" className="flex flex-wrap gap-5">
@@ -64,17 +72,42 @@ export function EditPackage({ id }: { id: string }): ReactElement {
   );
 }
 
+/** Only what was edited, so saving can't put back a value someone else has changed since. */
+function changedFields(
+  pkg: AdminPackage,
+  {
+    name,
+    description,
+    monthlyPricePaise,
+    annualPricePaise,
+    features,
+    isActive,
+  }: AdminPackageCreate,
+): AdminPackageWrite {
+  const sameFeatures =
+    features.length === pkg.features.length && features.every((key) => pkg.features.includes(key));
+  return {
+    ...(name !== pkg.name && { name }),
+    ...((description ?? '') !== (pkg.description ?? '') && { description }),
+    ...(monthlyPricePaise !== pkg.monthlyPricePaise && { monthlyPricePaise }),
+    ...(annualPricePaise !== pkg.annualPricePaise && { annualPricePaise }),
+    ...(!sameFeatures && { features }),
+    ...(isActive !== pkg.isActive && { isActive }),
+  };
+}
+
 function EditForm({ pkg }: { pkg: AdminPackage }): ReactElement {
   const update = useUpdatePackage(pkg.id);
   return (
     <PackageForm
       pkg={pkg}
       error={update.error}
-      onSave={async ({ features, isActive, ...details }) => {
-        // The API refuses a module list for an all-access package.
-        await update.mutateAsync(pkg.isAllAccess ? details : { ...details, features, isActive });
+      onSave={async (values) => {
+        const changes = changedFields(pkg, values);
+        if (Object.keys(changes).length === 0) return;
+        await update.mutateAsync(changes);
         toast.success(
-          `${details.name} saved. New subscribers get it from now on; existing restaurants are unchanged.`,
+          `${values.name} saved. New subscribers get it from now on; existing restaurants are unchanged.`,
         );
       }}
     />
