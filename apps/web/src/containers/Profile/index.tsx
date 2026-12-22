@@ -9,6 +9,7 @@ import {
   type UpdateProfileRequest,
   updateProfileRequestSchema,
 } from '@rms/api-contract';
+import { Feature } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 import { ShieldCheck } from 'lucide-react';
 import { type ReactElement, useEffect } from 'react';
@@ -20,6 +21,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/c
 import { Input } from '@/components/ui/input';
 import { PhoneInput } from '@/components/ui/phone-input';
 import useShowApiError from '@/hooks/api/useShowApiError';
+import useFeatures from '@/hooks/auth/useFeatures';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { formatRoleLabel } from '@/lib/utils';
 import { useChangePassword, useProfile, useUpdateProfile } from '@/services/api/requests/profile';
@@ -31,6 +33,7 @@ import Authenticator from './Authenticator';
 export default function Profile({ security = false }: { security?: boolean }): ReactElement {
   const profile = useProfile();
   const { can } = usePermissions();
+  const { has } = useFeatures();
   const {
     mutateAsync: updateProfile,
     isPending: isUpdatingProfile,
@@ -244,7 +247,8 @@ export default function Profile({ security = false }: { security?: boolean }): R
         <ApprovalPin hasPin={profile.data.hasApprovalPin} />
       )}
 
-      {!security && (
+      {/* The owner's WhatsApp number is part of the WhatsApp module (REST-166 gates its API). */}
+      {!security && has(Feature.WHATSAPP) && (
         <Card>
           <CardHeader>
             <CardTitle>WhatsApp</CardTitle>

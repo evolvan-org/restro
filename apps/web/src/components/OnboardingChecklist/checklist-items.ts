@@ -1,4 +1,5 @@
 import type { SetupChecklistResponse } from '@rms/api-contract';
+import { Feature } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 
 /** A short "Show me" guide: open the page, then point at one control (or a centred card). */
@@ -26,6 +27,8 @@ export type ChecklistEntry = {
 type ChecklistDefinition = Omit<ChecklistEntry, 'done'> & {
   /** The role must hold all of these to see the item. */
   requires: readonly Permission[];
+  /** The restaurant's package must include this module (REST-167); hidden otherwise. */
+  feature?: Feature;
   isDone: (data: SetupChecklistResponse) => boolean;
 };
 
@@ -80,6 +83,7 @@ const DEFINITIONS: readonly ChecklistDefinition[] = [
     id: 'inventory',
     group: 'setup',
     requires: SETUP,
+    feature: Feature.INVENTORY,
     title: 'Add your ingredients',
     description: 'Stock items your recipes use.',
     isDone: (data) => data.inventory,
@@ -109,6 +113,8 @@ const DEFINITIONS: readonly ChecklistDefinition[] = [
     id: 'recipes',
     group: 'setup',
     requires: SETUP,
+    // Recipes deduct stock, so they belong to the inventory module.
+    feature: Feature.INVENTORY,
     title: 'Add recipes to your dishes',
     description: 'Recipes track stock as dishes sell and give you food cost.',
     // Recipes only count once there's a menu to give recipes to.
@@ -197,6 +203,7 @@ const TOUR_ITEM = {
  */
 export function buildChecklistItems(
   can: (permission: Permission) => boolean,
+  has: (feature: Feature) => boolean,
   data: SetupChecklistResponse,
   tour: {
     available: boolean;
@@ -205,9 +212,13 @@ export function buildChecklistItems(
     progress?: { step: number; total: number } | null;
   },
 ): ChecklistEntry[] {
-  const items: ChecklistEntry[] = DEFINITIONS.filter((item) =>
-    item.requires.every((permission) => can(permission)),
-  ).map(({ requires: _requires, isDone, ...item }) => ({ ...item, done: isDone(data) }));
+  const items: ChecklistEntry[] = DEFINITIONS.filter(
+    (item) =>
+      item.requires.every((permission) => can(permission)) && (!item.feature || has(item.feature)),
+  ).map(({ requires: _requires, feature: _feature, isDone, ...item }) => ({
+    ...item,
+    done: isDone(data),
+  }));
   if (tour.available) {
     // Closing the tour halfway marks it seen, but the item only ticks once it's finished.
     items.push(

@@ -11,6 +11,7 @@ import { type ReactElement, useEffect, useId, useMemo, useRef, useState } from '
 import { useProductTour } from '@/components/ProductTour';
 import { useStaffLanguage } from '@/components/StaffPreferences';
 import { Button } from '@/components/ui/button';
+import useFeatures from '@/hooks/auth/useFeatures';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { useSetupChecklist } from '@/services/api/requests/onboarding';
 import { useProfile } from '@/services/api/requests/profile';
@@ -134,6 +135,7 @@ export default function OnboardingChecklist(): ReactElement | null {
   const router = useRouter();
   const pathname = usePathname();
   const { can } = usePermissions();
+  const { has } = useFeatures();
   const t = useStaffLanguage();
   const profile = useProfile();
   const { startTour, hasTour, welcomeOpen, progress, sections } = useProductTour();
@@ -148,9 +150,13 @@ export default function OnboardingChecklist(): ReactElement | null {
   const entries = useMemo<ChecklistEntry[]>(
     () =>
       query.data
-        ? buildChecklistItems(can, query.data, { available: hasTour, done: tourDone, progress })
+        ? buildChecklistItems(can, has, query.data, {
+            available: hasTour,
+            done: tourDone,
+            progress,
+          })
         : [],
-    [can, query.data, hasTour, tourDone, progress],
+    [can, has, query.data, hasTour, tourDone, progress],
   );
   const doneCount = entries.filter((entry) => entry.done).length;
   const allDone = entries.length > 0 && doneCount === entries.length;

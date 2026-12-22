@@ -1,3 +1,4 @@
+import type { Feature } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 
 import { canSeePage } from '@/components/ProductTour/tour-stops';
@@ -75,15 +76,16 @@ export const FEATURE_HINTS: readonly FeatureHint[] = [
   },
 ];
 
-/** The tips this role can use that the user hasn't seen or tried yet. */
+/** The tips this role (and plan) can use that the user hasn't seen or tried yet. */
 export function visibleFeatureHints(
   can: (permission: Permission) => boolean,
+  has: (feature: Feature) => boolean,
   dismissed: ReadonlySet<string>,
 ): FeatureHint[] {
   return FEATURE_HINTS.filter(
     (hint) =>
       !dismissed.has(hint.id) &&
-      canSeePage(hint.href, can) &&
+      canSeePage(hint.href, can, has) &&
       (hint.requires ?? []).every((permission) => can(permission)),
   );
 }

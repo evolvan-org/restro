@@ -1,5 +1,6 @@
 'use client';
 
+import { Feature } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 import { Bell, Clock, TriangleAlert, X } from 'lucide-react';
 import Link from 'next/link';
@@ -7,6 +8,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { type ReactElement, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 
+import useFeatures from '@/hooks/auth/useFeatures';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useNotificationFeedback from '@/hooks/useNotificationFeedback';
 import useNow from '@/hooks/useNow';
@@ -21,8 +23,11 @@ import { useQrAlerts, useQrQueue, useQrSummary } from '@/services/api/requests/q
  */
 export default function QrOrdersWatcher(): ReactElement | null {
   const { can } = usePermissions();
-  const canRead = can(Permission.QR_ORDER_READ);
-  const canManage = can(Permission.QR_ORDER_MANAGE);
+  const { has } = useFeatures();
+  // Outside the package the QR queries would only 403, so none are sent.
+  const qrIncluded = has(Feature.QR_ORDERING);
+  const canRead = qrIncluded && can(Permission.QR_ORDER_READ);
+  const canManage = qrIncluded && can(Permission.QR_ORDER_MANAGE);
   const liveEnabled = canRead || can(Permission.KOT_READ) || can(Permission.FLOOR_READ);
   useQrRealtime(liveEnabled);
 

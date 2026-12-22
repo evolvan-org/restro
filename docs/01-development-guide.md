@@ -33,6 +33,9 @@ This repository uses **Yarn (v4)** exclusively. Do not run `npm` — a stray `pa
 ```bash
 yarn install
 cp .env.example .env
+docker compose up -d postgres            # Postgres on localhost:5433
+yarn workspace @rms/db generate          # Prisma client
+yarn workspace @rms/db migrate:deploy    # apply migrations
 yarn dev
 ```
 
@@ -45,7 +48,7 @@ must replace it with an address on the project's authenticated domain.
 - API status: http://localhost:3000/status
 - Swagger: http://localhost:3000/api/docs
 
-No database is required for the Sprint 0 bootstrap.
+The API needs PostgreSQL. The `DATABASE_URL` in `.env.example` points at the compose database on `localhost:5433`.
 
 ## Monorepo layout
 
@@ -56,13 +59,15 @@ No database is required for the Sprint 0 bootstrap.
 | `packages/api-contract` | `@rms/api-contract` | Zod schemas + inferred types |
 | `packages/permissions`  | `@rms/permissions`  | Roles & permission policy    |
 | `packages/shared`       | `@rms/shared`       | Framework-agnostic utilities |
+| `packages/entitlements` | `@rms/entitlements` | Package features and seeds   |
+| `packages/db`           | `@rms/db`           | Prisma schema + client       |
 
 Turborepo drives cross-workspace tasks (`yarn dev`, `yarn build`, `yarn lint`, `yarn typecheck`, `yarn test`).
 
 ## Branching & Jira workflow
 
-- Branch from `development` (the default branch) using the Jira key: `<type>/<JIRA-KEY>-<slug>`, e.g. `feature/REST-24-ci-pipeline`, `fix/REST-101-login-casing`. Suggested types: `feature`, `fix`, `chore`, `hotfix`, `bugfix`, `release`, `docs`, `refactor`, `test`.
-- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (`type(scope): summary`) as a convention.
+- Branch from `development` (the default branch) using the Jira key with no type prefix: `<JIRA-KEY>-<slug>`, e.g. `REST-24-ci-pipeline`, `REST-101-login-casing`.
+- Commit subjects are `<JIRA-KEY>: <past-tense summary>`, e.g. `REST-101: Fixed login email casing`, with a bullet list of the changes in the body.
 - Keep PRs scoped to a single story where possible.
 - Reference the Jira key in the PR title and description.
 - After opening a PR, a structured QA test plan is posted to the linked Jira ticket.
@@ -82,17 +87,17 @@ There is no per-commit hook. To bypass in an emergency, use `git push --no-verif
 
 Every PR to `development` runs `.github/workflows/ci.yml`. Release PRs (`development` → `main`) skip both jobs, since that code already passed CI on its way into `development`; skipped jobs report success, so the required checks on `main` still pass.
 
-- **`verify`** (one job, all static checks): install (immutable lockfile), lint, format check, typecheck, Prisma migration-drift, and gitleaks secret scan. Each check reports independently even if an earlier one fails.
+- **`verify`** (one job, all static checks): install (immutable lockfile), lint, format check, typecheck, Prisma migration-drift, selected integration tests, and gitleaks secret scan. Each check reports independently even if an earlier one fails.
 - **`docker-smoke`** (gated behind `verify`): builds both images with layer caching and boots the full stack via `docker compose up --wait`, which also runs `prisma migrate deploy`.
 
-CI running does not block a merge on its own — enable branch protection with required status checks on `development` and `main` to make failures blocking.
+A repository ruleset makes both jobs required on `development`. A PR also needs one approval, all review threads resolved, and a branch that is up to date with `development`.
 
 ## Pull requests
 
-1. `yarn lint && yarn typecheck && yarn test` must pass locally (the pre-push hook and CI enforce this).
+1. `yarn lint && yarn typecheck && yarn test` must pass locally. The pre-push hook only checks formatting and lint on the pushed files; CI runs lint, format check, typecheck and selected integration suites.
 2. Update or add documentation for user-facing or contract changes.
 3. Request review; address all Critical/Important review findings before merge.
-4. Squash-merge into `development`.
+4. Merge into `development` with a **merge commit** (never squash or rebase).
 
 ## Releases
 
@@ -106,4 +111,4 @@ Hotfix: branch from `main`, fix, merge into `development`, then release `develop
 
 ## Sprint process
 
-Two-week sprints following the roadmap in the root README. Sprint 0 delivers this bootstrap; business features land incrementally in Sprints 1–8.
+Work runs in two-week sprints, tracked in the Jira `REST` project.

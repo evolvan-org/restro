@@ -1,3 +1,4 @@
+import { Feature } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 
 export const SETTINGS_PATH = '/restaurant/settings';
@@ -6,6 +7,8 @@ export type SettingsNavItem = {
   label: string;
   segment: string;
   permission?: Permission;
+  /** Hidden (not locked) when the restaurant's package doesn't include this module. */
+  feature?: Feature;
 };
 
 type SettingsNavGroup = {
@@ -25,7 +28,12 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
     label: 'Restaurant',
     items: [
       { label: 'General', segment: 'general', permission: Permission.SETTINGS_READ },
-      { label: 'WhatsApp', segment: 'whatsapp', permission: Permission.SETTINGS_READ },
+      {
+        label: 'WhatsApp',
+        segment: 'whatsapp',
+        permission: Permission.SETTINGS_READ,
+        feature: Feature.WHATSAPP,
+      },
       {
         label: 'Team & roles',
         segment: 'team',
@@ -54,8 +62,18 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
       },
       { label: 'Menu categories', segment: 'menu-categories', permission: Permission.MENU_READ },
       { label: 'Peg sizes', segment: 'peg-sizes', permission: Permission.SETTINGS_READ },
-      { label: 'QR ordering', segment: 'qr-ordering', permission: Permission.SETTINGS_READ },
-      { label: 'Void reasons', segment: 'void-reasons', permission: Permission.SETTINGS_READ },
+      {
+        label: 'QR ordering',
+        segment: 'qr-ordering',
+        permission: Permission.SETTINGS_READ,
+        feature: Feature.QR_ORDERING,
+      },
+      {
+        label: 'Void reasons',
+        segment: 'void-reasons',
+        permission: Permission.SETTINGS_READ,
+        feature: Feature.VOID_CONTROLS,
+      },
     ],
   },
   {
@@ -67,6 +85,7 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
         label: 'Thermal printing',
         segment: 'printing',
         permission: Permission.SETTINGS_READ,
+        feature: Feature.THERMAL_PRINTING,
       },
       {
         label: 'Cancellation reasons',
@@ -83,18 +102,25 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
         label: 'Waste policy',
         segment: 'waste-policy',
         permission: Permission.WASTE_SETTINGS,
+        feature: Feature.WASTE,
       },
       {
         label: 'Waste reasons',
         segment: 'waste-reasons',
         permission: Permission.WASTE_SETTINGS,
+        feature: Feature.WASTE,
       },
     ],
   },
   {
     label: 'Loss Detective',
     items: [
-      { label: 'Loss Detective', segment: 'loss-detective', permission: Permission.LOSS_READ },
+      {
+        label: 'Loss Detective',
+        segment: 'loss-detective',
+        permission: Permission.LOSS_READ,
+        feature: Feature.LOSS_DETECTIVE,
+      },
     ],
   },
 ];

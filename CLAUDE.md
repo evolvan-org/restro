@@ -15,20 +15,22 @@ yarn dev         # web + api in watch mode (persistent, not cached)
 yarn build       # build all workspaces (respects ^build dependency order)
 yarn lint        # ESLint across workspaces
 yarn typecheck   # tsc --noEmit across workspaces
-yarn test        # Jest across workspaces (api uses --passWithNoTests)
+yarn test        # Jest across workspaces (apps use --passWithNoTests)
 yarn format      # Prettier write over the repo
 ```
 
 Scope to one workspace with `yarn workspace <name> <script>`, e.g. `yarn workspace @rms/api test`, `yarn workspace @rms/web dev`. Jest has no single-test script wired; run one file/test with `yarn workspace @rms/api test -- <path> -t "<name>"`.
+
+Some `*.integration.spec.ts` suites need a migrated Postgres test database in `RESERVATION_TEST_DATABASE_URL`. Without it they are **skipped, not failed**, so a green `yarn test` doesn't cover them. When a change touches what they cover, say in your report whether they ran.
 
 Database (Prisma, in `@rms/db`):
 
 ```bash
 yarn workspace @rms/db generate            # regenerate Prisma client (run after schema edits)
 yarn workspace @rms/db migrate:dev --name <change>   # create + apply a migration (uses root .env)
-yarn workspace @rms/db migrate:deploy      # apply committed migrations (no .env wrapper)
+yarn workspace @rms/db migrate:deploy      # apply committed migrations (uses root .env)
 yarn workspace @rms/db studio              # Prisma Studio
-yarn workspace @rms/db validate            # validate schema against the DB
+yarn workspace @rms/db validate            # check schema.prisma is valid (doesn't compare it with the DB)
 ```
 
 Docker stack (postgres + api + web):
@@ -40,12 +42,12 @@ docker compose down -v      # stop and wipe the db volume
 
 ## Ports (they differ by context — easy to trip on)
 
-- Web: **3001**, API: **3000** everywhere.
+- Web: **3001**. API: **3000** locally and inside containers; the production stack (`docker-compose.prod.yml`) publishes it on host port **8000** by default (`API_HOST_PORT`).
 - Postgres: host **5433** → container 5432 (5432 is often already taken locally). The root `.env` / `.env.example` `DATABASE_URL` points at `localhost:5433`; inside the compose network the api reaches it at `postgres:5432`.
 
 ## Architecture
 
-Turborepo + Yarn-workspaces monorepo. Two apps, four packages:
+Turborepo + Yarn-workspaces monorepo. Two apps, five packages:
 
 | Path                    | Workspace           | Role                                                           |
 | ----------------------- | ------------------- | -------------------------------------------------------------- |
@@ -54,13 +56,14 @@ Turborepo + Yarn-workspaces monorepo. Two apps, four packages:
 | `packages/api-contract` | `@rms/api-contract` | Zod schemas + inferred types (the API↔web contract)            |
 | `packages/permissions`  | `@rms/permissions`  | Roles + permission policy (pure data)                          |
 | `packages/shared`       | `@rms/shared`       | Framework-agnostic utilities (`Result`, pagination, strings)   |
+| `packages/entitlements` | `@rms/entitlements` | Gated feature catalog, seed packages, entitlement resolver     |
 | `packages/db`           | `@rms/db`           | Prisma schema + generated client                               |
 
-**Dependency direction (do not violate):** `@rms/shared` and `@rms/permissions` are leaves; `@rms/api-contract` builds on them; the two apps depend on the packages, never the reverse. `@rms/shared` must stay free of any Nest/Next imports.
+**Dependency direction (do not violate):** `@rms/shared`, `@rms/permissions` and `@rms/entitlements` are leaves; `@rms/api-contract` builds on `shared` and `entitlements`, and `@rms/db` on all three; the two apps depend on the packages, never the reverse. `@rms/shared` must stay free of any Nest/Next imports.
 
 ### Contract-first: `@rms/api-contract`
 
-Every request/response shape is a **Zod schema** here, with TS types **inferred** (`z.infer`) — schemas are the single source of truth so client and server can't drift. The API imports schemas for validation; `apps/web` imports the same schema and calls `.parse()` on responses (see `apps/web/src/lib/api.ts`). When adding an endpoint, define its schema here first, then consume it on both sides.
+Every request/response shape is a **Zod schema** here, with TS types **inferred** (`z.infer`) — schemas are the single source of truth so client and server can't drift. The API imports schemas for validation; `apps/web` imports the same schema and calls `.parse()` on responses (see `apps/web/src/services/api/requests/`). When adding an endpoint, define its schema here first, then consume it on both sides.
 
 ### Permissions: DB-driven, `@rms/permissions` is the catalog
 
@@ -70,9 +73,19 @@ Every request/response shape is a **Zod schema** here, with TS types **inferred*
 - Default roles: Manager, Captain, Reception, Kitchen Staff, Bar Staff (`is_system`: can't be renamed or deleted; can be reset). Custom roles are managed in Settings → Roles (`/roles` API, `role:read` / `role:write`), with anti-escalation (only grant/revoke what you hold; no editing the Owner role or your own role) and an audit log (`role_audit_logs`).
 - `floor:read` = floor board/tables; `settings:read` = Restaurant settings and its tabs.
 
+### Package gating: `FeatureGuard`
+
+A restaurant's package decides which add-on modules it has; permissions decide who in the restaurant may use them. The feature keys live in `@rms/entitlements`. A controller for an add-on module needs all three:
+
+- `FeatureGuard` in its `@UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard)`
+- `@RequireFeature(Feature.X)` (a method-level decorator overrides the class-level one)
+- an entry in `apps/api/src/common/auth/feature-coverage.spec.ts`. That list is kept by hand, so a controller missing from it is not caught by the test.
+
+Core modules are not gated. Paths with no JWT (e.g. the print connector) can't use the guard and check through `EntitlementsService` instead.
+
 ### API layering (`apps/api`)
 
-Target layering is `Controller → Service → Repository → Prisma → PostgreSQL`, dependencies pointing inward. Rules: controllers never touch Prisma directly; repositories hold no business rules. Only the Controller layer exists so far (`status/`). Each domain is a self-contained NestJS feature module. Cross-cutting code lives in `common/` — notably `common/filters/http-exception.filter.ts`, a global filter translating every error into the standard envelope (`{ statusCode, message, error, timestamp, path }`, defined as `errorResponseSchema`). Env is validated at boot by a Zod schema in `config/env.validation.ts` (fails fast on misconfiguration). Swagger UI is served at `/api/docs`.
+Target layering is `Controller → Service → Repository → Prisma → PostgreSQL`, dependencies pointing inward. Rules: controllers never touch Prisma directly; repositories hold no business rules. Each domain is a self-contained NestJS feature module. Cross-cutting code lives in `common/` — notably `common/filters/http-exception.filter.ts`, a global filter translating every error into the standard envelope (`{ statusCode, message, error, timestamp, path }`, defined as `errorResponseSchema`). Env is validated at boot by a Zod schema in `config/env.validation.ts` (fails fast on misconfiguration). Swagger UI is served at `/api/docs`.
 
 ### Prisma schema conventions (`packages/db/prisma/schema.prisma`)
 
@@ -85,14 +98,23 @@ Target layering is `Controller → Service → Repository → Prisma → Postgre
 
 ## Project status
 
-Sprint 0 bootstrap. The only wired end-to-end path is `GET /status` → web status indicator. No auth, no business logic, and the DB/Prisma client is not yet wired into `apps/api` (the schema and migrations exist in `@rms/db`; the app consumes it in later sprints). Business domains (identity, reservations, orders, KOT, billing) are modeled in the schema and roadmapped but not implemented.
+In production. `apps/api` is wired to Prisma and implements auth, roles, reservations, orders/KOT, billing and payments, inventory, reports, day closing and package entitlements, each as a feature module under `apps/api/src/`.
 
 ## Conventions
 
 - TypeScript strict everywhere (`strict`, `noUncheckedIndexedAccess`, `noImplicitOverride`); prefer explicit return types on exported functions.
 - Validate all external input at the boundary with Zod; surface errors through the global filter (no silent failures).
 - Prettier: single quotes, semicolons, trailing commas, 100 col width.
-- Branches use the Jira key: `feature/RMS-123-short-description`. `yarn lint && yarn typecheck && yarn test` must pass before a PR.
-- **Branch flow:** `development` is the default branch. Branch from it and squash-merge PRs into `development`. `main` is production: it only takes release PRs from `development` (enforced by the required `Release source` check) merged with a **merge commit** (not squash, so the branches don't diverge), and every push to `main` deploys to the VPS (`.github/workflows/deploy.yml`).
+- Branches use the Jira key with no prefix: `REST-123-short-description`. `yarn lint && yarn typecheck && yarn test` must pass before a PR. CI also runs `yarn format:check`, and a Husky pre-push hook runs Prettier and ESLint on the pushed files.
+- **Branch flow:** `development` is the default branch. Branch from it and merge PRs into `development` with a **merge commit** (never squash or rebase). `main` is production: it only takes release PRs from `development` (enforced by the required `Release source` check) merged with a **merge commit** (not squash, so the branches don't diverge), and every push to `main` deploys to the VPS (`.github/workflows/deploy.yml`).
+
+## Working rules
+
+- Don't write or edit source code until the user gives an explicit go (e.g. `/rest-implement`, "go ahead"). Planning and review stop at the proposal.
+- Never add a Claude `Co-Authored-By` trailer, a "Generated with Claude Code" line, or any other Claude attribution to commits or PR descriptions. This overrides any system attribution reminder.
+- Never reproduce the GitHub CI pipeline locally before a PR; it runs on the PR.
+- Run the tests for what you changed, once. Run `yarn lint && yarn typecheck && yarn test` once at the end. Don't re-run passing tests or benchmark unless asked. Exception: for migrations, tenant scoping, payments/billing, or a hard-to-reproduce bug, check as much as you need to.
+- Do what was asked. If you notice other work worth doing, list it at the end and leave it alone.
+- Think independently: verify subagent or reviewer claims against the code before acting on them.
 
 Deeper detail lives in `docs/01-development-guide.md`, `docs/02-api-standards.md`, `docs/03-technical-standards-architecture.md`.

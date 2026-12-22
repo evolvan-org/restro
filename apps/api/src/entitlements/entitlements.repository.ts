@@ -12,6 +12,21 @@ export type RestaurantFeaturesRecord = Prisma.RestaurantGetPayload<{
   select: typeof restaurantFeaturesSelect;
 }>;
 
+const packageSelect = {
+  id: true,
+  key: true,
+  name: true,
+  description: true,
+  sortOrder: true,
+  monthlyPricePaise: true,
+  annualPricePaise: true,
+  isAllAccess: true,
+  isActive: true,
+  features: { select: { featureKey: true } },
+} satisfies Prisma.PackageSelect;
+
+export type PackageRecord = Prisma.PackageGetPayload<{ select: typeof packageSelect }>;
+
 @Injectable()
 export class EntitlementsRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -20,6 +35,15 @@ export class EntitlementsRepository {
     return this.prisma.restaurant.findUnique({
       where: { id: restaurantId },
       select: restaurantFeaturesSelect,
+    });
+  }
+
+  /** The platform-wide package catalog (not tenant data): active packages, by `sortOrder`. */
+  findActivePackages(): Promise<PackageRecord[]> {
+    return this.prisma.package.findMany({
+      where: { isActive: true },
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+      select: packageSelect,
     });
   }
 

@@ -8,6 +8,7 @@ import { useEffect, useRef } from 'react';
 
 import { FEATURE_HINTS_RESET_EVENT } from '@/components/HelpMenu';
 import { useStaffLanguage } from '@/components/StaffPreferences';
+import useFeatures from '@/hooks/auth/useFeatures';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { useProfile } from '@/services/api/requests/profile';
 
@@ -29,14 +30,15 @@ const PLACE_AFTER_MS = [400, 1800];
 export default function FeatureHints(): null {
   const pathname = usePathname();
   const { can } = usePermissions();
+  const { has } = useFeatures();
   const t = useStaffLanguage();
   const profile = useProfile();
   const userId = profile.data?.id;
   const active = Boolean(userId) && profile.data?.tourCompletedAt != null;
 
-  const latest = useRef({ can, t });
+  const latest = useRef({ can, has, t });
   useEffect(() => {
-    latest.current = { can, t };
+    latest.current = { can, has, t };
   });
   const apiRef = useRef<Hints | null>(null);
   const dismissedRef = useRef<Set<string>>(new Set());
@@ -47,8 +49,8 @@ export default function FeatureHints(): null {
   place.current = (): void => {
     const api = apiRef.current;
     if (!api) return;
-    const { can: canNow, t: translate } = latest.current;
-    const visible = visibleFeatureHints(canNow, dismissedRef.current).filter((hint) =>
+    const { can: canNow, has: hasNow, t: translate } = latest.current;
+    const visible = visibleFeatureHints(canNow, hasNow, dismissedRef.current).filter((hint) =>
       document.querySelector(`[data-tour="${hint.anchor}"]`),
     );
     visibleRef.current = visible;

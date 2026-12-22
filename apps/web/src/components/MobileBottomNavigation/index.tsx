@@ -20,9 +20,10 @@ import { type ReactElement, useEffect, useState } from 'react';
 
 import { useStaffLanguage } from '@/components/StaffPreferences';
 import { buildCaptainEvents } from '@/containers/CaptainDashboard/mappers';
+import useFeatures from '@/hooks/auth/useFeatures';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { getCaptainDashboardHref, getCaptainDashboardTab } from '@/lib/captain-navigation';
-import { getRoutePermissions } from '@/lib/route-access';
+import { getRouteFeature, getRoutePermissions } from '@/lib/route-access';
 import { useProfile } from '@/services/api/requests/profile';
 import { useFloorBoardThresholds } from '@/services/api/requests/restaurant-settings';
 import { useTableBoard } from '@/services/api/requests/tables';
@@ -76,6 +77,7 @@ export default function MobileBottomNavigation(): ReactElement {
   const searchParams = useSearchParams();
   const { data: profile } = useProfile();
   const { can, canAny } = usePermissions();
+  const { has } = useFeatures();
   const t = useStaffLanguage();
   const captain = can(Permission.TABLE_BE_CAPTAIN);
   const captainDashboard = captain && can(Permission.DASHBOARD_READ);
@@ -116,8 +118,14 @@ export default function MobileBottomNavigation(): ReactElement {
         ]
       : []),
   ].filter((tab) => {
-    const required = getRoutePermissions(tab.href.split('?')[0] ?? tab.href);
-    return (!('allowed' in tab) || tab.allowed) && (!required || canAny(required));
+    const path = tab.href.split('?')[0] ?? tab.href;
+    const required = getRoutePermissions(path);
+    const feature = getRouteFeature(path);
+    return (
+      (!('allowed' in tab) || tab.allowed) &&
+      (!required || canAny(required)) &&
+      (!feature || has(feature))
+    );
   });
 
   return (

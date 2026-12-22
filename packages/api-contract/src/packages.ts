@@ -20,6 +20,13 @@ export const packageSummarySchema = z
   })
   .strict();
 
+/** `GET /packages`: active packages, cheapest first (by `sortOrder`), for upgrade prompts and Plans. */
+export const publicPackagesResponseSchema = z
+  .object({
+    data: z.array(packageSummarySchema),
+  })
+  .strict();
+
 export const subscriptionStatusSchema = z.enum([
   'TRIALING',
   'ACTIVE',
@@ -57,6 +64,7 @@ export const subscriptionSummarySchema = z
 
 export type FeatureKey = z.infer<typeof featureKeySchema>;
 export type PackageSummary = z.infer<typeof packageSummarySchema>;
+export type PublicPackagesResponse = z.infer<typeof publicPackagesResponseSchema>;
 export type SubscriptionStatusValue = z.infer<typeof subscriptionStatusSchema>;
 export type SubscriptionStateValue = z.infer<typeof subscriptionStateSchema>;
 export type BillingIntervalValue = z.infer<typeof billingIntervalSchema>;
