@@ -1,7 +1,9 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Feature } from '@rms/entitlements';
 
 import type { Env } from '../config/env.validation';
+import { EntitlementsService } from '../entitlements/entitlements.service';
 import {
   type BillPaidVariables,
   type DayClosingSummaryVariables,
@@ -36,6 +38,7 @@ export class WhatsAppService {
   constructor(
     @Inject(WHATSAPP_ADAPTER) private readonly adapter: WhatsAppAdapter,
     private readonly config: ConfigService<Env, false>,
+    private readonly entitlements: EntitlementsService,
   ) {
     this.platformPhoneNumberId =
       this.config.get<string>('WA_PLATFORM_PHONE_NUMBER_ID') ?? undefined;
@@ -85,6 +88,15 @@ export class WhatsAppService {
       return {
         metaMessageId: null,
         senderReason: 'Guest receipts disabled',
+        templateName: fallbackName,
+      };
+    }
+    // A downgraded restaurant keeps its saved setting; the package decides whether it's sent.
+    if (!(await this.entitlements.hasFeature(restaurantId, Feature.WHATSAPP))) {
+      this.logger.debug('WhatsApp is not in the package; skipping guest receipt', { restaurantId });
+      return {
+        metaMessageId: null,
+        senderReason: 'WhatsApp is not in the plan',
         templateName: fallbackName,
       };
     }

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@rms/db';
 
 import { roleAccessSelect } from '../../common/auth/role-access';
+import { subscriptionSummarySelect } from '../../common/auth/subscription-summary';
 import { PrismaService } from '../../common/database/prisma.service';
 
 const profileSelect = {
@@ -16,7 +17,13 @@ const profileSelect = {
   // Only checked for presence (`hasApprovalPin`); never returned.
   approvalPinHash: true,
   tourCompletedAt: true,
-  restaurant: { select: { onboardingCompletedAt: true } },
+  restaurant: {
+    select: {
+      onboardingCompletedAt: true,
+      subscription: { select: subscriptionSummarySelect },
+      entitlements: { select: { featureKey: true } },
+    },
+  },
   role: { select: roleAccessSelect },
 } satisfies Prisma.UserSelect;
 

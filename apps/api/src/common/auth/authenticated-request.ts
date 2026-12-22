@@ -1,3 +1,5 @@
+import type { SubscriptionSummary } from '@rms/api-contract';
+import type { Feature } from '@rms/entitlements';
 import type { Permission } from '@rms/permissions';
 import type { Request } from 'express';
 
@@ -19,6 +21,10 @@ export type Actor = {
   /** Granted keys from `role_permissions`; Owners hold none and bypass via `isOwner`. */
   permissions: readonly Permission[];
   emailVerifiedAt: Date | null;
+  /** Modules in the restaurant's package; Owners get no bypass (a role doesn't buy a plan). */
+  features: readonly Feature[];
+  /** Null only if the restaurant has no subscription row (then `features` is empty). */
+  subscription: SubscriptionSummary | null;
 };
 
 export type AuthorizedRequest = AuthenticatedRequest & {

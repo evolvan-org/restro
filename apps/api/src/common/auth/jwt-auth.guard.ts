@@ -9,15 +9,22 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { API_ERROR_CODES } from '@rms/api-contract';
+import { resolveFeatures } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 
 import { errorDiagnostics } from '../logging/error-diagnostics';
-import { type ActorRecord, ActorRepository, LAST_SEEN_THROTTLE_MS } from './actor.repository';
+import {
+  type ActorRecord,
+  ActorRepository,
+  LAST_ACTIVE_THROTTLE_MS,
+  LAST_SEEN_THROTTLE_MS,
+} from './actor.repository';
 import { ALLOW_DURING_SETUP_KEY } from './allow-during-setup.decorator';
 import type { AuthenticatedRequest } from './authenticated-request';
 import { effectivePermissions, roleCan } from './role-access';
+import { toSubscriptionSummary } from './subscription-summary';
 
 const jwtClaimsSchema = z.object({
   userId: z.string().uuid(),
@@ -51,7 +58,9 @@ export class JwtAuthGuard implements CanActivate {
     }
     this.assertSetUp(context, user);
     this.recordPresence(claims.userId, user.lastSeenAt);
+    this.recordRestaurantActivity(user.restaurantId, user.restaurant.lastActiveAt);
 
+    const { subscription, entitlements } = user.restaurant;
     request.auth = { userId: claims.userId, authVersion: claims.authVersion };
     request.actor = {
       userId: claims.userId,
@@ -61,6 +70,14 @@ export class JwtAuthGuard implements CanActivate {
       isOwner: user.role.isOwner,
       permissions: effectivePermissions(user.role),
       emailVerifiedAt: user.emailVerifiedAt,
+      // A lapsed subscription keeps its features here; the read-only lock is enforced separately.
+      features: subscription
+        ? resolveFeatures({
+            isAllAccess: subscription.package.isAllAccess,
+            keys: entitlements.map((entitlement) => entitlement.featureKey),
+          })
+        : [],
+      subscription: subscription ? toSubscriptionSummary(subscription, new Date()) : null,
     };
     return true;
   }
@@ -105,6 +122,15 @@ export class JwtAuthGuard implements CanActivate {
     if (lastSeenAt && now.getTime() - lastSeenAt.getTime() < LAST_SEEN_THROTTLE_MS) return;
     this.actors.touchLastSeen(userId, now).catch((error: unknown) => {
       this.logger.warn('Unable to record staff presence', errorDiagnostics(error));
+    });
+  }
+
+  /** Restaurant "last active" for the Master Admin; same fire-and-forget rules, every 5 minutes. */
+  private recordRestaurantActivity(restaurantId: string, lastActiveAt: Date | null): void {
+    const now = new Date();
+    if (lastActiveAt && now.getTime() - lastActiveAt.getTime() < LAST_ACTIVE_THROTTLE_MS) return;
+    this.actors.touchRestaurantActive(restaurantId, now).catch((error: unknown) => {
+      this.logger.warn('Unable to record restaurant activity', errorDiagnostics(error));
     });
   }
 

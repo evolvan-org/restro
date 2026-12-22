@@ -56,6 +56,8 @@ describeWithPostgres('Guest statistics in PostgreSQL', () => {
         isOwner: true,
         permissions: [],
         emailVerifiedAt: null,
+        features: [],
+        subscription: null,
       },
       tableId: table.id,
     };

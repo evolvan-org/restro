@@ -35,6 +35,8 @@ function actor(permissions: Permission[]): Actor {
     isOwner: false,
     permissions,
     emailVerifiedAt: null,
+    features: [],
+    subscription: null,
   };
 }
 

@@ -99,14 +99,17 @@ import {
   type UpdateInventorySupplier,
   updateInventorySupplierSchema,
 } from '@rms/api-contract';
+import { Feature } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 import type { Paginated } from '@rms/shared';
 
 import { AiJobsService } from '../ai/jobs/ai-jobs.service';
 import type { Actor } from '../common/auth/authenticated-request';
 import { CurrentActor } from '../common/auth/current-actor.decorator';
+import { FeatureGuard } from '../common/auth/feature.guard';
 import { JwtAuthGuard } from '../common/auth/jwt-auth.guard';
 import { PermissionsGuard } from '../common/auth/permissions.guard';
+import { RequireFeature } from '../common/auth/require-feature.decorator';
 import { RequirePermissions } from '../common/auth/require-permissions.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { apiError, ApiZodQuery, zodOpenApiSchema } from '../common/swagger/zod-openapi';
@@ -119,8 +122,9 @@ import { InventoryService } from './inventory.service';
 @ApiBadRequestResponse(apiError('Inventory input is invalid'))
 @ApiNotFoundResponse(apiError('The resource was not found in the restaurant'))
 @ApiConflictResponse(apiError('The operation conflicts with the current inventory state'))
-@UseGuards(JwtAuthGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard)
 @RequirePermissions(Permission.INVENTORY_MANAGE)
+@RequireFeature(Feature.INVENTORY)
 @Controller('inventory')
 export class InventoryController {
   constructor(

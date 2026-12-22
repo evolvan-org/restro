@@ -42,12 +42,15 @@ import {
   type ThermalTestRequest,
   thermalTestRequestSchema,
 } from '@rms/api-contract';
+import { Feature } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 
 import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
 import { CurrentActor } from '../common/auth/current-actor.decorator';
+import { FeatureGuard } from '../common/auth/feature.guard';
 import { JwtAuthGuard } from '../common/auth/jwt-auth.guard';
+import { RequireFeature } from '../common/auth/require-feature.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { zodOpenApiSchema } from '../common/swagger/zod-openapi';
 import { ThermalPrintConnectorService } from './thermal-print-connector.service';
@@ -57,7 +60,8 @@ const kinds = { receipt: 'receipt', ticket: 'ticket', 'day-closing': 'day-closin
 
 @ApiTags('thermal printing')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, FeatureGuard)
+@RequireFeature(Feature.THERMAL_PRINTING)
 @Controller('thermal-printing')
 export class ThermalPrintingController {
   constructor(
