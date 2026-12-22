@@ -49,6 +49,7 @@ services:
       # `postgres` = the service name on the compose network.
       DATABASE_URL: postgresql://postgres:postgres@postgres:5432/rms?schema=public
       JWT_SECRET: ${JWT_SECRET}
+      ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET}
       RATE_LIMIT_HASH_SECRET: ${RATE_LIMIT_HASH_SECRET}
       EMAIL_PROVIDER_API_KEY: ${EMAIL_PROVIDER_API_KEY}
       EMAIL_FROM_ADDRESS: ${EMAIL_FROM_ADDRESS:-sabarjits@evolvan.com}
@@ -91,6 +92,7 @@ services:
       AI_ASSISTANT_FIRST_BYTE_MS: ${AI_ASSISTANT_FIRST_BYTE_MS:-8000}
       AI_DAILY_ASSISTANT_QUESTIONS: ${AI_DAILY_ASSISTANT_QUESTIONS:-100}
       WEB_ORIGIN: http://localhost:3001
+      ADMIN_ORIGIN: ${ADMIN_ORIGIN:-http://localhost:3002}
     volumes:
       - ai-uploads:/app/data/ai-uploads
       - waste-photos:/app/data/waste-photos
