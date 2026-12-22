@@ -4,7 +4,7 @@
  *
  *   ADMIN_PASSWORD=... yarn workspace @rms/api admin:create --email a@b.com --name "Asha K" --role SUPER_ADMIN
  *
- * In the production container: node dist/scripts/create-platform-admin.js with the same arguments.
+ * In the production container: node apps/api/dist/scripts/create-platform-admin.js, same arguments.
  * The password comes from the environment only, so it never shows up in the process list.
  */
 import { parseArgs } from 'node:util';
