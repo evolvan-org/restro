@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@rms/entitlements": "workspace:*",
+    "@rms/permissions": "workspace:*",
     "@rms/shared": "workspace:*",
     "zod": "^3.25.0"
   },
