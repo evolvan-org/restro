@@ -12,4 +12,12 @@ describe('corsOrigin', () => {
   it('allows any origin when neither is set', () => {
     expect(corsOrigin(undefined, '')).toBe(true);
   });
+
+  it('does not block the web app when only the admin origin is set', () => {
+    expect(corsOrigin(undefined, 'http://localhost:3002')).toBe(true);
+  });
+
+  it('allows only the web origin when there is no admin origin', () => {
+    expect(corsOrigin('https://app.test', '')).toEqual(['https://app.test']);
+  });
 });
