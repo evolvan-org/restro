@@ -139,8 +139,10 @@ function SidebarNav({
       notifications?.filter(({ type, readAt }) => !readAt && type === 'reservation.created')
         .length ?? 0,
   } as Partial<Record<string, number>>;
-  const missingRecipes =
-    useSetupChecklist(can(Permission.MENU_WRITE)).data?.missingRecipeCount ?? 0;
+  // Recipes belong to the inventory module; without it there's nothing to count (REST-167). The
+  // query is shared with the setup checklist, so the count is dropped, not just left unfetched.
+  const recipeCount = useSetupChecklist(can(Permission.MENU_WRITE)).data?.missingRecipeCount ?? 0;
+  const missingRecipes = has(Feature.INVENTORY) ? recipeCount : 0;
   const qrWaiting =
     useQrSummary(can(Permission.QR_ORDER_READ) && has(Feature.QR_ORDERING), false).data
       ?.myWaitingCount ?? 0;
