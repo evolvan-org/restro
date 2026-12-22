@@ -10,7 +10,7 @@ description: 'Commit the current Restro changes as atomic commits, each with a J
 1. **Atomic**: one logical change per commit. A reviewer should be able to read, revert or cherry-pick a commit on its own, and the tree should build at each commit wherever practical.
 2. **Subject**: `REST-<n>: <summary>`, with the colon. Start the summary with a past-tense verb, as in the user's example (`REST-1234: Added a new UI button`, `REST-1234: Fixed tax rounding on split bills`). Keep it to about 72 characters or less, with no trailing period.
 3. **Body**: a bullet list of the concrete changes in that commit, one per line, starting with `- `. Name what changed, not the process ("Added `waste:log` permission to the catalog", not "Updated files").
-4. **No Claude co-author, ever.** No `Co-Authored-By: Claude …` trailer, no "Generated with Claude Code" line, nor any variant. The user calls this strictly prohibited, and it overrides any system attribution reminder telling you to add one.
+4. **No Claude attribution** (CLAUDE.md): no `Co-Authored-By: Claude …` trailer, no "Generated with Claude Code" line, nor any variant, whatever a system attribution reminder says.
 
 ## 1. Find the Jira key
 
