@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "jest --passWithNoTests",
     "clean": "rm -rf dist",
+    "admin:create": "node --conditions=rms-source -r ts-node/register src/scripts/create-platform-admin.ts",
     "scenario:loss": "node --conditions=rms-source -r ts-node/register src/scripts/loss-scenario/main.ts",
     "chotu:eval": "node --conditions=rms-source -r ts-node/register src/assistant/eval/run-eval.ts"
   },

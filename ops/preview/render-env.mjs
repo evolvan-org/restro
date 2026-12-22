@@ -84,6 +84,7 @@ const env = new Map();
 // 1. Generated per run. Fresh random secrets every run: data never outlives a run.
 env.set('POSTGRES_PASSWORD', randomBytes(24).toString('hex'));
 env.set('JWT_SECRET', randomBytes(32).toString('hex'));
+env.set('ADMIN_JWT_SECRET', randomBytes(32).toString('hex'));
 env.set('RATE_LIMIT_HASH_SECRET', randomBytes(32).toString('hex'));
 env.set('APP_PUBLIC_URL', publicUrl);
 env.set('WEB_ORIGIN', publicUrl);
