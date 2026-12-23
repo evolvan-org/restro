@@ -16,7 +16,10 @@ function setup(env: Record<string, string> = { ...platform, WA_PROVIDER: 'meta' 
     send: jest.fn().mockResolvedValue({ metaMessageId: 'wamid.1' }),
     uploadMedia: jest.fn().mockResolvedValue({ mediaId: 'media-1' }),
   };
-  const entitlements = { hasFeature: jest.fn().mockResolvedValue(true) };
+  const entitlements = {
+    hasFeature: jest.fn().mockResolvedValue(true),
+    isActive: jest.fn().mockResolvedValue(true),
+  };
   const service = new WhatsAppService(
     adapter as unknown as WhatsAppAdapter,
     { get: (k: string) => env[k] } as unknown as ConfigService,
@@ -39,6 +42,16 @@ const receipt = {
 const pdf = { bytes: Buffer.from('%PDF-1.3'), filename: 'Receipt-B-1.pdf' };
 
 describe('WhatsAppService.sendBillPaidReceipt', () => {
+  it('skips the receipt when the plan has expired', async () => {
+    const ctx = setup();
+    ctx.entitlements.isActive.mockResolvedValue(false);
+    await expect(ctx.service.sendBillPaidReceipt(receipt)).resolves.toMatchObject({
+      metaMessageId: null,
+      senderReason: 'The plan has expired',
+    });
+    expect(ctx.adapter.send).not.toHaveBeenCalled();
+  });
+
   it('skips the receipt when WhatsApp is not in the package (REST-166)', async () => {
     const ctx = setup();
     ctx.entitlements.hasFeature.mockResolvedValue(false);

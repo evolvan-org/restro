@@ -56,6 +56,7 @@ import {
 } from '@rms/api-contract';
 import type { Request } from 'express';
 
+import { AllowDuringLapse } from '../common/auth/allow-during-lapse.decorator';
 import { AllowDuringSetup } from '../common/auth/allow-during-setup.decorator';
 import { CurrentUserId } from '../common/auth/current-user-id.decorator';
 import { JwtAuthGuard } from '../common/auth/jwt-auth.guard';
@@ -68,6 +69,7 @@ import { AuthService } from './auth.service';
 export const REGISTRATION_KEY_HEADER = 'x-registration-key';
 
 @ApiTags('authentication')
+@AllowDuringLapse()
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}

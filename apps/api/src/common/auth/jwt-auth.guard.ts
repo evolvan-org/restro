@@ -2,6 +2,8 @@ import {
   type CanActivate,
   type ExecutionContext,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   Logger,
   UnauthorizedException,
@@ -9,7 +11,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { API_ERROR_CODES } from '@rms/api-contract';
-import { resolveFeatures } from '@rms/entitlements';
+import { resolveFeatures, type SubscriptionState } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
@@ -21,6 +23,7 @@ import {
   LAST_ACTIVE_THROTTLE_MS,
   LAST_SEEN_THROTTLE_MS,
 } from './actor.repository';
+import { ALLOW_DURING_LAPSE_KEY } from './allow-during-lapse.decorator';
 import { ALLOW_DURING_SETUP_KEY } from './allow-during-setup.decorator';
 import type { AuthenticatedRequest } from './authenticated-request';
 import { effectivePermissions, roleCan } from './role-access';
@@ -30,6 +33,8 @@ const jwtClaimsSchema = z.object({
   userId: z.string().uuid(),
   authVersion: z.number().int().nonnegative().default(0),
 });
+
+const READ_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -57,10 +62,15 @@ export class JwtAuthGuard implements CanActivate {
       throw invalidToken();
     }
     this.assertSetUp(context, user);
+    const { subscription, entitlements } = user.restaurant;
+    const summary = subscription ? toSubscriptionSummary(subscription, new Date()) : null;
+    // An unfinished setup can only reach setup routes, and has to finish before it can pay.
+    if (user.restaurant.onboardingCompletedAt !== null) {
+      this.assertSubscriptionActive(context, request.method, summary?.state);
+    }
     this.recordPresence(claims.userId, user.lastSeenAt);
     this.recordRestaurantActivity(user.restaurantId, user.restaurant.lastActiveAt);
 
-    const { subscription, entitlements } = user.restaurant;
     request.auth = { userId: claims.userId, authVersion: claims.authVersion };
     request.actor = {
       userId: claims.userId,
@@ -77,7 +87,7 @@ export class JwtAuthGuard implements CanActivate {
             keys: entitlements.map((entitlement) => entitlement.featureKey),
           })
         : [],
-      subscription: subscription ? toSubscriptionSummary(subscription, new Date()) : null,
+      subscription: summary,
     };
     return true;
   }
@@ -113,6 +123,20 @@ export class JwtAuthGuard implements CanActivate {
         });
   }
 
+  /** A lapsed plan makes the restaurant read-only at once: reads work, writes answer 402. */
+  private assertSubscriptionActive(
+    context: ExecutionContext,
+    method: string,
+    state: SubscriptionState | undefined,
+  ): void {
+    if (state !== 'LAPSED' || READ_METHODS.has(method)) return;
+    const allowed = this.reflector.getAllAndOverride<boolean | undefined>(ALLOW_DURING_LAPSE_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (!allowed) throw subscriptionRequired();
+  }
+
   /**
    * Captain availability for QR ordering is "seen recently": refreshed in the background, at most
    * once a minute, and never allowed to fail or slow down the request.
@@ -146,6 +170,16 @@ export class JwtAuthGuard implements CanActivate {
       throw error;
     }
   }
+}
+
+/** 402 for a restaurant whose plan has lapsed. */
+export function subscriptionRequired(
+  message = 'Your plan has expired. Renew to continue.',
+): HttpException {
+  return new HttpException(
+    { message, error: 'Payment Required', code: API_ERROR_CODES.SUBSCRIPTION_REQUIRED },
+    HttpStatus.PAYMENT_REQUIRED,
+  );
 }
 
 function authenticationRequired(): UnauthorizedException {

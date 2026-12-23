@@ -100,6 +100,14 @@ export class WhatsAppService {
         templateName: fallbackName,
       };
     }
+    if (!(await this.entitlements.isActive(restaurantId))) {
+      this.logger.debug('The plan has expired; skipping guest receipt', { restaurantId });
+      return {
+        metaMessageId: null,
+        senderReason: 'The plan has expired',
+        templateName: fallbackName,
+      };
+    }
     const credentials = this.credentials();
     if (!credentials) {
       this.logger.warn('WA platform credentials not configured; skipping guest receipt', {
