@@ -102,25 +102,26 @@ enum PhoneOtpPurpose {
 }
 
 enum NotificationType {
-  KOT_SENT             @map("kot.sent")
-  KOT_READY            @map("kot.ready")
-  RESERVATION_CREATED  @map("reservation.created")
-  QR_ORDER_SUBMITTED   @map("qr.order.submitted")
-  QR_ORDER_ESCALATED   @map("qr.order.escalated")
-  QR_NO_CAPTAIN        @map("qr.no-captain")
-  QR_BILL_REQUESTED    @map("qr.bill.requested")
-  QR_CALL_SERVER       @map("qr.call-server")
-  QR_PAYMENT_REQUESTED @map("qr.payment.requested")
-  WASTE_NEEDS_REVIEW   @map("waste.needs-review")
-  WASTE_REVIEWED       @map("waste.reviewed")
-  KOT_ITEM_VOIDED      @map("kot.item-voided")
-  LOSS_CASE_OPENED     @map("loss.case-opened")
-  LOSS_FLAG            @map("loss.flag")
-  STOCK_COUNT_RECOUNT  @map("stock-count.recount-requested")
-  TABLE_MOVED          @map("table.moved")
-  KOT_ITEM_WASTED      @map("kot.item-wasted")
-  DAY_CLOSED           @map("day-closing.closed")
-  PAYMENT_RECEIVED     @map("payment.received")
+  KOT_SENT              @map("kot.sent")
+  KOT_READY             @map("kot.ready")
+  RESERVATION_CREATED   @map("reservation.created")
+  QR_ORDER_SUBMITTED    @map("qr.order.submitted")
+  QR_ORDER_ESCALATED    @map("qr.order.escalated")
+  QR_NO_CAPTAIN         @map("qr.no-captain")
+  QR_BILL_REQUESTED     @map("qr.bill.requested")
+  QR_CALL_SERVER        @map("qr.call-server")
+  QR_PAYMENT_REQUESTED  @map("qr.payment.requested")
+  WASTE_NEEDS_REVIEW    @map("waste.needs-review")
+  WASTE_REVIEWED        @map("waste.reviewed")
+  KOT_ITEM_VOIDED       @map("kot.item-voided")
+  LOSS_CASE_OPENED      @map("loss.case-opened")
+  LOSS_FLAG             @map("loss.flag")
+  STOCK_COUNT_RECOUNT   @map("stock-count.recount-requested")
+  TABLE_MOVED           @map("table.moved")
+  KOT_ITEM_WASTED       @map("kot.item-wasted")
+  DAY_CLOSED            @map("day-closing.closed")
+  PAYMENT_RECEIVED      @map("payment.received")
+  SUBSCRIPTION_EXPIRING @map("subscription.expiring")
 }
 
 enum NotificationEntity {
@@ -136,6 +137,7 @@ enum NotificationEntity {
   STOCK_COUNT   @map("stock-count")
   DAY_CLOSING   @map("day-closing")
   BILL          @map("bill")
+  SUBSCRIPTION  @map("subscription")
 }
 
 /// Where a kitchen ticket came from: a staff-entered order or an approved guest QR round.
@@ -354,9 +356,11 @@ model Restaurant {
 
   // ----- Packages and entitlements (REST-165) -----
   /// Last authenticated activity by anyone in the restaurant; written at most every few minutes.
-  lastActiveAt DateTime?               @map("last_active_at") @db.Timestamptz(6)
-  subscription RestaurantSubscription?
-  entitlements RestaurantEntitlement[]
+  lastActiveAt          DateTime?               @map("last_active_at") @db.Timestamptz(6)
+  subscription          RestaurantSubscription?
+  subscriptionPayments  SubscriptionPayment[]
+  subscriptionReminders SubscriptionReminder[]
+  entitlements          RestaurantEntitlement[]
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -3711,6 +3715,7 @@ model Package {
   features             PackageFeature[]
   subscriptions        RestaurantSubscription[] @relation("SubscriptionPackage")
   pendingSubscriptions RestaurantSubscription[] @relation("PendingPackage")
+  payments             SubscriptionPayment[]
 
   @@map("packages")
 }
@@ -3748,6 +3753,67 @@ model RestaurantSubscription {
   @@index([pendingPackageId])
   @@index([status, currentPeriodEnd])
   @@map("restaurant_subscriptions")
+}
+
+enum SubscriptionPaymentKind {
+  NEW
+  RENEWAL
+  UPGRADE
+}
+
+enum SubscriptionPaymentStatus {
+  CREATED
+  CAPTURED
+  FAILED
+}
+
+/// A payment to Restro for a restaurant's plan. Amounts are integer paise.
+model SubscriptionPayment {
+  id               String                    @id @default(uuid()) @db.Uuid
+  restaurantId     String                    @map("restaurant_id") @db.Uuid
+  packageId        String                    @map("package_id") @db.Uuid
+  interval         BillingInterval
+  kind             SubscriptionPaymentKind
+  status           SubscriptionPaymentStatus @default(CREATED)
+  /// Ex-GST price of a full term, locked on the subscription when the payment is applied.
+  pricePaise       Int                       @map("price_paise")
+  /// Ex-GST amount charged (the prorated difference for an upgrade).
+  amountPaise      Int                       @map("amount_paise")
+  gstPaise         Int                       @map("gst_paise")
+  totalPaise       Int                       @map("total_paise")
+  creditPaise      Int                       @default(0) @map("credit_paise")
+  provider         String                    @db.VarChar(20)
+  gatewayOrderId   String                    @unique @map("gateway_order_id") @db.VarChar(100)
+  gatewayPaymentId String?                   @unique @map("gateway_payment_id") @db.VarChar(100)
+  periodStart      DateTime                  @map("period_start") @db.Timestamptz(6)
+  periodEnd        DateTime                  @map("period_end") @db.Timestamptz(6)
+  createdByUserId  String?                   @map("created_by_user_id") @db.Uuid
+  createdAt        DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  capturedAt       DateTime?                 @map("captured_at") @db.Timestamptz(6)
+  /// When the package was put on the subscription. Null on a captured payment means a scheduled
+  /// smaller package that is paid for and waits for the running term to end.
+  appliedAt        DateTime?                 @map("applied_at") @db.Timestamptz(6)
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
+  package    Package    @relation(fields: [packageId], references: [id])
+
+  @@index([restaurantId, createdAt])
+  @@index([status, createdAt])
+  @@index([packageId])
+  @@map("subscription_payments")
+}
+
+/// One row per reminder sent, so each milestone goes out once per term.
+model SubscriptionReminder {
+  restaurantId String   @map("restaurant_id") @db.Uuid
+  periodEnd    DateTime @map("period_end") @db.Timestamptz(6)
+  daysBefore   Int      @map("days_before")
+  sentAt       DateTime @default(now()) @map("sent_at") @db.Timestamptz(6)
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@id([restaurantId, periodEnd, daysBefore])
+  @@map("subscription_reminders")
 }
 
 model RestaurantEntitlement {
