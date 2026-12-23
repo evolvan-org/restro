@@ -4,6 +4,7 @@ import { Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactElement } from 'react';
 
+import { PLANS_PATH } from '@/app/(protected)/restaurant/settings/settings-nav';
 import { buttonVariants } from '@/components/ui/button';
 import useFeatures from '@/hooks/auth/useFeatures';
 import { formatTrialEnd, trialDaysLeft } from '@/lib/trial';
@@ -26,7 +27,7 @@ export default function TrialBanner(): ReactElement | null {
         Everything is unlocked until {formatTrialEnd(subscription.trialEndsAt)}. Pick a plan before
         then so service isn&apos;t interrupted.
       </p>
-      <Link href="/plans" className={buttonVariants({ size: 'sm', variant: 'outline' })}>
+      <Link href={PLANS_PATH} className={buttonVariants({ size: 'sm', variant: 'outline' })}>
         See plans
       </Link>
     </aside>

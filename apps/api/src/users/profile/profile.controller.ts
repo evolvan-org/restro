@@ -33,6 +33,7 @@ import {
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 
+import { AllowDuringLapse } from '../../common/auth/allow-during-lapse.decorator';
 import { AllowDuringSetup } from '../../common/auth/allow-during-setup.decorator';
 import type { Actor } from '../../common/auth/authenticated-request';
 import { CurrentActor } from '../../common/auth/current-actor.decorator';
@@ -48,6 +49,7 @@ import { ProfileService } from './profile.service';
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 @AllowDuringSetup()
+@AllowDuringLapse()
 @Controller('users/profile')
 export class ProfileController {
   constructor(private readonly profileService: ProfileService) {}

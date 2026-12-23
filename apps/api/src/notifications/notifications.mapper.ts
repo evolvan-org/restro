@@ -23,6 +23,7 @@ const notificationTypes = {
   [NotificationType.KOT_ITEM_WASTED]: 'kot.item-wasted',
   [NotificationType.DAY_CLOSED]: 'day-closing.closed',
   [NotificationType.PAYMENT_RECEIVED]: 'payment.received',
+  [NotificationType.SUBSCRIPTION_EXPIRING]: 'subscription.expiring',
 } satisfies Record<NotificationType, Notification['type']>;
 
 const notificationEntities = {
@@ -38,6 +39,7 @@ const notificationEntities = {
   [NotificationEntity.STOCK_COUNT]: 'stock-count',
   [NotificationEntity.DAY_CLOSING]: 'day-closing',
   [NotificationEntity.BILL]: 'bill',
+  [NotificationEntity.SUBSCRIPTION]: 'subscription',
 } satisfies Record<NotificationEntity, Notification['entity']>;
 
 export function toNotification(record: NotificationRecord): Notification {

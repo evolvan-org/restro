@@ -59,4 +59,5 @@ export * from './thermal-printing';
 export * from './assistant';
 export * from './razorpay';
 export * from './packages';
+export * from './subscription';
 export * from './admin';

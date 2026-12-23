@@ -1,0 +1,196 @@
+import type { PackageSummary, SubscriptionResponse } from '@rms/api-contract';
+import { Feature } from '@rms/entitlements';
+
+import { formatPaise, hiddenModules, planCardView, planIncludes, renewalTarget } from './plan-view';
+
+const NOW = new Date('2026-12-17T10:00:00Z');
+const END = '2027-01-08T00:00:00.000Z';
+
+const pkg = (
+  id: string,
+  name: string,
+  sortOrder: number,
+  features: PackageSummary['features'],
+): PackageSummary => ({
+  id,
+  key: id,
+  name,
+  description: null,
+  sortOrder,
+  monthlyPricePaise: 1000,
+  annualPricePaise: 10_000,
+  isAllAccess: id === 'diamond',
+  isActive: true,
+  features,
+});
+const silver = pkg('silver', 'Silver', 1, []);
+const gold = pkg('gold', 'Gold', 2, [Feature.WASTE]);
+const platinum = pkg('platinum', 'Platinum', 3, [Feature.WASTE, Feature.WHATSAPP]);
+const diamond = pkg('diamond', 'Diamond', 4, [
+  Feature.WASTE,
+  Feature.WHATSAPP,
+  Feature.VOID_CONTROLS,
+]);
+const all = [silver, gold, platinum, diamond];
+const ref = ({ id, key, name }: PackageSummary): SubscriptionResponse['package'] => ({
+  id,
+  key,
+  name,
+});
+
+const onGold: SubscriptionResponse = {
+  package: ref(gold),
+  status: 'ACTIVE',
+  state: 'ACTIVE',
+  interval: 'MONTHLY',
+  trialEndsAt: null,
+  currentPeriodStart: '2026-12-08T00:00:00.000Z',
+  currentPeriodEnd: END,
+  complimentary: false,
+  pendingPackage: null,
+  pendingChangeAt: null,
+  pendingChangePaid: false,
+  pricePaise: 149_900,
+};
+const trial: SubscriptionResponse = {
+  ...onGold,
+  package: ref(diamond),
+  status: 'TRIALING',
+  state: 'TRIAL',
+  interval: null,
+  trialEndsAt: END,
+  currentPeriodStart: null,
+  currentPeriodEnd: null,
+  pricePaise: null,
+};
+const scheduled = { ...onGold, pendingPackage: ref(silver), pendingChangeAt: END };
+
+function actions(sub: SubscriptionResponse, interval: 'MONTHLY' | 'ANNUAL' = 'MONTHLY'): string[] {
+  const current = all.find((p) => p.id === sub.package.id) as PackageSummary;
+  return all.map((p) => {
+    const view = planCardView(sub, current, p, interval, NOW);
+    return `${view.kind}: ${view.label}`;
+  });
+}
+
+describe('planCardView', () => {
+  it.each<[string, SubscriptionResponse, string[]]>([
+    [
+      'trial',
+      trial,
+      [
+        'checkout: Choose Silver',
+        'checkout: Choose Gold',
+        'checkout: Choose Platinum',
+        'checkout: Keep Diamond',
+      ],
+    ],
+    [
+      'active',
+      onGold,
+      [
+        'schedule: Downgrade to Silver',
+        'checkout: Renew Gold',
+        'checkout: Upgrade to Platinum',
+        'checkout: Upgrade to Diamond',
+      ],
+    ],
+    [
+      'already renewed',
+      { ...onGold, currentPeriodStart: END, currentPeriodEnd: '2027-02-08T00:00:00.000Z' },
+      [
+        'schedule: Downgrade to Silver',
+        'none: Paid until 8 Feb 2027',
+        'checkout: Upgrade to Platinum',
+        'checkout: Upgrade to Diamond',
+      ],
+    ],
+    [
+      'downgrade scheduled',
+      scheduled,
+      [
+        'checkout: Pay for Silver',
+        'checkout: Renew Gold',
+        'checkout: Upgrade to Platinum',
+        'checkout: Upgrade to Diamond',
+      ],
+    ],
+    [
+      'downgrade paid for',
+      { ...scheduled, pendingChangePaid: true, currentPeriodEnd: '2027-02-08T00:00:00.000Z' },
+      [
+        'none: Starts 8 Jan 2027',
+        'none: Your current plan',
+        'none: Available from 8 Jan 2027',
+        'none: Available from 8 Jan 2027',
+      ],
+    ],
+    [
+      'lapsed plan',
+      { ...onGold, state: 'LAPSED' },
+      [
+        'checkout: Switch to Silver',
+        'checkout: Renew Gold',
+        'checkout: Switch to Platinum',
+        'checkout: Switch to Diamond',
+      ],
+    ],
+    [
+      'lapsed trial',
+      { ...trial, state: 'LAPSED' },
+      [
+        'checkout: Choose Silver',
+        'checkout: Choose Gold',
+        'checkout: Choose Platinum',
+        'checkout: Choose Diamond',
+      ],
+    ],
+    [
+      'complimentary',
+      {
+        ...onGold,
+        status: 'COMPLIMENTARY',
+        complimentary: true,
+        interval: null,
+        currentPeriodEnd: null,
+      },
+      [
+        'none: Included in your plan',
+        'none: Your current plan',
+        'checkout: Upgrade to Platinum',
+        'checkout: Upgrade to Diamond',
+      ],
+    ],
+  ])('%s', (_name, sub, expected) => {
+    expect(actions(sub)).toEqual(expected);
+  });
+
+  it('offers the other billing interval as a renewal', () => {
+    expect(actions(onGold, 'ANNUAL')[1]).toBe('checkout: Renew as annual');
+  });
+});
+
+describe('plan contents', () => {
+  it('lists what each plan adds to the one below', () => {
+    expect(planIncludes(all, platinum)).toEqual({
+      lead: 'Everything in Gold, plus',
+      items: ['WhatsApp messaging'],
+    });
+    expect(planIncludes(all, diamond).items).toContain('Every future module');
+    expect(planIncludes(all, silver).lead).toBe('Includes');
+  });
+
+  it('names the modules a smaller plan hides', () => {
+    expect(hiddenModules(platinum, gold)).toEqual(['WhatsApp messaging']);
+  });
+});
+
+it('renews the scheduled plan after a lapse', () => {
+  expect(renewalTarget(scheduled).name).toBe('Silver');
+  expect(renewalTarget(onGold).name).toBe('Gold');
+});
+
+it('shows paise only when there are any', () => {
+  expect(formatPaise(149_900)).toBe('₹1,499');
+  expect(formatPaise(70_968)).toBe('₹709.68');
+});

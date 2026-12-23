@@ -26,6 +26,7 @@ import { RolesModule } from './roles/roles.module';
 import { StatusModule } from './status/status.module';
 import { StockModule } from './stock/stock.module';
 import { StockCountsModule } from './stock-counts/stock-counts.module';
+import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { TableModule } from './table/table.module';
 import { TableMovesModule } from './table-moves/table-moves.module';
 import { ThermalPrintingModule } from './thermal-printing/thermal-printing.module';
@@ -70,6 +71,7 @@ import { WasteModule } from './waste/waste.module';
     QrOrderingModule,
     DemoRequestsModule,
     EntitlementsModule,
+    SubscriptionsModule,
     AdminModule,
   ],
 })

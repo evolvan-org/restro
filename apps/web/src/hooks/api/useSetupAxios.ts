@@ -2,6 +2,8 @@ import type { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axio
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import { getApiErrorCode } from '@/lib/api-error';
+import { emitPaywall } from '@/lib/paywall-events';
 import store from '@/store';
 import { useLogout } from '@/store/hooks/auth';
 
@@ -23,7 +25,8 @@ const SERVER_ERROR_MESSAGE = 'Something went wrong. Please try again.';
  *   selector), so each request always carries the current token without the
  *   interceptor needing to re-register when it changes.
  * - **response** — on a 401 the session is stale, so we clear auth + cached
- *   server data, bouncing the user back to login.
+ *   server data, bouncing the user back to login. A 402 `SUBSCRIPTION_REQUIRED` (the plan has
+ *   lapsed) opens the paywall dialog.
  *
  * Interceptors are ejected on unmount so fast-refresh / remounts don't stack
  * duplicates on the singleton instance.
@@ -62,6 +65,14 @@ export default function useSetupAxios(instance: AxiosInstance): boolean {
       (response) => response,
       (error: AxiosError) => {
         const status = error.response?.status;
+
+        if (
+          status === 402 &&
+          getApiErrorCode(error) === 'SUBSCRIPTION_REQUIRED' &&
+          !error.config?.background
+        ) {
+          emitPaywall();
+        }
 
         if (status === 401) {
           logoutRef.current();

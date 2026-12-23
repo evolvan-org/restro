@@ -4,6 +4,8 @@ declare module 'axios' {
   interface AxiosRequestConfig {
     /** The caller renders the failure inline with its own retry control. */
     errorDisplay?: 'inline';
+    /** Sent without the user asking for a change, so a lapsed plan must not open the paywall. */
+    background?: true;
   }
 }
 

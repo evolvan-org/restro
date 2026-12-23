@@ -2,6 +2,7 @@ import { Feature } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 
 export const SETTINGS_PATH = '/restaurant/settings';
+export const PLANS_PATH = `${SETTINGS_PATH}/plans`;
 
 export type SettingsNavItem = {
   label: string;
@@ -41,6 +42,11 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
           { label: 'Team', segment: 'team', permission: Permission.USER_READ },
           { label: 'Roles', segment: 'roles', permission: Permission.ROLE_READ },
         ],
+      },
+      {
+        label: 'Plans and billing',
+        segment: 'plans',
+        permission: Permission.SUBSCRIPTION_MANAGE,
       },
     ],
   },

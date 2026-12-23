@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import type { PublicPackagesResponse } from '@rms/api-contract';
-import { type Feature, resolveFeatures } from '@rms/entitlements';
+import { type Feature, resolveFeatures, subscriptionState } from '@rms/entitlements';
 
 import { featureNotInPlan } from '../common/auth/feature.guard';
+import { subscriptionRequired } from '../common/auth/jwt-auth.guard';
 import {
   EntitlementsRepository,
   type PackageRecord,
@@ -29,6 +30,17 @@ export class EntitlementsService {
   async listPackages(): Promise<PublicPackagesResponse> {
     const packages = await this.repository.findActivePackages();
     return { data: packages.map(toPackageSummary) };
+  }
+
+  /** False once the trial or term has ended. Like `JwtAuthGuard`, no subscription isn't a lapse. */
+  async isActive(restaurantId: string): Promise<boolean> {
+    const terms = await this.repository.findSubscriptionTerms(restaurantId);
+    return !terms || subscriptionState(terms, new Date()) !== 'LAPSED';
+  }
+
+  /** Throws the same 402 `SUBSCRIPTION_REQUIRED` as `JwtAuthGuard`; `message` suits the reader. */
+  async assertActive(restaurantId: string, message?: string): Promise<void> {
+    if (!(await this.isActive(restaurantId))) throw subscriptionRequired(message);
   }
 
   /** Throws the same 403 `FEATURE_NOT_IN_PLAN` as `FeatureGuard`. */

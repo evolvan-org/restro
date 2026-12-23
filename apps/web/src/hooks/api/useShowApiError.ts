@@ -2,7 +2,7 @@ import axios from 'axios';
 import { useCallback } from 'react';
 import { toast } from 'sonner';
 
-import { getApiErrorMessage } from '@/lib/api-error';
+import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 
 const DEFAULT_FALLBACK = 'Something went wrong. Please try again.';
 
@@ -40,6 +40,8 @@ export default function useShowApiError(fallback: string = DEFAULT_FALLBACK) {
           return;
         }
       }
+      // The paywall dialog explains a lapsed plan (see `useSetupAxios`).
+      if (getApiErrorCode(error) === 'SUBSCRIPTION_REQUIRED') return;
       toast.error(getApiErrorMessage(error, fallback));
     },
     [fallback],

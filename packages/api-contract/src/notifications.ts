@@ -25,6 +25,8 @@ export const notificationTypeSchema = z.enum([
   'day-closing.closed',
   /** A guest's online payment was captured (REST-162); `entityId` is the bill. */
   'payment.received',
+  /** The plan or trial ends soon (REST-171); `entityId` is the restaurant. */
+  'subscription.expiring',
 ]);
 /** Low-key notification types: shown in the bell, but no chime or vibration. */
 export const SILENT_NOTIFICATION_TYPES = ['qr.no-captain'] as const;
@@ -47,6 +49,7 @@ export const notificationSchema = z
       'stock-count',
       'day-closing',
       'bill',
+      'subscription',
     ]),
     entityId: z.string().uuid(),
     tableId: z.string().uuid().nullable(),

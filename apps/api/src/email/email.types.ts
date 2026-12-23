@@ -32,6 +32,16 @@ export type DemoRequestVariables = {
   requestId: string;
 };
 
+export type SubscriptionExpiringVariables = {
+  name: string;
+  restaurantName: string;
+  /** "Gold plan" or "Diamond trial". */
+  plan: string;
+  endsOn: string;
+  daysLeft: number;
+  plansUrl: string;
+};
+
 export type EmailRequest =
   | {
       to: { email: string; name: string };
@@ -49,6 +59,12 @@ export type EmailRequest =
       to: { email: string; name: string };
       template: 'STAFF_INVITE';
       variables: StaffInviteVariables;
+      idempotencyKey: string;
+    }
+  | {
+      to: { email: string; name: string };
+      template: 'SUBSCRIPTION_EXPIRING';
+      variables: SubscriptionExpiringVariables;
       idempotencyKey: string;
     }
   | {
