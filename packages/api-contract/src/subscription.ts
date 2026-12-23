@@ -71,6 +71,26 @@ export const confirmCheckoutRequestSchema = z
 export const simulateCheckoutRequestSchema = z.object({ paymentId: z.string().uuid() }).strict();
 export const simulateCheckoutResponseSchema = confirmCheckoutRequestSchema;
 
+/** Auto-debit for a monthly plan, approved once in Razorpay Checkout. */
+export const startMandateRequestSchema = z.object({ packageId: z.string().uuid() }).strict();
+
+export const startMandateResponseSchema = z
+  .object({
+    mandateId: z.string().uuid(),
+    gatewaySubscriptionId: z.string(),
+    keyId: z.string(),
+    provider: z.enum(['razorpay', 'fake']),
+    /** Charged every month, including GST. */
+    amountPaise: paise,
+    /** Null when the first month is charged on approval. */
+    firstChargeAt: z.string().datetime().nullable(),
+  })
+  .strict();
+
+/** Only names the mandate: the API reads its real state from Razorpay. */
+export const confirmMandateRequestSchema = z.object({ mandateId: z.string().uuid() }).strict();
+export const simulateMandateRequestSchema = confirmMandateRequestSchema;
+
 export const scheduleDowngradeRequestSchema = z.object({ packageId: z.string().uuid() }).strict();
 
 export const subscriptionPaymentSchema = z
@@ -87,6 +107,8 @@ export const subscriptionPaymentSchema = z
     paidAt: z.string().datetime(),
     /** The plan changed before this was paid, so it bought nothing and has to be refunded. */
     refundDue: z.boolean(),
+    /** Restro has sent the money back. */
+    refunded: z.boolean(),
   })
   .strict();
 
@@ -103,6 +125,10 @@ export type StartCheckoutResponse = z.infer<typeof startCheckoutResponseSchema>;
 export type ConfirmCheckoutRequest = z.infer<typeof confirmCheckoutRequestSchema>;
 export type SimulateCheckoutRequest = z.infer<typeof simulateCheckoutRequestSchema>;
 export type SimulateCheckoutResponse = z.infer<typeof simulateCheckoutResponseSchema>;
+export type StartMandateRequest = z.infer<typeof startMandateRequestSchema>;
+export type StartMandateResponse = z.infer<typeof startMandateResponseSchema>;
+export type ConfirmMandateRequest = z.infer<typeof confirmMandateRequestSchema>;
+export type SimulateMandateRequest = z.infer<typeof simulateMandateRequestSchema>;
 export type ScheduleDowngradeRequest = z.infer<typeof scheduleDowngradeRequestSchema>;
 export type SubscriptionPayment = z.infer<typeof subscriptionPaymentSchema>;
 export type SubscriptionPaymentListResponse = z.infer<typeof subscriptionPaymentListResponseSchema>;
