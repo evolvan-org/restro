@@ -6,12 +6,11 @@ import { Lock } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactElement } from 'react';
 
+import { PLANS_PATH } from '@/app/(protected)/restaurant/settings/settings-nav';
 import { buttonVariants } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import useFeatures from '@/hooks/auth/useFeatures';
 import { usePackages } from '@/services/api/requests/packages';
-
-const PLANS_PATH = '/plans';
 
 /**
  * "Not in your plan" (design REST-164 §3.2): shown in place of a page whose module the

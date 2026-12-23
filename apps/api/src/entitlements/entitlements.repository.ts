@@ -12,6 +12,16 @@ export type RestaurantFeaturesRecord = Prisma.RestaurantGetPayload<{
   select: typeof restaurantFeaturesSelect;
 }>;
 
+const subscriptionTermsSelect = {
+  status: true,
+  trialEndsAt: true,
+  currentPeriodEnd: true,
+} satisfies Prisma.RestaurantSubscriptionSelect;
+
+export type SubscriptionTermsRecord = Prisma.RestaurantSubscriptionGetPayload<{
+  select: typeof subscriptionTermsSelect;
+}>;
+
 const packageSelect = {
   id: true,
   key: true,
@@ -35,6 +45,13 @@ export class EntitlementsRepository {
     return this.prisma.restaurant.findUnique({
       where: { id: restaurantId },
       select: restaurantFeaturesSelect,
+    });
+  }
+
+  findSubscriptionTerms(restaurantId: string): Promise<SubscriptionTermsRecord | null> {
+    return this.prisma.restaurantSubscription.findUnique({
+      where: { restaurantId },
+      select: subscriptionTermsSelect,
     });
   }
 

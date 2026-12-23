@@ -78,6 +78,8 @@ import {
 
 /** A closed visit stays readable for its "All paid" screen, then the phone must scan afresh. */
 const CLOSED_SESSION_GRACE_MS = 2 * 60 * 60_000;
+export const GUEST_PAUSED_MESSAGE =
+  'Ordering from your phone is paused at this restaurant. Please ask staff for help.';
 const GUEST_NOT_SERVED_MESSAGE = 'You can ask for the bill once all your food has been served';
 
 type GuestContext = { table: QrTableContext; guest: GuestIdentity };
@@ -184,6 +186,7 @@ export class QrGuestService {
     ip: string,
   ): Promise<SendPhoneOtpResponse> {
     const table = await this.findTable(token);
+    await this.assertPlanActive(table.restaurantId);
     this.requireOpen(table);
     return this.phoneVerification.send(joinOtpScope(table), input.phone, { ip });
   }
@@ -194,12 +197,14 @@ export class QrGuestService {
     ip: string,
   ): Promise<VerifyPhoneOtpResponse> {
     const table = await this.findTable(token);
+    await this.assertPlanActive(table.restaurantId);
     return this.phoneVerification.verify(joinOtpScope(table), input, ip);
   }
 
   async join(token: string, input: QrJoinRequest, ip: string): Promise<QrJoinResponse> {
     await this.rateLimit.consume('QR_JOIN_WINDOW', `ip:${ip}:${token}`, 10, 10 * 60_000);
     const table = await this.findTable(token);
+    await this.assertPlanActive(table.restaurantId);
     this.requireOpen(table);
     const guestSecret = randomBytes(32).toString('base64url');
     const { guestId, sessionId } = await this.repository.join({
@@ -242,7 +247,7 @@ export class QrGuestService {
     secret: string | undefined,
     input: QrAddCartItemRequest,
   ): Promise<QrSessionResponse> {
-    const context = await this.authenticate(token, secret);
+    const context = await this.authenticateWrite(token, secret);
     await this.consumeWrite(context.guest.guestId);
     this.requireOpen(context.table);
     const { restaurantId, sessionId, guestId } = context.guest;
@@ -291,7 +296,7 @@ export class QrGuestService {
     lineId: string,
     input: QrUpdateCartItemRequest,
   ): Promise<QrSessionResponse> {
-    const context = await this.authenticate(token, secret);
+    const context = await this.authenticateWrite(token, secret);
     await this.consumeWrite(context.guest.guestId);
     const { restaurantId, sessionId } = context.guest;
     await this.repository.withLockedSession(restaurantId, sessionId, async (tx, session) => {
@@ -314,7 +319,7 @@ export class QrGuestService {
     secret: string | undefined,
     input: QrSubmitRoundRequest,
   ): Promise<QrSessionResponse> {
-    const context = await this.authenticate(token, secret);
+    const context = await this.authenticateWrite(token, secret);
     await this.consumeWrite(context.guest.guestId);
     const { table } = context;
     const { restaurantId, sessionId, guestId } = context.guest;
@@ -424,7 +429,7 @@ export class QrGuestService {
     secret: string | undefined,
     roundId: string,
   ): Promise<QrSessionResponse> {
-    const context = await this.authenticate(token, secret);
+    const context = await this.authenticateWrite(token, secret);
     await this.consumeWrite(context.guest.guestId);
     const { restaurantId, sessionId } = context.guest;
     await this.repository.withLockedSession(restaurantId, sessionId, async (tx, session) => {
@@ -467,7 +472,7 @@ export class QrGuestService {
   }
 
   async callServer(token: string, secret: string | undefined): Promise<{ ok: true }> {
-    const context = await this.authenticate(token, secret);
+    const context = await this.authenticateWrite(token, secret);
     await this.rateLimit.consume(
       'QR_GUEST_WRITE_MINUTE',
       `call:${context.guest.guestId}`,
@@ -491,7 +496,7 @@ export class QrGuestService {
   }
 
   async requestBill(token: string, secret: string | undefined): Promise<QrSessionResponse> {
-    const context = await this.authenticate(token, secret);
+    const context = await this.authenticateWrite(token, secret);
     await this.consumeWrite(context.guest.guestId);
     const { restaurantId, sessionId } = context.guest;
     const session = await this.repository.findSessionView(restaurantId, sessionId);
@@ -523,7 +528,7 @@ export class QrGuestService {
     secret: string | undefined,
     input: QrSplitRequest,
   ): Promise<QrSessionResponse> {
-    const context = await this.authenticate(token, secret);
+    const context = await this.authenticateWrite(token, secret);
     await this.consumeWrite(context.guest.guestId);
     const { restaurantId, sessionId, guestId, displayName } = context.guest;
     const rates = restaurantBillRates(context.table.restaurant);
@@ -641,7 +646,7 @@ export class QrGuestService {
     shareId: string,
     input: QrRequestPaymentRequest,
   ): Promise<QrSessionResponse> {
-    const context = await this.authenticate(token, secret);
+    const context = await this.authenticateWrite(token, secret);
     await this.consumeWrite(context.guest.guestId);
     const { restaurantId, sessionId, guestId, displayName } = context.guest;
     const amount = await this.repository.withLockedSession(
@@ -694,7 +699,7 @@ export class QrGuestService {
     secret: string | undefined,
     input: QrRazorpayOrderRequest,
   ): Promise<QrRazorpayOrderResponse> {
-    const context = await this.authenticate(token, secret);
+    const context = await this.authenticateWrite(token, secret);
     await this.rateLimit.consume(
       'QR_GUEST_WRITE_MINUTE',
       `pay:${context.guest.guestId}`,
@@ -710,7 +715,7 @@ export class QrGuestService {
     secret: string | undefined,
     input: QrRazorpayShareLinkRequest,
   ): Promise<RazorpayLink> {
-    const context = await this.authenticate(token, secret);
+    const context = await this.authenticateWrite(token, secret);
     await this.rateLimit.consume(
       'QR_GUEST_WRITE_MINUTE',
       `pay:${context.guest.guestId}`,
@@ -726,7 +731,7 @@ export class QrGuestService {
     secret: string | undefined,
     input: QrRazorpayShareLinkRequest,
   ): Promise<QrSessionResponse> {
-    const context = await this.authenticate(token, secret);
+    const context = await this.authenticateWrite(token, secret);
     await this.consumeWrite(context.guest.guestId);
     await this.payments.simulateGuestShareLinkPaid(this.paymentContext(context), input.shareId);
     return this.buildSession(context);
@@ -802,6 +807,24 @@ export class QrGuestService {
 
   private async consumeWrite(guestId: string): Promise<void> {
     await this.rateLimit.consume('QR_GUEST_WRITE_MINUTE', `guest:${guestId}`, 60, 60_000);
+  }
+
+  /** A lapsed plan pauses guest writes too (REST-171). Guests aren't told it's about the plan. */
+  private assertPlanActive(restaurantId: string): Promise<void> {
+    return this.entitlements.assertActive(restaurantId, GUEST_PAUSED_MESSAGE);
+  }
+
+  /**
+   * For guest changes. `verifyRazorpayPayment` deliberately skips the plan check: that money has
+   * already been taken, so it must still be recorded.
+   */
+  private async authenticateWrite(
+    token: string,
+    secret: string | undefined,
+  ): Promise<GuestContext> {
+    const context = await this.authenticate(token, secret);
+    await this.assertPlanActive(context.table.restaurantId);
+    return context;
   }
 
   private async authenticate(

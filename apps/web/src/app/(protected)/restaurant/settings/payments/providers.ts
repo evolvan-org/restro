@@ -40,7 +40,7 @@ export const PAYMENT_PROVIDERS: readonly PaymentProvider[] = [
     id: 'razorpay',
     name: 'Razorpay',
     description:
-      'UPI, cards, net banking and wallets on bills, payment links and QR orders. Use your own Razorpay account or get paid through Restro.',
+      'UPI, cards, net banking and wallets on bills, payment links and QR orders, paid straight into your own Razorpay account.',
     logo: { src: '/razorpay-logo.svg', width: 116, height: 24 },
     logoBackground: '#101b2f',
     useStatus: () => {

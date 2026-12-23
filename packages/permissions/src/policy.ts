@@ -6,7 +6,8 @@ import { Role } from './roles';
  * the API's authorization guard and mirrored by the web app for UI gating.
  *
  * OWNER holds every permission except `table:be-captain`; MANAGER also lacks `user:delete`,
- * `onboarding:manage` (guided setup belongs to the owner alone) and `waste:settings`.
+ * `onboarding:manage` (guided setup belongs to the owner alone), `waste:settings` and
+ * `subscription:manage` (paying for the plan).
  * `be-captain` is an eligibility marker held only by CAPTAIN, so the staff escalation check
  * ignores it (see `ELIGIBILITY_ONLY_PERMISSIONS`) and a manager can still assign the CAPTAIN role.
  *
@@ -20,7 +21,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
       permission !== Permission.USER_DELETE &&
       permission !== Permission.ONBOARDING_MANAGE &&
       permission !== Permission.TABLE_BE_CAPTAIN &&
-      permission !== Permission.WASTE_SETTINGS,
+      permission !== Permission.WASTE_SETTINGS &&
+      permission !== Permission.SUBSCRIPTION_MANAGE,
   ),
   [Role.CAPTAIN]: [
     Permission.DASHBOARD_READ,

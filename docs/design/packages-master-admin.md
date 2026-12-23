@@ -104,7 +104,7 @@ Seed packages (prices ex-GST): Silver ₹799 / ₹7,990, Gold ₹1,499 / ₹14,9
 
 ### 3.1 Sidebar and gating
 
-A restaurant's sidebar shows only the modules its package includes, plus **Plans and billing** (owner only). Locked modules are not listed. Staff never see Plans and billing.
+A restaurant's sidebar shows only the modules its package includes. Locked modules are not listed. **Plans and billing** is under Settings → Restaurant (`/restaurant/settings/plans`), listed for the owner only.
 
 ### 3.2 "Not in your plan" page
 

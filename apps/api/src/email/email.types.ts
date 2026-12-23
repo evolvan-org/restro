@@ -44,6 +44,16 @@ export type BillReceiptVariables = {
 /** A file sent with the email; the adapter base64-encodes `content`. */
 export type EmailAttachment = { name: string; content: Buffer };
 
+export type SubscriptionExpiringVariables = {
+  name: string;
+  restaurantName: string;
+  /** "Gold plan" or "Diamond trial". */
+  plan: string;
+  endsOn: string;
+  daysLeft: number;
+  plansUrl: string;
+};
+
 export type EmailRequest =
   | {
       to: { email: string; name: string };
@@ -61,6 +71,12 @@ export type EmailRequest =
       to: { email: string; name: string };
       template: 'STAFF_INVITE';
       variables: StaffInviteVariables;
+      idempotencyKey: string;
+    }
+  | {
+      to: { email: string; name: string };
+      template: 'SUBSCRIPTION_EXPIRING';
+      variables: SubscriptionExpiringVariables;
       idempotencyKey: string;
     }
   | {

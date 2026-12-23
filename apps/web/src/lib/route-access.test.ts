@@ -37,6 +37,11 @@ describe('getRouteFeature', () => {
 });
 
 describe('getRoutePermissions', () => {
+  it('opens the plans page to everyone, unlike the rest of settings', () => {
+    expect(getRoutePermissions('/restaurant/settings/plans')).toBeNull();
+    expect(getRoutePermissions('/restaurant/settings/payments')).not.toBeNull();
+  });
+
   it('requires task:read for operating checks', () => {
     expect(getRoutePermissions('/operating-tasks')).toEqual([Permission.TASK_READ]);
     expect(getRouteFeature('/operating-tasks')).toBe(Feature.OPERATING_TASKS);
