@@ -1,5 +1,7 @@
 import type { Notification } from '@rms/api-contract';
 
+import { PLANS_PATH } from '@/app/(protected)/restaurant/settings/settings-nav';
+
 const CATEGORIES: Record<Notification['type'], string> = {
   'kot.sent': 'New KOT',
   'kot.ready': 'Ready to serve',
@@ -40,7 +42,7 @@ export function qrNotificationHref(
   // Day-closing notices only go to day-closing:manage holders, who can open the page.
   if (notification.entity === 'day-closing') return '/day-closing';
   // Plan reminders only go to the owner; the Plans page is open to everyone anyway.
-  if (notification.entity === 'subscription') return '/plans';
+  if (notification.entity === 'subscription') return PLANS_PATH;
   // Loss Detective notices only go to loss:manage / stock-count:write holders.
   if (notification.entity === 'loss-case') return `/inventory/loss/cases/${notification.entityId}`;
   if (notification.entity === 'loss-flag') return '/inventory/loss?tab=flags';

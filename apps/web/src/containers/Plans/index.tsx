@@ -47,10 +47,10 @@ export default function Plans(): ReactElement {
   const failed = packages.isError || subscription.isError;
 
   return (
-    <div className="mx-auto flex w-full max-w-[1240px] flex-col gap-6 p-4 sm:p-6 lg:p-8">
+    <div className="@container flex w-full max-w-[1240px] flex-col gap-6 pb-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Plans and billing</h1>
+          <h2 className="text-2xl font-semibold tracking-tight">Plans and billing</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Prices are per restaurant, plus 18% GST. Paid securely with Razorpay.
           </p>
@@ -76,7 +76,7 @@ export default function Plans(): ReactElement {
       )}
 
       {plans && sub ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 @lg:grid-cols-2 @5xl:grid-cols-4">
           {plans.map((pkg) => (
             <PlanCard
               key={pkg.id}
@@ -107,7 +107,7 @@ export default function Plans(): ReactElement {
         </div>
       ) : (
         <div
-          className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4"
+          className="grid grid-cols-1 gap-4 @lg:grid-cols-2 @5xl:grid-cols-4"
           aria-label="Loading plans"
         >
           {Array.from({ length: 4 }, (_, index) => (
@@ -265,7 +265,7 @@ function PlanCard({
       )}
     >
       <div className="flex min-h-6 items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">{pkg.name}</h2>
+        <h3 className="text-lg font-semibold">{pkg.name}</h3>
         {view.badge && (
           <span
             className={cn(

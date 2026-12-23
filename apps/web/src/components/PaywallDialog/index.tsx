@@ -8,6 +8,7 @@ import { Lock } from 'lucide-react';
 import Link from 'next/link';
 import { type ReactElement, useCallback, useState } from 'react';
 
+import { PLANS_PATH } from '@/app/(protected)/restaurant/settings/settings-nav';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
   Dialog,
@@ -77,7 +78,7 @@ function OwnerActions({
 }): ReactElement {
   const link = (label: string, primary: boolean): ReactElement => (
     <Link
-      href="/plans"
+      href={PLANS_PATH}
       onClick={onClose}
       className={cn(
         buttonVariants({ size: 'lg', variant: primary ? 'default' : 'outline' }),

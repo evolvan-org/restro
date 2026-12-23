@@ -72,7 +72,7 @@ describe('SubscriptionReminderService', () => {
           plan: 'Gold plan',
           endsOn: '7 Jan 2027',
           daysLeft: 7,
-          plansUrl: 'https://app.example.test/plans',
+          plansUrl: 'https://app.example.test/restaurant/settings/plans',
         }),
       }),
     );

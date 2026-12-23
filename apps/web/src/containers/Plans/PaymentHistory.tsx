@@ -19,9 +19,9 @@ export default function PaymentHistory(): ReactElement {
 
   return (
     <section aria-labelledby="plan-payments" className="flex flex-col gap-3">
-      <h2 id="plan-payments" className="text-base font-semibold">
+      <h3 id="plan-payments" className="text-base font-semibold">
         Payments
-      </h2>
+      </h3>
       {payments.isPending ? (
         <div className="h-20 animate-pulse rounded-xl bg-muted" aria-label="Loading payments" />
       ) : payments.isError ? (

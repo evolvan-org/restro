@@ -15,6 +15,8 @@ import { type ExpiringRecord, SubscriptionsRepository } from './subscriptions.re
 import { SubscriptionsService } from './subscriptions.service';
 
 const RUN_INTERVAL_MS = 60 * 60_000;
+/** The web app's Plans and billing page. */
+const PLANS_PATH = '/restaurant/settings/plans';
 const DAY_MS = 24 * 60 * 60_000;
 const TERM_MILESTONES = [1, 3, 7] as const;
 const TRIAL_MILESTONES = [1, 3] as const;
@@ -119,7 +121,7 @@ export class SubscriptionReminderService implements OnApplicationBootstrap, OnMo
         entityId: restaurant.id,
         tableId: null,
       },
-      { url: '/plans', tag: 'subscription-expiring' },
+      { url: PLANS_PATH, tag: 'subscription-expiring' },
     );
     for (const owner of restaurant.users) {
       await deliverBestEffort(this.logger, { flow: 'plan-reminder', userId: owner.id }, () =>
@@ -133,7 +135,7 @@ export class SubscriptionReminderService implements OnApplicationBootstrap, OnMo
             endsOn,
             daysLeft: Math.ceil((endsAt.getTime() - now.getTime()) / DAY_MS),
             plansUrl: new URL(
-              '/plans',
+              PLANS_PATH,
               this.config.getOrThrow<string>('APP_PUBLIC_URL'),
             ).toString(),
           },
