@@ -89,6 +89,8 @@ export interface QuoteSubscription {
   trialEndsAt: Date | null;
   currentPeriodStart: Date | null;
   currentPeriodEnd: Date | null;
+  /** Set while auto-debit is on. */
+  graceUntil: Date | null;
   pendingPackageId: string | null;
   pendingChangeAt: Date | null;
 }
@@ -112,9 +114,9 @@ export interface Quote {
 }
 
 export type QuoteRefusal =
-  /** A smaller package while a term is running: it has to be scheduled first. */
+  /** A smaller annual package while an annual term is running: it has to be scheduled first. */
   | 'DOWNGRADE'
-  /** The next term is already paid for. */
+  /** The next term is already paid for, so another annual one can't be added. */
   | 'ALREADY_RENEWED'
   /** The move to a smaller package is already paid for. */
   | 'CHANGE_PAID'
@@ -179,7 +181,8 @@ export function quote(input: {
   const runningEnd = runningTermEnd(sub, now);
   if (!runningEnd) {
     // Complimentary, or active with no end date.
-    if (subscriptionState(sub, now) === 'ACTIVE' && !isUpgrade(sub.package, target)) {
+    const freeAccess = subscriptionState({ ...sub, graceUntil: null }, now) === 'ACTIVE';
+    if (freeAccess && !isUpgrade(sub.package, target)) {
       return { ok: false, reason: 'ALREADY_INCLUDED' };
     }
     const boughtBefore = samePackage && sub.status !== 'TRIALING' && sub.pricePaise !== null;
@@ -217,9 +220,14 @@ export function quote(input: {
     };
   }
 
-  if (!samePackage && sub.pendingPackageId !== target.id) return { ok: false, reason: 'DOWNGRADE' };
-  if (sub.currentPeriodStart && sub.currentPeriodStart.getTime() > now.getTime()) {
-    return { ok: false, reason: 'ALREADY_RENEWED' };
+  // Monthly plans are auto-debited from the end of what is paid for, so they need neither check.
+  if (interval === 'ANNUAL') {
+    if (!samePackage && sub.pendingPackageId !== target.id && sub.interval !== 'MONTHLY') {
+      return { ok: false, reason: 'DOWNGRADE' };
+    }
+    if (sub.currentPeriodStart && sub.currentPeriodStart.getTime() > now.getTime()) {
+      return { ok: false, reason: 'ALREADY_RENEWED' };
+    }
   }
   return fullTerm('RENEWAL', runningEnd, renewalPrice);
 }

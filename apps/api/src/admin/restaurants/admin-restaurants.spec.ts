@@ -39,6 +39,7 @@ const row = {
     interval: null,
     trialEndsAt: FUTURE,
     currentPeriodEnd: null,
+    graceUntil: null,
     pricePaise: null,
     currentPeriodStart: null,
     createdAt: new Date('2026-01-01T00:00:00Z'),
@@ -69,6 +70,7 @@ describe('AdminRestaurants privacy', () => {
     interval: true,
     trialEndsAt: true,
     currentPeriodEnd: true,
+    graceUntil: true,
   };
 
   // Widening either select exposes tenant data to the Restro team: a decision, not a refactor.

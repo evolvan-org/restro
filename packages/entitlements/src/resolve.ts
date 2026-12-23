@@ -20,6 +20,8 @@ export function subscriptionState(
     status: SubscriptionStatus;
     trialEndsAt: Date | null;
     currentPeriodEnd: Date | null;
+    /** Only while auto-debit is on: how long to wait for a late renewal charge. */
+    graceUntil: Date | null;
   },
   now: Date,
 ): SubscriptionState {
@@ -31,7 +33,9 @@ export function subscriptionState(
         ? 'TRIAL'
         : 'LAPSED';
     case 'ACTIVE':
-      return sub.currentPeriodEnd !== null && sub.currentPeriodEnd.getTime() <= now.getTime()
+      return sub.currentPeriodEnd !== null &&
+        sub.currentPeriodEnd.getTime() <= now.getTime() &&
+        (sub.graceUntil === null || sub.graceUntil.getTime() <= now.getTime())
         ? 'LAPSED'
         : 'ACTIVE';
     case 'EXPIRED':

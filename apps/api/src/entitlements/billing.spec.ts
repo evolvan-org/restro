@@ -33,6 +33,7 @@ function gold(overrides: Partial<QuoteSubscription> = {}): QuoteSubscription {
     trialEndsAt: null,
     currentPeriodStart: START,
     currentPeriodEnd: END,
+    graceUntil: null,
     pendingPackageId: null,
     pendingChangeAt: null,
     ...overrides,
@@ -190,12 +191,25 @@ describe('quote', () => {
     });
   });
 
-  it.each([
-    ['DOWNGRADE', gold(), SILVER],
+  it('sells any monthly plan from the end of what is paid for', () => {
+    expect(ask(gold(), SILVER)).toMatchObject({ quote: { kind: 'RENEWAL', periodStart: END } });
+    const nextEnd = addTerm(END, 'MONTHLY');
+    const renewed = gold({ currentPeriodStart: END, currentPeriodEnd: nextEnd });
+    expect(ask(renewed, GOLD)).toMatchObject({ quote: { periodStart: nextEnd } });
+  });
+
+  it('lets a plan in grace be bought again from today', () => {
+    const late = gold({ currentPeriodEnd: PAST, graceUntil: END });
+    expect(ask(late, GOLD)).toMatchObject({ quote: { kind: 'RENEWAL', periodStart: NOW } });
+  });
+
+  it.each<[string, QuoteSubscription, QuotePackage, 'MONTHLY' | 'ANNUAL']>([
+    ['DOWNGRADE', gold({ interval: 'ANNUAL' }), SILVER, 'ANNUAL'],
     [
       'ALREADY_RENEWED',
       gold({ currentPeriodStart: END, currentPeriodEnd: addTerm(END, 'MONTHLY') }),
       GOLD,
+      'ANNUAL',
     ],
     [
       'CHANGE_PAID',
@@ -205,11 +219,17 @@ describe('quote', () => {
         currentPeriodEnd: addTerm(END, 'MONTHLY'),
       }),
       PLATINUM,
+      'MONTHLY',
     ],
-    ['ALREADY_INCLUDED', gold({ status: 'COMPLIMENTARY', currentPeriodEnd: null }), GOLD],
-    ['NOTHING_TO_PAY', gold({ pricePaise: 300_000 }), PLATINUM],
-  ])('refuses: %s', (reason, subscription, target) => {
-    expect(ask(subscription, target)).toEqual({ ok: false, reason });
+    [
+      'ALREADY_INCLUDED',
+      gold({ status: 'COMPLIMENTARY', currentPeriodEnd: null }),
+      GOLD,
+      'MONTHLY',
+    ],
+    ['NOTHING_TO_PAY', gold({ pricePaise: 300_000 }), PLATINUM, 'MONTHLY'],
+  ])('refuses: %s', (reason, subscription, target, interval) => {
+    expect(ask(subscription, target, interval)).toEqual({ ok: false, reason });
   });
 });
 

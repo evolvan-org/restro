@@ -16,6 +16,7 @@ const subscriptionTermsSelect = {
   status: true,
   trialEndsAt: true,
   currentPeriodEnd: true,
+  graceUntil: true,
 } satisfies Prisma.RestaurantSubscriptionSelect;
 
 export type SubscriptionTermsRecord = Prisma.RestaurantSubscriptionGetPayload<{

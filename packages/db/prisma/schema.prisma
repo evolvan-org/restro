@@ -359,6 +359,7 @@ model Restaurant {
   lastActiveAt          DateTime?               @map("last_active_at") @db.Timestamptz(6)
   subscription          RestaurantSubscription?
   subscriptionPayments  SubscriptionPayment[]
+  subscriptionMandates  SubscriptionMandate[]
   subscriptionReminders SubscriptionReminder[]
   entitlements          RestaurantEntitlement[]
 
@@ -3716,6 +3717,8 @@ model Package {
   subscriptions        RestaurantSubscription[] @relation("SubscriptionPackage")
   pendingSubscriptions RestaurantSubscription[] @relation("PendingPackage")
   payments             SubscriptionPayment[]
+  subscriptionMandates SubscriptionMandate[]
+  razorpayPlans        RazorpayPlan[]
 
   @@map("packages")
 }
@@ -3740,6 +3743,8 @@ model RestaurantSubscription {
   trialEndsAt        DateTime?          @map("trial_ends_at") @db.Timestamptz(6)
   currentPeriodStart DateTime?          @map("current_period_start") @db.Timestamptz(6)
   currentPeriodEnd   DateTime?          @map("current_period_end") @db.Timestamptz(6)
+  /// Set only while auto-debit is on: the plan keeps working until then if a renewal charge is late.
+  graceUntil         DateTime?          @map("grace_until") @db.Timestamptz(6)
   pendingPackageId   String?            @map("pending_package_id") @db.Uuid
   pendingChangeAt    DateTime?          @map("pending_change_at") @db.Timestamptz(6)
   createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -3783,8 +3788,11 @@ model SubscriptionPayment {
   totalPaise       Int                       @map("total_paise")
   creditPaise      Int                       @default(0) @map("credit_paise")
   provider         String                    @db.VarChar(20)
-  gatewayOrderId   String                    @unique @map("gateway_order_id") @db.VarChar(100)
+  /// Null for auto-debit charges, which Razorpay creates itself.
+  gatewayOrderId   String?                   @unique @map("gateway_order_id") @db.VarChar(100)
   gatewayPaymentId String?                   @unique @map("gateway_payment_id") @db.VarChar(100)
+  /// The auto-debit mandate that was charged; null for one-time payments.
+  mandateId        String?                   @map("mandate_id") @db.Uuid
   periodStart      DateTime                  @map("period_start") @db.Timestamptz(6)
   periodEnd        DateTime                  @map("period_end") @db.Timestamptz(6)
   createdByUserId  String?                   @map("created_by_user_id") @db.Uuid
@@ -3801,14 +3809,84 @@ model SubscriptionPayment {
   basePeriodEnd    DateTime?                 @map("base_period_end") @db.Timestamptz(6)
   /// Set when the money arrived for an outdated checkout: nothing was applied and it must be refunded.
   refundDueAt      DateTime?                 @map("refund_due_at") @db.Timestamptz(6)
+  /// Set by the Restro team after sending the money back from the Razorpay dashboard.
+  refundedAt       DateTime?                 @map("refunded_at") @db.Timestamptz(6)
 
-  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
-  package    Package    @relation(fields: [packageId], references: [id])
+  restaurant Restaurant           @relation(fields: [restaurantId], references: [id])
+  package    Package              @relation(fields: [packageId], references: [id])
+  mandate    SubscriptionMandate? @relation(fields: [mandateId], references: [id])
 
   @@index([restaurantId, createdAt])
   @@index([status, createdAt])
   @@index([packageId])
+  @@index([mandateId])
   @@map("subscription_payments")
+}
+
+/// A Razorpay plan: a fixed monthly amount to charge. They can't be edited or deleted there, so
+/// each price gets its own. `keyId` keeps test and live plans apart.
+model RazorpayPlan {
+  id            String   @id @default(uuid()) @db.Uuid
+  packageId     String   @map("package_id") @db.Uuid
+  keyId         String   @map("key_id") @db.VarChar(100)
+  /// Including GST.
+  totalPaise    Int      @map("total_paise")
+  gatewayPlanId String   @unique @map("gateway_plan_id") @db.VarChar(100)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  package Package @relation(fields: [packageId], references: [id])
+
+  @@unique([packageId, keyId, totalPaise])
+  @@map("razorpay_plans")
+}
+
+enum SubscriptionMandateStatus {
+  /// Waiting for the owner's approval.
+  CREATED
+  AUTHENTICATED
+  ACTIVE
+  /// A charge failed and Razorpay is retrying it.
+  PENDING
+  /// Razorpay gave up retrying.
+  HALTED
+  CANCELLED
+  COMPLETED
+}
+
+/// Our record of one Razorpay subscription: permission to charge a monthly plan automatically.
+/// At most one per restaurant is live (partial unique index in the migration).
+model SubscriptionMandate {
+  id                    String                    @id @default(uuid()) @db.Uuid
+  restaurantId          String                    @map("restaurant_id") @db.Uuid
+  packageId             String                    @map("package_id") @db.Uuid
+  status                SubscriptionMandateStatus @default(CREATED)
+  /// Ex-GST monthly price.
+  pricePaise            Int                       @map("price_paise")
+  /// Charged each month, including GST.
+  totalPaise            Int                       @map("total_paise")
+  provider              String                    @db.VarChar(20)
+  gatewaySubscriptionId String                    @unique @map("gateway_subscription_id") @db.VarChar(100)
+  /// First charge; null when the first month is charged on approval.
+  startAt               DateTime?                 @map("start_at") @db.Timestamptz(6)
+  /// When Razorpay confirmed the cancellation. Null on a cancelled mandate means it still has to.
+  gatewayCancelledAt    DateTime?                 @map("gateway_cancelled_at") @db.Timestamptz(6)
+  createdByUserId       String?                   @map("created_by_user_id") @db.Uuid
+  /// The subscription this was offered against, as on `SubscriptionPayment`.
+  baseStatus            SubscriptionStatus        @map("base_status")
+  basePackageId         String                    @map("base_package_id") @db.Uuid
+  basePricePaise        Int?                      @map("base_price_paise")
+  basePeriodEnd         DateTime?                 @map("base_period_end") @db.Timestamptz(6)
+  createdAt             DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  restaurant Restaurant            @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  package    Package               @relation(fields: [packageId], references: [id])
+  payments   SubscriptionPayment[]
+
+  @@index([restaurantId, status])
+  @@index([status, createdAt])
+  @@index([packageId])
+  @@map("subscription_mandates")
 }
 
 /// One row per reminder sent, so each milestone goes out once per term.
@@ -3857,6 +3935,7 @@ enum AdminAuditAction {
   TRIAL_EXTENDED
   ENTITLEMENT_GRANTED
   ENTITLEMENT_REVOKED
+  PAYMENT_REFUNDED
 }
 
 model PlatformAdmin {

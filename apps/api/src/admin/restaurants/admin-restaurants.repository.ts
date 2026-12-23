@@ -26,6 +26,7 @@ export const adminRestaurantSelect = {
       interval: true,
       trialEndsAt: true,
       currentPeriodEnd: true,
+      graceUntil: true,
       package: { select: { id: true, key: true, name: true } },
     },
   },
@@ -72,14 +73,22 @@ export function subscriptionStateWhere(
     case 'ACTIVE':
       return {
         status: 'ACTIVE',
-        OR: [{ currentPeriodEnd: null }, { currentPeriodEnd: { gt: now } }],
+        OR: [
+          { currentPeriodEnd: null },
+          { currentPeriodEnd: { gt: now } },
+          { graceUntil: { gt: now } },
+        ],
       };
     case 'LAPSED':
       return {
         OR: [
           { status: { in: ['EXPIRED', 'CANCELED'] } },
           { status: 'TRIALING', OR: [{ trialEndsAt: null }, { trialEndsAt: { lte: now } }] },
-          { status: 'ACTIVE', currentPeriodEnd: { lte: now } },
+          {
+            status: 'ACTIVE',
+            currentPeriodEnd: { lte: now },
+            OR: [{ graceUntil: null }, { graceUntil: { lte: now } }],
+          },
         ],
       };
   }

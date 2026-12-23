@@ -59,6 +59,10 @@ export const subscriptionSummarySchema = z
     complimentary: z.boolean(),
     pendingPackage: packageRefSchema.nullable(),
     pendingChangeAt: z.string().datetime().nullable(),
+    /** Auto-debit is on, so the plan renews by itself. */
+    autoRenew: z.boolean(),
+    /** The term has ended but its renewal charge hasn't gone through yet; still fully usable. */
+    paymentRetrying: z.boolean(),
   })
   .strict();
 
