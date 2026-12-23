@@ -1,0 +1,132 @@
+import { randomUUID } from 'node:crypto';
+
+import type { Actor } from '../common/auth/authenticated-request';
+import { PrismaService } from '../common/database/prisma.service';
+import { EntitlementsRepository } from '../entitlements/entitlements.repository';
+import { FakePlatformPaymentGateway } from './fake-platform-payment.gateway';
+import { SubscriptionsRepository } from './subscriptions.repository';
+import { SubscriptionsService } from './subscriptions.service';
+
+const databaseUrl = process.env.RESERVATION_TEST_DATABASE_URL;
+const describeWithPostgres = databaseUrl ? describe : describe.skip;
+const DAY_MS = 86_400_000;
+
+describeWithPostgres('Subscriptions in PostgreSQL', () => {
+  const prisma = new PrismaService({ datasourceUrl: databaseUrl });
+  const repository = new SubscriptionsRepository(prisma);
+  const service = new SubscriptionsService(
+    repository,
+    new EntitlementsRepository(prisma),
+    new FakePlatformPaymentGateway(),
+  );
+  const packages: Record<string, string> = {};
+  let actor: Actor;
+
+  const features = async (): Promise<string[]> =>
+    (
+      await prisma.restaurantEntitlement.findMany({
+        where: { restaurantId: actor.restaurantId },
+        orderBy: { featureKey: 'asc' },
+      })
+    ).map((row) => `${row.source}:${row.featureKey}`);
+  const pay = async (key: string): Promise<{ paymentId: string; gatewayPaymentId: string }> => {
+    const { paymentId } = await service.startCheckout(actor, {
+      packageId: packages[key] as string,
+      interval: 'MONTHLY',
+    });
+    return service.simulateCheckout(actor, { paymentId });
+  };
+
+  beforeAll(async () => {
+    for (const { id, key } of await prisma.package.findMany()) packages[key] = id;
+  });
+
+  beforeEach(async () => {
+    const restaurant = await prisma.restaurant.create({
+      data: { name: `Subscriptions ${randomUUID()}` },
+    });
+    actor = { userId: randomUUID(), restaurantId: restaurant.id } as Actor;
+    await prisma.restaurantSubscription.create({
+      data: {
+        restaurantId: restaurant.id,
+        packageId: packages.gold as string,
+        status: 'ACTIVE',
+        interval: 'MONTHLY',
+        pricePaise: 149_900,
+        currentPeriodStart: new Date(Date.now() - 10 * DAY_MS),
+        currentPeriodEnd: new Date(Date.now() + 20 * DAY_MS),
+      },
+    });
+    await prisma.restaurantEntitlement.create({
+      data: { restaurantId: restaurant.id, featureKey: 'void-controls', source: 'GRANT' },
+    });
+  });
+
+  afterEach(async () => {
+    const where = { restaurantId: actor.restaurantId };
+    await prisma.subscriptionPayment.deleteMany({ where });
+    await prisma.restaurant.delete({ where: { id: actor.restaurantId } });
+  });
+
+  afterAll(() => prisma.$disconnect());
+
+  it('settles a payment once when it is confirmed several times at the same moment', async () => {
+    const before = await service.get(actor.restaurantId);
+    const { paymentId, gatewayPaymentId } = await pay('gold');
+    await Promise.all(
+      Array.from({ length: 4 }, () => service.capturePayment(paymentId, gatewayPaymentId)),
+    );
+    const after = await service.get(actor.restaurantId);
+    // One term longer, not four.
+    expect(after.currentPeriodStart).toBe(before.currentPeriodEnd);
+    expect((await service.listPayments(actor.restaurantId)).data).toHaveLength(1);
+  });
+
+  it('unlocks an upgrade and keeps modules granted by Restro', async () => {
+    const { paymentId, gatewayPaymentId } = await pay('platinum');
+    await service.capturePayment(paymentId, gatewayPaymentId);
+    const rows = await features();
+    const platinum = await prisma.packageFeature.count({ where: { packageId: packages.platinum } });
+    expect(rows).toContain('GRANT:void-controls');
+    expect(rows).toHaveLength(platinum + 1);
+  });
+
+  it('applies a prepaid downgrade only after the old term ends', async () => {
+    await service.scheduleDowngrade(actor.restaurantId, { packageId: packages.silver as string });
+    const { paymentId, gatewayPaymentId } = await pay('silver');
+    await service.capturePayment(paymentId, gatewayPaymentId);
+
+    await service.applyPaidChanges();
+    expect(await service.get(actor.restaurantId)).toMatchObject({
+      package: { key: 'gold' },
+      pendingChangePaid: true,
+    });
+
+    await service.applyPaidChanges(new Date(Date.now() + 21 * DAY_MS));
+    expect(await service.get(actor.restaurantId)).toMatchObject({
+      package: { key: 'silver' },
+      pricePaise: 79_900,
+      pendingPackage: null,
+    });
+    expect(await features()).toEqual(['GRANT:void-controls']);
+  });
+
+  it('leaves an unpaid downgrade alone when the term ends', async () => {
+    await service.scheduleDowngrade(actor.restaurantId, { packageId: packages.silver as string });
+    const later = new Date(Date.now() + 21 * DAY_MS);
+    expect(await repository.findDueChanges(later)).not.toContain(actor.restaurantId);
+  });
+
+  it('claims a reminder once', async () => {
+    const end = new Date(Date.now() + 3 * DAY_MS);
+    const claims = await Promise.all(
+      Array.from({ length: 3 }, () => repository.claimReminder(actor.restaurantId, end, 3)),
+    );
+    expect(claims.filter(Boolean)).toHaveLength(1);
+  });
+
+  it("does not find another restaurant's payment", async () => {
+    const { paymentId } = await pay('platinum');
+    expect(await repository.findPayment(randomUUID(), paymentId)).toBeNull();
+  });
+});
