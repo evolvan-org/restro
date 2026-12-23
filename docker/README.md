@@ -24,6 +24,22 @@ Unset defaults to `docker-compose.yml`. Production also requires
 from `JWT_SECRET`) and `RATE_LIMIT_HASH_SECRET`, and
 `NEXT_PUBLIC_API_URL` set to the browser-facing API URL before building.
 
+### Restro's Razorpay account (plan payments)
+
+Restaurants pay Restro for their plan through Restro's own account. With
+`RAZORPAY_PROVIDER=razorpay`, production doesn't start without
+`RAZORPAY_PLATFORM_KEY_ID`, `RAZORPAY_PLATFORM_KEY_SECRET` and
+`RAZORPAY_PLATFORM_WEBHOOK_SECRET`.
+
+1. In Razorpay, enable Subscriptions and automatic capture, and ask support to
+   enable recurring cards and UPI AutoPay.
+2. Add the webhook `https://<api-host>/webhooks/restro-billing`, separately in
+   Test and Live mode, with the same secret as the variable above. Subscribe to
+   `order.paid`, `payment.captured`, `payment.failed`,
+   `subscription.authenticated`, `subscription.activated`,
+   `subscription.charged`, `subscription.pending`, `subscription.halted`,
+   `subscription.cancelled` and `subscription.completed`.
+
 ### Restaurant Razorpay accounts
 
 Set `RAZORPAY_ENCRYPTION_KEY` on the API to a stable value generated with

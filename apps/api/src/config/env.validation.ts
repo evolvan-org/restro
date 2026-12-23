@@ -100,6 +100,11 @@ export const envSchema = z.object({
       .optional(),
   ),
 
+  /** Restro's own Razorpay account, which restaurants pay for their plan (REST-172). */
+  RAZORPAY_PLATFORM_KEY_ID: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  RAZORPAY_PLATFORM_KEY_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  RAZORPAY_PLATFORM_WEBHOOK_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+
   // ----- WhatsApp (REST-119) -----
   /** `fake` logs sends without HTTP calls; `meta` uses Meta Cloud API. */
   WA_PROVIDER: z.enum(['meta', 'fake']).default('fake'),
@@ -128,11 +133,26 @@ export type Env = z.infer<typeof envSchema>;
 
 const VAPID_KEYS = ['VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'VAPID_SUBJECT'] as const;
 
+const RAZORPAY_PLATFORM_KEYS = [
+  'RAZORPAY_PLATFORM_KEY_ID',
+  'RAZORPAY_PLATFORM_KEY_SECRET',
+  'RAZORPAY_PLATFORM_WEBHOOK_SECRET',
+] as const;
+
 export function validateEnv(config: Record<string, unknown>): Env {
   const parsed = envSchema
     .refine((env) => VAPID_KEYS.every((key) => env[key]) || VAPID_KEYS.every((key) => !env[key]), {
       message: 'Set all of VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT, or none',
     })
+    .refine(
+      (env) =>
+        env.NODE_ENV !== 'production' ||
+        env.RAZORPAY_PROVIDER !== 'razorpay' ||
+        RAZORPAY_PLATFORM_KEYS.every((key) => env[key]),
+      {
+        message: `Production with RAZORPAY_PROVIDER=razorpay needs ${RAZORPAY_PLATFORM_KEYS.join(', ')}`,
+      },
+    )
     .refine((env) => env.ADMIN_JWT_SECRET !== env.JWT_SECRET, {
       message: 'ADMIN_JWT_SECRET must differ from JWT_SECRET',
     })

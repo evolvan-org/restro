@@ -33,6 +33,19 @@ describe('validateEnv (Razorpay)', () => {
     expect(validateEnv(base).RAZORPAY_PROVIDER).toBe('fake');
   });
 
+  it('needs all three platform credentials in production, unless payments are fake', () => {
+    const production = { ...base, NODE_ENV: 'production', RAZORPAY_PROVIDER: 'razorpay' };
+    const keys = { RAZORPAY_PLATFORM_KEY_ID: 'rzp_live_x', RAZORPAY_PLATFORM_KEY_SECRET: 's' };
+    expect(() => validateEnv(production)).toThrow(/RAZORPAY_PLATFORM_KEY_ID/);
+    expect(() =>
+      validateEnv({ ...production, ...keys, RAZORPAY_PLATFORM_WEBHOOK_SECRET: '' }),
+    ).toThrow(/RAZORPAY_PLATFORM_WEBHOOK_SECRET/);
+    expect(() =>
+      validateEnv({ ...production, ...keys, RAZORPAY_PLATFORM_WEBHOOK_SECRET: 'w' }),
+    ).not.toThrow();
+    expect(() => validateEnv({ ...production, RAZORPAY_PROVIDER: 'fake' })).not.toThrow();
+  });
+
   it('allows configured restaurants without platform Razorpay credentials', () => {
     expect(validateEnv({ ...base, RAZORPAY_PROVIDER: 'razorpay' }).RAZORPAY_PROVIDER).toBe(
       'razorpay',
