@@ -41,6 +41,7 @@ import usePermissions from '@/hooks/auth/usePermissions';
 import useDebouncedValue from '@/hooks/useDebouncedValue';
 import usePhoneOtp from '@/hooks/usePhoneOtp';
 import { getApiErrorBody } from '@/lib/api-error';
+import { tableOrderHref } from '@/lib/table-order';
 import { showUndoToast } from '@/lib/undo-toast';
 import { GUEST_PHONE_OTP_PATH, phoneOtpApi } from '@/services/api/requests/phone-otp';
 import {
@@ -215,7 +216,7 @@ export default function GuestIntakeSidePane({
     if (embedded) onCreated?.(created);
     else hideSidePane();
     if (seated && preset.length > 0 && created.tableId) {
-      router.push(`/orders/tables/${created.tableId}?reservationId=${created.id}`);
+      router.push(tableOrderHref(created.tableId, { reservationId: created.id, start: true }));
     }
     // Fire once per created reservation; the callbacks are not part of that identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
