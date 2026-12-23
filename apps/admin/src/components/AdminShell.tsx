@@ -3,7 +3,7 @@
 import type { AdminProfile } from '@rms/api-contract';
 import { Button } from '@rms/ui/button';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@rms/ui/sheet';
-import { Building2, LogOut, Menu, Package } from 'lucide-react';
+import { Building2, LogOut, Menu, Package, Undo2 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { type ReactElement, type ReactNode, useState } from 'react';
@@ -11,6 +11,7 @@ import { type ReactElement, type ReactNode, useState } from 'react';
 const NAV_ITEMS = [
   { href: '/restaurants', label: 'Restaurants', icon: Building2 },
   { href: '/packages', label: 'Packages', icon: Package },
+  { href: '/refunds', label: 'Refunds', icon: Undo2 },
 ];
 
 const ROLE_LABELS: Record<AdminProfile['role'], string> = {

@@ -3,4 +3,5 @@ export enum AdminQueryKey {
   Restaurants = 'admin-restaurants',
   Restaurant = 'admin-restaurant',
   Packages = 'admin-packages',
+  Refunds = 'admin-refunds',
 }
