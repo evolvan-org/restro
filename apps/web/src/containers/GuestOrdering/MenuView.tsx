@@ -11,6 +11,7 @@ import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
 
 import { QrStatusPill, VegMark } from '@/components/QrStatus';
 import { formatRupees } from '@/lib/qr';
+import { ON_MY_WAY_TEXT } from '@/lib/qr-round-notice';
 
 import GuestFeedback from './GuestFeedback';
 import { type Brand, BrandHeader, DishTile, Stepper } from './parts';
@@ -394,13 +395,14 @@ function OrderStrip({
   onClick: () => void;
 }): ReactElement {
   const captain = round.captainName ?? 'your server';
+  const text = round.onMyWayAt ? ON_MY_WAY_TEXT : STRIP_TEXT[round.status](captain);
   return (
     <div style={{ padding: '0 16px 12px' }}>
       <button
         type="button"
         className="gc row"
         onClick={onClick}
-        aria-label={`Your order, round ${round.number}: ${STRIP_TEXT[round.status](captain)}. Open order status`}
+        aria-label={`Your order, round ${round.number}: ${text}. Open order status`}
         style={{ width: '100%', gap: 12, minHeight: 60, padding: '10px 14px', textAlign: 'left' }}
       >
         <QrStatusPill status={round.status === 'escalated' ? 'awaiting' : round.status} />
@@ -415,7 +417,7 @@ function OrderStrip({
               whiteSpace: 'nowrap',
             }}
           >
-            {billRequested ? 'Bill requested' : STRIP_TEXT[round.status](captain)}
+            {billRequested ? 'Bill requested' : text}
           </span>
         </span>
         <ChevronRight size={20} style={{ color: 'var(--brand)', flex: 'none' }} aria-hidden />
