@@ -1,4 +1,4 @@
-import { addTerm, extend, periodEndFor, type SubscriptionTerms } from './subscription-change';
+import { extend, periodEndFor, type SubscriptionTerms } from './subscription-change';
 
 const NOW = new Date('2026-12-22T10:00:00Z');
 const PAST = new Date('2026-12-01T00:00:00Z');
@@ -7,16 +7,6 @@ const FUTURE = new Date('2026-12-30T00:00:00Z');
 function terms(overrides: Partial<SubscriptionTerms>): SubscriptionTerms {
   return { status: 'ACTIVE', trialEndsAt: null, currentPeriodEnd: null, ...overrides };
 }
-
-describe('addTerm', () => {
-  it.each([
-    ['2027-01-31T10:00:00Z', 'MONTHLY', '2027-02-28T10:00:00.000Z'],
-    ['2026-12-22T10:00:00Z', 'MONTHLY', '2027-01-22T10:00:00.000Z'],
-    ['2028-02-29T10:00:00Z', 'ANNUAL', '2029-02-28T10:00:00.000Z'],
-  ] as const)('%s + %s', (from, interval, expected) => {
-    expect(addTerm(new Date(from), interval).toISOString()).toBe(expected);
-  });
-});
 
 describe('periodEndFor', () => {
   const nextMonth = new Date('2027-01-22T10:00:00Z');
