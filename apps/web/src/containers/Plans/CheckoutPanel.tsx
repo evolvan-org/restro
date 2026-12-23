@@ -13,6 +13,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { openRazorpayCheckout } from '@/lib/razorpay-checkout';
+import { useProfile } from '@/services/api/requests/profile';
 import {
   useConfirmCheckout,
   useConfirmMandate,
@@ -84,6 +85,9 @@ function successMessage(sub: SubscriptionResponse, quote: QuoteResponse, planNam
     const date = formatPlanDate(sub.pendingChangeAt ?? sub.currentPeriodEnd ?? '');
     return `${received} You move to ${planName} on ${date}.`;
   }
+  if (sub.state === 'TRIAL') {
+    return `${received} Your first ${planName} payment is on ${formatPlanDate(quote.periodStart)}.`;
+  }
   return isAutoDebit(quote) && sub.currentPeriodEnd
     ? `${received} ${planName} renews by itself on ${formatPlanDate(sub.currentPeriodEnd)}.`
     : `${received} You're on ${planName}.`;
@@ -139,6 +143,13 @@ function PayStep({
   const startMandate = useStartMandate();
   const confirmMandate = useConfirmMandate();
   const testMandate = useTestMandate();
+  const { data: profile } = useProfile();
+  // The same email and phone as the Razorpay customer made at signup.
+  const prefill = profile && {
+    name: profile.name,
+    email: profile.email,
+    ...(profile.phone && { contact: profile.phone }),
+  };
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [test, setTest] = useState<TestCheckout | null>(null);
@@ -186,6 +197,7 @@ function PayStep({
       currency,
       name: 'Restro',
       description: `${target.name} · ${intervalLabel(order.quote.interval)}`,
+      prefill,
     });
     if (outcome.kind !== 'success') return stopped(outcome);
     setBusy('Confirming…');
@@ -209,6 +221,7 @@ function PayStep({
       subscription_id: mandate.gatewaySubscriptionId,
       name: 'Restro',
       description: `${target.name} · monthly auto-debit`,
+      prefill,
     });
     if (outcome.kind !== 'success') return stopped(outcome);
     setBusy('Confirming…');

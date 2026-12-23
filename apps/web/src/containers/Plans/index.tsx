@@ -15,6 +15,7 @@ import { usePackages } from '@/services/api/requests/packages';
 import {
   useCancelDowngrade,
   useCancelMandate,
+  useChooseTrialPlan,
   useSubscription,
 } from '@/services/api/requests/subscription';
 
@@ -31,6 +32,7 @@ import {
   planCardView,
   planEndsAt,
   planIncludes,
+  withEndedState,
 } from './plan-view';
 
 type OpenDialog = { kind: 'checkout' | 'schedule'; target: PackageSummary };
@@ -44,10 +46,11 @@ export default function Plans(): ReactElement {
   const [chosenInterval, setInterval] = useState<BillingIntervalValue | null>(null);
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
 
-  const sub = subscription.data;
+  const sub = subscription.data && withEndedState(subscription.data);
   const plans = packages.data?.data;
   const interval = chosenInterval ?? sub?.interval ?? 'MONTHLY';
   const current = plans?.find((pkg) => pkg.id === sub?.package.id);
+  const tryPlan = useChooseTrialPlan();
   const failed = packages.isError || subscription.isError;
 
   return (
@@ -121,11 +124,11 @@ export default function Plans(): ReactElement {
       )}
 
       <p className="text-sm text-muted-foreground">
-        {canManage || !sub ? '' : 'Only the account owner can change the plan. '}
-        Monthly plans renew by auto-debit until you turn it off. Annual plans are paid once a year.{' '}
-        Upgrades start straight away; you pay only the difference for the days left in this term.
-        Downgrades take effect when the current term ends. Moving to a smaller plan hides modules
-        but never deletes their data.
+        {canManage || !sub ? '' : 'Only the account owner can change the plan. '}A free trial can
+        switch plans at any time; its end date stays the same. Monthly plans renew by auto-debit
+        until you turn it off. Annual plans are paid once a year. Upgrades start straight away; you
+        pay only the difference for the days left in this term. Downgrades take effect when the
+        current term ends. Moving to a smaller plan hides modules but never deletes their data.
       </p>
 
       {canManage && <PaymentHistory />}
@@ -137,6 +140,31 @@ export default function Plans(): ReactElement {
           target={dialog.target}
           interval={interval}
           onClose={() => setDialog(null)}
+          // During the trial another plan can also be tried without paying for it yet.
+          secondary={
+            sub.state === 'TRIAL' && !sub.autoRenew && dialog.target.id !== sub.package.id ? (
+              <Button
+                type="button"
+                size="lg"
+                variant="outline"
+                className="max-sm:h-11"
+                disabled={tryPlan.isPending}
+                onClick={() =>
+                  tryPlan.mutate(
+                    { packageId: dialog.target.id },
+                    {
+                      onSuccess: (updated) => {
+                        toast.success(`You're trying ${updated.package.name} now.`);
+                        setDialog(null);
+                      },
+                    },
+                  )
+                }
+              >
+                Switch now, pay later
+              </Button>
+            ) : undefined
+          }
         />
       )}
       {dialog && sub && dialog.kind === 'schedule' && (
@@ -150,6 +178,12 @@ export default function Plans(): ReactElement {
     </div>
   );
 }
+
+const LOCK_NOTES = {
+  NONE: ' · locks when the day closes',
+  READ_ONLY: ' · read-only',
+  FULL: ' · locked',
+} as const;
 
 function CurrentPlan({
   subscription: sub,
@@ -175,10 +209,19 @@ function CurrentPlan({
         : 'Free trial';
   const renews = sub.autoRenew && !sub.pendingPackage;
   const paidLabel = sub.paymentRetrying ? 'Renewal due' : renews ? 'Renews on' : 'Paid until';
-  const dateLabel = lapsed ? 'Ended' : bought ? paidLabel : 'Trial ends';
+  const trialLabel = sub.paymentRetrying
+    ? 'Payment due'
+    : sub.autoRenew
+      ? 'First payment on'
+      : 'Trial ends';
+  const dateLabel = lapsed ? 'Ended' : bought ? paidLabel : trialLabel;
   const date = endsAt
     ? `${formatPlanDate(endsAt)}${
-        lapsed ? ' · read-only' : bought ? '' : ` · ${trialDaysLeft(endsAt)} days left`
+        lapsed
+          ? LOCK_NOTES[sub.lock]
+          : bought || sub.autoRenew
+            ? ''
+            : ` · ${trialDaysLeft(endsAt)} days left`
       }`
     : 'No expiry';
   const facts = [
@@ -214,8 +257,8 @@ function CurrentPlan({
             turnOff.mutate(undefined, {
               onSuccess: (updated) =>
                 toast.success(
-                  updated.state === 'ACTIVE' && updated.currentPeriodEnd
-                    ? `Auto-debit is off. ${updated.package.name} runs until ${formatPlanDate(updated.currentPeriodEnd)}.`
+                  updated.state !== 'LAPSED' && planEndsAt(updated)
+                    ? `Auto-debit is off. ${updated.package.name} runs until ${formatPlanDate(planEndsAt(updated) ?? '')}.`
                     : 'Auto-debit is off.',
                 ),
             })

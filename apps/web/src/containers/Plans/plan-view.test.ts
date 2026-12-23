@@ -1,7 +1,14 @@
 import type { PackageSummary, SubscriptionResponse } from '@rms/api-contract';
 import { Feature } from '@rms/entitlements';
 
-import { formatPaise, hiddenModules, planCardView, planIncludes, renewalTarget } from './plan-view';
+import {
+  formatPaise,
+  hiddenModules,
+  planCardView,
+  planIncludes,
+  renewalTarget,
+  withEndedState,
+} from './plan-view';
 
 const NOW = new Date('2026-12-17T10:00:00Z');
 const END = '2027-01-08T00:00:00.000Z';
@@ -52,6 +59,10 @@ const onGold: SubscriptionResponse = {
   pendingChangePaid: false,
   autoRenew: false,
   paymentRetrying: false,
+  planChosen: true,
+  lock: 'NONE',
+  locksAt: null,
+  fullLockAt: null,
   pricePaise: 149_900,
 };
 const trial: SubscriptionResponse = {
@@ -81,10 +92,30 @@ describe('planCardView', () => {
       'trial',
       trial,
       [
-        'checkout: Choose Silver',
-        'checkout: Choose Gold',
-        'checkout: Choose Platinum',
-        'checkout: Keep Diamond',
+        'checkout: Switch to Silver',
+        'checkout: Switch to Gold',
+        'checkout: Switch to Platinum',
+        'checkout: Add payment method',
+      ],
+    ],
+    [
+      'trial with auto-debit on',
+      { ...trial, autoRenew: true },
+      [
+        'checkout: Switch to Silver',
+        'checkout: Switch to Gold',
+        'checkout: Switch to Platinum',
+        'none: First payment 8 Jan 2027',
+      ],
+    ],
+    [
+      'trial whose first charge is late',
+      { ...trial, autoRenew: true, paymentRetrying: true },
+      [
+        'checkout: Switch to Silver',
+        'checkout: Switch to Gold',
+        'checkout: Switch to Platinum',
+        'checkout: Pay for Diamond now',
       ],
     ],
     [
@@ -228,4 +259,14 @@ it('renews the scheduled plan after a lapse', () => {
 it('shows paise only when there are any', () => {
   expect(formatPaise(149_900)).toBe('₹1,499');
   expect(formatPaise(70_968)).toBe('₹709.68');
+});
+
+describe('withEndedState', () => {
+  const ended = { ...trial, trialEndsAt: '2026-12-17T09:00:00.000Z' };
+
+  it('treats an ended plan as lapsed before the lock, unless a charge is still being tried', () => {
+    expect(withEndedState(trial, NOW).state).toBe('TRIAL');
+    expect(withEndedState(ended, NOW).state).toBe('LAPSED');
+    expect(withEndedState({ ...ended, paymentRetrying: true }, NOW).state).toBe('TRIAL');
+  });
 });

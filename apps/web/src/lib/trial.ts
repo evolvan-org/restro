@@ -13,3 +13,13 @@ export function formatTrialEnd(endsAt: string): string {
     year: 'numeric',
   });
 }
+
+/** "26 Dec, 04:00". */
+export function formatLockTime(at: string): string {
+  return new Date(at).toLocaleString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}

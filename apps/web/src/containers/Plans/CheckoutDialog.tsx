@@ -1,7 +1,7 @@
 'use client';
 
 import type { BillingIntervalValue, PackageSummary, SubscriptionResponse } from '@rms/api-contract';
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -13,7 +13,13 @@ import {
 } from '@/components/ui/dialog';
 
 import CheckoutPanel from './CheckoutPanel';
-import { formatPlanDate, hiddenModules, intervalLabel, planEndsAt } from './plan-view';
+import {
+  formatPlanDate,
+  hasBoughtPlan,
+  hiddenModules,
+  intervalLabel,
+  planEndsAt,
+} from './plan-view';
 
 /** Title and explanation for what buying `target` does to the current plan. */
 function describePurchase(
@@ -28,12 +34,15 @@ function describePurchase(
   if (sub.state === 'TRIAL') {
     return {
       title: `Start ${plan}`,
-      body: `Your trial ends as soon as you pay, and your ${intervalLabel(interval)} term starts today.${renews}`,
+      body:
+        interval === 'MONTHLY'
+          ? `You keep your free days. The first month is charged when they end, on ${formatPlanDate(planEndsAt(sub) ?? '')}.${renews}`
+          : `You pay today and keep your free days. Your year starts on ${formatPlanDate(planEndsAt(sub) ?? '')}.`,
     };
   }
   if (sub.state === 'LAPSED') {
     return {
-      title: `${target.id === sub.package.id ? 'Renew' : 'Start'} ${plan}`,
+      title: `${target.id === sub.package.id && hasBoughtPlan(sub) ? 'Renew' : 'Start'} ${plan}`,
       body: `Your restaurant unlocks as soon as the payment goes through.${renews}`,
     };
   }
@@ -89,12 +98,17 @@ export default function CheckoutDialog({
   target,
   interval,
   onClose,
+  onPaid = onClose,
+  secondary,
 }: {
   subscription: SubscriptionResponse;
   current: PackageSummary | undefined;
   target: PackageSummary;
   interval: BillingIntervalValue;
   onClose: () => void;
+  onPaid?: () => void;
+  /** Replaces "Not now". */
+  secondary?: ReactNode;
 }): ReactElement {
   const { title, body } = describePurchase(subscription, current, target, interval);
   const lost = current ? hiddenModules(current, target) : [];
@@ -116,17 +130,19 @@ export default function CheckoutDialog({
           target={{ id: target.id, key: target.key, name: target.name }}
           interval={interval}
           payLabel="Pay with Razorpay"
-          onPaid={onClose}
+          onPaid={onPaid}
           secondary={
-            <Button
-              type="button"
-              size="lg"
-              variant="outline"
-              className="max-sm:h-11"
-              onClick={onClose}
-            >
-              Not now
-            </Button>
+            secondary ?? (
+              <Button
+                type="button"
+                size="lg"
+                variant="outline"
+                className="max-sm:h-11"
+                onClick={onClose}
+              >
+                Not now
+              </Button>
+            )
           }
         />
       </DialogContent>

@@ -29,7 +29,10 @@ import usePermissions from '@/hooks/auth/usePermissions';
 import { usePaywallEvents } from '@/lib/paywall-events';
 import { ProfileQueryKey } from '@/services/api/types/ProfileQueryKey';
 
-/** Opens whenever the API refuses a change because the plan has lapsed (design REST-164 §3.6). */
+/**
+ * Opens when the API refuses a change because the plan has lapsed. Refreshing the profile then
+ * brings up the lock screen, or the read-only banner during the notice period.
+ */
 export default function PaywallDialog(): ReactElement {
   const [open, setOpen] = useState(false);
   const queryClient = useQueryClient();
@@ -51,7 +54,7 @@ export default function PaywallDialog(): ReactElement {
           <Lock className="size-6" aria-hidden />
         </span>
         <DialogHeader>
-          <DialogTitle className="text-xl">Restro is read-only</DialogTitle>
+          <DialogTitle className="text-xl">Your plan has ended</DialogTitle>
           <DialogDescription>{endedMessage(subscription)}</DialogDescription>
         </DialogHeader>
         {can(Permission.SUBSCRIPTION_MANAGE) ? (

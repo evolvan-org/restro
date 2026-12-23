@@ -65,6 +65,16 @@ export function planEndsAt(
   return hasBoughtPlan(sub) ? sub.currentPeriodEnd : sub.trialEndsAt;
 }
 
+/**
+ * An ended plan keeps working until the business day closes, but there is nothing left to switch or
+ * prorate: it can only be bought again.
+ */
+export function withEndedState<T extends SubscriptionSummary>(sub: T, now: Date = new Date()): T {
+  const endsAt = planEndsAt(sub);
+  const ended = endsAt !== null && new Date(endsAt) <= now && !sub.paymentRetrying;
+  return ended ? { ...sub, state: 'LAPSED' } : sub;
+}
+
 /** What a lapsed restaurant renews: the smaller plan it had scheduled, or the one it was on. */
 export function renewalTarget(
   sub: Pick<SubscriptionSummary, 'package' | 'pendingPackage'>,
@@ -105,9 +115,21 @@ export function planCardView(
   });
 
   if (sub.state === 'TRIAL') {
-    return isCurrent
-      ? card('checkout', `Keep ${pkg.name}`, { primary: true, badge: 'On trial' })
-      : card('checkout', `Choose ${pkg.name}`);
+    if (!isCurrent) return card('checkout', `Switch to ${pkg.name}`);
+    if (sub.paymentRetrying) {
+      return card('checkout', `Pay for ${pkg.name} now`, { primary: true, badge: 'Payment due' });
+    }
+    if (!sub.autoRenew) {
+      return card('checkout', interval === 'ANNUAL' ? 'Pay for a year' : 'Add payment method', {
+        primary: true,
+        badge: 'On trial',
+      });
+    }
+    return interval === 'ANNUAL'
+      ? card('checkout', 'Switch to annual billing', { badge: 'On trial' })
+      : card('none', `First payment ${formatPlanDate(sub.trialEndsAt ?? '')}`, {
+          badge: 'On trial',
+        });
   }
 
   if (sub.state === 'LAPSED') {

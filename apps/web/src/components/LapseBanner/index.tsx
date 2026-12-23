@@ -11,10 +11,11 @@ import { formatPlanDate, hasBoughtPlan, planEndsAt } from '@/containers/Plans/pl
 import useFeatures from '@/hooks/auth/useFeatures';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { emitPaywall } from '@/lib/paywall-events';
+import { formatLockTime } from '@/lib/trial';
 
 /**
- * Shown to everyone on every page while the plan has lapsed (design REST-164 §3.6), and to whoever
- * manages the plan while a renewal charge is late.
+ * The states between a working plan and the lock screen: a late charge (for whoever manages the
+ * plan), an ended plan that locks when the day closes, and read-only during the notice period.
  */
 export default function LapseBanner(): ReactElement | null {
   const { subscription } = useFeatures();
@@ -28,7 +29,7 @@ export default function LapseBanner(): ReactElement | null {
         <TriangleAlert className="size-4 shrink-0" aria-hidden />
         <p className="flex-[1_1_240px]">
           <span className="font-semibold">
-            Your {subscription.package.name} renewal hasn&apos;t gone through yet.
+            Your {subscription.package.name} payment hasn&apos;t gone through yet.
           </span>{' '}
           Razorpay keeps trying for a few days. Everything still works until then.
         </p>
@@ -38,9 +39,30 @@ export default function LapseBanner(): ReactElement | null {
       </aside>
     );
   }
-  if (subscription?.state !== 'LAPSED') return null;
-
+  if (!subscription) return null;
   const endedAt = planEndsAt(subscription);
+  const { state, locksAt, fullLockAt } = subscription;
+  if (state === 'ACTIVE' && endedAt && locksAt && new Date(endedAt) <= new Date()) {
+    return (
+      <aside
+        role="status"
+        className="flex flex-wrap items-center gap-3 bg-amber-100 px-4 py-3 text-sm text-amber-950 sm:px-6"
+      >
+        <TriangleAlert className="size-4 shrink-0" aria-hidden />
+        <p className="flex-[1_1_240px]">
+          <span className="font-semibold">Your {subscription.package.name} plan has ended.</span>{' '}
+          Restro locks for everyone on {formatLockTime(locksAt)} unless it is renewed.
+        </p>
+        {can(Permission.SUBSCRIPTION_MANAGE) && (
+          <Link href={PLANS_PATH} className="font-semibold underline underline-offset-4">
+            Renew now
+          </Link>
+        )}
+      </aside>
+    );
+  }
+  if (state !== 'LAPSED') return null;
+
   const reason = hasBoughtPlan(subscription)
     ? `Your ${subscription.package.name} plan wasn't renewed.`
     : `Your ${subscription.package.name} trial has ended.`;
@@ -58,7 +80,7 @@ export default function LapseBanner(): ReactElement | null {
         <span className="max-sm:hidden">{reason} You can look at everything, but </span>
         <span className="max-sm:hidden">new orders, bills and edits are paused.</span>
         <span className="sm:hidden">New orders, bills and edits are paused.</span> No data has been
-        deleted.
+        deleted.{fullLockAt && ` On ${formatPlanDate(fullLockAt)} Restro locks completely.`}
       </p>
       {can(Permission.SUBSCRIPTION_MANAGE) ? (
         <Button

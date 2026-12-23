@@ -34,6 +34,7 @@ function markWelcomed(): void {
 
 /** Rough time per step on the Welcome list (design board "Welcome"). */
 const STEP_TIME: Record<string, { time: string; detail: string }> = {
+  plan: { time: '1 min', detail: 'Free for 14 days. Add a payment method now or later' },
   details: { time: '2 min', detail: 'Address, GSTIN, default GST rate' },
   floor: { time: '3 min', detail: 'Dining sections and tables' },
   menu: { time: '1 min with a photo', detail: 'Scan a photo, import a CSV or add by hand' },
@@ -72,18 +73,18 @@ export default function Welcome(): ReactElement | null {
 
   async function start(): Promise<void> {
     markWelcomed();
-    const target = draft.currentStep ?? 'details';
-    if (!draft.currentStep) await advance(null, 'details');
+    const target = draft.currentStep ?? 'plan';
+    if (!draft.currentStep) await advance(null, 'plan');
     router.push(stepPath(target));
   }
 
-  /** The photo shortcut: straight to Menu → Scan photo; Details and Floor stay "to do". */
+  /** The photo shortcut: after the plan, straight to Menu → Scan photo; Details and Floor stay "to do". */
   async function startWithPhoto(): Promise<void> {
     markWelcomed();
     setStepData('deferred', ['details', 'floor']);
     setStepData('menu', { ...(draft.data.menu ?? { rows: [] }), mode: 'scan' });
-    await advance(null, 'menu');
-    router.push(stepPath('menu'));
+    await advance(null, 'plan');
+    router.push(stepPath('plan'));
   }
 
   if (resuming && draft.currentStep) {
@@ -162,8 +163,8 @@ export default function Welcome(): ReactElement | null {
               Welcome{firstName ? `, ${firstName}` : ''}
             </h1>
             <p className="mt-1 text-[15px] text-muted-foreground">
-              Let&apos;s set up {restaurantName}. {STEP_COUNT === 7 ? 'Seven' : STEP_COUNT} short
-              steps, all skippable.
+              Let&apos;s set up {restaurantName}. {STEP_COUNT} short steps. Pick a plan first; you
+              can skip the rest.
             </p>
           </div>
 
@@ -178,8 +179,8 @@ export default function Welcome(): ReactElement | null {
                   Have a photo of your menu? Start there.
                 </h2>
                 <p className="mt-2 text-[17px] opacity-85">
-                  Set up in about 3 minutes. We read the menu and draft a recipe for every dish. You
-                  review everything before it goes live.
+                  Pick a plan, then set up in about 3 minutes. We read the menu and draft a recipe
+                  for every dish. You review everything before it goes live.
                 </p>
                 <div className="mt-5 flex flex-wrap items-center gap-3">
                   <button
@@ -270,7 +271,7 @@ export default function Welcome(): ReactElement | null {
           note: 'Takes about 10 minutes in total, less with a menu photo.',
           primary: (
             <button type="button" className={btn('primary')} onClick={() => void start()}>
-              Start with restaurant details
+              Start with your plan
               <ArrowRight aria-hidden />
             </button>
           ),

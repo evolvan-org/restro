@@ -17,7 +17,7 @@ type CheckoutDetails = {
   key: string;
   name: string;
   description: string;
-  prefill?: { name?: string; contact?: string };
+  prefill?: { name?: string; email?: string; contact?: string };
   theme?: { color?: string };
 };
 

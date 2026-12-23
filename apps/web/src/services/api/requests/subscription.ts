@@ -1,4 +1,5 @@
 import {
+  type ChooseTrialPlanRequest,
   type ConfirmCheckoutRequest,
   type ConfirmMandateRequest,
   type QuoteRequest,
@@ -216,6 +217,22 @@ export function useTestPayment(): UseMutationResult<
       return confirmCheckout(simulateCheckoutResponseSchema.parse(response.data));
     },
     onSuccess: useApplySubscription(),
+  });
+}
+
+/** Starts the free trial of a plan in setup, or moves a running trial to another plan. */
+export function useChooseTrialPlan(): UseMutationResult<
+  SubscriptionResponse,
+  Error,
+  ChooseTrialPlanRequest
+> {
+  return useMutation<SubscriptionResponse, Error, ChooseTrialPlanRequest>({
+    mutationFn: async (input: ChooseTrialPlanRequest): Promise<SubscriptionResponse> => {
+      const response = await api.post(`${ENDPOINT}/trial-plan`, input);
+      return subscriptionResponseSchema.parse(response.data);
+    },
+    onSuccess: useApplySubscription(),
+    onError: useShowApiError('Unable to choose this plan.'),
   });
 }
 
