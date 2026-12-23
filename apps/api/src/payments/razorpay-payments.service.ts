@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-
 import {
   BadRequestException,
   ConflictException,
@@ -24,12 +22,9 @@ import {
   RAZORPAY_MAX_TIP,
   RAZORPAY_TIP_PRESETS,
   type RazorpayLink,
-  razorpayRouteProductWebhookSchema,
-  razorpayTransferWebhookSchema,
   razorpayWebhookEnvelopeSchema,
   type RazorpayWebhookEvent,
   razorpayWebhookEventSchema,
-  ROUTE_PRODUCT_EVENTS,
   type TipBreakdownEntry,
   type TipRecipientOption,
 } from '@rms/api-contract';
@@ -54,7 +49,6 @@ import {
   verifyCheckoutSignature,
   verifyWebhookSignature,
 } from './razorpay-signature';
-import { type RouteSplit, routeSplit, routeTransfer } from './route-split';
 
 const ZERO = new Prisma.Decimal(0);
 /** A retried "Pay" within this window reuses the same Razorpay order. */
@@ -64,8 +58,6 @@ const LINK_TTL_MS = 16 * 60_000;
 const WEBHOOK_EVENTS = new Set<string>(
   razorpayWebhookEventSchema.options.map(({ shape }) => shape.event.value),
 );
-const TRANSFER_EVENTS = new Set<string>(razorpayTransferWebhookSchema.shape.event.options);
-const PRODUCT_EVENTS = new Set<string>(ROUTE_PRODUCT_EVENTS);
 
 /** The authenticated guest (from `QrGuestService`) a checkout is for. */
 export type GuestPaymentContext = {
@@ -237,7 +229,6 @@ export class RazorpayPaymentsService implements OnModuleInit {
       qrShareId: share.id,
       provider: active.gateway.provider,
       razorpayCredentialId: active.credentialId,
-      routeAccountId: active.route?.accountId ?? null,
       tipAmount,
       tipRecipientUserId: recipient?.id ?? null,
       totalAmount,
@@ -297,7 +288,7 @@ export class RazorpayPaymentsService implements OnModuleInit {
    * settles once every share is.
    */
   async createGuestShareLink(context: GuestPaymentContext, shareId: string): Promise<RazorpayLink> {
-    const { gateway, credentialId, route } = await this.requireGateway(context.restaurantId);
+    const { gateway, credentialId } = await this.requireGateway(context.restaurantId);
     const share = await this.lockPayableShare(context, shareId);
 
     const current = await this.repository.findOpenShareLink(context.restaurantId, share.id);
@@ -308,7 +299,6 @@ export class RazorpayPaymentsService implements OnModuleInit {
         latest.status === 'CREATED' &&
         latest.provider === gateway.provider &&
         latest.razorpayCredentialId === credentialId &&
-        latest.routeAccountId === (route?.accountId ?? null) &&
         latest.totalAmount.equals(share.amount) &&
         (!latest.expiresAt || latest.expiresAt.getTime() > Date.now() + 60_000);
       if (reusable) return toLink(latest);
@@ -323,8 +313,6 @@ export class RazorpayPaymentsService implements OnModuleInit {
     const bill = await this.bills.ensureOpenBill(context.restaurantId, share.orderId, generator);
     if (bill.status !== 'OPEN') throw new ConflictException('This bill is already paid');
     const expiresAt = new Date(Date.now() + LINK_TTL_MS);
-    const transactionId = randomUUID();
-    const split = route ? routeSplit(route, share.amount, ZERO) : null;
     const link = await this.callGateway(() =>
       gateway.createPaymentLink({
         amountPaise: toPaise(share.amount),
@@ -338,19 +326,9 @@ export class RazorpayPaymentsService implements OnModuleInit {
           qr_share_id: share.id,
           table: context.tableNumber,
         },
-        transfers: split
-          ? [
-              routeTransfer(split, {
-                transactionId,
-                restaurantId: context.restaurantId,
-                billId: bill.id,
-              }),
-            ]
-          : undefined,
       }),
     );
     const created = await this.repository.create({
-      id: transactionId,
       restaurantId: context.restaurantId,
       billId: bill.id,
       qrSessionId: context.sessionId,
@@ -366,7 +344,6 @@ export class RazorpayPaymentsService implements OnModuleInit {
       source: 'QR_GUEST',
       provider: gateway.provider,
       razorpayCredentialId: credentialId,
-      ...routeColumns(split),
       expiresAt,
     });
     return toLink(created);
@@ -456,7 +433,7 @@ export class RazorpayPaymentsService implements OnModuleInit {
     billId: string,
     rawInput: CreateRazorpayLinkRequest,
   ): Promise<RazorpayLink> {
-    const { gateway, credentialId, route } = await this.requireGateway(actor.restaurantId);
+    const { gateway, credentialId } = await this.requireGateway(actor.restaurantId);
     const input = createRazorpayLinkRequestSchema.parse(rawInput);
     const bill = await this.requireBill(actor.restaurantId, billId);
     if (bill.status !== 'OPEN') throw new ConflictException('Only open bills can be collected');
@@ -494,7 +471,6 @@ export class RazorpayPaymentsService implements OnModuleInit {
       const same =
         current.provider === gateway.provider &&
         current.razorpayCredentialId === credentialId &&
-        current.routeAccountId === (route?.accountId ?? null) &&
         current.totalAmount.equals(totalAmount) &&
         current.tipAmount.equals(tipAmount) &&
         current.tipRecipientUserId === (recipient?.id ?? null) &&
@@ -504,8 +480,6 @@ export class RazorpayPaymentsService implements OnModuleInit {
     }
 
     const expiresAt = new Date(Date.now() + LINK_TTL_MS);
-    const transactionId = randomUUID();
-    const split = route ? routeSplit(route, bill.totalAmount, tipAmount) : null;
     const link = await this.callGateway(() =>
       gateway.createPaymentLink({
         amountPaise: toPaise(totalAmount),
@@ -514,13 +488,9 @@ export class RazorpayPaymentsService implements OnModuleInit {
         referenceId: `${bill.billNumber}-${Date.now().toString(36)}`,
         expireBy: expiresAt,
         notes: { restaurant_id: actor.restaurantId, bill_id: billId },
-        transfers: split
-          ? [routeTransfer(split, { transactionId, restaurantId: actor.restaurantId, billId })]
-          : undefined,
       }),
     );
     const created = await this.repository.create({
-      id: transactionId,
       restaurantId: actor.restaurantId,
       billId,
       razorpayPaymentLinkId: link.id,
@@ -534,7 +504,6 @@ export class RazorpayPaymentsService implements OnModuleInit {
       source: 'STAFF_POS',
       provider: gateway.provider,
       razorpayCredentialId: credentialId,
-      ...routeColumns(split),
       expiresAt,
     });
     return toLink(created);
@@ -591,74 +560,6 @@ export class RazorpayPaymentsService implements OnModuleInit {
     }
     if (!transaction || !event) return;
     await this.applyPaymentEvent(transaction, event, eventId);
-  }
-
-  /**
-   * Restro's platform webhook (Route): payments collected for restaurants, the transfers to their
-   * linked accounts, and linked-account activation. One secret, so it is checked first.
-   */
-  async handleRouteWebhookEvent(raw: Buffer, signature: string, eventId?: string): Promise<void> {
-    const secret = this.settings.routeWebhookSecret();
-    if (!secret || !verifyWebhookSignature(raw, signature, secret)) {
-      throw new BadRequestException('Invalid webhook signature');
-    }
-    let body: unknown;
-    try {
-      body = JSON.parse(raw.toString('utf8'));
-    } catch {
-      throw new BadRequestException('Invalid webhook body');
-    }
-    const envelope = razorpayWebhookEnvelopeSchema.safeParse(body);
-    if (!envelope.success) throw new BadRequestException('Invalid webhook body');
-    const name = envelope.data.event;
-
-    if (WEBHOOK_EVENTS.has(name)) {
-      const event = razorpayWebhookEventSchema.safeParse(body).data;
-      if (!event) throw new BadRequestException('Invalid Razorpay event payload');
-      const orderId = event.payload.payment.entity.order_id;
-      const transaction =
-        event.event === 'payment_link.paid'
-          ? await this.repository.findRouteByLinkId(event.payload.payment_link.entity.id)
-          : orderId
-            ? await this.repository.findRouteByOrderId(orderId)
-            : null;
-      if (transaction) await this.applyPaymentEvent(transaction, event, eventId);
-      return;
-    }
-
-    if (TRANSFER_EVENTS.has(name)) {
-      const event = razorpayTransferWebhookSchema.safeParse(body).data;
-      if (!event) throw new BadRequestException('Invalid Razorpay event payload');
-      const transfer = event.payload.transfer.entity;
-      const transactionId = transfer.notes?.transaction_id;
-      if (!transactionId || !/^[0-9a-f-]{36}$/i.test(transactionId)) return;
-      const { count } = await this.repository.updateRouteTransfer(
-        transactionId,
-        transfer.recipient,
-        { id: transfer.id, status: transfer.status },
-      );
-      if (count && event.event === 'transfer.failed') {
-        this.logger.warn(`Route transfer ${transfer.id} failed for transaction ${transactionId}`);
-      }
-      return;
-    }
-
-    if (PRODUCT_EVENTS.has(name)) {
-      const event = razorpayRouteProductWebhookSchema.safeParse(body).data;
-      if (!event) throw new BadRequestException('Invalid Razorpay event payload');
-      const product = event.payload.merchant_product;
-      const requirements = Array.isArray(product.data) ? [] : (product.data?.requirements ?? []);
-      await this.settings.applyRouteProductEvent(product.entity.merchant_id, {
-        id: product.entity.id,
-        activationStatus: product.entity.activation_status,
-        requirements: requirements.map((item) => ({
-          field: item.field_reference ?? null,
-          reason: item.reason_code ?? null,
-          description: item.description ?? null,
-          resolutionUrl: item.resolution_url ?? null,
-        })),
-      });
-    }
   }
 
   private async applyPaymentEvent(
@@ -929,7 +830,7 @@ export class RazorpayPaymentsService implements OnModuleInit {
   // ---------------------------------------------------------------------------
 
   private async newGuestOrder(
-    { gateway, credentialId, route }: RestaurantGateway,
+    { gateway, credentialId }: RestaurantGateway,
     context: GuestPaymentContext,
     share: { id: string; amount: Prisma.Decimal; orderId: string },
     tipAmount: Prisma.Decimal,
@@ -943,8 +844,6 @@ export class RazorpayPaymentsService implements OnModuleInit {
     if (!generator) throw new ConflictException('Online payment isn’t available right now');
     const bill = await this.bills.ensureOpenBill(context.restaurantId, share.orderId, generator);
     if (bill.status !== 'OPEN') throw new ConflictException('This bill is already paid');
-    const transactionId = randomUUID();
-    const split = route ? routeSplit(route, share.amount, tipAmount) : null;
     const order = await this.callGateway(() =>
       gateway.createOrder({
         amountPaise: toPaise(totalAmount),
@@ -956,19 +855,9 @@ export class RazorpayPaymentsService implements OnModuleInit {
           qr_share_id: share.id,
           table: context.tableNumber,
         },
-        transfers: split
-          ? [
-              routeTransfer(split, {
-                transactionId,
-                restaurantId: context.restaurantId,
-                billId: bill.id,
-              }),
-            ]
-          : undefined,
       }),
     );
     return this.repository.create({
-      id: transactionId,
       restaurantId: context.restaurantId,
       billId: bill.id,
       qrSessionId: context.sessionId,
@@ -983,7 +872,6 @@ export class RazorpayPaymentsService implements OnModuleInit {
       source: 'QR_GUEST',
       provider: gateway.provider,
       razorpayCredentialId: credentialId,
-      ...routeColumns(split),
       expiresAt: null,
     });
   }
@@ -1113,15 +1001,6 @@ export class RazorpayPaymentsService implements OnModuleInit {
       throw error;
     }
   }
-}
-
-/** Route columns of a new transaction (all null for the restaurant's own keys). */
-function routeColumns(split: RouteSplit | null) {
-  return {
-    routeAccountId: split?.accountId ?? null,
-    routeTransferAmount: split?.transferAmount ?? null,
-    platformFeeAmount: split?.platformFee ?? null,
-  };
 }
 
 function toLink(transaction: GatewayTransaction): RazorpayLink {

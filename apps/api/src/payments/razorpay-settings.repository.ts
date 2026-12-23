@@ -1,10 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import {
-  Prisma,
-  type RazorpayPaymentMode,
-  type RestaurantRazorpayCredential,
-  type RestaurantRazorpayRouteAccount,
-} from '@rms/db';
+import type { RestaurantRazorpayCredential } from '@rms/db';
 
 import { PrismaService } from '../common/database/prisma.service';
 
@@ -22,67 +17,6 @@ export class RazorpaySettingsRepository {
     return this.prisma.restaurantRazorpayCredential.findUnique({
       where: { restaurantId_id: { restaurantId, id } },
     });
-  }
-
-  async findMode(restaurantId: string): Promise<RazorpayPaymentMode> {
-    const restaurant = await this.prisma.restaurant.findUnique({
-      where: { id: restaurantId },
-      select: { razorpayPaymentMode: true },
-    });
-    return restaurant?.razorpayPaymentMode ?? 'ROUTE';
-  }
-
-  async setMode(restaurantId: string, mode: RazorpayPaymentMode): Promise<void> {
-    await this.prisma.restaurant.update({
-      where: { id: restaurantId },
-      data: { razorpayPaymentMode: mode },
-    });
-  }
-
-  findRouteAccount(restaurantId: string): Promise<RestaurantRazorpayRouteAccount | null> {
-    return this.prisma.restaurantRazorpayRouteAccount.findUnique({ where: { restaurantId } });
-  }
-
-  findRouteAccountByAccountId(accountId: string): Promise<RestaurantRazorpayRouteAccount | null> {
-    return this.prisma.restaurantRazorpayRouteAccount.findUnique({ where: { accountId } });
-  }
-
-  /** Replaces the restaurant's Route account (a new one starts disabled). */
-  replaceRouteAccount(
-    restaurantId: string,
-    data: Pick<RestaurantRazorpayRouteAccount, 'accountId' | 'source'> &
-      Partial<
-        Pick<RestaurantRazorpayRouteAccount, 'stakeholderId' | 'productId' | 'activationStatus'>
-      >,
-  ): Promise<RestaurantRazorpayRouteAccount> {
-    const reset = {
-      stakeholderId: null,
-      productId: null,
-      activationStatus: null,
-      requirements: Prisma.DbNull,
-      enabled: false,
-    };
-    return this.prisma.restaurantRazorpayRouteAccount.upsert({
-      where: { restaurantId },
-      create: { restaurantId, ...reset, ...data },
-      update: { ...reset, ...data },
-    });
-  }
-
-  updateRouteAccount(
-    restaurantId: string,
-    data: Partial<
-      Pick<
-        RestaurantRazorpayRouteAccount,
-        'stakeholderId' | 'productId' | 'activationStatus' | 'enabled'
-      >
-    > & { requirements?: Prisma.InputJsonValue },
-  ): Promise<RestaurantRazorpayRouteAccount> {
-    return this.prisma.restaurantRazorpayRouteAccount.update({ where: { restaurantId }, data });
-  }
-
-  async deleteRouteAccount(restaurantId: string): Promise<void> {
-    await this.prisma.restaurantRazorpayRouteAccount.deleteMany({ where: { restaurantId } });
   }
 
   update(

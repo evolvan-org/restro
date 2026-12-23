@@ -307,7 +307,7 @@ model Restaurant {
   targetFoodCostMax       Decimal                         @default(35) @map("target_food_cost_max") @db.Decimal(5, 2)
   /// Master switch for guest QR ordering (REST-88). Off by default.
   qrOrderingEnabled       Boolean                         @default(false) @map("qr_ordering_enabled")
-  /// Which Razorpay setup takes new online payments: the restaurant's own keys or Restro's Route.
+  /// Unused: restaurants only use their own Razorpay keys. Kept with the other Route data below.
   razorpayPaymentMode     RazorpayPaymentMode             @default(ROUTE) @map("razorpay_payment_mode")
   /// Minutes a guest round may wait for its captain before managers are alerted (1–15).
   qrEscalationMinutes     Int                             @default(3) @map("qr_escalation_minutes")
@@ -1827,7 +1827,7 @@ enum RazorpayRouteAccountSource {
   ONBOARDED
 }
 
-/// The restaurant's Razorpay Route linked account under Restro's platform account.
+/// Unused since Route was removed; kept as a record of past Route setups and payments.
 model RestaurantRazorpayRouteAccount {
   restaurantId     String                     @id @map("restaurant_id") @db.Uuid
   /// Razorpay linked account ID (`acc_…`).
