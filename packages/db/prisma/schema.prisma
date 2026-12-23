@@ -3793,6 +3793,14 @@ model SubscriptionPayment {
   /// When the package was put on the subscription. Null on a captured payment means a scheduled
   /// smaller package that is paid for and waits for the running term to end.
   appliedAt        DateTime?                 @map("applied_at") @db.Timestamptz(6)
+  /// The subscription this checkout was priced against. If it has changed by the time the money
+  /// arrives, the payment is not applied. Null only on checkouts from before these were recorded.
+  baseStatus       SubscriptionStatus?       @map("base_status")
+  basePackageId    String?                   @map("base_package_id") @db.Uuid
+  basePricePaise   Int?                      @map("base_price_paise")
+  basePeriodEnd    DateTime?                 @map("base_period_end") @db.Timestamptz(6)
+  /// Set when the money arrived for an outdated checkout: nothing was applied and it must be refunded.
+  refundDueAt      DateTime?                 @map("refund_due_at") @db.Timestamptz(6)
 
   restaurant Restaurant @relation(fields: [restaurantId], references: [id])
   package    Package    @relation(fields: [packageId], references: [id])

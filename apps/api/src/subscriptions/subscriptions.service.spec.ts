@@ -86,7 +86,9 @@ function setup(
             row.status === 'CREATED' &&
             row.package.id === match.packageId &&
             row.interval === match.interval &&
-            row.totalPaise === match.totalPaise,
+            row.totalPaise === match.totalPaise &&
+            row.basePackageId === match.basePackageId &&
+            row.basePeriodEnd?.getTime() === match.basePeriodEnd?.getTime(),
         ) ?? null,
       ),
     createPayment: ({ packageId, ...data }: PaymentRecord & { packageId: string }) => {
@@ -96,12 +98,14 @@ function setup(
         gatewayPaymentId: null,
         capturedAt: null,
         appliedAt: null,
+        refundDueAt: null,
         createdAt: new Date(),
         package: packages[packageId] as PaymentRecord['package'],
       };
       state.payments.push(row);
       return Promise.resolve(row);
     },
+    listPayments: () => Promise.resolve(state.payments.filter((row) => row.status === 'CAPTURED')),
     findPayment: (_restaurantId: string, id: string) => Promise.resolve(payment(id)),
     findPaymentById: (_tx: unknown, id: string) => Promise.resolve(payment(id)),
     markCaptured: (_tx: unknown, id: string, gatewayPaymentId: string, capturedAt: Date) => {
@@ -120,7 +124,11 @@ function setup(
     findWaitingPayment: (_tx: unknown, _id: string, packageId: string) =>
       Promise.resolve(
         state.payments.find(
-          (row) => row.status === 'CAPTURED' && !row.appliedAt && row.package.id === packageId,
+          (row) =>
+            row.status === 'CAPTURED' &&
+            !row.appliedAt &&
+            !row.refundDueAt &&
+            row.package.id === packageId,
         ) ?? null,
       ),
   };
@@ -247,14 +255,94 @@ describe('capturing', () => {
     expect(state.sub.package.id).toBe('gold');
   });
 
-  it('never lets a slower, smaller upgrade replace a larger one', async () => {
-    const { service, state, checkout, pay } = setup(onGold());
-    const slow = await checkout('platinum');
-    await pay('diamond');
-    const confirmation = await service.simulateCheckout(actor, { paymentId: slow.paymentId });
-    await service.confirm(actor, confirmation);
-    expect(state.sub.package.id).toBe('diamond');
-    expect(state.payments[0]).toMatchObject({ status: 'CAPTURED', appliedAt: null });
+  describe('a checkout opened before the plan changed', () => {
+    /** Pays the checkout opened first, and expects it to be kept for a refund instead of applied. */
+    async function expectRefund(
+      { service, state, applyPackageSnapshot }: ReturnType<typeof setup>,
+      paymentId: string,
+    ): Promise<void> {
+      const before = state.sub;
+      applyPackageSnapshot.mockClear();
+      const confirmation = await service.simulateCheckout(actor, { paymentId });
+      // Confirming again must not report success either.
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        await expect(service.confirm(actor, confirmation)).rejects.toBeInstanceOf(
+          ConflictException,
+        );
+      }
+      expect(state.sub).toBe(before);
+      expect(applyPackageSnapshot).not.toHaveBeenCalled();
+      expect(state.payments.find((row) => row.id === paymentId)).toMatchObject({
+        status: 'CAPTURED',
+        appliedAt: null,
+        refundDueAt: expect.any(Date),
+      });
+      const { data } = await service.listPayments('r1');
+      expect(data.find((row) => row.id === paymentId)?.refundDue).toBe(true);
+    }
+
+    it('never lets a slower, smaller upgrade replace a larger one', async () => {
+      const context = setup(onGold());
+      const slow = await context.checkout('platinum');
+      await context.pay('diamond');
+      await expectRefund(context, slow.paymentId);
+    });
+
+    it('does not stretch a cheap upgrade over a term renewed since', async () => {
+      const lastDay = new Date('2026-12-18T10:00:00Z');
+      const context = setup(
+        onGold({ interval: 'ANNUAL', pricePaise: 1_499_000, currentPeriodEnd: lastDay }),
+      );
+      const cheap = await context.checkout('diamond');
+      await context.pay('gold', 'ANNUAL');
+      await expectRefund(context, cheap.paymentId);
+      // A new checkout is priced for the renewed term.
+      expect((await context.checkout('diamond')).amountPaise).toBeGreaterThan(cheap.amountPaise);
+    });
+
+    it('does not put a second purchase from a trial on top of the first', async () => {
+      const context = setup(
+        onGold({
+          status: 'TRIALING',
+          package: PACKAGES.diamond,
+          interval: null,
+          pricePaise: null,
+          trialEndsAt: END,
+          currentPeriodStart: null,
+          currentPeriodEnd: null,
+        }),
+      );
+      const monthly = await context.checkout('diamond');
+      await context.pay('silver', 'ANNUAL');
+      await expectRefund(context, monthly.paymentId);
+    });
+
+    it('does not take an upgrade for a term that has ended', async () => {
+      const context = setup(onGold());
+      const late = await context.checkout('platinum');
+      jest.setSystemTime(new Date('2027-01-08T00:30:00Z'));
+      await expectRefund(context, late.paymentId);
+    });
+
+    it('never switches a paid downgrade to the refunded checkout', async () => {
+      const context = setup(onGold());
+      await context.service.scheduleDowngrade('r1', { packageId: 'silver' });
+      const annual = await context.checkout('silver', 'ANNUAL');
+      await context.pay('silver');
+      await expectRefund(context, annual.paymentId);
+      jest.setSystemTime(new Date('2027-01-08T00:30:00Z'));
+      await expect(context.service.applyPaidChanges()).resolves.toBe(1);
+      expect(context.state.sub).toMatchObject({ interval: 'MONTHLY', pricePaise: 79_900 });
+    });
+  });
+
+  it('still renews when the term ends between checkout and payment', async () => {
+    const { service, state, checkout } = setup(onGold());
+    const { paymentId } = await checkout('gold');
+    const paidAt = new Date('2027-01-08T00:30:00Z');
+    jest.setSystemTime(paidAt);
+    await service.confirm(actor, await service.simulateCheckout(actor, { paymentId }));
+    expect(state.sub).toMatchObject({ package: PACKAGES.gold, currentPeriodStart: paidAt });
   });
 });
 

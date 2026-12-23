@@ -46,8 +46,10 @@ export default function PaymentHistory(): ReactElement {
                   {intervalLabel(payment.interval)}
                 </p>
                 <p className="text-muted-foreground">
-                  Paid {formatPlanDate(payment.paidAt)} · covers{' '}
-                  {formatPlanDate(payment.periodStart)} to {formatPlanDate(payment.periodEnd)}
+                  Paid {formatPlanDate(payment.paidAt)} ·{' '}
+                  {payment.refundDue
+                    ? 'not used, refund due'
+                    : `covers ${formatPlanDate(payment.periodStart)} to ${formatPlanDate(payment.periodEnd)}`}
                 </p>
               </div>
               <div className="text-right tabular-nums">

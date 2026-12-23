@@ -1,13 +1,29 @@
 import {
   addTerm,
-  isPendingChangePaid,
   isUpgrade,
   type QuoteKind,
   type QuoteSubscription,
   runningTermEnd,
 } from '@rms/entitlements';
 
-export interface SettledPayment {
+/** The subscription a checkout was priced against. */
+export interface CheckoutBasis {
+  baseStatus: QuoteSubscription['status'] | null;
+  basePackageId: string | null;
+  basePricePaise: number | null;
+  basePeriodEnd: Date | null;
+}
+
+export function checkoutBasis(sub: QuoteSubscription): CheckoutBasis {
+  return {
+    baseStatus: sub.status,
+    basePackageId: sub.package.id,
+    basePricePaise: sub.pricePaise,
+    basePeriodEnd: sub.currentPeriodEnd,
+  };
+}
+
+export interface SettledPayment extends CheckoutBasis {
   kind: QuoteKind;
   interval: 'MONTHLY' | 'ANNUAL';
   pricePaise: number;
@@ -31,10 +47,10 @@ export interface SubscriptionTerms {
 export interface Settlement {
   /**
    * `applied`: the package is on the subscription now. `scheduled`: a smaller package is paid for
-   * and starts when the running term ends. `superseded`: an equal or larger package was put on the
-   * restaurant while this upgrade was being paid, so there is nothing left to apply.
+   * and starts when the running term ends. `outdated`: the subscription changed after this checkout
+   * was priced, so nothing is applied and the money has to be refunded.
    */
-  outcome: 'applied' | 'scheduled' | 'superseded';
+  outcome: 'applied' | 'scheduled' | 'outdated';
   update: SubscriptionTerms | null;
   /** Copy the package's current modules onto the restaurant. */
   snapshot: boolean;
@@ -43,9 +59,23 @@ export interface Settlement {
   periodEnd: Date;
 }
 
+/** The quoted price only holds for the subscription it was worked out from. */
+function isOutdated(sub: QuoteSubscription, payment: SettledPayment, now: Date): boolean {
+  const current = checkoutBasis(sub);
+  return (
+    current.baseStatus !== payment.baseStatus ||
+    current.basePackageId !== payment.basePackageId ||
+    current.basePricePaise !== payment.basePricePaise ||
+    current.basePeriodEnd?.getTime() !== payment.basePeriodEnd?.getTime() ||
+    // An upgrade only covers the rest of a term, so it is worth nothing once that term has ended.
+    (payment.kind === 'UPGRADE' && !runningTermEnd(sub, now))
+  );
+}
+
 /**
- * What a captured payment does to the subscription as it is now. The subscription may have changed
- * since checkout (another payment, an admin override), so nothing here trusts the quoted dates.
+ * What a captured payment does to the subscription as it is now. A checkout can be paid long after
+ * it was opened, so one priced against a different subscription is refused, and a full term starts
+ * from the dates at capture rather than the quoted ones.
  */
 export function settle(sub: QuoteSubscription, payment: SettledPayment, now: Date): Settlement {
   const packageChanged = sub.package.id !== payment.package.id;
@@ -56,17 +86,13 @@ export function settle(sub: QuoteSubscription, payment: SettledPayment, now: Dat
   };
   const noPending = { pendingPackageId: null, pendingChangeAt: null };
 
+  const quoted = { periodStart: payment.periodStart, periodEnd: payment.periodEnd };
+
+  if (isOutdated(sub, payment, now)) {
+    return { outcome: 'outdated', update: null, snapshot: false, ...quoted };
+  }
   if (payment.kind === 'UPGRADE') {
-    const period = { periodStart: payment.periodStart, periodEnd: payment.periodEnd };
-    if (!isUpgrade(sub.package, payment.package)) {
-      return { outcome: 'superseded', update: null, snapshot: false, ...period };
-    }
-    return {
-      outcome: 'applied',
-      update: { ...bought, ...(!isPendingChangePaid(sub) && noPending) },
-      snapshot: true,
-      ...period,
-    };
+    return { outcome: 'applied', update: { ...bought, ...noPending }, snapshot: true, ...quoted };
   }
 
   const runningEnd = runningTermEnd(sub, now);
@@ -74,15 +100,6 @@ export function settle(sub: QuoteSubscription, payment: SettledPayment, now: Dat
   const periodEnd = addTerm(periodStart, payment.interval);
   const period = { periodStart, periodEnd };
 
-  if (runningEnd && isPendingChangePaid(sub)) {
-    // A second payment on top of a paid change only adds time.
-    return {
-      outcome: 'applied',
-      update: { currentPeriodEnd: periodEnd },
-      snapshot: false,
-      ...period,
-    };
-  }
   if (runningEnd && packageChanged && !isUpgrade(sub.package, payment.package)) {
     return {
       outcome: 'scheduled',

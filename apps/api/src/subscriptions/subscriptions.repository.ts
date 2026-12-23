@@ -3,6 +3,7 @@ import { Prisma } from '@rms/db';
 
 import { subscriptionSummarySelect } from '../common/auth/subscription-summary';
 import { PrismaService } from '../common/database/prisma.service';
+import type { CheckoutBasis } from './subscription-settlement';
 
 const packageSelect = {
   id: true,
@@ -39,6 +40,11 @@ const paymentSelect = {
   periodEnd: true,
   createdAt: true,
   capturedAt: true,
+  baseStatus: true,
+  basePackageId: true,
+  basePricePaise: true,
+  basePeriodEnd: true,
+  refundDueAt: true,
   package: { select: { id: true, name: true, sortOrder: true } },
 } satisfies Prisma.SubscriptionPaymentSelect;
 
@@ -111,7 +117,8 @@ export class SubscriptionsRepository {
     match: Pick<
       Prisma.SubscriptionPaymentUncheckedCreateInput,
       'restaurantId' | 'packageId' | 'interval' | 'kind' | 'pricePaise' | 'totalPaise' | 'provider'
-    >,
+    > &
+      CheckoutBasis,
     createdAfter: Date,
   ): Promise<PaymentRecord | null> {
     return this.prisma.subscriptionPayment.findFirst({
@@ -159,7 +166,7 @@ export class SubscriptionsRepository {
     id: string,
     data: Pick<
       Prisma.SubscriptionPaymentUncheckedUpdateInput,
-      'periodStart' | 'periodEnd' | 'appliedAt'
+      'periodStart' | 'periodEnd' | 'appliedAt' | 'refundDueAt'
     >,
   ): Promise<void> {
     await tx.subscriptionPayment.update({ where: { id }, data, select: { id: true } });
@@ -228,6 +235,7 @@ export class SubscriptionsRepository {
         packageId,
         status: 'CAPTURED',
         appliedAt: null,
+        refundDueAt: null,
         kind: { not: 'UPGRADE' },
       },
       orderBy: { capturedAt: 'desc' },

@@ -111,6 +111,23 @@ describeWithPostgres('Subscriptions in PostgreSQL', () => {
     expect(await features()).toEqual(['GRANT:void-controls']);
   });
 
+  it('keeps an outdated checkout for a refund and never reuses it', async () => {
+    const outdated = await pay('platinum');
+    const renewal = await pay('gold');
+    await service.capturePayment(renewal.paymentId, renewal.gatewayPaymentId);
+    const before = await service.get(actor.restaurantId);
+
+    const fresh = await pay('platinum');
+    expect(fresh.paymentId).not.toBe(outdated.paymentId);
+    await service.capturePayment(outdated.paymentId, outdated.gatewayPaymentId);
+    expect(await service.get(actor.restaurantId)).toEqual(before);
+    const { data } = await service.listPayments(actor.restaurantId);
+    expect(data.filter((row) => row.refundDue).map((row) => row.id)).toEqual([outdated.paymentId]);
+
+    await service.capturePayment(fresh.paymentId, fresh.gatewayPaymentId);
+    expect(await service.get(actor.restaurantId)).toMatchObject({ package: { key: 'platinum' } });
+  });
+
   it('leaves an unpaid downgrade alone when the term ends', async () => {
     await service.scheduleDowngrade(actor.restaurantId, { packageId: packages.silver as string });
     const later = new Date(Date.now() + 21 * DAY_MS);

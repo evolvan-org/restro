@@ -37,7 +37,7 @@ import { errorDiagnostics } from '../common/logging/error-diagnostics';
 import { EntitlementsRepository } from '../entitlements/entitlements.repository';
 import { FakePlatformPaymentGateway } from './fake-platform-payment.gateway';
 import { PLATFORM_PAYMENT_GATEWAY, type PlatformPaymentGateway } from './platform-payment.gateway';
-import { settle } from './subscription-settlement';
+import { checkoutBasis, settle } from './subscription-settlement';
 import {
   type PackageRecord,
   type PaymentRecord,
@@ -90,19 +90,20 @@ export class SubscriptionsService {
         totalPaise: payment.totalPaise,
         periodStart: payment.periodStart.toISOString(),
         periodEnd: payment.periodEnd.toISOString(),
+        refundDue: payment.refundDueAt !== null,
         paidAt: (payment.capturedAt ?? payment.createdAt).toISOString(),
       })),
     };
   }
 
   async quote(restaurantId: string, request: QuoteRequest): Promise<QuoteResponse> {
-    return toQuoteResponse(await this.priceOf(restaurantId, request));
+    return toQuoteResponse((await this.priceOf(restaurantId, request)).priced);
   }
 
   async startCheckout(actor: Actor, request: StartCheckoutRequest): Promise<StartCheckoutResponse> {
     const gateway = this.requireGateway();
     const { restaurantId } = actor;
-    const priced = await this.priceOf(restaurantId, request);
+    const { priced, subscription } = await this.priceOf(restaurantId, request);
     const purchase = {
       restaurantId,
       packageId: request.packageId,
@@ -111,6 +112,7 @@ export class SubscriptionsService {
       pricePaise: priced.pricePaise,
       totalPaise: priced.totalPaise,
       provider: gateway.provider,
+      ...checkoutBasis(subscription),
     };
     const payment =
       (await this.repository.findOpenPayment(purchase, new Date(Date.now() - CHECKOUT_REUSE_MS))) ??
@@ -156,6 +158,12 @@ export class SubscriptionsService {
       });
     if (!verified) throw new BadRequestException("This payment couldn't be verified");
     await this.capturePayment(payment.id, request.gatewayPaymentId);
+    const { refundDueAt } = await this.requirePayment(actor.restaurantId, payment.id);
+    if (refundDueAt) {
+      throw new ConflictException(
+        "Your plan changed after this checkout was opened, so this payment wasn't used. Contact Restro support for a refund.",
+      );
+    }
     return this.get(actor.restaurantId);
   }
 
@@ -164,7 +172,7 @@ export class SubscriptionsService {
    * all end here. Safe to call again for the same payment; only the first call changes anything.
    */
   async capturePayment(paymentId: string, gatewayPaymentId: string): Promise<void> {
-    const superseded = await this.repository.transaction(async (tx) => {
+    const outdated = await this.repository.transaction(async (tx) => {
       const payment = await this.repository.findPaymentById(tx, paymentId);
       if (!payment) throw new NotFoundException('Payment not found');
       const { restaurantId } = payment;
@@ -178,15 +186,16 @@ export class SubscriptionsService {
         periodStart,
         periodEnd,
         appliedAt: outcome === 'applied' ? now : null,
+        refundDueAt: outcome === 'outdated' ? now : null,
       });
       if (update) await this.repository.updateSubscription(tx, restaurantId, { ...update });
       if (snapshot) {
         await this.entitlements.applyPackageSnapshot(tx, restaurantId, payment.package.id);
       }
-      return outcome === 'superseded';
+      return outcome === 'outdated';
     });
-    if (superseded) {
-      this.logger.error('Upgrade paid but already covered by the current plan; refund it', {
+    if (outdated) {
+      this.logger.error('Plan payment received for an outdated checkout; refund it', {
         paymentId,
       });
     }
@@ -296,12 +305,15 @@ export class SubscriptionsService {
     });
   }
 
-  private async priceOf(restaurantId: string, request: QuoteRequest): Promise<Quote> {
+  private async priceOf(
+    restaurantId: string,
+    request: QuoteRequest,
+  ): Promise<{ priced: Quote; subscription: SubscriptionRecord }> {
     const subscription = await this.load(restaurantId);
     const target = await this.requirePackage(request.packageId, subscription);
     const result = quote({ subscription, target, interval: request.interval, now: new Date() });
     if (!result.ok) throw new ConflictException(REFUSAL_MESSAGES[result.reason]);
-    return result.quote;
+    return { priced: result.quote, subscription };
   }
 
   /** A withdrawn package can still be renewed by restaurants already on it or moving to it. */

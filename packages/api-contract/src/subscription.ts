@@ -85,6 +85,8 @@ export const subscriptionPaymentSchema = z
     periodStart: z.string().datetime(),
     periodEnd: z.string().datetime(),
     paidAt: z.string().datetime(),
+    /** The plan changed before this was paid, so it bought nothing and has to be refunded. */
+    refundDue: z.boolean(),
   })
   .strict();
 
