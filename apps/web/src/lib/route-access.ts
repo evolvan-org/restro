@@ -16,7 +16,7 @@ type RouteRule = {
 /**
  * Permission (and package module) required to open each protected route — the single source of
  * truth for route-level access. The most specific (longest) matching `path` wins. Routes not listed
- * here (profile, change-password, onboarding, forbidden) are open to every signed-in user.
+ * here (profile, plans, change-password, onboarding, forbidden) are open to every signed-in user.
  * UI gating only; the API remains the source of enforcement.
  */
 export const ROUTE_RULES: readonly RouteRule[] = [

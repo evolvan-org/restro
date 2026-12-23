@@ -1,0 +1,156 @@
+import {
+  type ConfirmCheckoutRequest,
+  type QuoteRequest,
+  type QuoteResponse,
+  quoteResponseSchema,
+  type ScheduleDowngradeRequest,
+  type SimulateCheckoutRequest,
+  simulateCheckoutResponseSchema,
+  type StartCheckoutRequest,
+  type StartCheckoutResponse,
+  startCheckoutResponseSchema,
+  type SubscriptionPaymentListResponse,
+  subscriptionPaymentListResponseSchema,
+  type SubscriptionResponse,
+  subscriptionResponseSchema,
+} from '@rms/api-contract';
+import {
+  useMutation,
+  type UseMutationResult,
+  useQuery,
+  useQueryClient,
+  type UseQueryResult,
+} from '@tanstack/react-query';
+
+import useShowApiError from '@/hooks/api/useShowApiError';
+import { api } from '@/lib/api';
+import { useAccessToken } from '@/store/hooks/auth';
+
+import { ProfileQueryKey } from '../types/ProfileQueryKey';
+import { SubscriptionQueryKey } from '../types/SubscriptionQueryKey';
+
+const ENDPOINT = '/subscription';
+
+export function useSubscription(): UseQueryResult<SubscriptionResponse> {
+  const accessToken = useAccessToken();
+
+  return useQuery({
+    queryKey: [SubscriptionQueryKey.Subscription],
+    queryFn: async (): Promise<SubscriptionResponse> => {
+      const response = await api.get(ENDPOINT, { errorDisplay: 'inline' });
+      return subscriptionResponseSchema.parse(response.data);
+    },
+    enabled: Boolean(accessToken),
+  });
+}
+
+export function useSubscriptionPayments(
+  enabled: boolean,
+): UseQueryResult<SubscriptionPaymentListResponse> {
+  return useQuery({
+    queryKey: [SubscriptionQueryKey.Payments],
+    queryFn: async (): Promise<SubscriptionPaymentListResponse> => {
+      const response = await api.get(`${ENDPOINT}/payments`, { errorDisplay: 'inline' });
+      return subscriptionPaymentListResponseSchema.parse(response.data);
+    },
+    enabled,
+  });
+}
+
+/** Priced fresh each time it's shown: a prorated amount changes from day to day. */
+export function useQuote(request: QuoteRequest): UseQueryResult<QuoteResponse> {
+  return useQuery({
+    queryKey: [SubscriptionQueryKey.Quote, request.packageId, request.interval],
+    queryFn: async (): Promise<QuoteResponse> => {
+      const response = await api.post(`${ENDPOINT}/quote`, request, { errorDisplay: 'inline' });
+      return quoteResponseSchema.parse(response.data);
+    },
+    gcTime: 0,
+    staleTime: Infinity,
+    retry: false,
+  });
+}
+
+/** The checkout panel shows the failure itself. */
+export function useStartCheckout(): UseMutationResult<
+  StartCheckoutResponse,
+  Error,
+  StartCheckoutRequest
+> {
+  return useMutation({
+    mutationFn: async (input: StartCheckoutRequest): Promise<StartCheckoutResponse> => {
+      const response = await api.post(`${ENDPOINT}/checkout`, input, { errorDisplay: 'inline' });
+      return startCheckoutResponseSchema.parse(response.data);
+    },
+  });
+}
+
+/** Stores the new plan and refreshes the profile, which decides the modules and the lock. */
+function useApplySubscription(): (subscription: SubscriptionResponse) => Promise<void> {
+  const queryClient = useQueryClient();
+  return async (subscription) => {
+    queryClient.setQueryData([SubscriptionQueryKey.Subscription], subscription);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: [ProfileQueryKey.Profile] }),
+      queryClient.invalidateQueries({ queryKey: [SubscriptionQueryKey.Payments] }),
+    ]);
+  };
+}
+
+async function confirmCheckout(input: ConfirmCheckoutRequest): Promise<SubscriptionResponse> {
+  const response = await api.post(`${ENDPOINT}/checkout/confirm`, input, {
+    errorDisplay: 'inline',
+  });
+  return subscriptionResponseSchema.parse(response.data);
+}
+
+export function useConfirmCheckout(): UseMutationResult<
+  SubscriptionResponse,
+  Error,
+  ConfirmCheckoutRequest
+> {
+  return useMutation({ mutationFn: confirmCheckout, onSuccess: useApplySubscription() });
+}
+
+/** Test provider only: pays the order, then confirms it the way a real checkout would. */
+export function useTestPayment(): UseMutationResult<
+  SubscriptionResponse,
+  Error,
+  SimulateCheckoutRequest
+> {
+  return useMutation({
+    mutationFn: async (input: SimulateCheckoutRequest): Promise<SubscriptionResponse> => {
+      const response = await api.post(`${ENDPOINT}/checkout/simulate`, input, {
+        errorDisplay: 'inline',
+      });
+      return confirmCheckout(simulateCheckoutResponseSchema.parse(response.data));
+    },
+    onSuccess: useApplySubscription(),
+  });
+}
+
+export function useScheduleDowngrade(): UseMutationResult<
+  SubscriptionResponse,
+  Error,
+  ScheduleDowngradeRequest
+> {
+  return useMutation<SubscriptionResponse, Error, ScheduleDowngradeRequest>({
+    mutationFn: async (input: ScheduleDowngradeRequest): Promise<SubscriptionResponse> => {
+      const response = await api.post(`${ENDPOINT}/downgrade`, input);
+      return subscriptionResponseSchema.parse(response.data);
+    },
+    onSuccess: useApplySubscription(),
+    onError: useShowApiError('Unable to schedule the change.'),
+  });
+}
+
+export function useCancelDowngrade(): UseMutationResult<SubscriptionResponse, Error, void> {
+  return useMutation<SubscriptionResponse, Error, void>({
+    mutationFn: async (): Promise<SubscriptionResponse> => {
+      const response = await api.delete(`${ENDPOINT}/downgrade`);
+      return subscriptionResponseSchema.parse(response.data);
+    },
+    onSuccess: useApplySubscription(),
+    onError: useShowApiError('Unable to cancel the change.'),
+  });
+}

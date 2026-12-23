@@ -9,9 +9,11 @@ import AppSidebar from '@/components/AppSidebar';
 import ChotuProvider from '@/components/Chotu/ChotuProvider';
 import EmailVerificationBanner from '@/components/EmailVerificationBanner';
 import FeatureHints from '@/components/FeatureHints';
+import LapseBanner from '@/components/LapseBanner';
 import MobileBottomNavigation from '@/components/MobileBottomNavigation';
 import navigationStyles from '@/components/MobileBottomNavigation/navigation.module.css';
 import OnboardingChecklist from '@/components/OnboardingChecklist';
+import PaywallDialog from '@/components/PaywallDialog';
 import ProductTourProvider from '@/components/ProductTour';
 import QrOrdersWatcher from '@/components/QrOrdersWatcher';
 import TrialBanner from '@/components/TrialBanner';
@@ -109,7 +111,10 @@ export default function ProtectedLayout({
   return (
     <div className={cn('flex', tableOrder ? 'h-dvh' : 'min-h-svh', navigationStyles.shell)}>
       {variant === 'station' ? (
-        <div className={cn('min-w-0 flex-1', navigationStyles.contentWithBottomBar)}>{content}</div>
+        <div className={cn('min-w-0 flex-1', navigationStyles.contentWithBottomBar)}>
+          <LapseBanner />
+          {content}
+        </div>
       ) : (
         <ChotuProvider>
           <ProductTourProvider>
@@ -117,6 +122,7 @@ export default function ProtectedLayout({
             <div className="flex min-w-0 flex-1 flex-col">
               <AppHeader onMenuClick={() => setMobileNavOpen(true)} />
               <TrialBanner />
+              <LapseBanner />
               <EmailVerificationBanner />
               <QrOrdersWatcher />
               <OnboardingChecklist />
@@ -135,6 +141,7 @@ export default function ProtectedLayout({
           </ProductTourProvider>
         </ChotuProvider>
       )}
+      <PaywallDialog />
       <Suspense fallback={null}>
         <MobileBottomNavigation />
       </Suspense>
