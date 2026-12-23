@@ -18,6 +18,13 @@ export interface PlatformPaymentGateway {
     | { status: 'paid'; paymentId: string }
     | { status: Exclude<GatewayPaymentState['status'], 'paid'> }
   >;
+  /** Returns the existing one for the same email and phone. */
+  createCustomer(input: {
+    name: string;
+    email: string;
+    phone: string | null;
+    notes: Record<string, string>;
+  }): Promise<{ id: string }>;
   /** A fixed amount charged once a month. */
   createPlan(input: { name: string; amountPaise: number }): Promise<{ id: string }>;
   /** Without `startAt` the first month is charged as soon as the owner approves. */

@@ -35,6 +35,10 @@ export class FakePlatformPaymentGateway implements PlatformPaymentGateway {
     return Promise.resolve(paymentId ? { status: 'paid', paymentId } : { status: 'pending' });
   }
 
+  createCustomer(): Promise<{ id: string }> {
+    return Promise.resolve({ id: id('cust') });
+  }
+
   createPlan({ amountPaise }: { amountPaise: number }): Promise<{ id: string }> {
     const planId = id('plan');
     this.plans.set(planId, amountPaise);

@@ -164,6 +164,9 @@ export class OnboardingService {
   ): Promise<CompleteOnboardingResponse> {
     const state = await this.repository.findState(actor.restaurantId);
     if (state.onboardingCompletedAt) throw alreadyCompleted();
+    if (!state.subscription?.planChosenAt) {
+      throw stageError('final', HttpStatus.BAD_REQUEST, 'Choose a plan before you finish setup.');
+    }
 
     const data = this.validateForFinish(input.data, input.skippedSteps);
     const members = data.team?.members ?? [];
@@ -369,7 +372,7 @@ export class OnboardingService {
       currentStep: draft ? numberToStep(draft.currentStep) : null,
       skippedSteps: (draft?.skippedSteps ?? []).flatMap((value) => {
         const step = numberToStep(value);
-        return step && step !== 'review' ? [step] : [];
+        return step && step !== 'review' && step !== 'plan' ? [step] : [];
       }),
       data: data.success ? data.data : {},
       version: draft?.version ?? 0,

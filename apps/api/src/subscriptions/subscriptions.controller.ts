@@ -21,6 +21,8 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import {
+  type ChooseTrialPlanRequest,
+  chooseTrialPlanRequestSchema,
   type ConfirmCheckoutRequest,
   confirmCheckoutRequestSchema,
   type ConfirmMandateRequest,
@@ -53,6 +55,7 @@ import {
 import { Permission } from '@rms/permissions';
 
 import { AllowDuringLapse } from '../common/auth/allow-during-lapse.decorator';
+import { AllowDuringSetup } from '../common/auth/allow-during-setup.decorator';
 import type { Actor } from '../common/auth/authenticated-request';
 import { CurrentActor } from '../common/auth/current-actor.decorator';
 import { JwtAuthGuard } from '../common/auth/jwt-auth.guard';
@@ -66,6 +69,7 @@ import { SubscriptionsService } from './subscriptions.service';
 @ApiTags('subscription')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, PermissionsGuard)
+@AllowDuringSetup()
 @AllowDuringLapse()
 @ApiUnauthorizedResponse(apiError('Authentication failed or the account is inactive'))
 @ApiForbiddenResponse(apiError('Missing `subscription:manage`'))
@@ -98,6 +102,27 @@ export class SubscriptionsController {
   })
   payments(@CurrentActor() actor: Actor): Promise<SubscriptionPaymentListResponse> {
     return this.subscriptions.listPayments(actor.restaurantId);
+  }
+
+  @Post('trial-plan')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions(Permission.SUBSCRIPTION_MANAGE)
+  @ApiOperation({
+    summary: 'Choose the plan to try for free',
+    description:
+      'In setup this starts the 14-day trial; later it switches the trial to another plan. Requires `subscription:manage`.',
+  })
+  @ApiOkResponse({
+    description: 'Updated plan',
+    schema: zodOpenApiSchema(subscriptionResponseSchema),
+  })
+  @ApiNotFoundResponse(apiError('Plan not found'))
+  @ApiConflictResponse(apiError('The trial is over, or auto-debit is on'))
+  chooseTrialPlan(
+    @CurrentActor() actor: Actor,
+    @Body(new ZodValidationPipe(chooseTrialPlanRequestSchema)) body: ChooseTrialPlanRequest,
+  ): Promise<SubscriptionResponse> {
+    return this.subscriptions.chooseTrialPlan(actor.restaurantId, body);
   }
 
   @Post('quote')
@@ -184,7 +209,7 @@ export class SubscriptionsController {
   @ApiOperation({
     summary: 'Start auto-debit for a monthly plan',
     description:
-      'Creates the approval the owner completes in Razorpay Checkout, or returns the open one. The first month is charged on approval, or when the paid term ends if one is running. Requires `subscription:manage`.',
+      'Creates the approval the owner completes in Razorpay Checkout, or returns the open one. The first month is charged on approval, or when the running trial or paid term ends. Requires `subscription:manage`.',
   })
   @ApiOkResponse({ description: 'Approval', schema: zodOpenApiSchema(startMandateResponseSchema) })
   @ApiNotFoundResponse(apiError('Plan not found'))

@@ -4,6 +4,8 @@ import {
   type QuoteKind,
   type QuoteSubscription,
   runningTermEnd,
+  runningTrialEnd,
+  termEnd,
 } from '@rms/entitlements';
 
 /** The subscription a checkout was priced against. */
@@ -112,7 +114,8 @@ export function settle(sub: QuoteSubscription, payment: SettledPayment, now: Dat
   }
 
   const runningEnd = runningTermEnd(sub, now);
-  const periodStart = runningEnd ?? now;
+  const trialEnd = runningTrialEnd(sub, now);
+  const periodStart = runningEnd ?? trialEnd ?? now;
   const periodEnd = addTerm(periodStart, payment.interval);
   const period = { periodStart, periodEnd };
 
@@ -134,7 +137,8 @@ export function settle(sub: QuoteSubscription, payment: SettledPayment, now: Dat
       ...bought,
       ...noPending,
       status: 'ACTIVE',
-      trialEndsAt: null,
+      // Bought during the trial, the free days stay and an upgrade must not charge for them.
+      ...(!trialEnd && { trialEndsAt: null }),
       currentPeriodStart: periodStart,
       currentPeriodEnd: periodEnd,
     },
@@ -152,14 +156,14 @@ export interface ChargeSettlement {
   periodEnd: Date;
 }
 
-/** What one auto-debited month does: follows on from the last term unless the plan had lapsed. */
+/** What one auto-debited month does: follows on from the trial or last term unless the plan had lapsed. */
 export function settleCharge(
   sub: QuoteSubscription,
   mandate: { package: { id: string }; pricePaise: number },
   billingEnd: Date | null,
   now: Date,
 ): ChargeSettlement {
-  const paidUntil = sub.status === 'ACTIVE' ? sub.currentPeriodEnd : null;
+  const paidUntil = termEnd(sub);
   const continues = paidUntil !== null && (paidUntil > now || (sub.graceUntil ?? 0) > now);
   const periodStart = continues ? paidUntil : now;
   const month = addTerm(periodStart, 'MONTHLY');

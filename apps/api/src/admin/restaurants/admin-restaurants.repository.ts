@@ -69,7 +69,10 @@ export function subscriptionStateWhere(
     case 'COMPLIMENTARY':
       return { status: 'COMPLIMENTARY' };
     case 'TRIAL':
-      return { status: 'TRIALING', trialEndsAt: { gt: now } };
+      return {
+        status: 'TRIALING',
+        OR: [{ trialEndsAt: { gt: now } }, { graceUntil: { gt: now } }],
+      };
     case 'ACTIVE':
       return {
         status: 'ACTIVE',
@@ -83,7 +86,13 @@ export function subscriptionStateWhere(
       return {
         OR: [
           { status: { in: ['EXPIRED', 'CANCELED'] } },
-          { status: 'TRIALING', OR: [{ trialEndsAt: null }, { trialEndsAt: { lte: now } }] },
+          {
+            status: 'TRIALING',
+            AND: [
+              { OR: [{ trialEndsAt: null }, { trialEndsAt: { lte: now } }] },
+              { OR: [{ graceUntil: null }, { graceUntil: { lte: now } }] },
+            ],
+          },
           {
             status: 'ACTIVE',
             currentPeriodEnd: { lte: now },

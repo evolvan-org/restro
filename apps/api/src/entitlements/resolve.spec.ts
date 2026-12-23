@@ -25,6 +25,11 @@ describe('subscriptionState', () => {
   it.each([
     ['trial still running', { status: 'TRIALING', trialEndsAt: FUTURE }, 'TRIAL'],
     ['trial ended', { status: 'TRIALING', trialEndsAt: PAST }, 'LAPSED'],
+    [
+      'trial waiting for its first charge',
+      { status: 'TRIALING', trialEndsAt: PAST, graceUntil: FUTURE },
+      'TRIAL',
+    ],
     ['trial with no end date', { status: 'TRIALING' }, 'LAPSED'],
     ['paid term running', { status: 'ACTIVE', currentPeriodEnd: FUTURE }, 'ACTIVE'],
     ['paid term ended', { status: 'ACTIVE', currentPeriodEnd: PAST }, 'LAPSED'],

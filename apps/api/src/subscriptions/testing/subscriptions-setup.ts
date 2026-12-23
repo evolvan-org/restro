@@ -1,11 +1,12 @@
 import type { Actor } from '../../common/auth/authenticated-request';
 import type { EntitlementsRepository } from '../../entitlements/entitlements.repository';
-import type { NotificationsService } from '../../notifications/notifications.service';
 import { FakePlatformPaymentGateway } from '../fake-platform-payment.gateway';
 import { isApprovedMandate, isLiveMandate } from '../mandate-status';
 import type { MandateRecord, MandatesRepository } from '../mandates.repository';
 import { MandatesService } from '../mandates.service';
+import type { PlanMessagesService } from '../plan-messages.service';
 import type { PlatformPaymentGateway } from '../platform-payment.gateway';
+import type { SubscriptionCustomersService } from '../subscription-customers.service';
 import type {
   PackageRecord,
   PaymentRecord,
@@ -46,6 +47,9 @@ export function onGold(overrides: Partial<SubscriptionRecord> = {}): Subscriptio
     currentPeriodStart: START,
     currentPeriodEnd: END,
     graceUntil: null,
+    fullLockAt: null,
+    planChosenAt: START,
+    restaurant: { timezone: 'Asia/Kolkata', dayClosingCutoffMinute: 240 },
     pendingPackageId: null,
     pendingChangeAt: null,
     pendingPackage: null,
@@ -57,8 +61,8 @@ export function onGold(overrides: Partial<SubscriptionRecord> = {}): Subscriptio
 export const onAnnualGold = (overrides: Partial<SubscriptionRecord> = {}): SubscriptionRecord =>
   onGold({ interval: 'ANNUAL', pricePaise: 1_499_000, ...overrides });
 
-/** On the free trial, which has every module. */
-export const onTrial = (): SubscriptionRecord =>
+/** On a free Diamond trial. */
+export const onTrial = (overrides: Partial<SubscriptionRecord> = {}): SubscriptionRecord =>
   onGold({
     status: 'TRIALING',
     package: PACKAGES.diamond,
@@ -67,7 +71,10 @@ export const onTrial = (): SubscriptionRecord =>
     trialEndsAt: END,
     currentPeriodStart: null,
     currentPeriodEnd: null,
+    ...overrides,
   });
+
+export const onEndedTrial = (): SubscriptionRecord => onTrial({ trialEndsAt: PAST });
 
 /** An in-memory stand-in for the two tables, so the tests check the resulting state. */
 export function setup(
@@ -138,6 +145,8 @@ export function setup(
     schedulePending: (_tx: unknown, _id: string, pendingPackageId: string, pendingChangeAt: Date) =>
       update({ pendingPackageId, pendingChangeAt }),
     clearPending: () => update({ pendingPackageId: null, pendingChangeAt: null }),
+    findContact: () =>
+      Promise.resolve({ id: 'r1', name: 'Spice Hub', timezone: 'Asia/Kolkata', users: [] }),
     findDueChanges: () => Promise.resolve(['r1']),
     findWaitingPayment: (_tx: unknown, _id: string, packageId: string) =>
       Promise.resolve(
@@ -213,21 +222,25 @@ export function setup(
           package: packages[packageId] as PaymentRecord['package'],
         } as (typeof state.payments)[number]),
       ),
-    findOwnerIds: () => Promise.resolve(['owner']),
   };
   const entitlements = { applyPackageSnapshot } as unknown as EntitlementsRepository;
   const notify = jest.fn().mockResolvedValue(undefined);
+  const customers = {
+    ensure: () => Promise.resolve(),
+  } as unknown as SubscriptionCustomersService;
   const mandates = new MandatesService(
     mandatesRepository as unknown as MandatesRepository,
     repository as unknown as SubscriptionsRepository,
     entitlements,
-    { deliver: notify } as unknown as NotificationsService,
+    { send: notify } as unknown as PlanMessagesService,
+    customers,
     gateway,
   );
   const service = new SubscriptionsService(
     repository as unknown as SubscriptionsRepository,
     entitlements,
     mandates,
+    customers,
     gateway,
   );
   const checkout = (packageId: string, interval: 'MONTHLY' | 'ANNUAL' = 'ANNUAL') =>

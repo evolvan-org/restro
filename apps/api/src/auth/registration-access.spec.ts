@@ -88,6 +88,7 @@ describe('AuthService.register gate', () => {
       {} as never,
       {} as never,
       phoneVerification as never,
+      { ensure: () => Promise.resolve() } as never,
     );
     return { service, provisioning, phoneVerification };
   }

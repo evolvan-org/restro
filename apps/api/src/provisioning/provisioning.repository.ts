@@ -55,7 +55,7 @@ export class ProvisioningRepository {
    * Provisions a restaurant, seeds the system roles (with their permissions)
    * from `@rms/permissions`, the system table statuses and cancellation reasons
    * the floor and billing code depend on, an empty onboarding draft, and creates
-   * the signing-up user with the OWNER role, plus a 14-day Diamond trial — all in a single transaction so a
+   * the signing-up user with the OWNER role, plus a trial — all in a single transaction so a
    * failure part-way leaves nothing behind (AC4).
    */
   provisionOwner(input: ProvisionOwnerInput): Promise<ProvisionOwnerResult> {
@@ -66,7 +66,7 @@ export class ProvisioningRepository {
         select: { id: true },
       });
 
-      // New signups start on a Diamond trial, created atomically with the restaurant.
+      // A placeholder until the owner picks a plan, the first step of setup; that starts the trial.
       const diamond = await tx.package.findUniqueOrThrow({
         where: { key: 'diamond' },
         select: { id: true },

@@ -9,6 +9,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type {
+  ChooseTrialPlanRequest,
   ConfirmCheckoutRequest,
   QuoteRequest,
   QuoteResponse,
@@ -26,6 +27,8 @@ import {
   type Quote,
   quote,
   runningTermEnd,
+  runningTrialEnd,
+  TRIAL_DAYS,
 } from '@rms/entitlements';
 
 import type { Actor } from '../common/auth/authenticated-request';
@@ -40,6 +43,7 @@ import {
   requireGateway,
   viaGateway,
 } from './platform-payment.gateway';
+import { SubscriptionCustomersService } from './subscription-customers.service';
 import { loadSubscription, REFUSAL_MESSAGES, requirePackage } from './subscription-lookup';
 import { checkoutBasis, settle } from './subscription-settlement';
 import {
@@ -59,6 +63,7 @@ export class SubscriptionsService {
     private readonly repository: SubscriptionsRepository,
     private readonly entitlements: EntitlementsRepository,
     private readonly mandates: MandatesService,
+    private readonly customers: SubscriptionCustomersService,
     @Inject(PLATFORM_PAYMENT_GATEWAY) private readonly gateway: PlatformPaymentGateway | null,
   ) {}
 
@@ -69,6 +74,7 @@ export class SubscriptionsService {
       pricePaise: sub.pricePaise,
       currentPeriodStart: sub.currentPeriodStart?.toISOString() ?? null,
       pendingChangePaid: isPendingChangePaid(sub),
+      planChosen: sub.planChosenAt !== null,
     };
   }
 
@@ -99,6 +105,7 @@ export class SubscriptionsService {
   async startCheckout(actor: Actor, request: StartCheckoutRequest): Promise<StartCheckoutResponse> {
     const gateway = requireGateway(this.gateway);
     const { restaurantId } = actor;
+    await this.customers.ensure(restaurantId);
     const { priced, subscription } = await this.priceOf(restaurantId, request);
     if (priced.interval === 'MONTHLY' && priced.kind !== 'UPGRADE') {
       throw new ConflictException('Monthly plans are paid by auto-debit. Approve it instead.');
@@ -205,6 +212,40 @@ export class SubscriptionsService {
         paymentId,
       });
     }
+  }
+
+  /**
+   * The plan to try for free. The first choice, in setup, starts the trial; after that, switching
+   * is free too and leaves the end date alone.
+   */
+  async chooseTrialPlan(
+    restaurantId: string,
+    { packageId }: ChooseTrialPlanRequest,
+  ): Promise<SubscriptionResponse> {
+    await this.repository.transaction(async (tx) => {
+      await this.repository.lockRestaurant(tx, restaurantId);
+      const sub = await loadSubscription(this.repository, restaurantId, tx);
+      const now = new Date();
+      const first = sub.planChosenAt === null;
+      if (sub.status !== 'TRIALING' || (!first && !runningTrialEnd(sub, now))) {
+        throw new ConflictException('The free trial is over, so choose a plan to pay for.');
+      }
+      if (sub.graceUntil) {
+        throw new ConflictException(
+          'Auto-debit is on for another plan. Approve it for this one instead.',
+        );
+      }
+      const target = await requirePackage(this.repository, packageId, sub, tx);
+      await this.repository.updateSubscription(tx, restaurantId, {
+        packageId: target.id,
+        ...(first && {
+          planChosenAt: now,
+          trialEndsAt: new Date(now.getTime() + TRIAL_DAYS * 24 * 60 * 60_000),
+        }),
+      });
+      await this.entitlements.applyPackageSnapshot(tx, restaurantId, target.id);
+    });
+    return this.get(restaurantId);
   }
 
   async scheduleDowngrade(

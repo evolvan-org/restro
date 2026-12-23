@@ -6,6 +6,7 @@ import {
   NEXT_END,
   NOW,
   onAnnualGold,
+  onEndedTrial,
   onGold,
   onTrial,
   PACKAGES,
@@ -21,8 +22,8 @@ beforeEach(() => jest.useFakeTimers({ now: NOW }));
 afterEach(() => jest.useRealTimers());
 
 describe('turning auto-debit on', () => {
-  it('charges a trial at once and starts the plan', async () => {
-    const { service, state, approve, applyPackageSnapshot } = setup(onTrial());
+  it('charges at once after the trial has ended', async () => {
+    const { service, state, approve, applyPackageSnapshot } = setup(onEndedTrial());
     await approve('silver');
     expect(state.sub).toMatchObject({
       status: 'ACTIVE',
@@ -82,7 +83,7 @@ describe('turning auto-debit on', () => {
   });
 
   it('asks the browser to wait while Razorpay has not recorded the approval', async () => {
-    const { mandates, state } = setup(onTrial());
+    const { mandates, state } = setup(onEndedTrial());
     const { mandateId } = await mandates.start(actor, { packageId: 'gold' });
     await expect(mandates.confirm(actor, mandateId)).rejects.toBeInstanceOf(
       ServiceUnavailableException,
@@ -91,9 +92,52 @@ describe('turning auto-debit on', () => {
   });
 });
 
+describe('during the free trial', () => {
+  it('keeps the free days, switches to the approved plan, and charges when they end', async () => {
+    const { mandates, service, state, approve, razorpay, applyPackageSnapshot } = setup(onTrial());
+    await expect(mandates.start(actor, { packageId: 'gold' })).resolves.toMatchObject({
+      firstChargeAt: END.toISOString(),
+    });
+    const id = await approve('gold');
+    expect(state.payments).toHaveLength(0);
+    expect(state.sub).toMatchObject({
+      status: 'TRIALING',
+      package: PACKAGES.gold,
+      trialEndsAt: END,
+      graceUntil: days(END, 7),
+    });
+    expect(applyPackageSnapshot).toHaveBeenCalledWith(expect.anything(), 'r1', 'gold');
+
+    // The charge is late: nothing locks, and the month still starts when the trial ended.
+    jest.setSystemTime(days(END, 2));
+    await razorpay(id, 'pending');
+    expect(await service.get('r1')).toMatchObject({ state: 'TRIAL', paymentRetrying: true });
+    await razorpay(id, 'charged');
+    expect(state.sub).toMatchObject({
+      status: 'ACTIVE',
+      trialEndsAt: null,
+      currentPeriodStart: END,
+      currentPeriodEnd: NEXT_END,
+    });
+    expect(state.payments).toEqual([expect.objectContaining({ kind: 'NEW' })]);
+  });
+
+  it('locks at the end of the day once auto-debit is turned off', async () => {
+    const { mandates, service, state, approve } = setup(onTrial());
+    await approve('silver');
+    await mandates.turnOff('r1');
+    expect(state.sub).toMatchObject({ status: 'TRIALING', trialEndsAt: END, graceUntil: null });
+    // The trial ends 05:30 in Kolkata, so that day still counts.
+    jest.setSystemTime(new Date('2027-01-08T22:00:00Z'));
+    expect((await service.get('r1')).state).toBe('TRIAL');
+    jest.setSystemTime(new Date('2027-01-08T22:30:00Z'));
+    expect((await service.get('r1')).lock).toBe('FULL');
+  });
+});
+
 describe('charges', () => {
   it('adds a month per charge, and nothing for a replay', async () => {
-    const { mandates, state, approve, razorpay } = setup(onTrial());
+    const { mandates, state, approve, razorpay } = setup(onEndedTrial());
     const id = await approve('gold');
     jest.setSystemTime(new Date('2027-01-16T18:30:00Z'));
     await razorpay(id, 'charged');
@@ -105,7 +149,7 @@ describe('charges', () => {
   });
 
   it('keeps working while Razorpay retries, then renews without a gap', async () => {
-    const { service, state, approve, razorpay, notify } = setup(onTrial());
+    const { service, state, approve, razorpay, notify } = setup(onEndedTrial());
     const id = await approve('gold');
     jest.setSystemTime(days(IN_A_MONTH, 1));
     await razorpay(id, 'pending');
@@ -127,12 +171,21 @@ describe('charges', () => {
   });
 
   it('locks once Razorpay gives up, and tells the owner', async () => {
-    const { service, approve, razorpay, notify } = setup(onTrial());
+    const { service, approve, razorpay, notify } = setup(onEndedTrial());
     const id = await approve('gold');
     jest.setSystemTime(days(IN_A_MONTH, 3));
     await razorpay(id, 'halted');
-    expect(await service.get('r1')).toMatchObject({ state: 'LAPSED', autoRenew: false });
+    // 15:30 in Kolkata: the restaurant can finish its day, up to 04:00.
+    expect(await service.get('r1')).toMatchObject({
+      state: 'ACTIVE',
+      autoRenew: false,
+      locksAt: '2027-01-20T22:30:00.000Z',
+    });
     expect(notify).toHaveBeenCalledTimes(1);
+    jest.setSystemTime(new Date('2027-01-20T22:00:00Z'));
+    await razorpay(id, 'halted');
+    jest.setSystemTime(new Date('2027-01-20T22:30:00Z'));
+    expect(await service.get('r1')).toMatchObject({ state: 'LAPSED', lock: 'FULL' });
 
     // The owner starts over: the old one can never charge again.
     await approve('gold');
@@ -186,7 +239,7 @@ describe('changing plans', () => {
   });
 
   it('leaves auto-debit running when an outdated payment arrives', async () => {
-    const { state, approve, checkout, service } = setup(onTrial());
+    const { state, approve, checkout, service } = setup(onEndedTrial());
     const { paymentId } = await checkout('diamond');
     await approve('gold');
     await expect(
@@ -197,7 +250,7 @@ describe('changing plans', () => {
   });
 
   it('refunds an approval given after the plan changed, and leaves the live one alone', async () => {
-    const { mandates, state, approve, service } = setup(onTrial());
+    const { mandates, state, approve, service } = setup(onEndedTrial());
     const late = await mandates.start(actor, { packageId: 'diamond' });
     await approve('gold');
     const before = state.sub;
@@ -216,7 +269,7 @@ describe('changing plans', () => {
 
 describe('turning auto-debit off', () => {
   it('runs to the paid end date, and refunds a charge that still comes in', async () => {
-    const { mandates, state, approve, razorpay } = setup(onTrial());
+    const { mandates, state, approve, razorpay } = setup(onEndedTrial());
     const id = await approve('gold');
     await mandates.turnOff('r1');
     expect(state.sub).toMatchObject({ currentPeriodEnd: IN_A_MONTH, graceUntil: null });

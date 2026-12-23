@@ -1,13 +1,11 @@
 import type { SubscriptionSummary } from '@rms/api-contract';
-import { subscriptionState, type SubscriptionStatus } from '@rms/entitlements';
+import { termEnd } from '@rms/entitlements';
+
+import { planAccess, type PlanAccessRecord, planAccessSelect } from './plan-access';
 
 /** The subscription columns both the actor and the profile select. */
-export type SubscriptionSummaryRecord = {
-  status: SubscriptionStatus;
+export type SubscriptionSummaryRecord = PlanAccessRecord & {
   interval: SubscriptionSummary['interval'];
-  trialEndsAt: Date | null;
-  currentPeriodEnd: Date | null;
-  graceUntil: Date | null;
   pendingChangeAt: Date | null;
   package: { id: string; key: string; name: string };
   pendingPackage: { id: string; key: string; name: string } | null;
@@ -15,11 +13,8 @@ export type SubscriptionSummaryRecord = {
 
 /** Prisma `subscription` select shared by `ActorRepository` and `ProfileRepository`. */
 export const subscriptionSummarySelect = {
-  status: true,
+  ...planAccessSelect,
   interval: true,
-  trialEndsAt: true,
-  currentPeriodEnd: true,
-  graceUntil: true,
   pendingChangeAt: true,
   package: { select: { id: true, key: true, name: true, isAllAccess: true } },
   pendingPackage: { select: { id: true, key: true, name: true } },
@@ -29,8 +24,9 @@ export function toSubscriptionSummary(
   sub: SubscriptionSummaryRecord,
   now: Date,
 ): SubscriptionSummary {
-  const state = subscriptionState(sub, now);
-  const autoRenew = sub.status === 'ACTIVE' && sub.graceUntil !== null && state === 'ACTIVE';
+  const { state, lock, locksAt } = planAccess(sub, now);
+  const autoRenew = sub.graceUntil !== null && sub.graceUntil > now && state !== 'LAPSED';
+  const end = termEnd(sub);
   return {
     package: { id: sub.package.id, key: sub.package.key, name: sub.package.name },
     status: sub.status,
@@ -42,6 +38,9 @@ export function toSubscriptionSummary(
     pendingPackage: sub.pendingPackage,
     pendingChangeAt: sub.pendingChangeAt?.toISOString() ?? null,
     autoRenew,
-    paymentRetrying: autoRenew && sub.currentPeriodEnd !== null && sub.currentPeriodEnd <= now,
+    paymentRetrying: autoRenew && end !== null && end <= now,
+    lock,
+    locksAt: autoRenew ? null : (locksAt?.toISOString() ?? null),
+    fullLockAt: sub.fullLockAt && sub.fullLockAt > now ? sub.fullLockAt.toISOString() : null,
   };
 }

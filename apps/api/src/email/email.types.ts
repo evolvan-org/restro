@@ -42,6 +42,33 @@ export type SubscriptionExpiringVariables = {
   plansUrl: string;
 };
 
+export type SubscriptionEndedVariables = {
+  name: string;
+  restaurantName: string;
+  plan: string;
+  endedOn: string;
+  plansUrl: string;
+};
+
+export type SubscriptionPaymentFailedVariables = {
+  name: string;
+  restaurantName: string;
+  plan: string;
+  /** "₹942.82". */
+  amount: string;
+  /** What happens now, as full sentences. */
+  nextStep: string;
+  plansUrl: string;
+};
+
+export type SubscriptionLockNoticeVariables = {
+  name: string;
+  restaurantName: string;
+  plan: string;
+  locksOn: string;
+  plansUrl: string;
+};
+
 export type EmailRequest =
   | {
       to: { email: string; name: string };
@@ -65,6 +92,24 @@ export type EmailRequest =
       to: { email: string; name: string };
       template: 'SUBSCRIPTION_EXPIRING';
       variables: SubscriptionExpiringVariables;
+      idempotencyKey: string;
+    }
+  | {
+      to: { email: string; name: string };
+      template: 'SUBSCRIPTION_ENDED';
+      variables: SubscriptionEndedVariables;
+      idempotencyKey: string;
+    }
+  | {
+      to: { email: string; name: string };
+      template: 'SUBSCRIPTION_PAYMENT_FAILED';
+      variables: SubscriptionPaymentFailedVariables;
+      idempotencyKey: string;
+    }
+  | {
+      to: { email: string; name: string };
+      template: 'SUBSCRIPTION_LOCK_NOTICE';
+      variables: SubscriptionLockNoticeVariables;
       idempotencyKey: string;
     }
   | {

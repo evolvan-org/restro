@@ -10,6 +10,7 @@ import {
   END,
   NOW,
   onAnnualGold,
+  onEndedTrial,
   onGold,
   onTrial,
   PACKAGES,
@@ -22,6 +23,37 @@ const NEXT_YEAR = new Date('2028-01-08T00:00:00Z');
 
 beforeEach(() => jest.useFakeTimers({ now: NOW }));
 afterEach(() => jest.useRealTimers());
+
+describe('choosing a plan to try', () => {
+  it('starts the trial on the first choice, and later only switches it', async () => {
+    const { service, state, applyPackageSnapshot } = setup(
+      onTrial({ planChosenAt: null, trialEndsAt: PAST }),
+    );
+    await service.chooseTrialPlan('r1', { packageId: 'silver' });
+    const trialEndsAt = new Date('2026-12-31T10:00:00Z');
+    expect(state.sub).toMatchObject({
+      package: PACKAGES.silver,
+      planChosenAt: NOW,
+      trialEndsAt,
+    });
+    jest.setSystemTime(new Date('2026-12-20T10:00:00Z'));
+    await service.chooseTrialPlan('r1', { packageId: 'gold' });
+    expect(state.sub).toMatchObject({ package: PACKAGES.gold, planChosenAt: NOW, trialEndsAt });
+    expect(applyPackageSnapshot).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['the trial has ended', onEndedTrial()],
+    ['a plan is paid for', onGold()],
+    ['auto-debit is on', onTrial({ graceUntil: END })],
+  ])('refuses once %s', async (_name, sub) => {
+    const { service, state } = setup(sub);
+    await expect(service.chooseTrialPlan('r1', { packageId: 'silver' })).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(state.sub).toBe(sub);
+  });
+});
 
 describe('buying', () => {
   it('charges the prorated difference for an upgrade and unlocks it at once', async () => {
@@ -40,8 +72,26 @@ describe('buying', () => {
     expect(applyPackageSnapshot).toHaveBeenCalledWith(expect.anything(), 'r1', 'platinum');
   });
 
-  it('starts a term now when a trial buys a smaller package', async () => {
-    const { state, pay, applyPackageSnapshot } = setup(onTrial());
+  it('adds a year after the free days when a trial buys one', async () => {
+    const { state, service, pay, checkout } = setup(onTrial());
+    await pay('silver');
+    expect(state.sub).toMatchObject({
+      status: 'ACTIVE',
+      package: PACKAGES.silver,
+      trialEndsAt: END,
+      currentPeriodStart: END,
+      currentPeriodEnd: NEXT_YEAR,
+    });
+    await expect(pay('silver')).rejects.toBeInstanceOf(ConflictException);
+    // The whole year's difference, but nothing for the free days before it.
+    await expect(checkout('gold')).resolves.toMatchObject({
+      quote: { kind: 'UPGRADE', amountPaise: 700_000 },
+    });
+    expect((await service.get('r1')).state).toBe('ACTIVE');
+  });
+
+  it('starts a term now when an ended trial buys a smaller package', async () => {
+    const { state, pay, applyPackageSnapshot } = setup(onEndedTrial());
     await pay('silver');
     expect(state.sub).toMatchObject({
       status: 'ACTIVE',

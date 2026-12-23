@@ -37,6 +37,22 @@ export class RazorpayPlatformPaymentGateway
     return verifyWebhookSignature(rawBody, signature, this.webhookSecret);
   }
 
+  async createCustomer(input: {
+    name: string;
+    email: string;
+    phone: string | null;
+    notes: Record<string, string>;
+  }): Promise<{ id: string }> {
+    const { id } = await this.request<{ id: string }>('POST', '/v1/customers', {
+      name: input.name,
+      email: input.email,
+      ...(input.phone && { contact: input.phone }),
+      fail_existing: '0',
+      notes: input.notes,
+    });
+    return { id };
+  }
+
   async createPlan(input: { name: string; amountPaise: number }): Promise<{ id: string }> {
     const { id } = await this.request<{ id: string }>('POST', '/v1/plans', {
       period: 'monthly',

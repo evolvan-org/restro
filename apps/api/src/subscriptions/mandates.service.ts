@@ -9,22 +9,23 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type { StartMandateRequest, StartMandateResponse } from '@rms/api-contract';
+import type { Prisma, SubscriptionMandateStatus } from '@rms/db';
 import {
-  NotificationEntity,
-  NotificationType,
-  type Prisma,
-  type SubscriptionMandateStatus,
-} from '@rms/db';
-import { isUpgrade, quote, runningTermEnd, withGst } from '@rms/entitlements';
+  isUpgrade,
+  quote,
+  runningTermEnd,
+  runningTrialEnd,
+  termEnd,
+  withGst,
+} from '@rms/entitlements';
 
 import type { Actor } from '../common/auth/authenticated-request';
 import { errorDiagnostics } from '../common/logging/error-diagnostics';
 import { EntitlementsRepository } from '../entitlements/entitlements.repository';
-import { NotificationsService } from '../notifications/notifications.service';
 import { FakePlatformPaymentGateway } from './fake-platform-payment.gateway';
 import { isApprovedMandate, isLiveMandate } from './mandate-status';
 import { type MandateRecord, MandatesRepository } from './mandates.repository';
-import { PLANS_PATH } from './plans-path';
+import { PlanMessagesService } from './plan-messages.service';
 import {
   type GatewaySubscription,
   PLATFORM_PAYMENT_GATEWAY,
@@ -32,6 +33,7 @@ import {
   requireGateway,
   viaGateway,
 } from './platform-payment.gateway';
+import { SubscriptionCustomersService } from './subscription-customers.service';
 import { loadSubscription, REFUSAL_MESSAGES, requirePackage } from './subscription-lookup';
 import { basisMatches, checkoutBasis, graceAfter, settleCharge } from './subscription-settlement';
 import { type SubscriptionRecord, SubscriptionsRepository } from './subscriptions.repository';
@@ -68,13 +70,15 @@ export class MandatesService {
     private readonly mandates: MandatesRepository,
     private readonly subscriptions: SubscriptionsRepository,
     private readonly entitlements: EntitlementsRepository,
-    private readonly notifications: NotificationsService,
+    private readonly messages: PlanMessagesService,
+    private readonly customers: SubscriptionCustomersService,
     @Inject(PLATFORM_PAYMENT_GATEWAY) private readonly gateway: PlatformPaymentGateway | null,
   ) {}
 
   async start(actor: Actor, { packageId }: StartMandateRequest): Promise<StartMandateResponse> {
     const gateway = requireGateway(this.gateway);
     const { restaurantId } = actor;
+    await this.customers.ensure(restaurantId);
     const now = new Date();
     const sub = await loadSubscription(this.subscriptions, restaurantId);
     const target = await requirePackage(this.subscriptions, packageId, sub);
@@ -90,7 +94,7 @@ export class MandatesService {
     }
 
     const { pricePaise, totalPaise } = priced.quote;
-    const end = runningTermEnd(sub, now);
+    const end = runningTermEnd(sub, now) ?? runningTrialEnd(sub, now);
     const startAt = end && end.getTime() - now.getTime() > MIN_LEAD_MS ? end : null;
     const offer = {
       restaurantId,
@@ -182,7 +186,10 @@ export class MandatesService {
     filter: { packageId?: string } = {},
   ): Promise<void> {
     if ((await this.mandates.cancelApproved(tx, restaurantId, filter)) > 0) {
-      await this.subscriptions.updateSubscription(tx, restaurantId, { graceUntil: null });
+      const sub = await loadSubscription(this.subscriptions, restaurantId, tx);
+      await this.subscriptions.updateSubscription(tx, restaurantId, {
+        graceUntil: stoppedGrace(sub, new Date()),
+      });
     }
   }
 
@@ -248,7 +255,16 @@ export class MandatesService {
         status = 'AUTHENTICATED';
         inCharge = true;
         await this.mandates.cancelApproved(tx, restaurantId, { exceptId: mandate.id });
-        await updateSub(pendingChange(sub, mandate, now));
+        const switches =
+          runningTrialEnd(sub, now) !== null && sub.package.id !== mandate.package.id;
+        await updateSub({
+          ...pendingChange(sub, mandate, now),
+          ...(switches && { packageId: mandate.package.id }),
+        });
+        // A trial has the modules of the plan it leads to.
+        if (switches) {
+          await this.entitlements.applyPackageSnapshot(tx, restaurantId, mandate.package.id);
+        }
       } else {
         status = 'CANCELLED';
       }
@@ -309,28 +325,34 @@ export class MandatesService {
 
   private async warnOwners(mandate: MandateRecord, { status, previous }: Change): Promise<void> {
     if (status === previous || (status !== 'PENDING' && status !== 'HALTED')) return;
-    const { restaurantId, package: pkg } = mandate;
-    const message =
-      status === 'PENDING'
+    const { restaurantId, package: pkg, totalPaise } = mandate;
+    const contact = await this.subscriptions.findContact(restaurantId);
+    if (!contact) return;
+    const retrying = status === 'PENDING';
+    await this.messages.send(
+      contact,
+      retrying
         ? {
-            title: `Your ${pkg.name} renewal didn't go through`,
+            title: `Your ${pkg.name} payment didn't go through`,
             body: 'Razorpay will try again over the next few days. Check your card or bank balance.',
+            tag: 'subscription-payment-failed',
           }
         : {
             title: `Auto-debit for ${pkg.name} has stopped`,
-            body: 'Razorpay could not collect the payment. Renew to keep taking orders and printing bills.',
-          };
-    await this.notifications.deliver(
-      restaurantId,
-      await this.mandates.findOwnerIds(restaurantId),
+            body: 'Razorpay could not collect the payment. Pay before the end of today to keep Restro open.',
+            tag: 'subscription-payment-stopped',
+          },
       {
-        ...message,
-        type: NotificationType.SUBSCRIPTION_EXPIRING,
-        entity: NotificationEntity.SUBSCRIPTION,
-        entityId: restaurantId,
-        tableId: null,
+        template: 'SUBSCRIPTION_PAYMENT_FAILED',
+        variables: {
+          plan: `${pkg.name} plan`,
+          amount: rupees(totalPaise),
+          nextStep: retrying
+            ? 'Razorpay will try again over the next few days, and Restro keeps working until then. Please check your card or bank balance.'
+            : 'Razorpay has stopped trying. Restro locks at the end of today unless you pay.',
+        },
+        key: `${mandate.id}-${status}-${new Date().toISOString().slice(0, 10)}`,
       },
-      { url: PLANS_PATH, tag: 'subscription-auto-debit' },
     );
   }
 
@@ -374,10 +396,24 @@ function graceFor(
   status: SubscriptionMandateStatus,
   now: Date,
 ): Date | null {
-  if (!isLiveMandate(status)) return null;
-  // Nothing has been paid for yet, so there is no term to extend.
-  if (sub.status !== 'ACTIVE' || !sub.currentPeriodEnd) return sub.graceUntil;
-  const grace = sub.graceUntil ?? (runningTermEnd(sub, now) && graceAfter(sub.currentPeriodEnd));
+  if (!isLiveMandate(status)) return stoppedGrace(sub, now);
+  const end = termEnd(sub);
+  if (!end) return sub.graceUntil;
+  const grace = sub.graceUntil ?? (end > now ? graceAfter(end) : null);
   if (status !== 'PENDING') return grace;
   return new Date(Math.max(grace?.getTime() ?? 0, now.getTime() + RETRY_GRACE_MS));
+}
+
+/**
+ * Auto-debit is over. After the term has ended, the moment it stopped is kept, so access runs to
+ * the end of that business day instead of stopping in the middle of service.
+ */
+function stoppedGrace(sub: SubscriptionRecord, now: Date): Date | null {
+  const end = termEnd(sub);
+  if (!sub.graceUntil || !end || end > now) return null;
+  return sub.graceUntil < now ? sub.graceUntil : now;
+}
+
+function rupees(paise: number): string {
+  return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(paise / 100);
 }

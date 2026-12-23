@@ -12,16 +12,17 @@ function controllers(dir: string): string[] {
 }
 
 /**
- * The only places a restaurant with a lapsed plan can still write (REST-171). Adding a controller
- * here is a product decision: everything else must stay read-only until the owner renews.
+ * The only places a restaurant with a lapsed plan can still use (REST-172). Adding a controller
+ * here is a product decision: everything else stays locked until the owner pays.
  */
-it('lets a lapsed restaurant write only to sign-in, profile and subscription routes', () => {
+it('lets a lapsed restaurant use only sign-in, profile, plan and subscription routes', () => {
   const allowed = controllers(SRC)
     .filter((path) => readFileSync(path, 'utf8').includes('@AllowDuringLapse('))
     .map((path) => relative(SRC, path).split(sep).join('/'))
     .sort();
   expect(allowed).toEqual([
     'auth/auth.controller.ts',
+    'entitlements/entitlements.controller.ts',
     'subscriptions/subscriptions.controller.ts',
     'users/profile/profile.controller.ts',
   ]);

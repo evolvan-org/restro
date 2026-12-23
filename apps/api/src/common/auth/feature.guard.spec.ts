@@ -94,6 +94,9 @@ describe('FeatureGuard', () => {
         pendingChangeAt: null,
         autoRenew: false,
         paymentRetrying: false,
+        lock: 'NONE',
+        locksAt: null,
+        fullLockAt: null,
       },
     });
     const error = caught(() => guard.canActivate(contextFor(Inventory, 'handler', silver)));

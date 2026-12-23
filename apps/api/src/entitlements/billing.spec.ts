@@ -149,6 +149,19 @@ describe('quote', () => {
     });
   });
 
+  it('starts a purchase during the trial when the free days end', () => {
+    const trial = gold({
+      status: 'TRIALING',
+      package: DIAMOND,
+      pricePaise: null,
+      currentPeriodEnd: null,
+      trialEndsAt: END,
+    });
+    expect(ask(trial, SILVER)).toMatchObject({
+      quote: { kind: 'NEW', amountPaise: SILVER.monthlyPricePaise, periodStart: END },
+    });
+  });
+
   it('starts a lapsed renewal now, still at the locked price', () => {
     expect(ask(gold({ currentPeriodEnd: PAST, pricePaise: 99_900 }), GOLD)).toMatchObject({
       quote: { kind: 'RENEWAL', amountPaise: 99_900, periodStart: NOW },
@@ -157,13 +170,13 @@ describe('quote', () => {
 
   it.each([
     [
-      'a running trial',
-      gold({ status: 'TRIALING', package: DIAMOND, pricePaise: null, trialEndsAt: END }),
+      'an ended trial',
+      gold({ status: 'TRIALING', package: DIAMOND, pricePaise: null, trialEndsAt: PAST }),
       SILVER,
     ],
     [
       'keeping the trial package',
-      gold({ status: 'TRIALING', package: DIAMOND, pricePaise: null, trialEndsAt: END }),
+      gold({ status: 'TRIALING', package: DIAMOND, pricePaise: null, trialEndsAt: PAST }),
       DIAMOND,
     ],
     ['a lapsed plan, smaller package', gold({ currentPeriodEnd: PAST }), SILVER],

@@ -4,14 +4,11 @@ import {
   type OnApplicationBootstrap,
   type OnModuleDestroy,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { NotificationEntity, NotificationType } from '@rms/db';
+import { termEnd } from '@rms/entitlements';
 
+import { planAccess } from '../common/auth/plan-access';
 import { errorDiagnostics } from '../common/logging/error-diagnostics';
-import { EmailService } from '../email/email.service';
-import { deliverBestEffort } from '../email/email-delivery';
-import { NotificationsService } from '../notifications/notifications.service';
-import { PLANS_PATH } from './plans-path';
+import { planDate, PlanMessagesService } from './plan-messages.service';
 import { type ExpiringRecord, SubscriptionsRepository } from './subscriptions.repository';
 import { SubscriptionsService } from './subscriptions.service';
 
@@ -19,6 +16,9 @@ const RUN_INTERVAL_MS = 60 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 const TERM_MILESTONES = [1, 3, 7] as const;
 const TRIAL_MILESTONES = [1, 3] as const;
+/** Keys of the messages that aren't a countdown, in the same table. */
+const ENDED = 0;
+const FULL_LOCK_NOTICE = -1;
 
 /** The closest milestone already reached. A missed earlier one is skipped, not sent late. */
 export function reminderMilestone(
@@ -33,7 +33,8 @@ export function reminderMilestone(
 
 /**
  * Hourly plan housekeeping: puts paid-for smaller plans in place once the old term ends, and
- * reminds owners before a trial or term ends. Lapsing itself needs no job; it is read from dates.
+ * tells owners before a trial or term ends and once it has locked the restaurant. Locking itself
+ * needs no job; it is read from dates.
  */
 @Injectable()
 export class SubscriptionReminderService implements OnApplicationBootstrap, OnModuleDestroy {
@@ -43,9 +44,7 @@ export class SubscriptionReminderService implements OnApplicationBootstrap, OnMo
   constructor(
     private readonly repository: SubscriptionsRepository,
     private readonly subscriptions: SubscriptionsService,
-    private readonly email: EmailService,
-    private readonly notifications: NotificationsService,
-    private readonly config: ConfigService,
+    private readonly messages: PlanMessagesService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -67,7 +66,7 @@ export class SubscriptionReminderService implements OnApplicationBootstrap, OnMo
     }
     try {
       const sent = await this.sendDue();
-      if (sent) this.logger.log(`Sent ${sent} plan reminder(s)`);
+      if (sent) this.logger.log(`Sent ${sent} plan message(s)`);
     } catch (error) {
       this.logger.error('Plan reminder run failed', errorDiagnostics(error));
     }
@@ -78,12 +77,28 @@ export class SubscriptionReminderService implements OnApplicationBootstrap, OnMo
       termBefore: new Date(now.getTime() + Math.max(...TERM_MILESTONES) * DAY_MS),
       trialBefore: new Date(now.getTime() + Math.max(...TRIAL_MILESTONES) * DAY_MS),
     });
+    return (
+      (await this.each(expiring, (record) => this.remind(record, now))) +
+      (await this.each(await this.repository.findToldAboutFullLock(now), (record) =>
+        this.announceFullLock(record),
+      )) +
+      (await this.each(await this.repository.findEnded(now), (record) =>
+        this.tellLocked(record, now),
+      ))
+    );
+  }
+
+  /** How many were sent. One restaurant's failure doesn't hold back the others. */
+  private async each(
+    records: ExpiringRecord[],
+    send: (record: ExpiringRecord) => Promise<boolean>,
+  ): Promise<number> {
     let sent = 0;
-    for (const record of expiring) {
+    for (const record of records) {
       try {
-        if (await this.remind(record, now)) sent += 1;
+        if (record.restaurant.users.length > 0 && (await send(record))) sent += 1;
       } catch (error) {
-        this.logger.error('Plan reminder failed', {
+        this.logger.error('Plan message failed', {
           restaurantId: record.restaurant.id,
           ...errorDiagnostics(error),
         });
@@ -95,53 +110,84 @@ export class SubscriptionReminderService implements OnApplicationBootstrap, OnMo
   private async remind(record: ExpiringRecord, now: Date): Promise<boolean> {
     const { restaurant } = record;
     const isTrial = record.status === 'TRIALING';
-    const endsAt = isTrial ? record.trialEndsAt : record.currentPeriodEnd;
-    if (!endsAt || restaurant.users.length === 0) return false;
+    const endsAt = termEnd(record);
+    if (!endsAt) return false;
     const milestone = reminderMilestone(endsAt, now, isTrial ? TRIAL_MILESTONES : TERM_MILESTONES);
     if (milestone === null) return false;
     // Claimed before sending: a reminder may be lost in a crash, but is never sent twice.
     if (!(await this.repository.claimReminder(restaurant.id, endsAt, milestone))) return false;
 
-    const endsOn = new Intl.DateTimeFormat('en-IN', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-      timeZone: restaurant.timezone,
-    }).format(endsAt);
-    const plan = `${record.package.name} ${isTrial ? 'trial' : 'plan'}`;
-    await this.notifications.deliver(
-      restaurant.id,
-      restaurant.users.map((owner) => owner.id),
+    const endsOn = planDate(endsAt, restaurant.timezone);
+    const plan = planName(record);
+    await this.messages.send(
+      restaurant,
       {
-        type: NotificationType.SUBSCRIPTION_EXPIRING,
         title: `Your ${plan} ends on ${endsOn}`,
-        body: `${isTrial ? 'Pick a plan' : 'Renew'} before then to keep taking orders and printing bills.`,
-        entity: NotificationEntity.SUBSCRIPTION,
-        entityId: restaurant.id,
-        tableId: null,
+        body: `${isTrial ? 'Add a payment' : 'Renew'} before then to keep using Restro.`,
+        tag: 'subscription-expiring',
       },
-      { url: PLANS_PATH, tag: 'subscription-expiring' },
+      {
+        template: 'SUBSCRIPTION_EXPIRING',
+        variables: {
+          plan,
+          endsOn,
+          daysLeft: Math.ceil((endsAt.getTime() - now.getTime()) / DAY_MS),
+        },
+        key: `${endsAt.getTime()}-${milestone}`,
+      },
     );
-    for (const owner of restaurant.users) {
-      await deliverBestEffort(this.logger, { flow: 'plan-reminder', userId: owner.id }, () =>
-        this.email.send({
-          to: { email: owner.email, name: owner.name },
-          template: 'SUBSCRIPTION_EXPIRING',
-          variables: {
-            name: owner.name,
-            restaurantName: restaurant.name,
-            plan,
-            endsOn,
-            daysLeft: Math.ceil((endsAt.getTime() - now.getTime()) / DAY_MS),
-            plansUrl: new URL(
-              PLANS_PATH,
-              this.config.getOrThrow<string>('APP_PUBLIC_URL'),
-            ).toString(),
-          },
-          idempotencyKey: `plan-reminder-${owner.id}-${endsAt.getTime()}-${milestone}`,
-        }),
-      );
-    }
     return true;
   }
+
+  private async tellLocked(record: ExpiringRecord, now: Date): Promise<boolean> {
+    const { restaurant } = record;
+    const endsAt = termEnd(record);
+    if (!endsAt || planAccess(record, now).lock !== 'FULL') return false;
+    if (!(await this.repository.claimReminder(restaurant.id, endsAt, ENDED))) return false;
+    const plan = planName(record);
+    await this.messages.send(
+      restaurant,
+      {
+        title: `Your ${plan} has ended`,
+        body: 'Restro is locked for everyone on your team. Your data is safe. Pay for a plan to unlock it.',
+        tag: 'subscription-ended',
+      },
+      {
+        template: 'SUBSCRIPTION_ENDED',
+        variables: { plan, endedOn: planDate(endsAt, restaurant.timezone) },
+        key: `${endsAt.getTime()}`,
+      },
+    );
+    return true;
+  }
+
+  /** Once per restaurant that signed up when an ended plan was only read-only. */
+  private async announceFullLock(record: ExpiringRecord): Promise<boolean> {
+    const { restaurant, fullLockAt } = record;
+    if (!fullLockAt) return false;
+    if (!(await this.repository.claimReminder(restaurant.id, fullLockAt, FULL_LOCK_NOTICE))) {
+      return false;
+    }
+    const locksOn = planDate(fullLockAt, restaurant.timezone);
+    const plan = planName(record);
+    await this.messages.send(
+      restaurant,
+      {
+        title: `Plans change on ${locksOn}`,
+        body: 'From then on, Restro locks completely when a trial or plan ends, instead of staying read-only.',
+        tag: 'subscription-lock-notice',
+      },
+      {
+        template: 'SUBSCRIPTION_LOCK_NOTICE',
+        variables: { plan, locksOn },
+        key: `${fullLockAt.getTime()}`,
+      },
+    );
+    return true;
+  }
+}
+
+/** "Gold plan" or "Gold trial". */
+function planName(record: ExpiringRecord): string {
+  return `${record.package.name} ${record.status === 'TRIALING' ? 'trial' : 'plan'}`;
 }

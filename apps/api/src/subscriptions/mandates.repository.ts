@@ -138,7 +138,16 @@ export class MandatesRepository {
           { status: 'CREATED', createdAt: { gt: createdAfter } },
           {
             status: { in: [...LIVE_MANDATE_STATUSES] },
-            restaurant: { subscription: { is: { currentPeriodEnd: { lte: now } } } },
+            restaurant: {
+              subscription: {
+                is: {
+                  OR: [
+                    { status: 'ACTIVE', currentPeriodEnd: { lte: now } },
+                    { status: 'TRIALING', trialEndsAt: { lte: now } },
+                  ],
+                },
+              },
+            },
           },
         ],
       },
@@ -182,13 +191,5 @@ export class MandatesRepository {
     data: Prisma.SubscriptionPaymentUncheckedCreateInput,
   ): Promise<void> {
     await tx.subscriptionPayment.create({ data, select: { id: true } });
-  }
-
-  async findOwnerIds(restaurantId: string): Promise<string[]> {
-    const rows = await this.prisma.user.findMany({
-      where: { restaurantId, status: 'ACTIVE', role: { isOwner: true } },
-      select: { id: true },
-    });
-    return rows.map((row) => row.id);
   }
 }

@@ -3,10 +3,11 @@ import { randomUUID } from 'node:crypto';
 import type { Actor } from '../common/auth/authenticated-request';
 import { PrismaService } from '../common/database/prisma.service';
 import { EntitlementsRepository } from '../entitlements/entitlements.repository';
-import type { NotificationsService } from '../notifications/notifications.service';
 import { FakePlatformPaymentGateway } from './fake-platform-payment.gateway';
 import { MandatesRepository } from './mandates.repository';
 import { MandatesService } from './mandates.service';
+import type { PlanMessagesService } from './plan-messages.service';
+import { SubscriptionCustomersService } from './subscription-customers.service';
 import { SubscriptionsRepository } from './subscriptions.repository';
 import { SubscriptionsService } from './subscriptions.service';
 
@@ -20,14 +21,16 @@ describeWithPostgres('Subscriptions in PostgreSQL', () => {
   const gateway = new FakePlatformPaymentGateway();
   const entitlements = new EntitlementsRepository(prisma);
   const mandatesRepository = new MandatesRepository(prisma);
+  const customers = new SubscriptionCustomersService(repository, gateway);
   const mandates = new MandatesService(
     mandatesRepository,
     repository,
     entitlements,
-    { deliver: jest.fn() } as unknown as NotificationsService,
+    { send: jest.fn() } as unknown as PlanMessagesService,
+    customers,
     gateway,
   );
-  const service = new SubscriptionsService(repository, entitlements, mandates, gateway);
+  const service = new SubscriptionsService(repository, entitlements, mandates, customers, gateway);
   const packages: Record<string, string> = {};
   let actor: Actor;
 
@@ -89,6 +92,72 @@ describeWithPostgres('Subscriptions in PostgreSQL', () => {
     // One term longer, not four.
     expect(after.currentPeriodStart).toBe(before.currentPeriodEnd);
     expect((await service.listPayments(actor.restaurantId)).data).toHaveLength(1);
+  });
+
+  it('tries the chosen plan, then keeps it once auto-debit is approved', async () => {
+    const { restaurantId } = actor;
+    await prisma.restaurantSubscription.update({
+      where: { restaurantId },
+      data: {
+        packageId: packages.diamond as string,
+        status: 'TRIALING',
+        interval: null,
+        pricePaise: null,
+        trialEndsAt: new Date(Date.now() + DAY_MS),
+        currentPeriodStart: null,
+        currentPeriodEnd: null,
+      },
+    });
+    const chosen = await service.chooseTrialPlan(restaurantId, {
+      packageId: packages.silver as string,
+    });
+    expect(chosen).toMatchObject({ state: 'TRIAL', planChosen: true, package: { key: 'silver' } });
+    expect(await features()).toEqual(['GRANT:void-controls']);
+
+    const { mandateId, firstChargeAt } = await mandates.start(actor, {
+      packageId: packages.gold as string,
+    });
+    expect(firstChargeAt).toBe(chosen.trialEndsAt);
+    await mandates.simulateApproval(actor, mandateId);
+    await mandates.confirm(actor, mandateId);
+    expect(await service.get(restaurantId)).toMatchObject({
+      state: 'TRIAL',
+      autoRenew: true,
+      package: { key: 'gold' },
+      trialEndsAt: chosen.trialEndsAt,
+    });
+    expect((await features()).length).toBeGreaterThan(1);
+    const later = new Date(Date.now() + 15 * DAY_MS);
+    expect(await mandatesRepository.findToSync('fake', later, later)).toContain(mandateId);
+    expect(await repository.findWithoutCustomer(new Date(0))).toContain(restaurantId);
+    expect(await repository.findCustomer(restaurantId)).toMatchObject({ id: restaurantId });
+  });
+
+  it('finds ended plans and those in the notice period', async () => {
+    const { restaurantId } = actor;
+    const ids = (rows: { restaurant: { id: string } }[]): string[] =>
+      rows.map((row) => row.restaurant.id);
+    const now = new Date();
+    await prisma.restaurant.update({
+      where: { id: restaurantId },
+      data: { onboardingCompletedAt: now },
+    });
+    expect(ids(await repository.findEnded(now))).not.toContain(restaurantId);
+    await prisma.restaurantSubscription.update({
+      where: { restaurantId },
+      data: {
+        currentPeriodEnd: new Date(now.getTime() - 3 * DAY_MS),
+        fullLockAt: new Date(now.getTime() + DAY_MS),
+      },
+    });
+    expect(ids(await repository.findEnded(now))).toContain(restaurantId);
+    expect(ids(await repository.findToldAboutFullLock(now))).toContain(restaurantId);
+    expect((await service.get(restaurantId)).lock).toBe('READ_ONLY');
+    await prisma.restaurantSubscription.update({
+      where: { restaurantId },
+      data: { graceUntil: new Date(now.getTime() + DAY_MS) },
+    });
+    expect(ids(await repository.findEnded(now))).not.toContain(restaurantId);
   });
 
   it('unlocks an upgrade and keeps modules granted by Restro', async () => {

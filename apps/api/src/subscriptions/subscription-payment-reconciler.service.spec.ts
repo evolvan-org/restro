@@ -1,6 +1,7 @@
 import type { MandatesRepository } from './mandates.repository';
 import type { MandatesService } from './mandates.service';
 import type { PlatformPaymentGateway } from './platform-payment.gateway';
+import type { SubscriptionCustomersService } from './subscription-customers.service';
 import { SubscriptionPaymentReconcilerService } from './subscription-payment-reconciler.service';
 import type { SubscriptionsRepository } from './subscriptions.repository';
 import type { SubscriptionsService } from './subscriptions.service';
@@ -32,6 +33,7 @@ function setup(orders: Record<string, { age: number; status: string }>) {
     { capturePayment } as unknown as SubscriptionsService,
     { findToSync: () => Promise.resolve(['m1', 'm2']) } as unknown as MandatesRepository,
     { sync, closeAtGateway } as unknown as MandatesService,
+    { createMissing: () => Promise.resolve() } as unknown as SubscriptionCustomersService,
   );
   return { service, capturePayment, markFailed, findUnconfirmedOrders, sync, closeAtGateway };
 }

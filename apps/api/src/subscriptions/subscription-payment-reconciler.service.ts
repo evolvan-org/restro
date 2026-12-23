@@ -10,6 +10,7 @@ import { errorDiagnostics } from '../common/logging/error-diagnostics';
 import { MandatesRepository } from './mandates.repository';
 import { MandatesService } from './mandates.service';
 import { PLATFORM_PAYMENT_GATEWAY, type PlatformPaymentGateway } from './platform-payment.gateway';
+import { SubscriptionCustomersService } from './subscription-customers.service';
 import { SubscriptionsRepository } from './subscriptions.repository';
 import { SubscriptionsService } from './subscriptions.service';
 
@@ -33,6 +34,7 @@ export class SubscriptionPaymentReconcilerService
     private readonly subscriptions: SubscriptionsService,
     private readonly mandatesRepository: MandatesRepository,
     private readonly mandates: MandatesService,
+    private readonly customers: SubscriptionCustomersService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -52,6 +54,7 @@ export class SubscriptionPaymentReconcilerService
     try {
       await this.reconcileOrders(this.gateway, now);
       await this.reconcileMandates(this.gateway, now);
+      await this.customers.createMissing(now);
     } catch (error) {
       this.logger.error('Plan payment reconciliation failed', errorDiagnostics(error));
     } finally {

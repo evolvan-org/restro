@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@rms/db';
 
+import { planAccessSelect } from '../common/auth/plan-access';
 import { subscriptionSummarySelect } from '../common/auth/subscription-summary';
 import { PrismaService } from '../common/database/prisma.service';
 import type { CheckoutBasis } from './subscription-settlement';
@@ -20,6 +21,7 @@ const subscriptionSelect = {
   pricePaise: true,
   currentPeriodStart: true,
   pendingPackageId: true,
+  planChosenAt: true,
   package: { select: packageSelect },
 } satisfies Prisma.RestaurantSubscriptionSelect;
 
@@ -49,23 +51,21 @@ const paymentSelect = {
   package: { select: { id: true, name: true, sortOrder: true } },
 } satisfies Prisma.SubscriptionPaymentSelect;
 
-const expiringSelect = {
-  status: true,
-  trialEndsAt: true,
-  currentPeriodEnd: true,
-  package: { select: { name: true } },
-  restaurant: {
-    select: {
-      id: true,
-      name: true,
-      timezone: true,
-      users: {
-        where: { status: 'ACTIVE', role: { isOwner: true } },
-        orderBy: { createdAt: 'asc' },
-        select: { id: true, name: true, email: true },
-      },
-    },
+const contactSelect = {
+  id: true,
+  name: true,
+  timezone: true,
+  users: {
+    where: { status: 'ACTIVE', role: { isOwner: true } },
+    orderBy: { createdAt: 'asc' },
+    select: { id: true, name: true, email: true, phone: true },
   },
+} satisfies Prisma.RestaurantSelect;
+
+const expiringSelect = {
+  ...planAccessSelect,
+  package: { select: { name: true } },
+  restaurant: { select: { ...contactSelect, dayClosingCutoffMinute: true } },
 } satisfies Prisma.RestaurantSubscriptionSelect;
 
 export type PackageRecord = Prisma.PackageGetPayload<{ select: typeof packageSelect }>;
@@ -73,12 +73,15 @@ export type SubscriptionRecord = Prisma.RestaurantSubscriptionGetPayload<{
   select: typeof subscriptionSelect;
 }>;
 export type PaymentRecord = Prisma.SubscriptionPaymentGetPayload<{ select: typeof paymentSelect }>;
+export type ContactRecord = Prisma.RestaurantGetPayload<{ select: typeof contactSelect }>;
 export type ExpiringRecord = Prisma.RestaurantSubscriptionGetPayload<{
   select: typeof expiringSelect;
 }>;
 
 const PAYMENT_HISTORY_LIMIT = 50;
 const RECONCILE_BATCH = 100;
+/** Restaurants still in setup hear nothing about their plan yet. */
+const SET_UP = { status: 'ACTIVE', onboardingCompletedAt: { not: null } } as const;
 
 @Injectable()
 export class SubscriptionsRepository {
@@ -278,7 +281,7 @@ export class SubscriptionsRepository {
   ): Promise<ExpiringRecord[]> {
     return this.prisma.restaurantSubscription.findMany({
       where: {
-        restaurant: { status: 'ACTIVE' },
+        restaurant: SET_UP,
         graceUntil: null,
         OR: [
           { status: 'ACTIVE', currentPeriodEnd: { gt: now, lte: windows.termBefore } },
@@ -287,6 +290,76 @@ export class SubscriptionsRepository {
       },
       select: expiringSelect,
     });
+  }
+
+  /** Trials and terms that are over and that auto-debit isn't still trying to renew. */
+  findEnded(now: Date): Promise<ExpiringRecord[]> {
+    return this.prisma.restaurantSubscription.findMany({
+      where: {
+        restaurant: SET_UP,
+        AND: [
+          { OR: [{ graceUntil: null }, { graceUntil: { lte: now } }] },
+          {
+            OR: [
+              { status: 'ACTIVE', currentPeriodEnd: { lte: now } },
+              { status: 'TRIALING', trialEndsAt: { lte: now } },
+            ],
+          },
+        ],
+      },
+      select: expiringSelect,
+    });
+  }
+
+  /** On a trial or ended, and still in the notice period before the full lock. */
+  findToldAboutFullLock(now: Date): Promise<ExpiringRecord[]> {
+    return this.prisma.restaurantSubscription.findMany({
+      where: {
+        restaurant: SET_UP,
+        fullLockAt: { gt: now },
+        OR: [
+          { status: { in: ['TRIALING', 'EXPIRED', 'CANCELED'] } },
+          { status: 'ACTIVE', currentPeriodEnd: { lte: now } },
+        ],
+      },
+      select: expiringSelect,
+    });
+  }
+
+  findContact(restaurantId: string): Promise<ContactRecord | null> {
+    return this.prisma.restaurant.findUnique({
+      where: { id: restaurantId },
+      select: contactSelect,
+    });
+  }
+
+  findCustomer(
+    restaurantId: string,
+  ): Promise<
+    (ContactRecord & { subscription: { gatewayCustomerId: string | null } | null }) | null
+  > {
+    return this.prisma.restaurant.findUnique({
+      where: { id: restaurantId },
+      select: { ...contactSelect, subscription: { select: { gatewayCustomerId: true } } },
+    });
+  }
+
+  async saveCustomer(restaurantId: string, gatewayCustomerId: string): Promise<void> {
+    await this.prisma.restaurantSubscription.update({
+      where: { restaurantId },
+      data: { gatewayCustomerId },
+      select: { restaurantId: true },
+    });
+  }
+
+  /** Not tenant-scoped: signups since `since` whose Razorpay customer couldn't be created. */
+  async findWithoutCustomer(since: Date): Promise<string[]> {
+    const rows = await this.prisma.restaurantSubscription.findMany({
+      where: { gatewayCustomerId: null, createdAt: { gte: since } },
+      take: RECONCILE_BATCH,
+      select: { restaurantId: true },
+    });
+    return rows.map((row) => row.restaurantId);
   }
 
   /** False when this milestone was already sent, including by another API instance. */

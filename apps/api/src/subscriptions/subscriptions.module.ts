@@ -9,9 +9,11 @@ import { NotificationsModule } from '../notifications/notifications.module';
 import { FakePlatformPaymentGateway } from './fake-platform-payment.gateway';
 import { MandatesRepository } from './mandates.repository';
 import { MandatesService } from './mandates.service';
+import { PlanMessagesService } from './plan-messages.service';
 import { PLATFORM_PAYMENT_GATEWAY, type PlatformPaymentGateway } from './platform-payment.gateway';
 import { PlatformWebhookController } from './platform-webhook.controller';
 import { RazorpayPlatformPaymentGateway } from './razorpay-platform-payment.gateway';
+import { SubscriptionCustomersService } from './subscription-customers.service';
 import { SubscriptionPaymentReconcilerService } from './subscription-payment-reconciler.service';
 import { SubscriptionReminderService } from './subscription-reminder.service';
 import { SubscriptionsController } from './subscriptions.controller';
@@ -44,6 +46,8 @@ function createGateway(config: ConfigService): PlatformPaymentGateway | null {
     SubscriptionsRepository,
     MandatesService,
     MandatesRepository,
+    PlanMessagesService,
+    SubscriptionCustomersService,
     SubscriptionReminderService,
     SubscriptionPaymentReconcilerService,
     {
@@ -52,6 +56,6 @@ function createGateway(config: ConfigService): PlatformPaymentGateway | null {
       inject: [ConfigService],
     },
   ],
-  exports: [SubscriptionsService],
+  exports: [SubscriptionsService, SubscriptionCustomersService],
 })
 export class SubscriptionsModule {}
