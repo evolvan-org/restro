@@ -80,6 +80,7 @@ export const onEndedTrial = (): SubscriptionRecord => onTrial({ trialEndsAt: PAS
 export function setup(
   initial: SubscriptionRecord,
   gateway: PlatformPaymentGateway | null = new FakePlatformPaymentGateway(),
+  trialPeriodMs?: number,
 ) {
   const packages: Record<string, PackageRecord> = PACKAGES;
   const state = {
@@ -235,6 +236,7 @@ export function setup(
     { send: notify } as unknown as PlanMessagesService,
     customers,
     gateway,
+    trialPeriodMs,
   );
   const service = new SubscriptionsService(
     repository as unknown as SubscriptionsRepository,
@@ -242,6 +244,7 @@ export function setup(
     mandates,
     customers,
     gateway,
+    trialPeriodMs,
   );
   const checkout = (packageId: string, interval: 'MONTHLY' | 'ANNUAL' = 'ANNUAL') =>
     service.startCheckout(actor, { packageId, interval });

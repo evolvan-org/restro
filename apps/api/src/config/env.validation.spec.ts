@@ -28,6 +28,17 @@ describe('validateEnv (Master Admin)', () => {
   });
 });
 
+describe('validateEnv (trial length)', () => {
+  it('takes a short trial for testing, but never in production', () => {
+    expect(validateEnv({ ...base, TRIAL_PERIOD: '2m' }).TRIAL_PERIOD).toBe('2m');
+    expect(validateEnv({ ...base, TRIAL_PERIOD: '' }).TRIAL_PERIOD).toBeUndefined();
+    expect(() => validateEnv({ ...base, TRIAL_PERIOD: '14' })).toThrow(/TRIAL_PERIOD/);
+    expect(() => validateEnv({ ...base, NODE_ENV: 'production', TRIAL_PERIOD: '1h' })).toThrow(
+      /testing only/,
+    );
+  });
+});
+
 describe('validateEnv (Razorpay)', () => {
   it('defaults to the fake provider with no secrets', () => {
     expect(validateEnv(base).RAZORPAY_PROVIDER).toBe('fake');

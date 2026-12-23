@@ -28,7 +28,6 @@ import {
   quote,
   runningTermEnd,
   runningTrialEnd,
-  TRIAL_DAYS,
 } from '@rms/entitlements';
 
 import type { Actor } from '../common/auth/authenticated-request';
@@ -51,8 +50,11 @@ import {
   type SubscriptionRecord,
   SubscriptionsRepository,
 } from './subscriptions.repository';
+/** An unpaid checkout is reused for this long; after that a fresh order is created. */ import {
+  DEFAULT_TRIAL_PERIOD_MS,
+  TRIAL_PERIOD_MS,
+} from './trial-period';
 
-/** An unpaid checkout is reused for this long; after that a fresh order is created. */
 const CHECKOUT_REUSE_MS = 30 * 60_000;
 
 @Injectable()
@@ -65,6 +67,7 @@ export class SubscriptionsService {
     private readonly mandates: MandatesService,
     private readonly customers: SubscriptionCustomersService,
     @Inject(PLATFORM_PAYMENT_GATEWAY) private readonly gateway: PlatformPaymentGateway | null,
+    @Inject(TRIAL_PERIOD_MS) private readonly trialPeriodMs: number = DEFAULT_TRIAL_PERIOD_MS,
   ) {}
 
   async get(restaurantId: string): Promise<SubscriptionResponse> {
@@ -240,7 +243,7 @@ export class SubscriptionsService {
         packageId: target.id,
         ...(first && {
           planChosenAt: now,
-          trialEndsAt: new Date(now.getTime() + TRIAL_DAYS * 24 * 60 * 60_000),
+          trialEndsAt: new Date(now.getTime() + this.trialPeriodMs),
         }),
       });
       await this.entitlements.applyPackageSnapshot(tx, restaurantId, target.id);

@@ -123,6 +123,14 @@ describe('during the free trial', () => {
     expect(state.payments).toEqual([expect.objectContaining({ kind: 'NEW' })]);
   });
 
+  it('schedules the first charge for the end of a shortened test trial', async () => {
+    const { mandates, service } = setup(onTrial({ planChosenAt: null }), undefined, 10 * 60_000);
+    await service.chooseTrialPlan('r1', { packageId: 'silver' });
+    await expect(mandates.start(actor, { packageId: 'silver' })).resolves.toMatchObject({
+      firstChargeAt: '2026-12-17T10:10:00.000Z',
+    });
+  });
+
   it('checks with Razorpay before letting an owner pay a late first charge another way', async () => {
     const gateway = new FakePlatformPaymentGateway();
     const { mandates, state, approve } = setup(onTrial(), gateway);

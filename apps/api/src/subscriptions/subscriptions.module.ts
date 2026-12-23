@@ -31,7 +31,12 @@ function createGateway(config: ConfigService): PlatformPaymentGateway | null {
   return config.get<string>('NODE_ENV') === 'production' ? null : new FakePlatformPaymentGateway();
 }
 
-/** What a restaurant pays Restro: its plan, checkout, scheduled changes and reminders. */
+/** What a restaurant pays Restro: its plan, checkout, scheduled changes and reminders. */ import {
+  DEFAULT_TRIAL_PERIOD_MS,
+  parseTrialPeriod,
+  TRIAL_PERIOD_MS,
+} from './trial-period';
+
 @Module({
   imports: [
     DatabaseModule,
@@ -47,6 +52,12 @@ function createGateway(config: ConfigService): PlatformPaymentGateway | null {
     MandatesService,
     MandatesRepository,
     PlanMessagesService,
+    {
+      provide: TRIAL_PERIOD_MS,
+      inject: [ConfigService],
+      useFactory: (config: ConfigService): number =>
+        parseTrialPeriod(config.get<string>('TRIAL_PERIOD') ?? '') ?? DEFAULT_TRIAL_PERIOD_MS,
+    },
     SubscriptionCustomersService,
     SubscriptionReminderService,
     SubscriptionPaymentReconcilerService,

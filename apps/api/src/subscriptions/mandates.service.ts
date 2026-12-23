@@ -37,6 +37,7 @@ import { SubscriptionCustomersService } from './subscription-customers.service';
 import { loadSubscription, REFUSAL_MESSAGES, requirePackage } from './subscription-lookup';
 import { basisMatches, checkoutBasis, graceAfter, settleCharge } from './subscription-settlement';
 import { type SubscriptionRecord, SubscriptionsRepository } from './subscriptions.repository';
+import { DEFAULT_TRIAL_PERIOD_MS, TRIAL_PERIOD_MS } from './trial-period';
 
 /** An unapproved mandate is offered again for this long; after that a fresh one is created. */
 const REUSE_MS = 30 * 60_000;
@@ -75,6 +76,7 @@ export class MandatesService {
     private readonly messages: PlanMessagesService,
     private readonly customers: SubscriptionCustomersService,
     @Inject(PLATFORM_PAYMENT_GATEWAY) private readonly gateway: PlatformPaymentGateway | null,
+    @Inject(TRIAL_PERIOD_MS) private readonly trialPeriodMs: number = DEFAULT_TRIAL_PERIOD_MS,
   ) {}
 
   async start(actor: Actor, { packageId }: StartMandateRequest): Promise<StartMandateResponse> {
@@ -102,7 +104,9 @@ export class MandatesService {
 
     const { pricePaise, totalPaise } = priced.quote;
     const end = runningTermEnd(sub, now) ?? runningTrialEnd(sub, now);
-    const startAt = end && end.getTime() - now.getTime() > MIN_LEAD_MS ? end : null;
+    // A shortened test trial would otherwise always be charged on approval.
+    const lead = Math.min(MIN_LEAD_MS, this.trialPeriodMs / 2);
+    const startAt = end && end.getTime() - now.getTime() > lead ? end : null;
     const offer = {
       restaurantId,
       packageId,

@@ -1,6 +1,8 @@
 import { isValidIpEntry, parseIpWhitelist } from '@rms/shared/server';
 import { z } from 'zod';
 
+import { parseTrialPeriod } from '../subscriptions/trial-period';
+
 const emptyToUndefined = (value: unknown): unknown =>
   typeof value === 'string' && value.trim() === '' ? undefined : value;
 
@@ -127,6 +129,17 @@ export const envSchema = z.object({
    * `jaspers_market_order_confirmation_v1`) instead of Restro's own, while those are in review.
    */
   WA_USE_SAMPLE_TEMPLATES: z.enum(['true', 'false']).default('false'),
+  /**
+   * Testing only: length of new free trials instead of 14 days, e.g. `30s`, `2m`, `1h`, `1d`.
+   * Refused in production.
+   */
+  TRIAL_PERIOD: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .refine((value) => parseTrialPeriod(value) !== null, 'Use a number and s, m, h or d: 2m, 1h')
+      .optional(),
+  ),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -153,6 +166,9 @@ export function validateEnv(config: Record<string, unknown>): Env {
         message: `Production with RAZORPAY_PROVIDER=razorpay needs ${RAZORPAY_PLATFORM_KEYS.join(', ')}`,
       },
     )
+    .refine((env) => env.NODE_ENV !== 'production' || !env.TRIAL_PERIOD, {
+      message: 'TRIAL_PERIOD is for testing only; remove it in production',
+    })
     .refine((env) => env.ADMIN_JWT_SECRET !== env.JWT_SECRET, {
       message: 'ADMIN_JWT_SECRET must differ from JWT_SECRET',
     })
