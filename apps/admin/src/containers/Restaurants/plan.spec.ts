@@ -33,11 +33,11 @@ describe('plan dates', () => {
     expect(planDates(later, NOW)).toMatchObject({ note: '9 days left', urgent: false });
   });
 
-  it('counts read-only days after a lapse', () => {
+  it('counts expired days after a lapse', () => {
     expect(planDates(LAPSED, NOW)).toMatchObject({
       name: 'Lapsed',
       date: '11 Dec 2026',
-      note: 'Read-only 6 days',
+      note: 'Expired 6 days',
     });
   });
 

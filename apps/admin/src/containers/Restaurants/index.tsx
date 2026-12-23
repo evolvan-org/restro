@@ -32,7 +32,7 @@ const STATUS_FILTERS: {
   { label: 'All', count: 'all' },
   { label: 'Trial', state: 'TRIAL', count: 'trial' },
   { label: 'Active', state: 'ACTIVE', count: 'active' },
-  { label: 'Read-only', state: 'LAPSED', count: 'lapsed' },
+  { label: 'Expired', state: 'LAPSED', count: 'lapsed' },
   { label: 'Complimentary', state: 'COMPLIMENTARY', count: 'complimentary' },
 ];
 

@@ -19,10 +19,10 @@ import { extendedEnd, planDates, planEnd, planStatus } from './plan';
 const DEFAULT_DAYS = 7;
 const MAX_DAYS = 90;
 
-/** "Extend trial", "Extend access" for a paid term, "Restore access" once it's read-only. */
+/** "Extend trial", "Extend access" for a paid term, "Restore access" once it has expired. */
 export function extendLabel(restaurant: AdminRestaurantDetail): string {
   const status = planStatus(restaurant);
-  if (status === 'Read-only') return 'Restore access';
+  if (status === 'Expired') return 'Restore access';
   return status === 'Trial' ? 'Extend trial' : 'Extend access';
 }
 
@@ -51,7 +51,7 @@ export function ExtendTrialDialog({
     setValue('extendTrialDays', value, { shouldValidate: true });
 
   const title = extendLabel(restaurant);
-  const lapsed = planStatus(restaurant) === 'Read-only';
+  const lapsed = planStatus(restaurant) === 'Expired';
   const currentEnd = planEnd(restaurant);
   const newEnd = formatDate(extendedEnd(restaurant, days, now));
 
@@ -84,7 +84,7 @@ export function ExtendTrialDialog({
         label={lapsed ? 'Ended' : 'Current end date'}
         value={
           lapsed
-            ? `${planDates(restaurant, now).date} · read-only`
+            ? `${planDates(restaurant, now).date} · expired`
             : currentEnd
               ? formatDate(currentEnd)
               : '—'
@@ -130,8 +130,8 @@ export function ExtendTrialDialog({
       </p>
       {lapsed && (
         <p className="text-[12.5px] text-muted-foreground">
-          The read-only lock lifts as soon as you save. When this date passes without payment, the
-          restaurant goes read-only again.
+          The lock lifts as soon as you save. When this date passes without payment, the restaurant
+          locks again.
         </p>
       )}
     </OverrideDialog>

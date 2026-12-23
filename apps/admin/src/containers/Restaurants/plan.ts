@@ -2,14 +2,14 @@ import type { AdminRestaurantRow } from '@rms/api-contract';
 
 import { DAY_MS, formatDate } from '@/lib/dates';
 
-export type PlanStatus = 'Trial' | 'Active' | 'Read-only' | 'Complimentary' | 'No plan';
+export type PlanStatus = 'Trial' | 'Active' | 'Expired' | 'Complimentary' | 'No plan';
 
 type Plan = Pick<
   AdminRestaurantRow,
   'status' | 'state' | 'interval' | 'trialEndsAt' | 'currentPeriodEnd' | 'complimentary'
 >;
 
-const STATE_LABELS = { TRIAL: 'Trial', ACTIVE: 'Active', LAPSED: 'Read-only' } as const;
+const STATE_LABELS = { TRIAL: 'Trial', ACTIVE: 'Active', LAPSED: 'Expired' } as const;
 
 export const INTERVAL_LABELS = { MONTHLY: 'Monthly', ANNUAL: 'Annual' } as const;
 
@@ -40,14 +40,14 @@ export function planDates(
   if (status === 'No plan') return { name: 'Ends', date: '—', note: null, urgent: false };
 
   const end = planEnd(plan);
-  if (status === 'Read-only') {
-    // A plan canceled early is read-only before its end date.
+  if (status === 'Expired') {
+    // A plan canceled early is expired before its end date.
     if (!end || end > now) return { name: 'Ended', date: 'Ended early', note: null, urgent: true };
     const days = Math.floor((now.getTime() - end.getTime()) / DAY_MS);
     return {
       name: 'Lapsed',
       date: formatDate(end),
-      note: days < 1 ? 'Read-only today' : `Read-only ${days} ${days === 1 ? 'day' : 'days'}`,
+      note: days < 1 ? 'Expired today' : `Expired ${days} ${days === 1 ? 'day' : 'days'}`,
       urgent: true,
     };
   }
