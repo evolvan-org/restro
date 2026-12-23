@@ -12,6 +12,8 @@ export const subscriptionResponseSchema = subscriptionSummarySchema
     currentPeriodStart: z.string().datetime().nullable(),
     /** The scheduled smaller package is already paid for, so it can't be cancelled. */
     pendingChangePaid: z.boolean(),
+    /** False until the owner picks a plan in setup, which starts the trial. */
+    planChosen: z.boolean(),
   })
   .strict();
 
@@ -91,6 +93,9 @@ export const startMandateResponseSchema = z
 export const confirmMandateRequestSchema = z.object({ mandateId: z.string().uuid() }).strict();
 export const simulateMandateRequestSchema = confirmMandateRequestSchema;
 
+/** `POST /subscription/trial-plan`: the plan to try for free. */
+export const chooseTrialPlanRequestSchema = z.object({ packageId: z.string().uuid() }).strict();
+
 export const scheduleDowngradeRequestSchema = z.object({ packageId: z.string().uuid() }).strict();
 
 export const subscriptionPaymentSchema = z
@@ -129,6 +134,7 @@ export type StartMandateRequest = z.infer<typeof startMandateRequestSchema>;
 export type StartMandateResponse = z.infer<typeof startMandateResponseSchema>;
 export type ConfirmMandateRequest = z.infer<typeof confirmMandateRequestSchema>;
 export type SimulateMandateRequest = z.infer<typeof simulateMandateRequestSchema>;
+export type ChooseTrialPlanRequest = z.infer<typeof chooseTrialPlanRequestSchema>;
 export type ScheduleDowngradeRequest = z.infer<typeof scheduleDowngradeRequestSchema>;
 export type SubscriptionPayment = z.infer<typeof subscriptionPaymentSchema>;
 export type SubscriptionPaymentListResponse = z.infer<typeof subscriptionPaymentListResponseSchema>;

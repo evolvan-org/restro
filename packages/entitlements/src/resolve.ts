@@ -15,29 +15,43 @@ export function resolveFeatures(input: {
   return [...new Set(input.keys.filter(isFeature))];
 }
 
+export interface SubscriptionDates {
+  status: SubscriptionStatus;
+  trialEndsAt: Date | null;
+  currentPeriodEnd: Date | null;
+  /** How long auto-debit gets to collect a late charge. */
+  graceUntil: Date | null;
+}
+
+/** When the trial or paid term ends (or ended); null when it has no end date. */
+export function termEnd(
+  sub: Pick<SubscriptionDates, 'status' | 'trialEndsAt' | 'currentPeriodEnd'>,
+): Date | null {
+  if (sub.status === 'TRIALING') return sub.trialEndsAt;
+  return sub.status === 'ACTIVE' ? sub.currentPeriodEnd : null;
+}
+
+/** The last moment that is covered, counting the wait for a late charge. */
+export function coveredUntil(sub: SubscriptionDates): Date | null {
+  const end = termEnd(sub);
+  return end && sub.graceUntil && sub.graceUntil > end ? sub.graceUntil : end;
+}
+
+/** `locksAt` can put the lapse later than the end itself, e.g. at the end of the business day. */
 export function subscriptionState(
-  sub: {
-    status: SubscriptionStatus;
-    trialEndsAt: Date | null;
-    currentPeriodEnd: Date | null;
-    /** Only while auto-debit is on: how long to wait for a late renewal charge. */
-    graceUntil: Date | null;
-  },
+  sub: SubscriptionDates,
   now: Date,
+  locksAt: (end: Date) => Date = (end) => end,
 ): SubscriptionState {
+  const until = coveredUntil(sub);
+  const covered = until !== null && locksAt(until).getTime() > now.getTime();
   switch (sub.status) {
     case 'COMPLIMENTARY':
       return 'ACTIVE';
     case 'TRIALING':
-      return sub.trialEndsAt !== null && sub.trialEndsAt.getTime() > now.getTime()
-        ? 'TRIAL'
-        : 'LAPSED';
+      return covered ? 'TRIAL' : 'LAPSED';
     case 'ACTIVE':
-      return sub.currentPeriodEnd !== null &&
-        sub.currentPeriodEnd.getTime() <= now.getTime() &&
-        (sub.graceUntil === null || sub.graceUntil.getTime() <= now.getTime())
-        ? 'LAPSED'
-        : 'ACTIVE';
+      return until === null || covered ? 'ACTIVE' : 'LAPSED';
     case 'EXPIRED':
     case 'CANCELED':
       return 'LAPSED';

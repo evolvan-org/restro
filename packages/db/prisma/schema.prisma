@@ -3743,8 +3743,16 @@ model RestaurantSubscription {
   trialEndsAt        DateTime?          @map("trial_ends_at") @db.Timestamptz(6)
   currentPeriodStart DateTime?          @map("current_period_start") @db.Timestamptz(6)
   currentPeriodEnd   DateTime?          @map("current_period_end") @db.Timestamptz(6)
-  /// Set only while auto-debit is on: the plan keeps working until then if a renewal charge is late.
+  /// Auto-debit: the plan keeps working until then if a charge is late. In the future while
+  /// auto-debit is on; set to the moment it stopped when that was after the term had ended.
   graceUntil         DateTime?          @map("grace_until") @db.Timestamptz(6)
+  /// When the owner picked a plan in setup, which starts the trial. Null until then.
+  planChosenAt       DateTime?          @map("plan_chosen_at") @db.Timestamptz(6)
+  /// An ended plan is only read-only before this date (notice for restaurants that signed up under
+  /// the old rule). Null locks everything.
+  fullLockAt         DateTime?          @map("full_lock_at") @db.Timestamptz(6)
+  /// This restaurant as a customer in Restro's own Razorpay account.
+  gatewayCustomerId  String?            @map("gateway_customer_id") @db.VarChar(100)
   pendingPackageId   String?            @map("pending_package_id") @db.Uuid
   pendingChangeAt    DateTime?          @map("pending_change_at") @db.Timestamptz(6)
   createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)

@@ -89,7 +89,7 @@ export interface QuoteSubscription {
   trialEndsAt: Date | null;
   currentPeriodStart: Date | null;
   currentPeriodEnd: Date | null;
-  /** Set while auto-debit is on. */
+  /** In the future while auto-debit is on. */
   graceUntil: Date | null;
   pendingPackageId: string | null;
   pendingChangeAt: Date | null;
@@ -133,6 +133,15 @@ export function runningTermEnd(
   now: Date,
 ): Date | null {
   const end = sub.status === 'ACTIVE' ? sub.currentPeriodEnd : null;
+  return end && end.getTime() > now.getTime() ? end : null;
+}
+
+/** The end of the free trial that is running now, or null. */
+export function runningTrialEnd(
+  sub: { status: SubscriptionStatus; trialEndsAt: Date | null },
+  now: Date,
+): Date | null {
+  const end = sub.status === 'TRIALING' ? sub.trialEndsAt : null;
   return end && end.getTime() > now.getTime() ? end : null;
 }
 
@@ -186,7 +195,9 @@ export function quote(input: {
       return { ok: false, reason: 'ALREADY_INCLUDED' };
     }
     const boughtBefore = samePackage && sub.status !== 'TRIALING' && sub.pricePaise !== null;
-    return fullTerm(boughtBefore ? 'RENEWAL' : 'NEW', now, renewalPrice);
+    // Bought during the trial, the term starts after the free days.
+    const start = runningTrialEnd(sub, now) ?? now;
+    return fullTerm(boughtBefore ? 'RENEWAL' : 'NEW', start, renewalPrice);
   }
 
   if (isPendingChangePaid(sub)) return { ok: false, reason: 'CHANGE_PAID' };
@@ -202,7 +213,8 @@ export function quote(input: {
       newPricePaise: pricePaise,
       periodStart,
       periodEnd: runningEnd,
-      now,
+      // Free days left over from the trial aren't charged for.
+      now: sub.trialEndsAt && sub.trialEndsAt > now ? sub.trialEndsAt : now,
     });
     if (chargePaise === 0) return { ok: false, reason: 'NOTHING_TO_PAY' };
     return {

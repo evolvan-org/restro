@@ -37,6 +37,9 @@ export const subscriptionStatusSchema = z.enum([
 
 export const subscriptionStateSchema = z.enum(['TRIAL', 'ACTIVE', 'LAPSED']);
 
+/** What an ended plan blocks: nothing yet, changes only (notice period), or everything. */
+export const accessLockSchema = z.enum(['NONE', 'READ_ONLY', 'FULL']);
+
 export const billingIntervalSchema = z.enum(['MONTHLY', 'ANNUAL']);
 
 const packageRefSchema = z
@@ -63,6 +66,11 @@ export const subscriptionSummarySchema = z
     autoRenew: z.boolean(),
     /** The term has ended but its renewal charge hasn't gone through yet; still fully usable. */
     paymentRetrying: z.boolean(),
+    lock: accessLockSchema,
+    /** When access stops unless something is paid: the end of that business day. */
+    locksAt: z.string().datetime().nullable(),
+    /** Notice period: until then an ended plan is only read-only. Null once it is over. */
+    fullLockAt: z.string().datetime().nullable(),
   })
   .strict();
 
@@ -71,5 +79,6 @@ export type PackageSummary = z.infer<typeof packageSummarySchema>;
 export type PublicPackagesResponse = z.infer<typeof publicPackagesResponseSchema>;
 export type SubscriptionStatusValue = z.infer<typeof subscriptionStatusSchema>;
 export type SubscriptionStateValue = z.infer<typeof subscriptionStateSchema>;
+export type AccessLock = z.infer<typeof accessLockSchema>;
 export type BillingIntervalValue = z.infer<typeof billingIntervalSchema>;
 export type SubscriptionSummary = z.infer<typeof subscriptionSummarySchema>;
