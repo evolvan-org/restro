@@ -31,7 +31,7 @@ function describePurchase(
   const plan = `${target.name} · ${intervalLabel(interval)}`;
   const renews =
     interval === 'MONTHLY' ? ' It renews every month by auto-debit until you turn it off.' : '';
-  if (sub.state === 'TRIAL') {
+  if (sub.state === 'TRIAL' && !sub.paymentRetrying) {
     return {
       title: `Start ${plan}`,
       body:
@@ -49,7 +49,7 @@ function describePurchase(
   if (sub.paymentRetrying) {
     return {
       title: `${target.id === sub.package.id ? 'Pay for' : 'Switch to'} ${plan}`,
-      body: `This replaces the ${sub.package.name} renewal that hasn't gone through, so you won't be charged for that one.${renews}`,
+      body: `This replaces the ${sub.package.name} payment that hasn't gone through, so you won't be charged for that one.${renews}`,
     };
   }
   const endsAt = planEndsAt(sub);

@@ -1,5 +1,6 @@
 import { ConflictException, ServiceUnavailableException } from '@nestjs/common';
 
+import { FakePlatformPaymentGateway } from './fake-platform-payment.gateway';
 import {
   actor,
   END,
@@ -120,6 +121,24 @@ describe('during the free trial', () => {
       currentPeriodEnd: NEXT_END,
     });
     expect(state.payments).toEqual([expect.objectContaining({ kind: 'NEW' })]);
+  });
+
+  it('checks with Razorpay before letting an owner pay a late first charge another way', async () => {
+    const gateway = new FakePlatformPaymentGateway();
+    const { mandates, state, approve } = setup(onTrial(), gateway);
+    const id = await approve('gold');
+    const remote = state.mandates.find((row) => row.id === id)!.gatewaySubscriptionId;
+    await expect(mandates.start(actor, { packageId: 'gold' })).rejects.toThrow('already on');
+
+    // Due, but not tried yet: paying now as well would charge twice.
+    jest.setSystemTime(days(END, 1));
+    await expect(mandates.start(actor, { packageId: 'gold' })).rejects.toThrow("hasn't tried");
+
+    // It failed, and no webhook told us.
+    gateway.simulateSubscription(remote, 'pending');
+    await expect(mandates.start(actor, { packageId: 'gold' })).resolves.toMatchObject({
+      firstChargeAt: null,
+    });
   });
 
   it('locks at the end of the day once auto-debit is turned off', async () => {

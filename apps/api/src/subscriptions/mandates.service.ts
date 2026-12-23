@@ -58,6 +58,8 @@ const STATUSES: Record<string, SubscriptionMandateStatus> = {
 
 type Change = { status: SubscriptionMandateStatus; previous: SubscriptionMandateStatus };
 
+type LiveMandate = Awaited<ReturnType<MandatesRepository['findLive']>>;
+
 /**
  * Auto-debit for monthly plans. Razorpay charges on its own schedule; `sync` reads what it did
  * and brings our records in line, so it doesn't matter how often or in which order it is called.
@@ -80,6 +82,7 @@ export class MandatesService {
     const { restaurantId } = actor;
     await this.customers.ensure(restaurantId);
     const now = new Date();
+    const live = await this.findLiveUpToDate(restaurantId, now);
     const sub = await loadSubscription(this.subscriptions, restaurantId);
     const target = await requirePackage(this.subscriptions, packageId, sub);
     const priced = quote({ subscription: sub, target, interval: 'MONTHLY', now });
@@ -87,10 +90,14 @@ export class MandatesService {
     if (priced.quote.kind === 'UPGRADE') {
       throw new ConflictException('Pay the difference for this upgrade first.');
     }
-    const live = await this.mandates.findLive(restaurantId);
     // While a charge is being retried, approving again lets the owner pay another way.
     if (live?.package.id === packageId && live.status !== 'PENDING') {
-      throw new ConflictException('Auto-debit is already on for this plan.');
+      const end = termEnd(sub);
+      throw new ConflictException(
+        end && end <= now
+          ? "Razorpay hasn't tried this payment yet. It is collected automatically, so there is nothing to pay now."
+          : 'Auto-debit is already on for this plan.',
+      );
     }
 
     const { pricePaise, totalPaise } = priced.quote;
@@ -130,6 +137,19 @@ export class MandatesService {
       amountPaise: mandate.totalPaise,
       firstChargeAt: mandate.startAt?.toISOString() ?? null,
     };
+  }
+
+  /**
+   * The auto-debit in charge. Once its payment is due, Razorpay is asked first: we may not have
+   * heard yet that the charge failed, or that it went through.
+   */
+  private async findLiveUpToDate(restaurantId: string, now: Date): Promise<LiveMandate> {
+    const live = await this.mandates.findLive(restaurantId);
+    if (!live || live.status === 'PENDING') return live;
+    const end = termEnd(await loadSubscription(this.subscriptions, restaurantId));
+    if (!end || end > now) return live;
+    await viaGateway(this.sync(live.id));
+    return this.mandates.findLive(restaurantId);
   }
 
   /** Test provider only; anywhere else the route looks like it doesn't exist. */
