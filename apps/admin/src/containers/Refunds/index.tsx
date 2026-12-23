@@ -4,7 +4,6 @@ import type { AdminRefund } from '@rms/api-contract';
 import { formatRupees, paiseToRupees } from '@rms/shared';
 import { Button } from '@rms/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@rms/ui/table';
-import Link from 'next/link';
 import { type ReactElement, useState } from 'react';
 
 import { LoadError } from '@/components/LoadError';
@@ -112,14 +111,7 @@ function RefundRow({
 
   return (
     <TableRow>
-      <TableCell className={`${CELL} font-semibold`}>
-        <Link
-          href={`/restaurants/${refund.restaurantId}`}
-          className="underline-offset-4 hover:underline"
-        >
-          {refund.restaurantName}
-        </Link>
-      </TableCell>
+      <TableCell className={`${CELL} font-semibold`}>{refund.restaurantName}</TableCell>
       <TableCell className={CELL}>{refund.packageName}</TableCell>
       <TableCell className={`${CELL} tabular-nums`}>
         {formatRupees(paiseToRupees(refund.totalPaise))}
