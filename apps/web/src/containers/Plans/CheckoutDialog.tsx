@@ -23,23 +23,31 @@ function describePurchase(
   interval: BillingIntervalValue,
 ): { title: string; body: string } {
   const plan = `${target.name} · ${intervalLabel(interval)}`;
+  const renews =
+    interval === 'MONTHLY' ? ' It renews every month by auto-debit until you turn it off.' : '';
   if (sub.state === 'TRIAL') {
     return {
       title: `Start ${plan}`,
-      body: `Your trial ends as soon as you pay, and your ${intervalLabel(interval)} term starts today.`,
+      body: `Your trial ends as soon as you pay, and your ${intervalLabel(interval)} term starts today.${renews}`,
     };
   }
   if (sub.state === 'LAPSED') {
     return {
       title: `${target.id === sub.package.id ? 'Renew' : 'Start'} ${plan}`,
-      body: 'Your restaurant unlocks as soon as the payment goes through.',
+      body: `Your restaurant unlocks as soon as the payment goes through.${renews}`,
+    };
+  }
+  if (sub.paymentRetrying) {
+    return {
+      title: `${target.id === sub.package.id ? 'Pay for' : 'Switch to'} ${plan}`,
+      body: `This replaces the ${sub.package.name} renewal that hasn't gone through, so you won't be charged for that one.${renews}`,
     };
   }
   const endsAt = planEndsAt(sub);
   if (!endsAt) {
     return {
       title: `Upgrade to ${plan}`,
-      body: `This replaces your free ${sub.package.name} plan with a paid term that starts today.`,
+      body: `This replaces your free ${sub.package.name} plan with a paid term that starts today.${renews}`,
     };
   }
   if (target.sortOrder > (current?.sortOrder ?? 0)) {
@@ -47,6 +55,18 @@ function describePurchase(
     return {
       title: `Upgrade to ${target.name}`,
       body: `${added.length ? `You get ${added.join(', ')} straight away. ` : ''}You pay only the difference for the days left in this term, and stay on ${intervalLabel(sub.interval ?? interval)} billing.`,
+    };
+  }
+  if (interval === 'MONTHLY') {
+    const date = formatPlanDate(endsAt);
+    const same = target.id === sub.package.id;
+    return {
+      title: same ? `Turn on auto-debit for ${target.name}` : `Move to ${target.name}`,
+      body: same
+        ? `Nothing is charged until ${date}, when this term ends. Then ${target.name} renews every month until you turn auto-debit off.${
+            sub.pendingPackage ? ` This cancels your move to ${sub.pendingPackage.name}.` : ''
+          }`
+        : `You keep ${sub.package.name} until ${date}. ${target.name} starts with its first charge on that day, then renews every month.`,
     };
   }
   if (target.id === sub.package.id) {

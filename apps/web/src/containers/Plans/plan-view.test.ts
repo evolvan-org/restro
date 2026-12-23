@@ -50,6 +50,8 @@ const onGold: SubscriptionResponse = {
   pendingPackage: null,
   pendingChangeAt: null,
   pendingChangePaid: false,
+  autoRenew: false,
+  paymentRetrying: false,
   pricePaise: 149_900,
 };
 const trial: SubscriptionResponse = {
@@ -89,20 +91,40 @@ describe('planCardView', () => {
       'active',
       onGold,
       [
-        'schedule: Downgrade to Silver',
-        'checkout: Renew Gold',
+        'checkout: Downgrade to Silver',
+        'checkout: Turn on auto-debit',
         'checkout: Upgrade to Platinum',
         'checkout: Upgrade to Diamond',
       ],
     ],
     [
-      'already renewed',
-      { ...onGold, currentPeriodStart: END, currentPeriodEnd: '2027-02-08T00:00:00.000Z' },
+      'auto-debit on',
+      { ...onGold, autoRenew: true },
       [
-        'schedule: Downgrade to Silver',
-        'none: Paid until 8 Feb 2027',
+        'checkout: Downgrade to Silver',
+        'none: Renews on 8 Jan 2027',
         'checkout: Upgrade to Platinum',
         'checkout: Upgrade to Diamond',
+      ],
+    ],
+    [
+      'auto-debit approved for a smaller plan',
+      { ...scheduled, autoRenew: true },
+      [
+        'none: Starts 8 Jan 2027',
+        'checkout: Keep Gold',
+        'checkout: Upgrade to Platinum',
+        'checkout: Upgrade to Diamond',
+      ],
+    ],
+    [
+      'renewal being retried',
+      { ...onGold, autoRenew: true, paymentRetrying: true },
+      [
+        'checkout: Switch to Silver',
+        'checkout: Pay for Gold now',
+        'checkout: Switch to Platinum',
+        'checkout: Switch to Diamond',
       ],
     ],
     [
@@ -110,7 +132,7 @@ describe('planCardView', () => {
       scheduled,
       [
         'checkout: Pay for Silver',
-        'checkout: Renew Gold',
+        'checkout: Turn on auto-debit',
         'checkout: Upgrade to Platinum',
         'checkout: Upgrade to Diamond',
       ],
@@ -165,8 +187,21 @@ describe('planCardView', () => {
     expect(actions(sub)).toEqual(expected);
   });
 
-  it('offers the other billing interval as a renewal', () => {
-    expect(actions(onGold, 'ANNUAL')[1]).toBe('checkout: Renew as annual');
+  it('offers annual billing on a monthly plan', () => {
+    expect(actions(onGold, 'ANNUAL').slice(0, 2)).toEqual([
+      'checkout: Downgrade to Silver',
+      'checkout: Switch to annual billing',
+    ]);
+  });
+
+  it('schedules a downgrade between annual terms', () => {
+    const annual = { ...onGold, interval: 'ANNUAL' as const };
+    const next = { currentPeriodStart: END, currentPeriodEnd: '2028-01-08T00:00:00.000Z' };
+    expect(actions(annual, 'ANNUAL').slice(0, 2)).toEqual([
+      'schedule: Downgrade to Silver',
+      'checkout: Renew Gold',
+    ]);
+    expect(actions({ ...annual, ...next }, 'ANNUAL')[1]).toBe('none: Paid until 8 Jan 2028');
   });
 });
 

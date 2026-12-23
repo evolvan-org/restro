@@ -12,7 +12,11 @@ import { SegmentedControl } from '@/components/ui/segmented-control';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { trialDaysLeft } from '@/lib/trial';
 import { usePackages } from '@/services/api/requests/packages';
-import { useCancelDowngrade, useSubscription } from '@/services/api/requests/subscription';
+import {
+  useCancelDowngrade,
+  useCancelMandate,
+  useSubscription,
+} from '@/services/api/requests/subscription';
 
 import CheckoutDialog from './CheckoutDialog';
 import DowngradeDialog from './DowngradeDialog';
@@ -70,7 +74,7 @@ export default function Plans(): ReactElement {
         </div>
       </header>
 
-      {sub && <CurrentPlan subscription={sub} />}
+      {sub && <CurrentPlan subscription={sub} canManage={canManage} />}
       {sub?.pendingPackage && sub.state === 'ACTIVE' && (
         <ScheduledChange subscription={sub} canManage={canManage} />
       )}
@@ -118,6 +122,7 @@ export default function Plans(): ReactElement {
 
       <p className="text-sm text-muted-foreground">
         {canManage || !sub ? '' : 'Only the account owner can change the plan. '}
+        Monthly plans renew by auto-debit until you turn it off. Annual plans are paid once a year.{' '}
         Upgrades start straight away; you pay only the difference for the days left in this term.
         Downgrades take effect when the current term ends. Moving to a smaller plan hides modules
         but never deletes their data.
@@ -146,7 +151,14 @@ export default function Plans(): ReactElement {
   );
 }
 
-function CurrentPlan({ subscription: sub }: { subscription: SubscriptionResponse }): ReactElement {
+function CurrentPlan({
+  subscription: sub,
+  canManage,
+}: {
+  subscription: SubscriptionResponse;
+  canManage: boolean;
+}): ReactElement {
+  const turnOff = useCancelMandate();
   const lapsed = sub.state === 'LAPSED';
   const bought = hasBoughtPlan(sub);
   const endsAt = planEndsAt(sub);
@@ -161,7 +173,9 @@ function CurrentPlan({ subscription: sub }: { subscription: SubscriptionResponse
       : sub.complimentary
         ? 'No charge'
         : 'Free trial';
-  const dateLabel = lapsed ? 'Ended' : bought ? 'Paid until' : 'Trial ends';
+  const renews = sub.autoRenew && !sub.pendingPackage;
+  const paidLabel = sub.paymentRetrying ? 'Renewal due' : renews ? 'Renews on' : 'Paid until';
+  const dateLabel = lapsed ? 'Ended' : bought ? paidLabel : 'Trial ends';
   const date = endsAt
     ? `${formatPlanDate(endsAt)}${
         lapsed ? ' · read-only' : bought ? '' : ` · ${trialDaysLeft(endsAt)} days left`
@@ -174,21 +188,43 @@ function CurrentPlan({ subscription: sub }: { subscription: SubscriptionResponse
   ];
 
   return (
-    <dl className="flex flex-wrap items-center gap-x-8 gap-y-4 rounded-xl border bg-card px-5 py-4">
-      {facts.map(({ label, value, large, alert }) => (
-        <div key={label} className={cn('flex flex-col gap-0.5', large && 'flex-[1_1_200px]')}>
-          <dt className="text-xs text-muted-foreground">{label}</dt>
-          <dd
-            className={cn(
-              large ? 'text-lg font-bold' : 'text-sm font-semibold',
-              alert && 'text-red-800',
-            )}
-          >
-            {value}
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <div className="flex flex-wrap items-center gap-x-8 gap-y-4 rounded-xl border bg-card px-5 py-4">
+      <dl className="flex flex-[1_1_320px] flex-wrap items-center gap-x-8 gap-y-4">
+        {facts.map(({ label, value, large, alert }) => (
+          <div key={label} className={cn('flex flex-col gap-0.5', large && 'flex-[1_1_200px]')}>
+            <dt className="text-xs text-muted-foreground">{label}</dt>
+            <dd
+              className={cn(
+                large ? 'text-lg font-bold' : 'text-sm font-semibold',
+                alert && 'text-red-800',
+              )}
+            >
+              {value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {canManage && sub.autoRenew && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="max-md:h-11"
+          disabled={turnOff.isPending}
+          onClick={() =>
+            turnOff.mutate(undefined, {
+              onSuccess: (updated) =>
+                toast.success(
+                  updated.state === 'ACTIVE' && updated.currentPeriodEnd
+                    ? `Auto-debit is off. ${updated.package.name} runs until ${formatPlanDate(updated.currentPeriodEnd)}.`
+                    : 'Auto-debit is off.',
+                ),
+            })
+          }
+        >
+          {turnOff.isPending ? 'Turning off…' : 'Turn off auto-debit'}
+        </Button>
+      )}
+    </div>
   );
 }
 

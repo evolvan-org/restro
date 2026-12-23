@@ -47,9 +47,11 @@ export default function PaymentHistory(): ReactElement {
                 </p>
                 <p className="text-muted-foreground">
                   Paid {formatPlanDate(payment.paidAt)} ·{' '}
-                  {payment.refundDue
-                    ? 'not used, refund due'
-                    : `covers ${formatPlanDate(payment.periodStart)} to ${formatPlanDate(payment.periodEnd)}`}
+                  {payment.refunded
+                    ? 'not used, refunded'
+                    : payment.refundDue
+                      ? 'not used, refund due'
+                      : `covers ${formatPlanDate(payment.periodStart)} to ${formatPlanDate(payment.periodEnd)}`}
                 </p>
               </div>
               <div className="text-right tabular-nums">

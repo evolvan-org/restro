@@ -1,19 +1,43 @@
 'use client';
 
 import { Permission } from '@rms/permissions';
-import { Lock } from 'lucide-react';
+import { Lock, TriangleAlert } from 'lucide-react';
+import Link from 'next/link';
 import type { ReactElement } from 'react';
 
+import { PLANS_PATH } from '@/app/(protected)/restaurant/settings/settings-nav';
 import { Button } from '@/components/ui/button';
 import { formatPlanDate, hasBoughtPlan, planEndsAt } from '@/containers/Plans/plan-view';
 import useFeatures from '@/hooks/auth/useFeatures';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { emitPaywall } from '@/lib/paywall-events';
 
-/** Shown to everyone on every page while the plan has lapsed (design REST-164 §3.6). */
+/**
+ * Shown to everyone on every page while the plan has lapsed (design REST-164 §3.6), and to whoever
+ * manages the plan while a renewal charge is late.
+ */
 export default function LapseBanner(): ReactElement | null {
   const { subscription } = useFeatures();
   const { can } = usePermissions();
+  if (subscription?.paymentRetrying && can(Permission.SUBSCRIPTION_MANAGE)) {
+    return (
+      <aside
+        role="status"
+        className="flex flex-wrap items-center gap-3 bg-amber-100 px-4 py-3 text-sm text-amber-950 sm:px-6"
+      >
+        <TriangleAlert className="size-4 shrink-0" aria-hidden />
+        <p className="flex-[1_1_240px]">
+          <span className="font-semibold">
+            Your {subscription.package.name} renewal hasn&apos;t gone through yet.
+          </span>{' '}
+          Razorpay keeps trying for a few days. Everything still works until then.
+        </p>
+        <Link href={PLANS_PATH} className="font-semibold underline underline-offset-4">
+          Review payment
+        </Link>
+      </aside>
+    );
+  }
   if (subscription?.state !== 'LAPSED') return null;
 
   const endedAt = planEndsAt(subscription);

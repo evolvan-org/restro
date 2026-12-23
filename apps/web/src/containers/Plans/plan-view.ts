@@ -137,18 +137,34 @@ export function planCardView(
 
   const renewed =
     sub.currentPeriodStart !== null && new Date(sub.currentPeriodStart).getTime() > now.getTime();
+  if (sub.paymentRetrying) {
+    // The term is over, so there is nothing to prorate: any plan starts a new term.
+    return isCurrent
+      ? card('checkout', `Pay for ${pkg.name} now`, { primary: true, badge: 'Payment due' })
+      : card('checkout', `Switch to ${pkg.name}`);
+  }
+  if (isCurrent && interval === 'MONTHLY') {
+    if (!sub.autoRenew) return card('checkout', 'Turn on auto-debit');
+    return sub.pendingPackage
+      ? card('checkout', `Keep ${pkg.name}`)
+      : card('none', `Renews on ${formatPlanDate(endsAt)}`);
+  }
   if (isCurrent) {
     if (renewed) return card('none', `Paid until ${formatPlanDate(endsAt)}`);
-    return sub.interval === interval
-      ? card('checkout', `Renew ${pkg.name}`)
-      : card('checkout', `Renew as ${intervalLabel(interval)}`);
+    return card(
+      'checkout',
+      sub.interval === 'ANNUAL' ? `Renew ${pkg.name}` : 'Switch to annual billing',
+    );
   }
   if (isHigher) return card('checkout', `Upgrade to ${pkg.name}`, { primary: true });
   if (isPending) {
     const date = formatPlanDate(sub.pendingChangeAt ?? endsAt);
-    return renewed ? card('none', `Starts ${date}`) : card('checkout', `Pay for ${pkg.name}`);
+    const settled = renewed || (sub.autoRenew && interval === 'MONTHLY');
+    return settled ? card('none', `Starts ${date}`) : card('checkout', `Pay for ${pkg.name}`);
   }
-  return card('schedule', `Downgrade to ${pkg.name}`);
+  // Moving down on monthly billing means approving the smaller amount now, for the next term.
+  const kind = interval === 'ANNUAL' && sub.interval === 'ANNUAL' ? 'schedule' : 'checkout';
+  return card(kind, `Downgrade to ${pkg.name}`);
 }
 
 /** What the card lists, as additions to the next smaller plan ("Everything in Gold, plus"). */

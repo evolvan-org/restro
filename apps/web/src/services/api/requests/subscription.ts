@@ -1,5 +1,6 @@
 import {
   type ConfirmCheckoutRequest,
+  type ConfirmMandateRequest,
   type QuoteRequest,
   type QuoteResponse,
   quoteResponseSchema,
@@ -9,6 +10,9 @@ import {
   type StartCheckoutRequest,
   type StartCheckoutResponse,
   startCheckoutResponseSchema,
+  type StartMandateRequest,
+  type StartMandateResponse,
+  startMandateResponseSchema,
   type SubscriptionPaymentListResponse,
   subscriptionPaymentListResponseSchema,
   type SubscriptionResponse,
@@ -21,6 +25,7 @@ import {
   useQueryClient,
   type UseQueryResult,
 } from '@tanstack/react-query';
+import axios from 'axios';
 
 import useShowApiError from '@/hooks/api/useShowApiError';
 import { api } from '@/lib/api';
@@ -90,11 +95,34 @@ function useApplySubscription(): (subscription: SubscriptionResponse) => Promise
   const queryClient = useQueryClient();
   return async (subscription) => {
     queryClient.setQueryData([SubscriptionQueryKey.Subscription], subscription);
+    // Every quote was priced for the old plan; the next checkout step must not reuse one.
+    queryClient.removeQueries({ queryKey: [SubscriptionQueryKey.Quote] });
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: [ProfileQueryKey.Profile] }),
       queryClient.invalidateQueries({ queryKey: [SubscriptionQueryKey.Payments] }),
     ]);
   };
+}
+
+const CONFIRM_RETRY_MS = 3_000;
+const CONFIRM_ATTEMPTS = 10;
+
+/**
+ * The money may already be gone when a confirmation fails, so it is repeated for up to 30 seconds.
+ * Not after a 4xx: that is an answer, e.g. the plan changed since the checkout was opened.
+ */
+async function untilConfirmed(
+  confirm: () => Promise<SubscriptionResponse>,
+): Promise<SubscriptionResponse> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await confirm();
+    } catch (error) {
+      const status = axios.isAxiosError(error) ? (error.response?.status ?? 503) : 0;
+      if (status < 500 || attempt === CONFIRM_ATTEMPTS) throw error;
+      await new Promise((resolve) => setTimeout(resolve, CONFIRM_RETRY_MS));
+    }
+  }
 }
 
 async function confirmCheckout(input: ConfirmCheckoutRequest): Promise<SubscriptionResponse> {
@@ -109,7 +137,69 @@ export function useConfirmCheckout(): UseMutationResult<
   Error,
   ConfirmCheckoutRequest
 > {
-  return useMutation({ mutationFn: confirmCheckout, onSuccess: useApplySubscription() });
+  return useMutation({
+    mutationFn: (input: ConfirmCheckoutRequest) => untilConfirmed(() => confirmCheckout(input)),
+    onSuccess: useApplySubscription(),
+  });
+}
+
+/** Auto-debit for a monthly plan. The checkout panel shows a failure itself. */
+export function useStartMandate(): UseMutationResult<
+  StartMandateResponse,
+  Error,
+  StartMandateRequest
+> {
+  return useMutation({
+    mutationFn: async (input: StartMandateRequest): Promise<StartMandateResponse> => {
+      const response = await api.post(`${ENDPOINT}/mandate`, input, { errorDisplay: 'inline' });
+      return startMandateResponseSchema.parse(response.data);
+    },
+  });
+}
+
+export function useConfirmMandate(): UseMutationResult<
+  SubscriptionResponse,
+  Error,
+  ConfirmMandateRequest
+> {
+  return useMutation({
+    mutationFn: (input: ConfirmMandateRequest) =>
+      untilConfirmed(async () => {
+        const response = await api.post(`${ENDPOINT}/mandate/confirm`, input, {
+          errorDisplay: 'inline',
+        });
+        return subscriptionResponseSchema.parse(response.data);
+      }),
+    onSuccess: useApplySubscription(),
+  });
+}
+
+/** Test provider only: approves auto-debit without Razorpay. */
+export function useTestMandate(): UseMutationResult<
+  SubscriptionResponse,
+  Error,
+  ConfirmMandateRequest
+> {
+  return useMutation({
+    mutationFn: async (input: ConfirmMandateRequest): Promise<SubscriptionResponse> => {
+      const response = await api.post(`${ENDPOINT}/mandate/simulate`, input, {
+        errorDisplay: 'inline',
+      });
+      return subscriptionResponseSchema.parse(response.data);
+    },
+    onSuccess: useApplySubscription(),
+  });
+}
+
+export function useCancelMandate(): UseMutationResult<SubscriptionResponse, Error, void> {
+  return useMutation<SubscriptionResponse, Error, void>({
+    mutationFn: async (): Promise<SubscriptionResponse> => {
+      const response = await api.delete(`${ENDPOINT}/mandate`);
+      return subscriptionResponseSchema.parse(response.data);
+    },
+    onSuccess: useApplySubscription(),
+    onError: useShowApiError('Unable to turn off auto-debit.'),
+  });
 }
 
 /** Test provider only: pays the order, then confirms it the way a real checkout would. */
