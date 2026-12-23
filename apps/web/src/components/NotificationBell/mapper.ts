@@ -1,5 +1,7 @@
 import type { Notification } from '@rms/api-contract';
 
+import { PLANS_PATH } from '@/app/(protected)/restaurant/settings/settings-nav';
+
 const CATEGORIES: Record<Notification['type'], string> = {
   'kot.sent': 'New KOT',
   'kot.ready': 'Ready to serve',
@@ -20,6 +22,7 @@ const CATEGORIES: Record<Notification['type'], string> = {
   'kot.item-wasted': 'Kitchen waste',
   'day-closing.closed': 'Day closed',
   'payment.received': 'Payment received',
+  'subscription.expiring': 'Plan ending',
 };
 
 /**
@@ -38,6 +41,8 @@ export function qrNotificationHref(
   if (notification.entity === 'kot-item-void') return `/waste/voids/${notification.entityId}`;
   // Day-closing notices only go to day-closing:manage holders, who can open the page.
   if (notification.entity === 'day-closing') return '/day-closing';
+  // Plan reminders only go to the owner; the Plans page is open to everyone anyway.
+  if (notification.entity === 'subscription') return PLANS_PATH;
   // Loss Detective notices only go to loss:manage / stock-count:write holders.
   if (notification.entity === 'loss-case') return `/inventory/loss/cases/${notification.entityId}`;
   if (notification.entity === 'loss-flag') return '/inventory/loss?tab=flags';
@@ -76,30 +81,32 @@ export function notificationView(
     canReadBills: permissions.canReadBills ?? false,
   });
   const action =
-    notification.type === 'payment.received'
-      ? qrHref
-        ? 'Open bill'
-        : null
-      : notification.type === 'table.moved' || notification.type === 'kot.item-wasted'
-        ? 'View order'
-        : notification.type.startsWith('waste.')
-          ? notification.type === 'waste.needs-review'
-            ? 'Review'
-            : 'Open'
-          : notification.type.startsWith('qr.')
-            ? qrHref
-              ? notification.type === 'qr.order.submitted'
-                ? 'Review order'
-                : notification.type === 'qr.bill.requested' ||
-                    notification.type === 'qr.payment.requested'
-                  ? 'Open bill'
-                  : 'Open'
-              : null
-            : notification.entity === 'order' && notification.tableId && permissions.canReadOrders
-              ? 'View order'
-              : notification.entity === 'reservation' && permissions.canWriteReservations
-                ? 'View reservation'
-                : null;
+    notification.type === 'subscription.expiring'
+      ? 'See plans'
+      : notification.type === 'payment.received'
+        ? qrHref
+          ? 'Open bill'
+          : null
+        : notification.type === 'table.moved' || notification.type === 'kot.item-wasted'
+          ? 'View order'
+          : notification.type.startsWith('waste.')
+            ? notification.type === 'waste.needs-review'
+              ? 'Review'
+              : 'Open'
+            : notification.type.startsWith('qr.')
+              ? qrHref
+                ? notification.type === 'qr.order.submitted'
+                  ? 'Review order'
+                  : notification.type === 'qr.bill.requested' ||
+                      notification.type === 'qr.payment.requested'
+                    ? 'Open bill'
+                    : 'Open'
+                : null
+              : notification.entity === 'order' && notification.tableId && permissions.canReadOrders
+                ? 'View order'
+                : notification.entity === 'reservation' && permissions.canWriteReservations
+                  ? 'View reservation'
+                  : null;
   return {
     category,
     tone:

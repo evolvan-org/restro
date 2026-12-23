@@ -91,33 +91,13 @@ export const envSchema = z.object({
   // ----- Razorpay online payments (REST-121) -----
   /** `fake` is only a non-production fallback for unconfigured restaurants. */
   RAZORPAY_PROVIDER: z.enum(['razorpay', 'fake']).default('fake'),
+  /** Encrypts the Razorpay keys each restaurant saves; without it none can be saved or used. */
   RAZORPAY_ENCRYPTION_KEY: z.preprocess(
     emptyToUndefined,
     z
       .string()
       .regex(/^[a-fA-F0-9]{64}$/, 'Enter a 32-byte hexadecimal key')
       .optional(),
-  ),
-  /**
-   * Restro's platform Razorpay account for Route (restaurants paid by transfer). All three or none;
-   * without them restaurants can only use their own Razorpay keys.
-   */
-  RAZORPAY_ROUTE_KEY_ID: z.preprocess(
-    emptyToUndefined,
-    z
-      .string()
-      .regex(/^rzp_(test|live)_[A-Za-z0-9]+$/, 'Enter a Razorpay Key ID')
-      .optional(),
-  ),
-  RAZORPAY_ROUTE_KEY_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
-  RAZORPAY_ROUTE_WEBHOOK_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
-  /** Percentage of each Route bill Restro keeps (tips are never charged). 0 transfers everything. */
-  RAZORPAY_ROUTE_PLATFORM_FEE_PERCENT: z.preprocess(
-    emptyToUndefined,
-    z
-      .string()
-      .regex(/^\d{1,2}(\.\d{1,2})?$/, 'Enter a percentage from 0 to 99.99')
-      .default('0'),
   ),
 
   // ----- WhatsApp (REST-119) -----
@@ -147,20 +127,11 @@ export const envSchema = z.object({
 export type Env = z.infer<typeof envSchema>;
 
 const VAPID_KEYS = ['VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'VAPID_SUBJECT'] as const;
-const ROUTE_KEYS = [
-  'RAZORPAY_ROUTE_KEY_ID',
-  'RAZORPAY_ROUTE_KEY_SECRET',
-  'RAZORPAY_ROUTE_WEBHOOK_SECRET',
-] as const;
 
 export function validateEnv(config: Record<string, unknown>): Env {
   const parsed = envSchema
     .refine((env) => VAPID_KEYS.every((key) => env[key]) || VAPID_KEYS.every((key) => !env[key]), {
       message: 'Set all of VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT, or none',
-    })
-    .refine((env) => ROUTE_KEYS.every((key) => env[key]) || ROUTE_KEYS.every((key) => !env[key]), {
-      message:
-        'Set all of RAZORPAY_ROUTE_KEY_ID, RAZORPAY_ROUTE_KEY_SECRET and RAZORPAY_ROUTE_WEBHOOK_SECRET, or none',
     })
     .refine((env) => env.ADMIN_JWT_SECRET !== env.JWT_SECRET, {
       message: 'ADMIN_JWT_SECRET must differ from JWT_SECRET',

@@ -60,11 +60,6 @@ function transaction(over: Partial<GatewayTransaction> = {}): GatewayTransaction
     source: 'QR_GUEST',
     provider: 'fake',
     razorpayCredentialId: null,
-    routeAccountId: null,
-    routeTransferAmount: null,
-    platformFeeAmount: null,
-    routeTransferId: null,
-    routeTransferStatus: null,
     method: null,
     failureReason: null,
     expiresAt: null,
@@ -128,11 +123,6 @@ function setup(
       restaurantId === stored.restaurantId && id === stored.razorpayOrderId ? stored : null,
     ),
     findByLinkId: jest.fn().mockResolvedValue(null),
-    findRouteByOrderId: jest.fn(async (id: string) =>
-      stored.routeAccountId && id === stored.razorpayOrderId ? stored : null,
-    ),
-    findRouteByLinkId: jest.fn().mockResolvedValue(null),
-    updateRouteTransfer: jest.fn().mockResolvedValue({ count: 1 }),
     findOpenShareLink: jest.fn().mockResolvedValue(null),
     findById: jest.fn(async () => stored),
     findBill: jest.fn().mockResolvedValue({
@@ -202,7 +192,6 @@ function setup(
         ? {
             gateway,
             credentialId: gateway.provider === 'razorpay' ? 'credential-1' : null,
-            route: null,
           }
         : null,
     ),
@@ -210,8 +199,6 @@ function setup(
       allowed && gateway.provider === row.provider ? gateway : null,
     ),
     currentWebhookSecret: jest.fn().mockResolvedValue(allowed ? gateway.webhookSecret : null),
-    routeWebhookSecret: jest.fn().mockReturnValue('route_webhook_secret'),
-    applyRouteProductEvent: jest.fn().mockResolvedValue({ restaurantId: 'r1' }),
   };
   const service = new RazorpayPaymentsService(
     settings as unknown as RazorpaySettingsService,
@@ -1026,157 +1013,6 @@ describe('RazorpayPaymentsService', () => {
         (repository as unknown as { findOpenLinks: jest.Mock }).findOpenLinks,
       ).toHaveBeenCalledWith('r1', { qrShareId: SHARE_ID });
       expect(cancel).toHaveBeenCalledWith('plink_share');
-    });
-  });
-
-  describe('Route (paid through Restro)', () => {
-    const route = { accountId: 'acc_restaurant1', feePercent: D('2') };
-
-    function routeSetup() {
-      const ctx = setup();
-      ctx.settings.active.mockResolvedValue({ gateway: ctx.gateway, credentialId: null, route });
-      return ctx;
-    }
-
-    function deliverRoute(service: RazorpayPaymentsService, body: unknown, secret?: string) {
-      const raw = Buffer.from(JSON.stringify(body));
-      return service.handleRouteWebhookEvent(
-        raw,
-        hmacSha256Hex(raw, secret ?? 'route_webhook_secret'),
-        'evt_route',
-      );
-    }
-
-    it('creates the guest order with a transfer of the bill less the fee, plus the whole tip', async () => {
-      const { service, gateway, repository, qrGuests } = routeSetup();
-      qrGuests.findSessionView.mockResolvedValue(sessionView([]));
-      const createOrder = jest.spyOn(gateway, 'createOrder');
-      await service.createGuestOrder(context, {
-        shareId: SHARE_ID,
-        tipAmount: '50.00',
-        tipRecipientUserId: WAITER_ID,
-      });
-      const created = repository.create.mock.calls[0]![0] as Partial<GatewayTransaction> & {
-        id: string;
-      };
-      // 2% of 640.00 = 12.80 kept; 627.20 + 50.00 tip transferred.
-      expect(createOrder).toHaveBeenCalledWith(
-        expect.objectContaining({
-          amountPaise: 69000,
-          transfers: [
-            {
-              account: 'acc_restaurant1',
-              amountPaise: 67720,
-              notes: { transaction_id: created.id, restaurant_id: 'r1', bill_id: 'b1' },
-            },
-          ],
-        }),
-      );
-      expect(created).toMatchObject({
-        routeAccountId: 'acc_restaurant1',
-        razorpayCredentialId: null,
-      });
-      expect(created.routeTransferAmount?.toFixed(2)).toBe('677.20');
-      expect(created.platformFeeAmount?.toFixed(2)).toBe('12.80');
-      expect(repository.findReusableGuestOrder).toHaveBeenCalledWith(
-        expect.objectContaining({ routeAccountId: 'acc_restaurant1' }),
-      );
-    });
-
-    it('sends no transfers for the restaurant’s own keys', async () => {
-      const { service, gateway, repository, qrGuests } = setup();
-      qrGuests.findSessionView.mockResolvedValue(sessionView([]));
-      const createOrder = jest.spyOn(gateway, 'createOrder');
-      await service.createGuestOrder(context, { shareId: SHARE_ID });
-      expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({ transfers: undefined }));
-      expect(repository.create).toHaveBeenCalledWith(
-        expect.objectContaining({ routeAccountId: null, routeTransferAmount: null }),
-      );
-    });
-
-    it('rejects a platform webhook not signed with Restro’s secret', async () => {
-      const { service, repository } = routeSetup();
-      await expect(
-        deliverRoute(
-          service,
-          {
-            event: 'payment.captured',
-            payload: { payment: { entity: { id: 'pay_1', order_id: 'order_1' } } },
-          },
-          'someone-else',
-        ),
-      ).rejects.toBeInstanceOf(BadRequestException);
-      expect(repository.findRouteByOrderId).not.toHaveBeenCalled();
-    });
-
-    it('captures a Route payment reported on the platform webhook', async () => {
-      const stored = transaction({ routeAccountId: 'acc_restaurant1' });
-      const { service, repository } = setup({ stored });
-      await deliverRoute(service, {
-        event: 'payment.captured',
-        payload: { payment: { entity: { id: 'pay_1', order_id: 'order_1', method: 'upi' } } },
-      });
-      expect(repository.findRouteByOrderId).toHaveBeenCalledWith('order_1');
-      expect(repository.markCaptured).toHaveBeenCalledWith(
-        {},
-        'tx1',
-        expect.objectContaining({ razorpayPaymentId: 'pay_1' }),
-      );
-    });
-
-    it('records the transfer to the restaurant against the transaction in its notes', async () => {
-      const { service, repository } = routeSetup();
-      await deliverRoute(service, {
-        event: 'transfer.processed',
-        payload: {
-          transfer: {
-            entity: {
-              id: 'trf_1',
-              status: 'processed',
-              recipient: 'acc_restaurant1',
-              notes: { transaction_id: '44444444-4444-4444-8444-444444444444' },
-            },
-          },
-        },
-      });
-      expect(repository.updateRouteTransfer).toHaveBeenCalledWith(
-        '44444444-4444-4444-8444-444444444444',
-        'acc_restaurant1',
-        { id: 'trf_1', status: 'processed' },
-      );
-    });
-
-    it('keeps the linked account activation current from product webhooks', async () => {
-      const { service, settings } = routeSetup();
-      await deliverRoute(service, {
-        event: 'product.route.needs_clarification',
-        payload: {
-          merchant_product: {
-            entity: {
-              id: 'acc_prd_1',
-              activation_status: 'needs_clarification',
-              merchant_id: 'acc_restaurant1',
-            },
-            data: {
-              requirements: [
-                { field_reference: 'settlements.ifsc_code', reason_code: 'field_missing' },
-              ],
-            },
-          },
-        },
-      });
-      expect(settings.applyRouteProductEvent).toHaveBeenCalledWith('acc_restaurant1', {
-        id: 'acc_prd_1',
-        activationStatus: 'needs_clarification',
-        requirements: [
-          {
-            field: 'settlements.ifsc_code',
-            reason: 'field_missing',
-            description: null,
-            resolutionUrl: null,
-          },
-        ],
-      });
     });
   });
 });

@@ -155,6 +155,15 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
     ],
   },
   {
+    label: 'Plan & billing',
+    items: [
+      {
+        permission: Permission.SUBSCRIPTION_MANAGE,
+        label: 'Pay for, renew or change the plan',
+      },
+    ],
+  },
+  {
     label: 'Restaurant settings',
     items: [
       { permission: Permission.SETTINGS_READ, label: 'Open restaurant settings' },

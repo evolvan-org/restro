@@ -20,20 +20,6 @@ import { RazorpayPaymentsService } from './razorpay-payments.service';
 export class RazorpayWebhookController {
   constructor(private readonly payments: RazorpayPaymentsService) {}
 
-  /** Restro's platform account (Route): set up once by Restro, not by restaurants. */
-  @Post('route')
-  @HttpCode(200)
-  @ApiExcludeEndpoint()
-  async receiveRoute(
-    @Req() request: RawBodyRequest<Request>,
-    @Headers('x-razorpay-signature') signature: string | undefined,
-    @Headers('x-razorpay-event-id') eventId: string | undefined,
-  ): Promise<{ ok: true }> {
-    const { raw, sig } = checkHeaders(request, signature, eventId);
-    await this.payments.handleRouteWebhookEvent(raw, sig, eventId);
-    return { ok: true };
-  }
-
   @Post(':restaurantId')
   @HttpCode(200)
   @ApiExcludeEndpoint()

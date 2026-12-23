@@ -24,6 +24,7 @@ import {
 
 import usePermissions from '@/hooks/auth/usePermissions';
 import usePersistedState from '@/hooks/usePersistedState';
+import { emitPaywall } from '@/lib/paywall-events';
 import {
   ASSISTANT_THREADS_KEY,
   ASSISTANT_USAGE_KEY,
@@ -216,6 +217,8 @@ function ChotuSessionProvider({ usage }: { usage: AssistantUsage }): ReactElemen
         logout();
         return;
       }
+      // This request skips the axios interceptor that opens the paywall for a lapsed plan.
+      if (lastStatus.current === 402) emitPaywall();
       setFailure(lastStatus.current === 429 ? 'limit' : 'error');
       void queryClient.invalidateQueries({ queryKey: ASSISTANT_USAGE_KEY });
     },

@@ -10,7 +10,7 @@ import type {
   AdminSubscriptionChange,
 } from '@rms/api-contract';
 import type { Prisma } from '@rms/db';
-import { FEATURE_META } from '@rms/entitlements';
+import { FEATURE_META, isPendingChangePaid } from '@rms/entitlements';
 
 import { EntitlementsRepository } from '../../entitlements/entitlements.repository';
 import { AdminAuditRepository } from '../audit/admin-audit.repository';
@@ -190,8 +190,12 @@ export class AdminSubscriptionsService {
       extension.status === 'TRIALING' ? extension.trialEndsAt : extension.currentPeriodEnd;
     await this.repository.updateSubscription(tx, restaurantId, {
       ...extension,
-      // A package change waiting for the term to end moves with the end date.
-      ...(current.pendingPackage && { pendingChangeAt: end }),
+      // A package change waiting for the term to end moves with the end date. One that is already
+      // paid for (REST-171) keeps its date: the extra days go on the end of the paid term.
+      ...(current.pendingPackage &&
+        !isPendingChangePaid({ ...current, pendingPackageId: current.pendingPackage.key }) && {
+          pendingChangeAt: end,
+        }),
     });
     await this.audit.append(tx, {
       adminId: admin.id,

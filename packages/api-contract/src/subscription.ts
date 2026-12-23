@@ -1,0 +1,108 @@
+import { z } from 'zod';
+
+import { billingIntervalSchema, subscriptionSummarySchema } from './packages';
+
+const paise = z.number().int().min(0);
+
+/** `GET /subscription`: the restaurant's plan, state, dates and scheduled change. */
+export const subscriptionResponseSchema = subscriptionSummarySchema
+  .extend({
+    /** Ex-GST price locked at purchase; null for trials and complimentary plans. */
+    pricePaise: paise.nullable(),
+    currentPeriodStart: z.string().datetime().nullable(),
+    /** The scheduled smaller package is already paid for, so it can't be cancelled. */
+    pendingChangePaid: z.boolean(),
+  })
+  .strict();
+
+export const quoteRequestSchema = z
+  .object({ packageId: z.string().uuid(), interval: billingIntervalSchema })
+  .strict();
+
+export const subscriptionPaymentKindSchema = z.enum(['NEW', 'RENEWAL', 'UPGRADE']);
+
+export const quoteResponseSchema = z
+  .object({
+    kind: subscriptionPaymentKindSchema,
+    /** What is actually sold: an upgrade keeps the running term's interval. */
+    interval: billingIntervalSchema,
+    /** Ex-GST price of a full term, locked by this purchase. */
+    pricePaise: paise,
+    /** Ex-GST amount due now. */
+    amountPaise: paise,
+    gstPaise: paise,
+    totalPaise: paise,
+    creditPaise: paise,
+    /** Upgrades only: the charge covers `remainingDays` of `termDays`. */
+    proration: z
+      .object({ remainingDays: z.number().int().min(0), termDays: z.number().int().min(1) })
+      .strict()
+      .nullable(),
+    periodStart: z.string().datetime(),
+    periodEnd: z.string().datetime(),
+  })
+  .strict();
+
+export const startCheckoutRequestSchema = quoteRequestSchema;
+
+export const startCheckoutResponseSchema = z
+  .object({
+    paymentId: z.string().uuid(),
+    gatewayOrderId: z.string(),
+    keyId: z.string(),
+    /** Total charged, including GST. */
+    amountPaise: paise,
+    currency: z.literal('INR'),
+    provider: z.enum(['razorpay', 'fake']),
+    quote: quoteResponseSchema,
+  })
+  .strict();
+
+export const confirmCheckoutRequestSchema = z
+  .object({
+    paymentId: z.string().uuid(),
+    gatewayOrderId: z.string().min(1).max(100),
+    gatewayPaymentId: z.string().min(1).max(100),
+    signature: z.string().min(1).max(256),
+  })
+  .strict();
+
+/** Test provider only: "pays" the order and returns what a real checkout would hand back. */
+export const simulateCheckoutRequestSchema = z.object({ paymentId: z.string().uuid() }).strict();
+export const simulateCheckoutResponseSchema = confirmCheckoutRequestSchema;
+
+export const scheduleDowngradeRequestSchema = z.object({ packageId: z.string().uuid() }).strict();
+
+export const subscriptionPaymentSchema = z
+  .object({
+    id: z.string().uuid(),
+    packageName: z.string(),
+    interval: billingIntervalSchema,
+    kind: subscriptionPaymentKindSchema,
+    amountPaise: paise,
+    gstPaise: paise,
+    totalPaise: paise,
+    periodStart: z.string().datetime(),
+    periodEnd: z.string().datetime(),
+    paidAt: z.string().datetime(),
+    /** The plan changed before this was paid, so it bought nothing and has to be refunded. */
+    refundDue: z.boolean(),
+  })
+  .strict();
+
+/** `GET /subscription/payments`: completed payments, newest first. */
+export const subscriptionPaymentListResponseSchema = z
+  .object({ data: z.array(subscriptionPaymentSchema) })
+  .strict();
+
+export type SubscriptionResponse = z.infer<typeof subscriptionResponseSchema>;
+export type QuoteRequest = z.infer<typeof quoteRequestSchema>;
+export type QuoteResponse = z.infer<typeof quoteResponseSchema>;
+export type StartCheckoutRequest = z.infer<typeof startCheckoutRequestSchema>;
+export type StartCheckoutResponse = z.infer<typeof startCheckoutResponseSchema>;
+export type ConfirmCheckoutRequest = z.infer<typeof confirmCheckoutRequestSchema>;
+export type SimulateCheckoutRequest = z.infer<typeof simulateCheckoutRequestSchema>;
+export type SimulateCheckoutResponse = z.infer<typeof simulateCheckoutResponseSchema>;
+export type ScheduleDowngradeRequest = z.infer<typeof scheduleDowngradeRequestSchema>;
+export type SubscriptionPayment = z.infer<typeof subscriptionPaymentSchema>;
+export type SubscriptionPaymentListResponse = z.infer<typeof subscriptionPaymentListResponseSchema>;

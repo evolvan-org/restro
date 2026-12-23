@@ -124,6 +124,10 @@ export const Permission = {
   /** Change case status, assignee, notes and actions; edit Loss Detective settings. Receives alerts. */
   LOSS_MANAGE: 'loss:manage',
 
+  // Subscription
+  /** Pay for, renew or change the restaurant's plan (Account Owner by default). */
+  SUBSCRIPTION_MANAGE: 'subscription:manage',
+
   // AI assistant (Chotu)
   /** Ask Chotu questions about restaurant data (read-only; answers still limited by the user's other permissions). */
   ASSISTANT_USE: 'assistant:use',

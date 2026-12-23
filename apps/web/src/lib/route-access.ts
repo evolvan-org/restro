@@ -4,7 +4,7 @@ import { Permission } from '@rms/permissions';
 type RouteRule = {
   /** Matches the path itself and everything beneath it. */
   path: string;
-  /** The user needs at least one of these (OR semantics). */
+  /** The user needs at least one of these (OR semantics). Empty: open to every signed-in user. */
   permissions: readonly Permission[];
   /**
    * The package module the route belongs to. A missing module shows the upgrade prompt instead of
@@ -82,6 +82,8 @@ export const ROUTE_RULES: readonly RouteRule[] = [
     permissions: [Permission.SETTINGS_READ],
     feature: Feature.WHATSAPP,
   },
+  // Staff see the plan without pay buttons; banners and upgrade prompts link everyone here.
+  { path: '/restaurant/settings/plans', permissions: [] },
   { path: '/restaurant/settings/team', permissions: [Permission.USER_READ] },
   { path: '/restaurant/settings/roles', permissions: [Permission.ROLE_READ] },
   { path: '/restaurant/settings/dining-sections', permissions: [Permission.SETTINGS_READ] },
@@ -129,7 +131,7 @@ export function getRoutePermissions(pathname: string): readonly Permission[] | n
     const matches = pathname === rule.path || pathname.startsWith(`${rule.path}/`);
     if (matches && (!best || rule.path.length > best.path.length)) best = rule;
   }
-  return best ? best.permissions : null;
+  return best?.permissions.length ? best.permissions : null;
 }
 
 /**
