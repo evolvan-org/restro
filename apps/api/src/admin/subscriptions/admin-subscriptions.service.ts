@@ -13,6 +13,7 @@ import type { Prisma } from '@rms/db';
 import { FEATURE_META, isPendingChangePaid } from '@rms/entitlements';
 
 import { EntitlementsRepository } from '../../entitlements/entitlements.repository';
+import { graceAfter } from '../../subscriptions/subscription-settlement';
 import { AdminAuditRepository } from '../audit/admin-audit.repository';
 import type { AdminActor } from '../auth/admin-request';
 import { AdminRestaurantsService } from '../restaurants/admin-restaurants.service';
@@ -109,6 +110,8 @@ export class AdminSubscriptionsService {
     const pkg = await this.repository.findPackage(tx, packageId);
     if (!pkg) throw new NotFoundException('Package not found');
 
+    // It would keep charging for, and renewing, the package the restaurant is moved off.
+    await this.repository.cancelMandates(tx, restaurantId);
     const now = new Date();
     const entry = {
       adminId: admin.id,
@@ -129,6 +132,7 @@ export class AdminSubscriptionsService {
       await this.repository.updateSubscription(tx, restaurantId, {
         pendingPackageId: packageId,
         pendingChangeAt: changeAt,
+        graceUntil: null,
       });
       await this.audit.append(tx, {
         ...entry,
@@ -156,6 +160,7 @@ export class AdminSubscriptionsService {
       trialEndsAt: null,
       currentPeriodStart: now,
       currentPeriodEnd,
+      graceUntil: null,
       pendingPackageId: null,
       pendingChangeAt: null,
     });
@@ -190,6 +195,7 @@ export class AdminSubscriptionsService {
       extension.status === 'TRIALING' ? extension.trialEndsAt : extension.currentPeriodEnd;
     await this.repository.updateSubscription(tx, restaurantId, {
       ...extension,
+      ...(current.graceUntil && { graceUntil: graceAfter(end) }),
       // A package change waiting for the term to end moves with the end date. One that is already
       // paid for (REST-171) keeps its date: the extra days go on the end of the paid term.
       ...(current.pendingPackage &&

@@ -5,5 +5,12 @@
   "compilerOptions": {
     "paths": {}
   },
-  "exclude": ["node_modules", "dist", "test", "**/*.spec.ts", "src/scripts/loss-scenario"]
+  "exclude": [
+    "node_modules",
+    "dist",
+    "test",
+    "**/*.spec.ts",
+    "src/scripts/loss-scenario",
+    "src/subscriptions/testing"
+  ]
 }

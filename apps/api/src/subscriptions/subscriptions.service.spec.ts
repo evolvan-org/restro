@@ -5,149 +5,20 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 
-import type { Actor } from '../common/auth/authenticated-request';
-import type { EntitlementsRepository } from '../entitlements/entitlements.repository';
-import { FakePlatformPaymentGateway } from './fake-platform-payment.gateway';
-import type { PlatformPaymentGateway } from './platform-payment.gateway';
-import type {
-  PackageRecord,
-  PaymentRecord,
-  SubscriptionRecord,
-  SubscriptionsRepository,
-} from './subscriptions.repository';
-import { SubscriptionsService } from './subscriptions.service';
+import {
+  actor,
+  END,
+  NOW,
+  onAnnualGold,
+  onGold,
+  onTrial,
+  PACKAGES,
+  PAST,
+  setup,
+  START,
+} from './testing/subscriptions-setup';
 
-const NOW = new Date('2026-12-17T10:00:00Z');
-const START = new Date('2026-12-08T00:00:00Z');
-const END = new Date('2027-01-08T00:00:00Z');
-const NEXT_END = new Date('2027-02-08T00:00:00Z');
-const PAST = new Date('2026-12-11T00:00:00Z');
-const actor = { userId: 'owner', restaurantId: 'r1' } as Actor;
-
-const pkg = (id: string, sortOrder: number, monthlyPricePaise: number): PackageRecord => ({
-  id,
-  key: id,
-  name: id,
-  sortOrder,
-  isActive: true,
-  monthlyPricePaise,
-  annualPricePaise: monthlyPricePaise * 10,
-});
-const PACKAGES = {
-  silver: pkg('silver', 1, 79_900),
-  gold: pkg('gold', 2, 149_900),
-  platinum: pkg('platinum', 3, 249_900),
-  diamond: pkg('diamond', 4, 399_900),
-};
-
-function onGold(overrides: Partial<SubscriptionRecord> = {}): SubscriptionRecord {
-  return {
-    status: 'ACTIVE',
-    interval: 'MONTHLY',
-    pricePaise: 149_900,
-    trialEndsAt: null,
-    currentPeriodStart: START,
-    currentPeriodEnd: END,
-    pendingPackageId: null,
-    pendingChangeAt: null,
-    pendingPackage: null,
-    package: PACKAGES.gold,
-    ...overrides,
-  } as SubscriptionRecord;
-}
-
-/** An in-memory stand-in for the two tables, so the tests check the resulting state. */
-function setup(
-  initial: SubscriptionRecord,
-  gateway: PlatformPaymentGateway | null = new FakePlatformPaymentGateway(),
-) {
-  const packages: Record<string, PackageRecord> = PACKAGES;
-  const state = { sub: initial, payments: [] as (PaymentRecord & { appliedAt: Date | null })[] };
-  const update = (data: Partial<SubscriptionRecord> & { packageId?: string }): Promise<void> => {
-    const { packageId, ...rest } = data;
-    const next = { ...state.sub, ...rest };
-    if (packageId) next.package = packages[packageId] as SubscriptionRecord['package'];
-    next.pendingPackage = next.pendingPackageId
-      ? (packages[next.pendingPackageId] as SubscriptionRecord['pendingPackage'])
-      : null;
-    state.sub = next;
-    return Promise.resolve();
-  };
-  const payment = (id: string) => state.payments.find((row) => row.id === id) ?? null;
-  const repository = {
-    transaction: (work: (tx: unknown) => unknown) => work({}),
-    lockRestaurant: jest.fn(),
-    findByRestaurant: () => Promise.resolve(state.sub),
-    findPackage: (id: string) => Promise.resolve(packages[id] ?? null),
-    findOpenPayment: (match: Partial<PaymentRecord> & { packageId: string }) =>
-      Promise.resolve(
-        state.payments.find(
-          (row) =>
-            row.status === 'CREATED' &&
-            row.package.id === match.packageId &&
-            row.interval === match.interval &&
-            row.totalPaise === match.totalPaise &&
-            row.basePackageId === match.basePackageId &&
-            row.basePeriodEnd?.getTime() === match.basePeriodEnd?.getTime(),
-        ) ?? null,
-      ),
-    createPayment: ({ packageId, ...data }: PaymentRecord & { packageId: string }) => {
-      const row = {
-        ...data,
-        status: 'CREATED' as const,
-        gatewayPaymentId: null,
-        capturedAt: null,
-        appliedAt: null,
-        refundDueAt: null,
-        createdAt: new Date(),
-        package: packages[packageId] as PaymentRecord['package'],
-      };
-      state.payments.push(row);
-      return Promise.resolve(row);
-    },
-    listPayments: () => Promise.resolve(state.payments.filter((row) => row.status === 'CAPTURED')),
-    findPayment: (_restaurantId: string, id: string) => Promise.resolve(payment(id)),
-    findPaymentById: (_tx: unknown, id: string) => Promise.resolve(payment(id)),
-    markCaptured: (_tx: unknown, id: string, gatewayPaymentId: string, capturedAt: Date) => {
-      const row = payment(id);
-      if (row?.status !== 'CREATED') return Promise.resolve(false);
-      Object.assign(row, { status: 'CAPTURED', gatewayPaymentId, capturedAt });
-      return Promise.resolve(true);
-    },
-    updatePayment: (_tx: unknown, id: string, data: object) =>
-      Promise.resolve(void Object.assign(payment(id) ?? {}, data)),
-    updateSubscription: (_tx: unknown, _id: string, data: object) => update(data),
-    schedulePending: (_tx: unknown, _id: string, pendingPackageId: string, pendingChangeAt: Date) =>
-      update({ pendingPackageId, pendingChangeAt }),
-    clearPending: () => update({ pendingPackageId: null, pendingChangeAt: null }),
-    findDueChanges: () => Promise.resolve(['r1']),
-    findWaitingPayment: (_tx: unknown, _id: string, packageId: string) =>
-      Promise.resolve(
-        state.payments.find(
-          (row) =>
-            row.status === 'CAPTURED' &&
-            !row.appliedAt &&
-            !row.refundDueAt &&
-            row.package.id === packageId,
-        ) ?? null,
-      ),
-  };
-  const applyPackageSnapshot = jest.fn().mockResolvedValue(undefined);
-  const service = new SubscriptionsService(
-    repository as unknown as SubscriptionsRepository,
-    { applyPackageSnapshot } as unknown as EntitlementsRepository,
-    gateway,
-  );
-  const checkout = (packageId: string, interval: 'MONTHLY' | 'ANNUAL' = 'MONTHLY') =>
-    service.startCheckout(actor, { packageId, interval });
-  const pay = async (packageId: string, interval: 'MONTHLY' | 'ANNUAL' = 'MONTHLY') => {
-    const { paymentId } = await checkout(packageId, interval);
-    const confirmation = await service.simulateCheckout(actor, { paymentId });
-    await service.confirm(actor, confirmation);
-    return confirmation;
-  };
-  return { service, state, applyPackageSnapshot, checkout, pay };
-}
+const NEXT_YEAR = new Date('2028-01-08T00:00:00Z');
 
 beforeEach(() => jest.useFakeTimers({ now: NOW }));
 afterEach(() => jest.useRealTimers());
@@ -170,44 +41,34 @@ describe('buying', () => {
   });
 
   it('starts a term now when a trial buys a smaller package', async () => {
-    const { state, pay, applyPackageSnapshot } = setup(
-      onGold({
-        status: 'TRIALING',
-        package: PACKAGES.diamond,
-        interval: null,
-        pricePaise: null,
-        trialEndsAt: END,
-        currentPeriodStart: null,
-        currentPeriodEnd: null,
-      }),
-    );
+    const { state, pay, applyPackageSnapshot } = setup(onTrial());
     await pay('silver');
     expect(state.sub).toMatchObject({
       status: 'ACTIVE',
       package: PACKAGES.silver,
       trialEndsAt: null,
       currentPeriodStart: NOW,
-      currentPeriodEnd: new Date('2027-01-17T10:00:00Z'),
+      currentPeriodEnd: new Date('2027-12-17T10:00:00Z'),
     });
     expect(applyPackageSnapshot).toHaveBeenCalledTimes(1);
   });
 
   it('renews from the current end and keeps the locked price and modules', async () => {
-    const { state, pay, applyPackageSnapshot } = setup(onGold({ pricePaise: 99_900 }));
+    const { state, pay, applyPackageSnapshot } = setup(onAnnualGold({ pricePaise: 999_000 }));
     await pay('gold');
-    expect(state.payments[0]).toMatchObject({ amountPaise: 99_900, periodStart: END });
-    expect(state.sub).toMatchObject({ pricePaise: 99_900, currentPeriodEnd: NEXT_END });
+    expect(state.payments[0]).toMatchObject({ amountPaise: 999_000, periodStart: END });
+    expect(state.sub).toMatchObject({ pricePaise: 999_000, currentPeriodEnd: NEXT_YEAR });
     expect(applyPackageSnapshot).not.toHaveBeenCalled();
     await expect(pay('gold')).rejects.toBeInstanceOf(ConflictException);
   });
 
   it('restarts a lapsed plan from the payment, not from the old end', async () => {
-    const { service, state, pay } = setup(onGold({ currentPeriodEnd: PAST }));
+    const { service, state, pay } = setup(onAnnualGold({ currentPeriodEnd: PAST }));
     expect((await service.get('r1')).state).toBe('LAPSED');
     await pay('gold');
     expect(state.sub).toMatchObject({
       currentPeriodStart: NOW,
-      currentPeriodEnd: new Date('2027-01-17T10:00:00Z'),
+      currentPeriodEnd: new Date('2027-12-17T10:00:00Z'),
     });
     expect((await service.get('r1')).state).toBe('ACTIVE');
   });
@@ -219,8 +80,15 @@ describe('buying', () => {
     expect(state.payments).toHaveLength(1);
   });
 
-  it('refuses to sell a downgrade mid-term', async () => {
-    await expect(setup(onGold()).checkout('silver')).rejects.toBeInstanceOf(ConflictException);
+  it('refuses to sell an annual downgrade mid-term', async () => {
+    await expect(setup(onAnnualGold()).checkout('silver')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+  });
+
+  it('sells monthly plans only through auto-debit', async () => {
+    const { checkout } = setup(onGold());
+    await expect(checkout('gold', 'MONTHLY')).rejects.toBeInstanceOf(ConflictException);
   });
 
   it('has no checkout and no simulated payments without a gateway', async () => {
@@ -235,8 +103,9 @@ describe('buying', () => {
 describe('capturing', () => {
   it('changes nothing the second time', async () => {
     const { service, state, pay, applyPackageSnapshot } = setup(onGold());
-    const { paymentId, gatewayPaymentId } = await pay('gold');
+    const { paymentId, gatewayPaymentId } = await pay('platinum');
     const after = state.sub;
+    applyPackageSnapshot.mockClear();
     await service.capturePayment(paymentId, gatewayPaymentId);
     expect(state.sub).toBe(after);
     expect(applyPackageSnapshot).not.toHaveBeenCalled();
@@ -290,9 +159,7 @@ describe('capturing', () => {
 
     it('does not stretch a cheap upgrade over a term renewed since', async () => {
       const lastDay = new Date('2026-12-18T10:00:00Z');
-      const context = setup(
-        onGold({ interval: 'ANNUAL', pricePaise: 1_499_000, currentPeriodEnd: lastDay }),
-      );
+      const context = setup(onAnnualGold({ currentPeriodEnd: lastDay }));
       const cheap = await context.checkout('diamond');
       await context.pay('gold', 'ANNUAL');
       await expectRefund(context, cheap.paymentId);
@@ -301,20 +168,10 @@ describe('capturing', () => {
     });
 
     it('does not put a second purchase from a trial on top of the first', async () => {
-      const context = setup(
-        onGold({
-          status: 'TRIALING',
-          package: PACKAGES.diamond,
-          interval: null,
-          pricePaise: null,
-          trialEndsAt: END,
-          currentPeriodStart: null,
-          currentPeriodEnd: null,
-        }),
-      );
-      const monthly = await context.checkout('diamond');
-      await context.pay('silver', 'ANNUAL');
-      await expectRefund(context, monthly.paymentId);
+      const context = setup(onTrial());
+      const diamond = await context.checkout('diamond');
+      await context.pay('silver');
+      await expectRefund(context, diamond.paymentId);
     });
 
     it('does not take an upgrade for a term that has ended', async () => {
@@ -325,19 +182,19 @@ describe('capturing', () => {
     });
 
     it('never switches a paid downgrade to the refunded checkout', async () => {
-      const context = setup(onGold());
+      const context = setup(onAnnualGold());
       await context.service.scheduleDowngrade('r1', { packageId: 'silver' });
-      const annual = await context.checkout('silver', 'ANNUAL');
+      const renewal = await context.checkout('gold');
       await context.pay('silver');
-      await expectRefund(context, annual.paymentId);
+      await expectRefund(context, renewal.paymentId);
       jest.setSystemTime(new Date('2027-01-08T00:30:00Z'));
       await expect(context.service.applyPaidChanges()).resolves.toBe(1);
-      expect(context.state.sub).toMatchObject({ interval: 'MONTHLY', pricePaise: 79_900 });
+      expect(context.state.sub).toMatchObject({ package: PACKAGES.silver, pricePaise: 799_000 });
     });
   });
 
   it('still renews when the term ends between checkout and payment', async () => {
-    const { service, state, checkout } = setup(onGold());
+    const { service, state, checkout } = setup(onAnnualGold());
     const { paymentId } = await checkout('gold');
     const paidAt = new Date('2027-01-08T00:30:00Z');
     jest.setSystemTime(paidAt);
@@ -346,9 +203,18 @@ describe('capturing', () => {
   });
 });
 
+it('still settles money that arrives after the reconciler gave up', async () => {
+  const { service, state, checkout } = setup(onAnnualGold());
+  const { paymentId } = await checkout('gold');
+  Object.assign(state.payments[0] ?? {}, { status: 'FAILED' });
+  await service.capturePayment(paymentId, 'pay_late');
+  expect(state.payments[0]).toMatchObject({ status: 'CAPTURED', appliedAt: NOW });
+  expect(state.sub.currentPeriodEnd).toEqual(NEXT_YEAR);
+});
+
 describe('scheduling a downgrade', () => {
   it('only accepts a smaller package, and changes nothing yet', async () => {
-    const { service, state } = setup(onGold());
+    const { service, state } = setup(onAnnualGold());
     for (const packageId of ['gold', 'platinum']) {
       await expect(service.scheduleDowngrade('r1', { packageId })).rejects.toBeInstanceOf(
         ConflictException,
@@ -364,21 +230,28 @@ describe('scheduling a downgrade', () => {
     expect(state.sub).toMatchObject({ pendingPackageId: null, pendingChangeAt: null });
   });
 
+  it('leaves monthly plans to auto-debit', async () => {
+    const { service } = setup(onGold());
+    await expect(service.scheduleDowngrade('r1', { packageId: 'silver' })).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+  });
+
   it('needs a running paid term', async () => {
-    const { service } = setup(onGold({ currentPeriodEnd: PAST }));
+    const { service } = setup(onAnnualGold({ currentPeriodEnd: PAST }));
     await expect(service.scheduleDowngrade('r1', { packageId: 'silver' })).rejects.toBeInstanceOf(
       ConflictException,
     );
   });
 
   it('keeps the larger package until the term ends when paid early, then switches', async () => {
-    const { service, state, pay, applyPackageSnapshot } = setup(onGold());
+    const { service, state, pay, applyPackageSnapshot } = setup(onAnnualGold());
     await service.scheduleDowngrade('r1', { packageId: 'silver' });
     await pay('silver');
     expect(state.sub).toMatchObject({
       package: PACKAGES.gold,
-      pricePaise: 149_900,
-      currentPeriodEnd: NEXT_END,
+      pricePaise: 1_499_000,
+      currentPeriodEnd: NEXT_YEAR,
       pendingChangeAt: END,
     });
     expect(applyPackageSnapshot).not.toHaveBeenCalled();
@@ -390,9 +263,9 @@ describe('scheduling a downgrade', () => {
     await expect(service.applyPaidChanges()).resolves.toBe(1);
     expect(state.sub).toMatchObject({
       package: PACKAGES.silver,
-      pricePaise: 79_900,
+      pricePaise: 799_000,
       currentPeriodStart: END,
-      currentPeriodEnd: NEXT_END,
+      currentPeriodEnd: NEXT_YEAR,
       pendingPackageId: null,
     });
     expect(applyPackageSnapshot).toHaveBeenCalledWith(expect.anything(), 'r1', 'silver');
@@ -401,7 +274,7 @@ describe('scheduling a downgrade', () => {
 
   it('applies the smaller package at once when paid after the term ended', async () => {
     const { state, pay, applyPackageSnapshot } = setup(
-      onGold({ currentPeriodEnd: PAST, pendingPackageId: 'silver', pendingChangeAt: PAST }),
+      onAnnualGold({ currentPeriodEnd: PAST, pendingPackageId: 'silver', pendingChangeAt: PAST }),
     );
     await pay('silver');
     expect(state.sub).toMatchObject({ package: PACKAGES.silver, pendingPackageId: null });
@@ -409,7 +282,7 @@ describe('scheduling a downgrade', () => {
   });
 
   it('drops the unpaid downgrade when the owner upgrades instead', async () => {
-    const { service, state, pay } = setup(onGold());
+    const { service, state, pay } = setup(onAnnualGold());
     await service.scheduleDowngrade('r1', { packageId: 'silver' });
     await pay('platinum');
     expect(state.sub).toMatchObject({ package: PACKAGES.platinum, pendingPackageId: null });

@@ -11,12 +11,11 @@ import { errorDiagnostics } from '../common/logging/error-diagnostics';
 import { EmailService } from '../email/email.service';
 import { deliverBestEffort } from '../email/email-delivery';
 import { NotificationsService } from '../notifications/notifications.service';
+import { PLANS_PATH } from './plans-path';
 import { type ExpiringRecord, SubscriptionsRepository } from './subscriptions.repository';
 import { SubscriptionsService } from './subscriptions.service';
 
 const RUN_INTERVAL_MS = 60 * 60_000;
-/** The web app's Plans and billing page. */
-const PLANS_PATH = '/restaurant/settings/plans';
 const DAY_MS = 24 * 60 * 60_000;
 const TERM_MILESTONES = [1, 3, 7] as const;
 const TRIAL_MILESTONES = [1, 3] as const;

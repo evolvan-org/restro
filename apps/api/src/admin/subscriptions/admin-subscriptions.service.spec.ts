@@ -26,6 +26,7 @@ const trial = {
   pricePaise: null,
   trialEndsAt: FUTURE,
   currentPeriodEnd: null,
+  graceUntil: null as Date | null,
   pendingChangeAt: null,
   package: { key: 'diamond', name: 'Diamond', isAllAccess: true },
   pendingPackage: null as { key: string; name: string } | null,
@@ -58,6 +59,7 @@ function setup(plan: Plan | null) {
       upsert: jest.fn().mockResolvedValue({}),
       delete: jest.fn().mockResolvedValue({}),
     },
+    subscriptionMandate: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     adminAuditLog: { create: jest.fn().mockResolvedValue({}) },
   };
   const prisma = {
@@ -110,12 +112,26 @@ describe('changing the package', () => {
     ]);
   });
 
+  it.each(['NOW', 'TERM_END'] as const)('stops auto-debit (%s)', async (effective) => {
+    const paying = { ...onGold, graceUntil: FUTURE };
+    const { service, tx } = setup({ subscription: paying, entitlements: [] });
+    await service.changeSubscription(admin, 'r1', { ...change, effective });
+    expect(tx.subscriptionMandate.updateMany).toHaveBeenCalledWith({
+      where: { restaurantId: 'r1', status: { in: expect.arrayContaining(['ACTIVE', 'PENDING']) } },
+      data: { status: 'CANCELLED' },
+    });
+    const { upsert, update } = tx.restaurantSubscription;
+    const saved = upsert.mock.calls[0]?.[0].update ?? update.mock.calls[0]?.[0].data;
+    expect(saved).toMatchObject({ graceUntil: null });
+  });
+
   it('at term end: only records the pending package', async () => {
     const { service, tx, audited } = setup({ subscription: onGold, entitlements: [] });
     await service.changeSubscription(admin, 'r1', { ...change, effective: 'TERM_END' });
     expect(tx.restaurantSubscription.update.mock.calls[0][0].data).toEqual({
       pendingPackageId: 'gold-id',
       pendingChangeAt: FUTURE,
+      graceUntil: null,
     });
     expect(tx.restaurantSubscription.upsert).not.toHaveBeenCalled();
     expect(tx.restaurantEntitlement.deleteMany).not.toHaveBeenCalled();

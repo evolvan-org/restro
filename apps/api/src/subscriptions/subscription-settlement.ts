@@ -14,7 +14,16 @@ export interface CheckoutBasis {
   basePeriodEnd: Date | null;
 }
 
-export function checkoutBasis(sub: QuoteSubscription): CheckoutBasis {
+/** How long auto-debit gets to collect a renewal before the plan lapses. */
+const GRACE_DAYS = 7;
+
+export function graceAfter(periodEnd: Date): Date {
+  return new Date(periodEnd.getTime() + GRACE_DAYS * 24 * 60 * 60_000);
+}
+
+export function checkoutBasis(
+  sub: QuoteSubscription,
+): CheckoutBasis & { baseStatus: QuoteSubscription['status']; basePackageId: string } {
   return {
     baseStatus: sub.status,
     basePackageId: sub.package.id,
@@ -40,6 +49,7 @@ export interface SubscriptionTerms {
   trialEndsAt?: null;
   currentPeriodStart?: Date;
   currentPeriodEnd?: Date;
+  graceUntil?: Date;
   pendingPackageId?: string | null;
   pendingChangeAt?: Date | null;
 }
@@ -60,13 +70,19 @@ export interface Settlement {
 }
 
 /** The quoted price only holds for the subscription it was worked out from. */
-function isOutdated(sub: QuoteSubscription, payment: SettledPayment, now: Date): boolean {
+export function basisMatches(sub: QuoteSubscription, basis: CheckoutBasis): boolean {
   const current = checkoutBasis(sub);
   return (
-    current.baseStatus !== payment.baseStatus ||
-    current.basePackageId !== payment.basePackageId ||
-    current.basePricePaise !== payment.basePricePaise ||
-    current.basePeriodEnd?.getTime() !== payment.basePeriodEnd?.getTime() ||
+    current.baseStatus === basis.baseStatus &&
+    current.basePackageId === basis.basePackageId &&
+    current.basePricePaise === basis.basePricePaise &&
+    current.basePeriodEnd?.getTime() === basis.basePeriodEnd?.getTime()
+  );
+}
+
+function isOutdated(sub: QuoteSubscription, payment: SettledPayment, now: Date): boolean {
+  return (
+    !basisMatches(sub, payment) ||
     // An upgrade only covers the rest of a term, so it is worth nothing once that term has ended.
     (payment.kind === 'UPGRADE' && !runningTermEnd(sub, now))
   );
@@ -125,5 +141,49 @@ export function settle(sub: QuoteSubscription, payment: SettledPayment, now: Dat
     // A same-package renewal keeps the modules the restaurant bought.
     snapshot: packageChanged || payment.kind === 'NEW',
     ...period,
+  };
+}
+
+export interface ChargeSettlement {
+  kind: Exclude<QuoteKind, 'UPGRADE'>;
+  update: SubscriptionTerms;
+  snapshot: boolean;
+  periodStart: Date;
+  periodEnd: Date;
+}
+
+/** What one auto-debited month does: follows on from the last term unless the plan had lapsed. */
+export function settleCharge(
+  sub: QuoteSubscription,
+  mandate: { package: { id: string }; pricePaise: number },
+  billingEnd: Date | null,
+  now: Date,
+): ChargeSettlement {
+  const paidUntil = sub.status === 'ACTIVE' ? sub.currentPeriodEnd : null;
+  const continues = paidUntil !== null && (paidUntil > now || (sub.graceUntil ?? 0) > now);
+  const periodStart = continues ? paidUntil : now;
+  const month = addTerm(periodStart, 'MONTHLY');
+  // Razorpay bills on the original day (31 Jan, 28 Feb, 31 Mar); never end before its next charge.
+  const periodEnd = billingEnd && billingEnd > month ? billingEnd : month;
+  const boughtBefore =
+    sub.package.id === mandate.package.id && sub.status !== 'TRIALING' && sub.pricePaise !== null;
+  return {
+    kind: boughtBefore ? 'RENEWAL' : 'NEW',
+    update: {
+      packageId: mandate.package.id,
+      status: 'ACTIVE',
+      interval: 'MONTHLY',
+      pricePaise: mandate.pricePaise,
+      trialEndsAt: null,
+      currentPeriodStart: periodStart,
+      currentPeriodEnd: periodEnd,
+      graceUntil: graceAfter(periodEnd),
+      pendingPackageId: null,
+      pendingChangeAt: null,
+    },
+    // A same-package renewal keeps the modules the restaurant bought.
+    snapshot: !boughtBefore,
+    periodStart,
+    periodEnd,
   };
 }

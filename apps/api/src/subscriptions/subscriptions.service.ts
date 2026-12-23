@@ -7,7 +7,6 @@ import {
   Injectable,
   Logger,
   NotFoundException,
-  ServiceUnavailableException,
 } from '@nestjs/common';
 import type {
   ConfirmCheckoutRequest,
@@ -21,13 +20,11 @@ import type {
   SubscriptionPaymentListResponse,
   SubscriptionResponse,
 } from '@rms/api-contract';
-import type { Prisma } from '@rms/db';
 import {
   isPendingChangePaid,
   isUpgrade,
   type Quote,
   quote,
-  type QuoteRefusal,
   runningTermEnd,
 } from '@rms/entitlements';
 
@@ -36,10 +33,16 @@ import { toSubscriptionSummary } from '../common/auth/subscription-summary';
 import { errorDiagnostics } from '../common/logging/error-diagnostics';
 import { EntitlementsRepository } from '../entitlements/entitlements.repository';
 import { FakePlatformPaymentGateway } from './fake-platform-payment.gateway';
-import { PLATFORM_PAYMENT_GATEWAY, type PlatformPaymentGateway } from './platform-payment.gateway';
+import { MandatesService } from './mandates.service';
+import {
+  PLATFORM_PAYMENT_GATEWAY,
+  type PlatformPaymentGateway,
+  requireGateway,
+  viaGateway,
+} from './platform-payment.gateway';
+import { loadSubscription, REFUSAL_MESSAGES, requirePackage } from './subscription-lookup';
 import { checkoutBasis, settle } from './subscription-settlement';
 import {
-  type PackageRecord,
   type PaymentRecord,
   type SubscriptionRecord,
   SubscriptionsRepository,
@@ -48,15 +51,6 @@ import {
 /** An unpaid checkout is reused for this long; after that a fresh order is created. */
 const CHECKOUT_REUSE_MS = 30 * 60_000;
 
-const REFUSAL_MESSAGES: Record<QuoteRefusal, string> = {
-  DOWNGRADE: 'Moving to a smaller plan happens when the current term ends. Schedule it instead.',
-  ALREADY_RENEWED: 'Your next term is already paid for.',
-  CHANGE_PAID:
-    'Your move to another plan is already paid for. You can change plans once it starts.',
-  ALREADY_INCLUDED: 'Your current plan is free and already covers this one.',
-  NOTHING_TO_PAY: "There's nothing to pay for this change. Contact Restro support to switch.",
-};
-
 @Injectable()
 export class SubscriptionsService {
   private readonly logger = new Logger(SubscriptionsService.name);
@@ -64,11 +58,12 @@ export class SubscriptionsService {
   constructor(
     private readonly repository: SubscriptionsRepository,
     private readonly entitlements: EntitlementsRepository,
+    private readonly mandates: MandatesService,
     @Inject(PLATFORM_PAYMENT_GATEWAY) private readonly gateway: PlatformPaymentGateway | null,
   ) {}
 
   async get(restaurantId: string): Promise<SubscriptionResponse> {
-    const sub = await this.load(restaurantId);
+    const sub = await loadSubscription(this.repository, restaurantId);
     return {
       ...toSubscriptionSummary(sub, new Date()),
       pricePaise: sub.pricePaise,
@@ -90,7 +85,8 @@ export class SubscriptionsService {
         totalPaise: payment.totalPaise,
         periodStart: payment.periodStart.toISOString(),
         periodEnd: payment.periodEnd.toISOString(),
-        refundDue: payment.refundDueAt !== null,
+        refundDue: payment.refundDueAt !== null && payment.refundedAt === null,
+        refunded: payment.refundedAt !== null,
         paidAt: (payment.capturedAt ?? payment.createdAt).toISOString(),
       })),
     };
@@ -101,9 +97,12 @@ export class SubscriptionsService {
   }
 
   async startCheckout(actor: Actor, request: StartCheckoutRequest): Promise<StartCheckoutResponse> {
-    const gateway = this.requireGateway();
+    const gateway = requireGateway(this.gateway);
     const { restaurantId } = actor;
     const { priced, subscription } = await this.priceOf(restaurantId, request);
+    if (priced.interval === 'MONTHLY' && priced.kind !== 'UPGRADE') {
+      throw new ConflictException('Monthly plans are paid by auto-debit. Approve it instead.');
+    }
     const purchase = {
       restaurantId,
       packageId: request.packageId,
@@ -114,9 +113,12 @@ export class SubscriptionsService {
       provider: gateway.provider,
       ...checkoutBasis(subscription),
     };
+    const open = await this.repository.findOpenPayment(
+      purchase,
+      new Date(Date.now() - CHECKOUT_REUSE_MS),
+    );
     const payment =
-      (await this.repository.findOpenPayment(purchase, new Date(Date.now() - CHECKOUT_REUSE_MS))) ??
-      (await this.createPayment(gateway, actor, purchase, priced));
+      open && isOrder(open) ? open : await this.createPayment(gateway, actor, purchase, priced);
 
     return {
       paymentId: payment.id,
@@ -146,7 +148,7 @@ export class SubscriptionsService {
   }
 
   async confirm(actor: Actor, request: ConfirmCheckoutRequest): Promise<SubscriptionResponse> {
-    const gateway = this.requireGateway();
+    const gateway = requireGateway(this.gateway);
     const payment = await this.requirePayment(actor.restaurantId, request.paymentId);
     const verified =
       payment.provider === gateway.provider &&
@@ -172,15 +174,16 @@ export class SubscriptionsService {
    * all end here. Safe to call again for the same payment; only the first call changes anything.
    */
   async capturePayment(paymentId: string, gatewayPaymentId: string): Promise<void> {
+    const found = await this.repository.findPaymentById(paymentId);
+    if (!found) throw new NotFoundException('Payment not found');
+    const { restaurantId } = found;
     const outdated = await this.repository.transaction(async (tx) => {
-      const payment = await this.repository.findPaymentById(tx, paymentId);
-      if (!payment) throw new NotFoundException('Payment not found');
-      const { restaurantId } = payment;
       await this.repository.lockRestaurant(tx, restaurantId);
       const now = new Date();
       if (!(await this.repository.markCaptured(tx, paymentId, gatewayPaymentId, now))) return false;
+      const payment = found;
 
-      const sub = await this.load(restaurantId, tx);
+      const sub = await loadSubscription(this.repository, restaurantId, tx);
       const { outcome, update, snapshot, periodStart, periodEnd } = settle(sub, payment, now);
       await this.repository.updatePayment(tx, paymentId, {
         periodStart,
@@ -192,8 +195,11 @@ export class SubscriptionsService {
       if (snapshot) {
         await this.entitlements.applyPackageSnapshot(tx, restaurantId, payment.package.id);
       }
+      // Paid by hand from here, so the old amount must not be charged as well.
+      if (outcome !== 'outdated') await this.mandates.cancel(tx, restaurantId);
       return outcome === 'outdated';
     });
+    await this.mandates.closeAtGateway(restaurantId);
     if (outdated) {
       this.logger.error('Plan payment received for an outdated checkout; refund it', {
         paymentId,
@@ -207,25 +213,31 @@ export class SubscriptionsService {
   ): Promise<SubscriptionResponse> {
     await this.repository.transaction(async (tx) => {
       await this.repository.lockRestaurant(tx, restaurantId);
-      const sub = await this.load(restaurantId, tx);
-      const target = await this.requirePackage(request.packageId, sub, tx);
+      const sub = await loadSubscription(this.repository, restaurantId, tx);
+      const target = await requirePackage(this.repository, request.packageId, sub, tx);
       const changeAt = runningTermEnd(sub, new Date());
       if (!changeAt) {
         throw new ConflictException('No paid term is running, so you can choose any plan now.');
+      }
+      if (sub.interval === 'MONTHLY') {
+        throw new ConflictException('Approve auto-debit for the smaller plan to move to it.');
       }
       if (isPendingChangePaid(sub)) throw new ConflictException(REFUSAL_MESSAGES.CHANGE_PAID);
       if (target.id === sub.package.id || isUpgrade(sub.package, target)) {
         throw new ConflictException('Only a move to a smaller plan can be scheduled.');
       }
       await this.repository.schedulePending(tx, restaurantId, target.id, changeAt);
+      // Auto-debit for the current plan would renew it instead.
+      await this.mandates.cancel(tx, restaurantId);
     });
+    await this.mandates.closeAtGateway(restaurantId);
     return this.get(restaurantId);
   }
 
   async cancelDowngrade(restaurantId: string): Promise<SubscriptionResponse> {
     await this.repository.transaction(async (tx) => {
       await this.repository.lockRestaurant(tx, restaurantId);
-      const sub = await this.load(restaurantId, tx);
+      const sub = await loadSubscription(this.repository, restaurantId, tx);
       if (!sub.pendingPackageId) throw new ConflictException('No plan change is scheduled.');
       if (isPendingChangePaid(sub)) {
         throw new ConflictException(
@@ -233,7 +245,9 @@ export class SubscriptionsService {
         );
       }
       await this.repository.clearPending(tx, restaurantId);
+      await this.mandates.cancel(tx, restaurantId, { packageId: sub.pendingPackageId });
     });
+    await this.mandates.closeAtGateway(restaurantId);
     return this.get(restaurantId);
   }
 
@@ -257,7 +271,7 @@ export class SubscriptionsService {
   private applyPaidChange(restaurantId: string, now: Date): Promise<boolean> {
     return this.repository.transaction(async (tx) => {
       await this.repository.lockRestaurant(tx, restaurantId);
-      const sub = await this.load(restaurantId, tx);
+      const sub = await loadSubscription(this.repository, restaurantId, tx);
       const due = sub.pendingChangeAt !== null && sub.pendingChangeAt <= now;
       if (!due || !sub.pendingPackageId || !isPendingChangePaid(sub)) return false;
       const payment = await this.repository.findWaitingPayment(
@@ -285,14 +299,16 @@ export class SubscriptionsService {
     actor: Actor,
     purchase: Parameters<SubscriptionsRepository['findOpenPayment']>[0],
     priced: Quote,
-  ): Promise<PaymentRecord> {
+  ): Promise<OrderRecord> {
     const id = randomUUID();
-    const order = await gateway.createOrder({
-      amountPaise: priced.totalPaise,
-      receipt: id,
-      notes: { paymentId: id, restaurantId: actor.restaurantId, kind: priced.kind },
-    });
-    return this.repository.createPayment({
+    const order = await viaGateway(
+      gateway.createOrder({
+        amountPaise: priced.totalPaise,
+        receipt: id,
+        notes: { paymentId: id, restaurantId: actor.restaurantId, kind: priced.kind },
+      }),
+    );
+    const payment = await this.repository.createPayment({
       ...purchase,
       id,
       amountPaise: priced.amountPaise,
@@ -303,54 +319,32 @@ export class SubscriptionsService {
       periodEnd: priced.periodEnd,
       createdByUserId: actor.userId,
     });
+    return { ...payment, gatewayOrderId: order.id };
   }
 
   private async priceOf(
     restaurantId: string,
     request: QuoteRequest,
   ): Promise<{ priced: Quote; subscription: SubscriptionRecord }> {
-    const subscription = await this.load(restaurantId);
-    const target = await this.requirePackage(request.packageId, subscription);
+    const subscription = await loadSubscription(this.repository, restaurantId);
+    const target = await requirePackage(this.repository, request.packageId, subscription);
     const result = quote({ subscription, target, interval: request.interval, now: new Date() });
     if (!result.ok) throw new ConflictException(REFUSAL_MESSAGES[result.reason]);
     return { priced: result.quote, subscription };
   }
 
-  /** A withdrawn package can still be renewed by restaurants already on it or moving to it. */
-  private async requirePackage(
-    id: string,
-    sub: SubscriptionRecord,
-    tx?: Prisma.TransactionClient,
-  ): Promise<PackageRecord> {
-    const pkg = await this.repository.findPackage(id, tx);
-    const held = id === sub.package.id || id === sub.pendingPackageId;
-    if (!pkg || (!pkg.isActive && !held)) throw new NotFoundException('Plan not found');
-    return pkg;
-  }
-
-  private async load(
-    restaurantId: string,
-    tx?: Prisma.TransactionClient,
-  ): Promise<SubscriptionRecord> {
-    const sub = await this.repository.findByRestaurant(restaurantId, tx);
-    if (!sub) throw new NotFoundException('This restaurant has no plan yet');
-    return sub;
-  }
-
-  private async requirePayment(restaurantId: string, id: string): Promise<PaymentRecord> {
+  private async requirePayment(restaurantId: string, id: string): Promise<OrderRecord> {
     const payment = await this.repository.findPayment(restaurantId, id);
-    if (!payment) throw new NotFoundException('Payment not found');
+    if (!payment || !isOrder(payment)) throw new NotFoundException('Payment not found');
     return payment;
   }
+}
 
-  private requireGateway(): PlatformPaymentGateway {
-    if (!this.gateway) {
-      throw new ServiceUnavailableException(
-        "Online plan payments aren't available yet. Contact Restro support to change your plan.",
-      );
-    }
-    return this.gateway;
-  }
+/** A one-time payment. Auto-debit charges have no order of ours and never go through checkout. */
+type OrderRecord = PaymentRecord & { gatewayOrderId: string };
+
+function isOrder(payment: PaymentRecord): payment is OrderRecord {
+  return payment.gatewayOrderId !== null;
 }
 
 function toQuoteResponse(priced: Quote): QuoteResponse {

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@rms/db';
 
 import { PrismaService } from '../../common/database/prisma.service';
+import { APPROVED_MANDATE_STATUSES } from '../../subscriptions/mandate-status';
 
 const planSelect = {
   subscription: {
@@ -11,6 +12,7 @@ const planSelect = {
       pricePaise: true,
       trialEndsAt: true,
       currentPeriodEnd: true,
+      graceUntil: true,
       pendingChangeAt: true,
       package: { select: { key: true, name: true, isAllAccess: true } },
       pendingPackage: { select: { key: true, name: true } },
@@ -77,6 +79,14 @@ export class AdminSubscriptionsRepository {
       where: { restaurantId },
       data,
       select: { restaurantId: true },
+    });
+  }
+
+  /** Stops auto-debit. The payment reconciler tells Razorpay within five minutes. */
+  async cancelMandates(tx: Prisma.TransactionClient, restaurantId: string): Promise<void> {
+    await tx.subscriptionMandate.updateMany({
+      where: { restaurantId, status: { in: [...APPROVED_MANDATE_STATUSES] } },
+      data: { status: 'CANCELLED' },
     });
   }
 

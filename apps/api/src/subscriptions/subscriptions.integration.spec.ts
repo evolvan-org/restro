@@ -3,7 +3,10 @@ import { randomUUID } from 'node:crypto';
 import type { Actor } from '../common/auth/authenticated-request';
 import { PrismaService } from '../common/database/prisma.service';
 import { EntitlementsRepository } from '../entitlements/entitlements.repository';
+import type { NotificationsService } from '../notifications/notifications.service';
 import { FakePlatformPaymentGateway } from './fake-platform-payment.gateway';
+import { MandatesRepository } from './mandates.repository';
+import { MandatesService } from './mandates.service';
 import { SubscriptionsRepository } from './subscriptions.repository';
 import { SubscriptionsService } from './subscriptions.service';
 
@@ -14,11 +17,17 @@ const DAY_MS = 86_400_000;
 describeWithPostgres('Subscriptions in PostgreSQL', () => {
   const prisma = new PrismaService({ datasourceUrl: databaseUrl });
   const repository = new SubscriptionsRepository(prisma);
-  const service = new SubscriptionsService(
+  const gateway = new FakePlatformPaymentGateway();
+  const entitlements = new EntitlementsRepository(prisma);
+  const mandatesRepository = new MandatesRepository(prisma);
+  const mandates = new MandatesService(
+    mandatesRepository,
     repository,
-    new EntitlementsRepository(prisma),
-    new FakePlatformPaymentGateway(),
+    entitlements,
+    { deliver: jest.fn() } as unknown as NotificationsService,
+    gateway,
   );
+  const service = new SubscriptionsService(repository, entitlements, mandates, gateway);
   const packages: Record<string, string> = {};
   let actor: Actor;
 
@@ -32,7 +41,7 @@ describeWithPostgres('Subscriptions in PostgreSQL', () => {
   const pay = async (key: string): Promise<{ paymentId: string; gatewayPaymentId: string }> => {
     const { paymentId } = await service.startCheckout(actor, {
       packageId: packages[key] as string,
-      interval: 'MONTHLY',
+      interval: 'ANNUAL',
     });
     return service.simulateCheckout(actor, { paymentId });
   };
@@ -51,8 +60,8 @@ describeWithPostgres('Subscriptions in PostgreSQL', () => {
         restaurantId: restaurant.id,
         packageId: packages.gold as string,
         status: 'ACTIVE',
-        interval: 'MONTHLY',
-        pricePaise: 149_900,
+        interval: 'ANNUAL',
+        pricePaise: 1_499_000,
         currentPeriodStart: new Date(Date.now() - 10 * DAY_MS),
         currentPeriodEnd: new Date(Date.now() + 20 * DAY_MS),
       },
@@ -105,7 +114,7 @@ describeWithPostgres('Subscriptions in PostgreSQL', () => {
     await service.applyPaidChanges(new Date(Date.now() + 21 * DAY_MS));
     expect(await service.get(actor.restaurantId)).toMatchObject({
       package: { key: 'silver' },
-      pricePaise: 79_900,
+      pricePaise: 799_000,
       pendingPackage: null,
     });
     expect(await features()).toEqual(['GRANT:void-controls']);
@@ -132,6 +141,38 @@ describeWithPostgres('Subscriptions in PostgreSQL', () => {
     await service.scheduleDowngrade(actor.restaurantId, { packageId: packages.silver as string });
     const later = new Date(Date.now() + 21 * DAY_MS);
     expect(await repository.findDueChanges(later)).not.toContain(actor.restaurantId);
+  });
+
+  it('records one payment and one month when auto-debit is synced several times at once', async () => {
+    const before = await service.get(actor.restaurantId);
+    const offer = await mandates.start(actor, { packageId: packages.gold as string });
+    gateway.simulateSubscription(offer.gatewaySubscriptionId, 'charged');
+    await Promise.all(Array.from({ length: 4 }, () => mandates.sync(offer.mandateId)));
+    const after = await service.get(actor.restaurantId);
+    expect(after).toMatchObject({ interval: 'MONTHLY', autoRenew: true });
+    expect(after.currentPeriodStart).toBe(before.currentPeriodEnd);
+    expect((await service.listPayments(actor.restaurantId)).data).toHaveLength(1);
+  });
+
+  it('keeps one live mandate per restaurant, and the database insists on it', async () => {
+    const approve = async (key: string): Promise<string> => {
+      const offer = await mandates.start(actor, { packageId: packages[key] as string });
+      gateway.simulateSubscription(offer.gatewaySubscriptionId, 'approved');
+      await mandates.confirm(actor, offer.mandateId);
+      return offer.mandateId;
+    };
+    const first = await approve('gold');
+    const second = await approve('silver');
+    expect((await mandatesRepository.findLive(actor.restaurantId))?.id).toBe(second);
+    expect(await mandatesRepository.findById(first)).toMatchObject({
+      status: 'CANCELLED',
+      gatewayCancelledAt: expect.any(Date),
+    });
+    await expect(mandatesRepository.update(first, { status: 'ACTIVE' })).rejects.toThrow();
+    expect(await service.get(actor.restaurantId)).toMatchObject({
+      package: { key: 'gold' },
+      pendingPackage: { key: 'silver' },
+    });
   });
 
   it('claims a reminder once', async () => {
