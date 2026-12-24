@@ -63,6 +63,7 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   },
   { path: '/kitchen', permissions: [Permission.KOT_READ] },
   { path: '/bar', permissions: [Permission.KOT_READ] },
+  { path: '/dispatch', permissions: [Permission.KOT_DISPATCH] },
   { path: '/staff', permissions: [Permission.USER_READ] },
   { path: '/tables', permissions: [Permission.SETTINGS_READ] },
   { path: '/dining-sections', permissions: [Permission.SETTINGS_READ] },
@@ -89,6 +90,7 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { path: '/restaurant/settings/dining-sections', permissions: [Permission.SETTINGS_READ] },
   { path: '/restaurant/settings/tables', permissions: [Permission.SETTINGS_READ] },
   { path: '/restaurant/settings/floor-board', permissions: [Permission.SETTINGS_READ] },
+  { path: '/restaurant/settings/dispatch', permissions: [Permission.SETTINGS_READ] },
   { path: '/restaurant/settings/menu-categories', permissions: [Permission.MENU_READ] },
   {
     path: '/restaurant/settings/printing',

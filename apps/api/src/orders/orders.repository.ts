@@ -1,14 +1,15 @@
 import { Injectable } from '@nestjs/common';
-import type {
-  CaptainOrderView,
-  KotDestination,
-  KotQueueQuery,
-  KotStatus,
-  OrderListQuery,
-  OrderSelectionSnapshot,
-  PreparationHistoryQuery,
-  ServingType,
-  TaxClass,
+import {
+  ACTIVE_KOT_STATUSES,
+  type CaptainOrderView,
+  type KotDestination,
+  type KotQueueQuery,
+  type KotStatus,
+  type OrderListQuery,
+  type OrderSelectionSnapshot,
+  type PreparationHistoryQuery,
+  type ServingType,
+  type TaxClass,
 } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 
@@ -216,6 +217,28 @@ export const kotQueueSelect = {
   },
 } satisfies Prisma.KotSelect;
 
+/** REST-180: a ticket on the Dispatch screen. */
+const dispatchTicketSelect = {
+  ...kotQueueSelect,
+  readyAt: true,
+  updatedAt: true,
+  order: {
+    select: {
+      table: {
+        select: {
+          ...kotQueueSelect.order.select.table.select,
+          captain: { select: { name: true } },
+        },
+      },
+    },
+  },
+} satisfies Prisma.KotSelect;
+
+const dispatchSettingsSelect = {
+  dispatchKitchenEnabled: true,
+  dispatchBarEnabled: true,
+} satisfies Prisma.RestaurantSelect;
+
 const captainOrderSelect = {
   id: true,
   status: true,
@@ -280,6 +303,15 @@ export type CaptainOrdersResult = {
 };
 export type KotRecord = Prisma.KotGetPayload<{ select: typeof kotSelect }>;
 export type KotQueueRecord = Prisma.KotGetPayload<{ select: typeof kotQueueSelect }>;
+export type DispatchTicketRecord = Prisma.KotGetPayload<{ select: typeof dispatchTicketSelect }>;
+export type DispatchSettingsRecord = Prisma.RestaurantGetPayload<{
+  select: typeof dispatchSettingsSelect;
+}>;
+export type DispatchBoardRecord = {
+  settings: DispatchSettingsRecord;
+  sections: { id: string; name: string }[];
+  tickets: DispatchTicketRecord[];
+};
 
 const orderingMenuSelect = {
   id: true,
@@ -452,6 +484,15 @@ export type LockedKotContext = {
     change: PreparationChange,
     reason?: string,
   ) => Promise<KotQueueRecord>;
+  /** Which stations' ready tickets go through the Dispatch screen (REST-180). */
+  dispatchSettings: () => Promise<DispatchSettingsRecord>;
+};
+
+export type LockedOrderKotsContext = {
+  /** The requested tickets that exist on this order; fewer than requested when some are missing. */
+  tickets: KotQueueRecord[];
+  dispatchSettings: LockedKotContext['dispatchSettings'];
+  complete: (ticket: KotQueueRecord) => Promise<KotQueueRecord>;
 };
 
 @Injectable()
@@ -779,98 +820,204 @@ export class OrdersRepository {
           where: { id, restaurantId },
           select: kotQueueSelect,
         });
-        const recordEvent = async (
-          action: string,
-          current: KotQueueRecord,
-          reason?: string,
-        ): Promise<void> => {
-          await tx.preparationEvent.create({
-            data: {
-              restaurantId,
-              kotId: id,
-              recordedByUserId,
-              action,
-              status: current.status,
-              version: current.controlVersion,
-              acceptedAt: current.acceptedAt,
-              heldAt: current.heldAt,
-              holdReason: current.holdReason,
-              isPriority: current.isPriority,
-              targetSeconds: current.targetSeconds,
-              reason,
-              // Capture time after the row locks; transaction-start timestamps can precede
-              // an earlier version committed by another operator while this writer waited.
-              createdAt: new Date(),
-            },
-          });
-        };
-        const baseline = async (): Promise<void> => {
-          if (
-            ticket &&
-            !(await tx.preparationEvent.count({ where: { restaurantId, kotId: id } }))
-          ) {
-            await recordEvent('BASELINE', ticket);
-          }
+        const lockedTicket = (): KotQueueRecord => {
+          if (!ticket) throw new Error(`KOT ${id} was not found`);
+          return ticket;
         };
         return action({
           kot: ticket,
           tx,
+          dispatchSettings: () => this.readDispatchSettings(tx, restaurantId),
           setPreparation: async (action, change, reason) => {
-            await baseline();
+            await this.recordBaseline(tx, restaurantId, recordedByUserId, lockedTicket());
             const updated = await tx.kot.update({
               where: { id, restaurantId },
               data: { ...change, controlVersion: { increment: 1 } },
               select: kotQueueSelect,
             });
-            await recordEvent(action, updated, reason);
+            await this.recordPreparationEvent(
+              tx,
+              restaurantId,
+              recordedByUserId,
+              updated,
+              action,
+              reason,
+            );
             return updated;
           },
-          setStatus: async (status) => {
-            await baseline();
-            await tx.kot.update({
-              where: { id, restaurantId },
-              data: {
-                status,
-                completedAt: status === 'COMPLETED' ? new Date() : null,
-                ...(status === 'PREPARING' && !ticket?.acceptedAt
-                  ? { acceptedAt: new Date() }
-                  : {}),
-                controlVersion: { increment: 1 },
-              },
-            });
-            await tx.kotItem.updateMany({
-              where: { kotId: id, kot: { restaurantId } },
-              data: { status },
-            });
-            // The guest hears "Your food is on its way" only when every ticket of the round is
-            // Ready, so "Guest notified · h:mm pm" is stamped on all of them at that moment.
-            const roundId = ticket?.qrRound ? ticket.qrRoundId : null;
-            if (status === 'READY' && roundId) {
-              const waiting = await tx.kot.count({
-                where: {
-                  restaurantId,
-                  qrRoundId: roundId,
-                  status: { in: ['PENDING', 'PREPARING'] },
-                },
-              });
-              if (waiting === 0) {
-                await tx.kot.updateMany({
-                  where: { restaurantId, qrRoundId: roundId, guestNotifiedAt: null },
-                  data: { guestNotifiedAt: new Date() },
-                });
-              }
-            }
-            const updated = await tx.kot.findFirstOrThrow({
-              where: { id, restaurantId },
-              select: kotQueueSelect,
-            });
-            await recordEvent('STATUS', updated);
-            return updated;
-          },
+          setStatus: (status) =>
+            this.setTicketStatus(tx, restaurantId, recordedByUserId, lockedTicket(), status),
         });
       },
       lockingInventory ? { timeout: INVENTORY_LOCK_WAITER_TIMEOUT_MS } : undefined,
     );
+  }
+
+  /**
+   * REST-180: locks one order, then the requested tickets of it in id order, so a whole Dispatch
+   * slip is sent in one transaction. Uses the same lock order as `withLockedKot`.
+   */
+  withLockedOrderKots<T>(
+    restaurantId: string,
+    orderId: string,
+    kotIds: readonly string[],
+    userId: string,
+    action: (context: LockedOrderKotsContext) => Promise<T>,
+  ): Promise<T> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM orders WHERE id = ${orderId}::uuid AND restaurant_id = ${restaurantId}::uuid FOR UPDATE`;
+      await tx.$queryRaw`
+        SELECT id FROM kots
+        WHERE restaurant_id = ${restaurantId}::uuid
+          AND order_id = ${orderId}::uuid
+          AND id = ANY(${[...kotIds]}::uuid[])
+        ORDER BY id
+        FOR UPDATE`;
+      const tickets = await tx.kot.findMany({
+        where: { id: { in: [...kotIds] }, orderId, restaurantId },
+        select: kotQueueSelect,
+        orderBy: { id: 'asc' },
+      });
+      return action({
+        tickets,
+        dispatchSettings: () => this.readDispatchSettings(tx, restaurantId),
+        complete: (ticket) => this.setTicketStatus(tx, restaurantId, userId, ticket, 'COMPLETED'),
+      });
+    });
+  }
+
+  /** The Dispatch screen's snapshot: active tickets of the stations that use dispatch. */
+  findDispatchBoard(restaurantId: string): Promise<DispatchBoardRecord> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        const settings = await this.readDispatchSettings(tx, restaurantId);
+        const sections = await tx.diningSection.findMany({
+          where: { restaurantId, isActive: true },
+          select: { id: true, name: true },
+          orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+        });
+        const destinations: KotDestination[] = [
+          ...(settings.dispatchKitchenEnabled ? (['KITCHEN'] as const) : []),
+          ...(settings.dispatchBarEnabled ? (['BAR'] as const) : []),
+        ];
+        const tickets =
+          destinations.length === 0
+            ? []
+            : await tx.kot.findMany({
+                where: {
+                  restaurantId,
+                  voidedAt: null,
+                  status: { in: [...ACTIVE_KOT_STATUSES] },
+                  destination: { in: destinations },
+                },
+                select: dispatchTicketSelect,
+                orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+              });
+        return { settings, sections, tickets };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
+  private readDispatchSettings(
+    tx: Prisma.TransactionClient,
+    restaurantId: string,
+  ): Promise<DispatchSettingsRecord> {
+    return tx.restaurant.findUniqueOrThrow({
+      where: { id: restaurantId },
+      select: dispatchSettingsSelect,
+    });
+  }
+
+  private async recordPreparationEvent(
+    tx: Prisma.TransactionClient,
+    restaurantId: string,
+    recordedByUserId: string,
+    ticket: KotQueueRecord,
+    action: string,
+    reason?: string,
+  ): Promise<void> {
+    await tx.preparationEvent.create({
+      data: {
+        restaurantId,
+        kotId: ticket.id,
+        recordedByUserId,
+        action,
+        status: ticket.status,
+        version: ticket.controlVersion,
+        acceptedAt: ticket.acceptedAt,
+        heldAt: ticket.heldAt,
+        holdReason: ticket.holdReason,
+        isPriority: ticket.isPriority,
+        targetSeconds: ticket.targetSeconds,
+        reason,
+        // Capture time after the row locks; transaction-start timestamps can precede
+        // an earlier version committed by another operator while this writer waited.
+        createdAt: new Date(),
+      },
+    });
+  }
+
+  /** The first change to a ticket also records the state it started from. */
+  private async recordBaseline(
+    tx: Prisma.TransactionClient,
+    restaurantId: string,
+    userId: string,
+    ticket: KotQueueRecord,
+  ): Promise<void> {
+    if (!(await tx.preparationEvent.count({ where: { restaurantId, kotId: ticket.id } }))) {
+      await this.recordPreparationEvent(tx, restaurantId, userId, ticket, 'BASELINE');
+    }
+  }
+
+  /** Moves a locked ticket and all its items to `status`, with history. */
+  private async setTicketStatus(
+    tx: Prisma.TransactionClient,
+    restaurantId: string,
+    userId: string,
+    ticket: KotQueueRecord,
+    status: KotStatus,
+  ): Promise<KotQueueRecord> {
+    const id = ticket.id;
+    await this.recordBaseline(tx, restaurantId, userId, ticket);
+    await tx.kot.update({
+      where: { id, restaurantId },
+      data: {
+        status,
+        completedAt: status === 'COMPLETED' ? new Date() : null,
+        ...(status === 'READY' && { readyAt: new Date() }),
+        ...(status === 'PREPARING' && !ticket.acceptedAt ? { acceptedAt: new Date() } : {}),
+        controlVersion: { increment: 1 },
+      },
+    });
+    await tx.kotItem.updateMany({
+      where: { kotId: id, kot: { restaurantId } },
+      data: { status },
+    });
+    // The guest hears "Your food is ready" only when every ticket of the round is Ready, so
+    // "Guest notified · h:mm pm" is stamped on all of them at that moment.
+    const roundId = ticket.qrRound ? ticket.qrRoundId : null;
+    if (status === 'READY' && roundId) {
+      const waiting = await tx.kot.count({
+        where: {
+          restaurantId,
+          qrRoundId: roundId,
+          status: { in: ['PENDING', 'PREPARING'] },
+        },
+      });
+      if (waiting === 0) {
+        await tx.kot.updateMany({
+          where: { restaurantId, qrRoundId: roundId, guestNotifiedAt: null },
+          data: { guestNotifiedAt: new Date() },
+        });
+      }
+    }
+    const updated = await tx.kot.findFirstOrThrow({
+      where: { id, restaurantId },
+      select: kotQueueSelect,
+    });
+    await this.recordPreparationEvent(tx, restaurantId, userId, updated, 'STATUS');
+    return updated;
   }
 
   async preparationHistory(restaurantId: string, kotId: string, query: PreparationHistoryQuery) {

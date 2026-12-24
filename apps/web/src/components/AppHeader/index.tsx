@@ -17,6 +17,7 @@ const SETTINGS_TAB_LABELS: Record<string, string> = {
   tables: 'Tables',
   'floor-board': 'Floor board',
   'menu-categories': 'Menu categories',
+  dispatch: 'Order dispatch',
   'tax-discounts': 'Tax & discounts',
   'cancellation-reasons': 'Cancellation reasons',
   'qr-ordering': 'QR ordering',

@@ -19,7 +19,7 @@ import { type ReactElement, type ReactNode, useState } from 'react';
 
 import { QrStatusPill, VegMark } from '@/components/QrStatus';
 import { formatClockTime, formatRupees } from '@/lib/qr';
-import { ON_MY_WAY_TEXT } from '@/lib/qr-round-notice';
+import { ON_MY_WAY_TEXT, READY_TEXT } from '@/lib/qr-round-notice';
 
 import { TopBar } from './parts';
 
@@ -113,10 +113,10 @@ function stepsFor(round: QrGuestRound): Step[] {
       icon: state(2) === 'done' ? check : <Flame size={16} strokeWidth={2.4} aria-hidden />,
     },
     {
-      title: 'On its way',
+      title: 'Ready',
       sub:
         stage === 3
-          ? `${captain} is bringing it over`
+          ? 'Coming to your table shortly'
           : stage < 3 && stage >= 2
             ? 'We’ll tell you the moment it’s ready'
             : '',
@@ -161,8 +161,8 @@ function hero(round: QrGuestRound, tableNumber: string): { title: string; sub: s
           };
     case 'ready':
       return {
-        title: 'Your food is on its way',
-        sub: `The chef just marked it ready. ${captain} is bringing it to Table ${tableNumber}.`,
+        title: READY_TEXT,
+        sub: `${captain} will bring it to Table ${tableNumber} shortly.`,
       };
     case 'served':
       return {

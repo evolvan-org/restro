@@ -37,6 +37,13 @@ describe('getRouteFeature', () => {
 });
 
 describe('getRoutePermissions', () => {
+  it('opens the Dispatch screen and its settings by their own permissions', () => {
+    expect(getRoutePermissions('/dispatch')).toEqual([Permission.KOT_DISPATCH]);
+    expect(getRoutePermissions('/restaurant/settings/dispatch')).toEqual([
+      Permission.SETTINGS_READ,
+    ]);
+  });
+
   it('opens the plans page to everyone, unlike the rest of settings', () => {
     expect(getRoutePermissions('/restaurant/settings/plans')).toBeNull();
     expect(getRoutePermissions('/restaurant/settings/payments')).not.toBeNull();

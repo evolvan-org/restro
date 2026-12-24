@@ -2,7 +2,10 @@ import { updatePegPresetsRequestSchema } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 
 import type { Actor } from '../common/auth/authenticated-request';
-import type { RestaurantSettingsRepository } from './restaurant-settings.repository';
+import type {
+  DispatchSettingsRecord,
+  RestaurantSettingsRepository,
+} from './restaurant-settings.repository';
 import { RestaurantSettingsService } from './restaurant-settings.service';
 
 const actor = { restaurantId: 'r1', userId: 'u1' } as Actor;
@@ -62,6 +65,13 @@ function setup() {
           dayClosingCutoffMinute: settings.dayClosingCutoffMinute,
           dayClosingVarianceAlert: new Prisma.Decimal(settings.dayClosingVarianceAlert),
         }),
+    ),
+    findDispatchSettings: jest
+      .fn<Promise<DispatchSettingsRecord | null>, [string]>()
+      .mockResolvedValue({ dispatchKitchenEnabled: true, dispatchBarEnabled: false }),
+    updateDispatchSettings: jest.fn(
+      (_id: string, settings: DispatchSettingsRecord): Promise<DispatchSettingsRecord | null> =>
+        Promise.resolve(settings),
     ),
     // Like the database: the stored row comes back, with the new grace when one was sent.
     update: jest.fn(
@@ -224,6 +234,38 @@ describe('RestaurantSettingsService day closing (REST-131)', () => {
     repository.updateDayClosingSettings.mockResolvedValueOnce(null);
     await expect(
       service.updateDayClosing(actor, { cutoffMinute: 0, cashVarianceAlert: '0.00' }),
+    ).rejects.toThrow('Restaurant not found');
+  });
+});
+
+describe('RestaurantSettingsService order dispatch (REST-180)', () => {
+  it('returns the switch of each station', async () => {
+    const { service, repository } = setup();
+    await expect(service.dispatch(actor)).resolves.toEqual({
+      kitchenEnabled: true,
+      barEnabled: false,
+    });
+    expect(repository.findDispatchSettings).toHaveBeenCalledWith('r1');
+  });
+
+  it('saves both switches for the caller’s restaurant', async () => {
+    const { service, repository } = setup();
+    await expect(
+      service.updateDispatch(actor, { kitchenEnabled: false, barEnabled: true }),
+    ).resolves.toEqual({ kitchenEnabled: false, barEnabled: true });
+    expect(repository.updateDispatchSettings).toHaveBeenCalledWith('r1', {
+      dispatchKitchenEnabled: false,
+      dispatchBarEnabled: true,
+    });
+  });
+
+  it('reports a missing restaurant as not found', async () => {
+    const { service, repository } = setup();
+    repository.findDispatchSettings.mockResolvedValueOnce(null);
+    await expect(service.dispatch(actor)).rejects.toThrow('Restaurant not found');
+    repository.updateDispatchSettings.mockResolvedValueOnce(null);
+    await expect(
+      service.updateDispatch(actor, { kitchenEnabled: true, barEnabled: true }),
     ).rejects.toThrow('Restaurant not found');
   });
 });

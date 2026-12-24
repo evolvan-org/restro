@@ -29,6 +29,7 @@ export default function TopBar({
   filter,
   onFilterChange,
   lateCount,
+  viaDispatch,
   dark,
   onToggleTheme,
   fullscreen,
@@ -41,6 +42,7 @@ export default function TopBar({
   filter: StatusFilter;
   onFilterChange: (filter: StatusFilter) => void;
   lateCount: number;
+  viaDispatch: boolean;
   dark: boolean;
   onToggleTheme: () => void;
   fullscreen: boolean;
@@ -96,7 +98,7 @@ export default function TopBar({
               className={`flex min-h-11 items-center gap-2.5 rounded-[10px] px-4 text-[15px] font-semibold ${pressed ? 'bg-[var(--surface)] text-[var(--text)] shadow-[0_1px_2px_rgba(0,0,0,0.25)]' : 'bg-transparent text-[var(--muted)]'}`}
             >
               <span className="size-2.5 rounded-[3px]" style={{ background: swatch }} aria-hidden />
-              <span>{label}</span>
+              <span>{key === 'READY' && viaDispatch ? 'At dispatch' : label}</span>
               <span
                 className={`min-w-[26px] rounded-full px-2 py-0.5 text-sm font-bold ${pressed ? 'bg-[var(--surface2)]' : ''}`}
               >

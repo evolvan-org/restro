@@ -358,6 +358,11 @@ model Restaurant {
   /// A cash variance larger than this (either direction) needs a note to close the day.
   dayClosingVarianceAlert Decimal @default(100) @map("day_closing_variance_alert") @db.Decimal(12, 2)
 
+  // ----- Order dispatch (REST-180) -----
+  /// Ready kitchen / bar tickets go through the Dispatch screen instead of being completed there.
+  dispatchKitchenEnabled Boolean @default(false) @map("dispatch_kitchen_enabled")
+  dispatchBarEnabled     Boolean @default(false) @map("dispatch_bar_enabled")
+
   // ----- Packages and entitlements (REST-165) -----
   /// Last authenticated activity by anyone in the restaurant; written at most every few minutes.
   lastActiveAt          DateTime?               @map("last_active_at") @db.Timestamptz(6)
@@ -1560,6 +1565,8 @@ model Kot {
   isPriority        Boolean            @default(false) @map("is_priority")
   targetSeconds     Int?               @map("target_seconds")
   preparationEvents PreparationEvent[]
+  /// When the station marked the ticket ready; drives the wait time on the Dispatch screen.
+  readyAt           DateTime?          @map("ready_at") @db.Timestamptz(6)
   completedAt       DateTime?          @map("completed_at") @db.Timestamptz(6)
   /// Set when every unit of a still-pending ticket was voided (REST-115): it leaves the station queue.
   voidedAt          DateTime?          @map("voided_at") @db.Timestamptz(6)

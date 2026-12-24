@@ -189,6 +189,12 @@ export type PegPresetsSettings = z.infer<typeof pegPresetsSettingsSchema>;
 export type UpdatePegPresetsRequest = z.infer<typeof updatePegPresetsRequestSchema>;
 export type PegPresetsResponse = z.infer<typeof pegPresetsResponseSchema>;
 
+/** REST-180: which stations' ready tickets go through the Dispatch screen. */
+export const dispatchSettingsSchema = z
+  .object({ kitchenEnabled: z.boolean(), barEnabled: z.boolean() })
+  .strict();
+export type DispatchSettings = z.infer<typeof dispatchSettingsSchema>;
+
 export const updateRestaurantSettingsRequestSchema = restaurantSettingsSchema.extend({
   targetFoodCostMin: z.number().min(1).max(90).optional(),
   targetFoodCostMax: z.number().min(1).max(90).optional(),

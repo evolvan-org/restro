@@ -76,6 +76,7 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
       { permission: Permission.KOT_READ, label: 'View kitchen tickets' },
       { permission: Permission.KOT_WRITE, label: 'Create kitchen tickets' },
       { permission: Permission.KOT_UPDATE_STATUS, label: 'Update ticket status' },
+      { permission: Permission.KOT_DISPATCH, label: 'Send ready orders to tables' },
     ],
   },
   {

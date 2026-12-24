@@ -39,6 +39,15 @@ const dayClosingSettingsSelect = {
   dayClosingVarianceAlert: true,
 } satisfies Prisma.RestaurantSelect;
 
+const dispatchSettingsSelect = {
+  dispatchKitchenEnabled: true,
+  dispatchBarEnabled: true,
+} satisfies Prisma.RestaurantSelect;
+
+export type DispatchSettingsRecord = Prisma.RestaurantGetPayload<{
+  select: typeof dispatchSettingsSelect;
+}>;
+
 export type DayClosingSettingsRecord = Prisma.RestaurantGetPayload<{
   select: typeof dayClosingSettingsSelect;
 }>;
@@ -165,6 +174,31 @@ export class RestaurantSettingsRepository {
         where: { id: restaurantId },
         data: settings,
         select: dayClosingSettingsSelect,
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  findDispatchSettings(restaurantId: string): Promise<DispatchSettingsRecord | null> {
+    return this.prisma.restaurant.findUnique({
+      where: { id: restaurantId },
+      select: dispatchSettingsSelect,
+    });
+  }
+
+  async updateDispatchSettings(
+    restaurantId: string,
+    settings: DispatchSettingsRecord,
+  ): Promise<DispatchSettingsRecord | null> {
+    try {
+      return await this.prisma.restaurant.update({
+        where: { id: restaurantId },
+        data: settings,
+        select: dispatchSettingsSelect,
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {

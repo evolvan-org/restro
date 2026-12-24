@@ -110,13 +110,17 @@ export class NotificationsService {
       const ticket = await this.repository.findTicket(restaurantId, ticketId);
       const captainId = ticket?.order.table.captainUserId;
       if (!ticket || !captainId) return;
+      const viaDispatch =
+        ticket.destination === 'KITCHEN'
+          ? ticket.restaurant.dispatchKitchenEnabled
+          : ticket.restaurant.dispatchBarEnabled;
       await this.notify(
         restaurantId,
         Permission.ORDER_READ,
         {
           type: NotificationType.KOT_READY,
           title: 'Order ready',
-          body: `Ticket ${ticket.kotNumber} — Table ${ticketTableLabel(ticket)} is ready to serve`,
+          body: `Ticket ${ticket.kotNumber} — Table ${ticketTableLabel(ticket)} is ${viaDispatch ? 'ready at the dispatch table' : 'ready to serve'}`,
           entity: NotificationEntity.ORDER,
           entityId: ticket.orderId,
           tableId: ticket.order.tableId,

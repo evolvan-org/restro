@@ -73,6 +73,8 @@ function TicketCard({
   urgency,
   canAdvance,
   disabled,
+  viaDispatch,
+  dispatchLoading,
   animateIn,
 }: {
   ticket: ActiveTicket;
@@ -80,6 +82,9 @@ function TicketCard({
   urgency: Urgency;
   canAdvance: boolean;
   disabled: boolean;
+  /** Ready tickets of this station are sent to the table from the Dispatch screen. */
+  viaDispatch: boolean;
+  dispatchLoading: boolean;
   animateIn: boolean;
 }): ReactElement {
   const { destination } = station;
@@ -106,7 +111,7 @@ function TicketCard({
         input: { expectedStatus: ticket.status, status: lane.next },
       });
       if (updated.qr?.guestNotifiedAt && lane.next === 'READY') {
-        toast.success(`Guest notified · Table ${tableNumber} sees “Your food is on its way”`);
+        toast.success(`Guest notified · Table ${tableNumber} sees “Your food is ready”`);
       }
       const stockIssue = updated.items.find((item) => item.stockUsageIssue)?.stockUsageIssue;
       if (stockIssue) {
@@ -263,11 +268,22 @@ function TicketCard({
         )}
         <ThermalPrint id={ticket.id} kind="ticket" printStatus={ticket.printStatus} />
       </div>
-      {canAdvance && (
+      {ticket.status === 'READY' && viaDispatch ? (
+        <div className={`${ticket.qr?.guestNotifiedAt ? '' : 'mt-auto '}px-3 pb-3`}>
+          <p className="grid min-h-14 place-items-center rounded-xl border border-dashed border-[var(--border)] px-3 text-center font-semibold text-[var(--muted)]">
+            Waiting for dispatch
+          </p>
+        </div>
+      ) : canAdvance ? (
         <div className={`${ticket.qr?.guestNotifiedAt ? '' : 'mt-auto '}px-3 pb-3`}>
           <button
             type="button"
-            disabled={disabled || isPending || Boolean(ticket.preparation?.heldAt)}
+            disabled={
+              disabled ||
+              isPending ||
+              Boolean(ticket.preparation?.heldAt) ||
+              (ticket.status === 'READY' && dispatchLoading)
+            }
             onClick={advance}
             aria-label={`${lane.action}, table ${tableNumber}, ${ticket.kotNumber}`}
             className={`flex min-h-14 w-full items-center justify-center gap-2.5 rounded-xl text-lg font-bold ${ticket.status === 'PENDING' ? 'bg-[var(--primary)] text-[var(--primary-fg)]' : 'bg-[var(--s)] text-[var(--s-fg)]'}`}
@@ -282,7 +298,7 @@ function TicketCard({
             {isPending ? 'Updating…' : lane.action}
           </button>
         </div>
-      )}
+      ) : null}
       {wasting && (
         <SendToWasteDialog
           source="STATION"
