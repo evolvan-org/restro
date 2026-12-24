@@ -32,7 +32,7 @@ import Authenticator from './Authenticator';
 
 export default function Profile({ security = false }: { security?: boolean }): ReactElement {
   const profile = useProfile();
-  const { can } = usePermissions();
+  const { canAny } = usePermissions();
   const { has } = useFeatures();
   const {
     mutateAsync: updateProfile,
@@ -243,7 +243,7 @@ export default function Profile({ security = false }: { security?: boolean }): R
         </Card>
       )}
 
-      {!security && can(Permission.BILL_APPROVE_DISCOUNT) && (
+      {!security && canAny([Permission.BILL_APPROVE_DISCOUNT, Permission.BILL_REPRINT]) && (
         <ApprovalPin hasPin={profile.data.hasApprovalPin} />
       )}
 

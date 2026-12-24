@@ -18,6 +18,7 @@ export const EMAIL_TEMPLATE_IDS: Readonly<Record<EmailRequest['template'], numbe
   STAFF_INVITE: 4,
   DEMO_REQUEST: 5,
   DEMO_REQUEST_CONFIRMATION: 6,
+  BILL_RECEIPT: 7,
   // Not created in Brevo yet (REST-171); null means the email isn't sent.
   SUBSCRIPTION_EXPIRING: null,
 };
@@ -35,6 +36,7 @@ export class EmailService {
       templateKey: request.template,
       variables: request.variables,
       idempotencyKey: request.idempotencyKey,
+      attachments: 'attachments' in request ? request.attachments : undefined,
     });
   }
 }

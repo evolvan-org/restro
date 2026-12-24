@@ -102,3 +102,28 @@ describe('BillApprovalService (REST-133)', () => {
     expect(consume).toHaveBeenCalledWith('BILL_APPROVAL_PIN', approval.email, 5, 5 * 60_000);
   });
 });
+
+describe('BillApprovalService with bill:reprint (REST-134)', () => {
+  it('returns the actor when they hold bill:reprint, without a lookup', async () => {
+    const { service, findApprover } = setup(approver());
+    const reprinter = { ...reception, permissions: ['bill:reprint'] } as unknown as Actor;
+    await expect(service.approve(reprinter, undefined, 'bill:reprint')).resolves.toBe('u1');
+    expect(findApprover).not.toHaveBeenCalled();
+  });
+
+  it('rejects an approver who holds only bill:approve-discount', async () => {
+    const { service } = setup(approver());
+    await expect(codeOf(service.approve(reception, approval, 'bill:reprint'))).resolves.toBe(
+      'APPROVAL_INVALID',
+    );
+  });
+
+  it('accepts an approver who holds bill:reprint', async () => {
+    const { service } = setup(
+      approver({
+        role: { name: 'MANAGER', isOwner: false, permissions: [{ permissionKey: 'bill:reprint' }] },
+      }),
+    );
+    await expect(service.approve(reception, approval, 'bill:reprint')).resolves.toBe('m1');
+  });
+});
