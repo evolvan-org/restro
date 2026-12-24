@@ -1,7 +1,7 @@
 import { formatTableLabel } from '@rms/shared';
 import { z } from 'zod';
 
-import type { BillInvoice } from './bills';
+import { managerApprovalSchema, type BillInvoice } from './bills';
 
 export const thermalDestinations = ['RECEIPT', 'KITCHEN', 'BAR'] as const;
 export const thermalDestinationSchema = z.enum(thermalDestinations);
@@ -54,6 +54,8 @@ export const thermalPrintRequestSchema = z
     transport: thermalTransportSchema,
     paper: thermalPaperSchema,
     copy: z.boolean().optional(),
+    /** A manager's approval for reprinting a paid receipt (REST-134). */
+    approval: managerApprovalSchema.optional(),
   })
   .strict();
 export const thermalDocumentSchema = z
@@ -72,9 +74,11 @@ export const thermalConfigurationSchema = thermalSettingsSchema.extend({
   autoPrint: z.boolean(),
 });
 export const thermalPrinterStatusSchema = z.array(thermalConfigurationSchema);
-export const thermalTestRequestSchema = thermalPrintRequestSchema.omit({ copy: true }).extend({
-  destination: thermalDestinationSchema,
-});
+export const thermalTestRequestSchema = thermalPrintRequestSchema
+  .omit({ copy: true, approval: true })
+  .extend({
+    destination: thermalDestinationSchema,
+  });
 export const thermalCheckRequestSchema = thermalTestRequestSchema.omit({ paper: true });
 export type ThermalCheckRequest = z.infer<typeof thermalCheckRequestSchema>;
 export type ThermalDestination = z.infer<typeof thermalDestinationSchema>;
@@ -315,3 +319,10 @@ export const thermalConnectorReplySchema = z
   .strict();
 export type ThermalConnectorStatus = z.infer<typeof thermalConnectorStatusSchema>;
 export type ThermalConnectorReply = z.infer<typeof thermalConnectorReplySchema>;
+
+/** Lines printed above a reprinted paid receipt (REST-134); empty for originals and proformas. */
+export function reprintBanner(print: { copy: string; printCount: number }): string[] {
+  return print.copy === 'DUPLICATE'
+    ? ['*** DUPLICATE / REPRINT ***', 'Reprint no. ' + (print.printCount - 1)]
+    : [];
+}

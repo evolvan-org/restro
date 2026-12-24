@@ -39,6 +39,12 @@ export class BrevoEmailAdapter implements EmailAdapter {
             params: message.variables,
             headers: { idempotencyKey: message.idempotencyKey },
             tags: [message.templateKey.toLowerCase()],
+            ...(message.attachments?.length && {
+              attachment: message.attachments.map((file) => ({
+                name: file.name,
+                content: file.content.toString('base64'),
+              })),
+            }),
           }),
         });
 
