@@ -1,5 +1,6 @@
 import {
   type CaptainOrderSummary,
+  type DispatchBoardResponse,
   type Kot,
   KOT_PRINT_ATTEMPT_TIMEOUT_MS,
   KOT_PRINT_QUEUE_TIMEOUT_MS,
@@ -13,6 +14,8 @@ import { Prisma } from '@rms/db';
 
 import type {
   CaptainOrderRecord,
+  DispatchBoardRecord,
+  DispatchTicketRecord,
   KotQueueRecord,
   KotRecord,
   OrderListRecord,
@@ -198,6 +201,71 @@ export function toKotQueueItem(record: KotQueueRecord): KotQueueItem {
           }
         : null,
   };
+}
+
+/** REST-180: ready tickets grouped into one slip per order, longest wait first. */
+export function toDispatchBoard(record: DispatchBoardRecord): DispatchBoardResponse {
+  const slips = new Map<string, DispatchTicketRecord[]>();
+  const cooking: DispatchBoardResponse['cooking'] = [];
+  const oldestFirst = [...record.tickets].sort(
+    (a, b) => a.createdAt.getTime() - b.createdAt.getTime(),
+  );
+  for (const ticket of oldestFirst) {
+    if (ticket.status === 'READY') {
+      slips.set(ticket.orderId, [...(slips.get(ticket.orderId) ?? []), ticket]);
+    } else if (ticket.status !== 'COMPLETED') {
+      cooking.push({
+        kotId: ticket.id,
+        orderId: ticket.orderId,
+        table: toDispatchTable(ticket),
+        destination: ticket.destination,
+        status: ticket.status,
+        sentAt: ticket.createdAt.toISOString(),
+      });
+    }
+  }
+  const ready = [...slips].flatMap(([orderId, tickets]) => {
+    const first = tickets[0];
+    if (!first) return [];
+    const captain = first.order.table.captain;
+    const readySince = Math.min(
+      ...tickets.map((ticket) => (ticket.readyAt ?? ticket.updatedAt).getTime()),
+    );
+    return [
+      {
+        orderId,
+        table: toDispatchTable(first),
+        captainName: captain ? firstName(captain.name) : null,
+        readySince: new Date(readySince).toISOString(),
+        // Food above drinks, as on the printed slip.
+        tickets: [
+          ...tickets.filter((ticket) => ticket.destination === 'KITCHEN'),
+          ...tickets.filter((ticket) => ticket.destination === 'BAR'),
+        ].map((ticket) => ({
+          id: ticket.id,
+          kotNumber: ticket.kotNumber,
+          destination: ticket.destination,
+          items: toKot(ticket).items,
+        })),
+      },
+    ];
+  });
+  return {
+    settings: {
+      kitchenEnabled: record.settings.dispatchKitchenEnabled,
+      barEnabled: record.settings.dispatchBarEnabled,
+    },
+    sections: record.sections,
+    ready: ready.sort((a, b) => a.readySince.localeCompare(b.readySince)),
+    cooking,
+  };
+}
+
+function toDispatchTable(
+  ticket: DispatchTicketRecord,
+): DispatchBoardResponse['cooking'][number]['table'] {
+  const { id, tableNumber, mergedTables, section } = ticket.order.table;
+  return toTableRef({ id, tableNumber, mergedTables, section });
 }
 
 /** Staff are shown to guests and on tickets by first name only ("Arjun"). */
