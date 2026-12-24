@@ -21,6 +21,7 @@ import {
   quantityText,
   STATUS_META,
   stockBarPercent,
+  stockText,
 } from './inventory-view';
 
 export function StatusChip({ item }: { item: InventoryListItem }): ReactElement {
@@ -193,9 +194,7 @@ export default function IngredientList({
                     </span>
                     {item.openedAt && (
                       <span className="flex items-center justify-between gap-3">
-                        <span className="font-semibold tabular-nums">
-                          {quantityText(item.currentStock, item.baseUnit)}
-                        </span>
+                        <span className="font-semibold tabular-nums">{stockText(item)}</span>
                         <span className="text-xs text-muted-foreground">
                           Reorder at {quantityText(item.reorderLevel, item.baseUnit)}
                         </span>
@@ -256,7 +255,7 @@ export default function IngredientList({
                     <td className="px-4 py-3">
                       <div className="flex flex-col gap-1.5">
                         <span className="font-medium tabular-nums">
-                          {item.openedAt ? quantityText(item.currentStock, item.baseUnit) : '—'}
+                          {item.openedAt ? stockText(item) : '—'}
                         </span>
                         {item.openedAt && <StockBar item={item} />}
                       </div>

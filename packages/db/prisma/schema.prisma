@@ -321,6 +321,8 @@ model Restaurant {
   cleaningTargetMinutes   Int                             @default(10) @map("cleaning_target_minutes")
   /// Floor board: a Reserved table is flagged when its guest is due within this many minutes (1–90).
   arrivingSoonMinutes     Int                             @default(15) @map("arriving_soon_minutes")
+  /// Liquor peg sizes in ml (REST-158), e.g. [30, 60, 90]. Null uses the defaults.
+  pegPresets              Json?                           @map("peg_presets")
   /// Phone number on the guest "Call restaurant" button.
   guestPhone              String?                         @map("guest_phone") @db.VarChar(30)
   guestPhoneVerifiedAt    DateTime?                       @map("guest_phone_verified_at") @db.Timestamptz(6)

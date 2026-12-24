@@ -13,6 +13,7 @@ import {
   MIN_TURN_TARGET_MINUTES,
 } from '@rms/shared';
 import { z } from 'zod';
+import { pegPresetsSchema } from './liquor-pegs';
 
 export const GST_NUMBER_MAX_LENGTH = 50;
 export const GST_RATE_MIN = 0;
@@ -178,6 +179,16 @@ export type FloorBoardSettings = z.infer<typeof floorBoardSettingsSchema>;
 export type UpdateFloorBoardSettingsRequest = z.infer<typeof updateFloorBoardSettingsRequestSchema>;
 export type FloorBoardSettingsResponse = z.infer<typeof floorBoardSettingsResponseSchema>;
 
+/** REST-158: the restaurant's peg sizes, offered by the bottle-to-peg wizard. */
+export const pegPresetsSettingsSchema = z.object({ pegPresets: pegPresetsSchema }).strict();
+
+export const updatePegPresetsRequestSchema = pegPresetsSettingsSchema;
+export const pegPresetsResponseSchema = pegPresetsSettingsSchema;
+
+export type PegPresetsSettings = z.infer<typeof pegPresetsSettingsSchema>;
+export type UpdatePegPresetsRequest = z.infer<typeof updatePegPresetsRequestSchema>;
+export type PegPresetsResponse = z.infer<typeof pegPresetsResponseSchema>;
+
 export const updateRestaurantSettingsRequestSchema = restaurantSettingsSchema.extend({
   targetFoodCostMin: z.number().min(1).max(90).optional(),
   targetFoodCostMax: z.number().min(1).max(90).optional(),
@@ -202,6 +213,7 @@ export const restaurantSettingsResponseSchema = z
     turnTargetMinutes: z.number().int(),
     cleaningTargetMinutes: z.number().int(),
     arrivingSoonMinutes: z.number().int(),
+    pegPresets: z.array(z.number()),
   })
   .strict();
 

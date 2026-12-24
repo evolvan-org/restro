@@ -35,6 +35,7 @@ import {
   primaryAction,
   quantityText,
   shortfall,
+  stockText,
   stockValue,
   trimQuantity,
 } from './inventory-view';
@@ -192,10 +193,7 @@ export default function IngredientDetailPanel({
         )}
 
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <StatTile
-            label="On hand"
-            value={item.openedAt ? quantityText(item.currentStock, unit) : '—'}
-          >
+          <StatTile label="On hand" value={item.openedAt ? stockText(item) : '—'}>
             {item.openedAt ? <StockBar item={item} height="h-1.5" /> : <span className="h-1.5" />}
           </StatTile>
           <StatTile
