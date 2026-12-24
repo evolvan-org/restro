@@ -216,8 +216,14 @@ export function useUpdateDayClosingSettings(): UseMutationResult<
 /** How often open screens notice that dispatch was turned on or off elsewhere. */
 const DISPATCH_SETTINGS_REFRESH_MS = 60_000;
 
-/** REST-180: which stations' ready tickets go through the Dispatch screen. */
-export function useDispatchSettings(enabled = true): UseQueryResult<DispatchSettings> {
+/**
+ * REST-180: which stations' ready tickets go through the Dispatch screen. The station displays pass
+ * their board's refresh time, so the Complete button never lags behind the tickets.
+ */
+export function useDispatchSettings(
+  enabled = true,
+  refreshMs = DISPATCH_SETTINGS_REFRESH_MS,
+): UseQueryResult<DispatchSettings> {
   const accessToken = useAccessToken();
 
   return useQuery({
@@ -227,7 +233,9 @@ export function useDispatchSettings(enabled = true): UseQueryResult<DispatchSett
       return dispatchSettingsSchema.parse(response.data);
     },
     enabled: enabled && Boolean(accessToken),
-    refetchInterval: DISPATCH_SETTINGS_REFRESH_MS,
+    refetchInterval: refreshMs,
+    // Background tabs don't poll: check at once on return, e.g. after changing it in another tab.
+    refetchOnWindowFocus: 'always',
   });
 }
 

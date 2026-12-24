@@ -11,6 +11,7 @@ import useFeatures from '@/hooks/auth/useFeatures';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useQrRealtime from '@/hooks/useQrRealtime';
+import { BOARD_REFRESH_MS } from '@/lib/board-refresh';
 import { useKotQueue } from '@/services/api/requests/kots';
 import { useDispatchSettings } from '@/services/api/requests/restaurant-settings';
 
@@ -31,7 +32,7 @@ export default function StationDisplay({
   const { has } = useFeatures();
   const queue = useKotQueue(station.destination, allowed);
   // REST-180: with dispatch on, ready tickets leave this station through the Dispatch screen.
-  const dispatch = useDispatchSettings(allowed);
+  const dispatch = useDispatchSettings(allowed, BOARD_REFRESH_MS);
   const viaDispatch = Boolean(
     station.destination === 'KITCHEN' ? dispatch.data?.kitchenEnabled : dispatch.data?.barEnabled,
   );
