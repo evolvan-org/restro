@@ -12,7 +12,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type ReactElement, useCallback, useEffect, useId, useState } from 'react';
 
-import { PAGE_ROOT, PageHeader, PageToolbar, STICKY_RAIL_XL } from '@/components/PageHeader';
+import { PAGE_ROOT, PageHeader, PageToolbar } from '@/components/PageHeader';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -59,6 +59,13 @@ type ItemDialog =
 
 const PAGE_SIZE = 20;
 const SEARCH_DEBOUNCE_MS = 300;
+/**
+ * Pinned beside the list from `xl` up. Unlike STICKY_RAIL_XL it sits below the full-width view
+ * toolbar (8.5rem = 3.5rem header + 4rem toolbar + 1rem gap) rather than straight under the app
+ * header, and it caps its height instead of fixing it, so the page's bottom padding can't push it up.
+ */
+const DETAIL_RAIL =
+  'xl:sticky xl:top-[8.5rem] xl:max-h-[calc(100svh_-_8.5rem_-_var(--mobile-bottom-bar-height,0px))] xl:self-start xl:overflow-y-auto xl:overscroll-contain';
 
 /** The Stock view: ingredient list on the left, the selected ingredient's details on the right. */
 function StockView({
@@ -145,7 +152,7 @@ function StockView({
           }}
         />
       </div>
-      <div className={cn(STICKY_RAIL_XL, !detailOpen && 'max-lg:hidden')}>
+      <div className={cn(DETAIL_RAIL, !detailOpen && 'max-lg:hidden')}>
         {selected ? (
           <IngredientDetailPanel
             item={selected}
