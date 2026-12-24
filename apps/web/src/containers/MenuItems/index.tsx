@@ -9,9 +9,9 @@ import Link from 'next/link';
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
-import { AppHeaderSlot } from '@/components/AppHeader';
 import MenuCustomizationsDialog from '@/components/MenuCustomizationsDialog';
 import MenuItemHistoryDialog from '@/components/MenuItemHistoryDialog';
+import { PageHeader, PageToolbar, STICKY_RAIL_MD, STICKY_RAIL_XL } from '@/components/PageHeader';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import useShowApiError from '@/hooks/api/useShowApiError';
@@ -41,11 +41,6 @@ const SEARCH_DEBOUNCE_MS = 300;
 const UNDO_TOAST_MS = 6000;
 /** Tailwind `xl`: the panel sits beside the list from here up. */
 const WIDE_LAYOUT_QUERY = '(min-width: 80rem)';
-/** Pinned under the 3.5rem app header at full height, above the bottom nav where it shows (as the floor rail). */
-const RAIL =
-  'md:sticky md:top-14 md:h-[calc(100svh_-_3.5rem_-_var(--mobile-bottom-bar-height,0px))] md:self-start md:overflow-y-auto md:overscroll-contain';
-const WIDE_RAIL =
-  'xl:sticky xl:top-14 xl:h-[calc(100svh_-_3.5rem_-_var(--mobile-bottom-bar-height,0px))] xl:self-start xl:overflow-y-auto xl:overscroll-contain';
 
 export default function MenuItems(): ReactElement | null {
   const isAllowed = usePermissionGuard([Permission.MENU_READ]);
@@ -150,42 +145,46 @@ export default function MenuItems(): ReactElement | null {
   return (
     <main className="flex min-h-[calc(100svh-3.5rem)] flex-col md:flex-row">
       {/* Title, counts and actions live in the sticky app header, as on the live floor. */}
-      <AppHeaderSlot>
-        <h1 className="shrink-0 text-[15px] font-semibold">Menu items</h1>
-        <span className="hidden truncate text-sm text-muted-foreground sm:inline">
-          {activeItems.length} {activeItems.length === 1 ? 'item' : 'items'} · {soldOut} sold out
-        </span>
-        <div className="ml-auto flex shrink-0 items-center gap-2">
-          {canSeeMargins && (
-            <Link href="/margins" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-              <PieChart aria-hidden />
-              <span className="max-lg:sr-only">Margins</span>
-            </Link>
-          )}
-          {canScan && (
-            <Link
-              data-tour="menu-import"
-              href="/menu/import"
-              className={buttonVariants({ variant: 'outline', size: 'sm' })}
-            >
-              <Camera aria-hidden />
-              <span className="max-lg:sr-only">Import from photo</span>
-            </Link>
-          )}
-          {canWrite && (
-            <Button type="button" size="sm" onClick={() => showForm()} data-tour="menu-add">
-              <Plus aria-hidden />
-              Add item
-            </Button>
-          )}
-        </div>
-      </AppHeaderSlot>
+      <PageHeader
+        title="Menu items"
+        meta={
+          <>
+            {activeItems.length} {activeItems.length === 1 ? 'item' : 'items'} · {soldOut} sold out
+          </>
+        }
+        actions={
+          <>
+            {canSeeMargins && (
+              <Link href="/margins" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                <PieChart aria-hidden />
+                <span className="max-lg:sr-only">Margins</span>
+              </Link>
+            )}
+            {canScan && (
+              <Link
+                data-tour="menu-import"
+                href="/menu/import"
+                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+              >
+                <Camera aria-hidden />
+                <span className="max-lg:sr-only">Import from photo</span>
+              </Link>
+            )}
+            {canWrite && (
+              <Button type="button" size="sm" onClick={() => showForm()} data-tour="menu-add">
+                <Plus aria-hidden />
+                Add item
+              </Button>
+            )}
+          </>
+        }
+      />
 
       {/* Left rail: pinned under the app header, scrolls on its own. */}
       <div
         className={cn(
           'border-b px-4 py-3 md:w-56 md:shrink-0 md:border-r md:border-b-0 md:px-3',
-          RAIL,
+          STICKY_RAIL_MD,
         )}
       >
         <CategoryNav
@@ -203,7 +202,7 @@ export default function MenuItems(): ReactElement | null {
           aria-label="Items"
           className="flex min-w-0 flex-1 flex-col gap-3.5 px-4 pb-6 sm:px-6"
         >
-          <div className="sticky top-14 z-10 -mx-4 flex flex-wrap items-center gap-2.5 border-b bg-background px-4 py-3 sm:-mx-6 sm:px-6">
+          <PageToolbar>
             <div className="relative min-w-56 flex-1">
               <Search
                 className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
@@ -239,7 +238,7 @@ export default function MenuItems(): ReactElement | null {
                 </button>
               ))}
             </div>
-          </div>
+          </PageToolbar>
 
           {hasRecipes && filter !== 'attention' && attention.length > 0 && (
             <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
@@ -312,7 +311,7 @@ export default function MenuItems(): ReactElement | null {
           ref={panelRef}
           className={cn(
             'scroll-mt-16 border-t bg-card xl:w-[22rem] xl:shrink-0 xl:border-t-0 xl:border-l',
-            WIDE_RAIL,
+            STICKY_RAIL_XL,
             !selected && 'max-xl:hidden',
           )}
         >
