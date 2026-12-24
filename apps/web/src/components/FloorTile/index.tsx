@@ -38,6 +38,7 @@ import usePermissions from '@/hooks/auth/usePermissions';
 import useMediaQuery from '@/hooks/useMediaQuery';
 import useTableStatusTransition from '@/hooks/useTableStatusTransition';
 import { firstNameOf, initialsOf } from '@/lib/qr';
+import { tableOrderHref } from '@/lib/table-order';
 import { getReservation } from '@/services/api/requests/reservations';
 import { useFloorBoardThresholds } from '@/services/api/requests/restaurant-settings';
 import { useShowChangeTableModal, useShowReservationNoShowModal } from '@/store/hooks/modal';
@@ -690,14 +691,16 @@ function TablePopoverBody(props: TablePopoverBodyProps): ReactElement {
     subtle = `since ${since}`;
   }
 
-  const orderHref = `/orders/tables/${table.id}`;
   const orderAction =
     props.canViewOrder && statusCode !== 'AVAILABLE' && (table.openOrderId || reservation) ? (
       <Link
         href={
           table.openOrderId || !reservation
-            ? orderHref
-            : `${orderHref}?reservationId=${reservation.id}`
+            ? tableOrderHref(table.id)
+            : tableOrderHref(table.id, {
+                reservationId: reservation.id,
+                start: props.canStartOrder,
+              })
         }
         className={cn(buttonVariants({ size: 'default' }), 'h-11 w-full xl:h-9')}
       >

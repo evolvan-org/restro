@@ -38,6 +38,7 @@ export function toBill(record: BillRecord): Bill {
     serviceChargeRate: record.serviceChargeRate.toFixed(2),
     serviceChargeAmount: record.serviceChargeAmount.toFixed(2),
     serviceChargeRemoved: record.serviceChargeRemoved,
+    printCount: record.paidPrintCount,
     discountApprovedById: record.discountApprovedById,
     totalAmount: record.totalAmount.toFixed(2),
     cancellationReason: record.cancellationReason,

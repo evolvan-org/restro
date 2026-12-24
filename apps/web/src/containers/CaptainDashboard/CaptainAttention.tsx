@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { type ReactElement, useState } from 'react';
 
 import { Button, buttonVariants } from '@/components/ui/button';
+import { tableOrderHref } from '@/lib/table-order';
 import { useTransitionTableStatus } from '@/services/api/requests/tables';
 
 import { StateShell } from '../FloorBoard/FloorBoardStates';
@@ -37,6 +38,8 @@ const KIND_STYLE: Record<CaptainEventKind, { icon: typeof Clock; tile: string }>
 
 export type AttentionPermissions = {
   canViewOrder: boolean;
+  /** order:write: the order link opens the order for the booking at once (REST-160). */
+  canStartOrder: boolean;
   canTransitionStatus: boolean;
   canReadReservations: boolean;
 };
@@ -53,7 +56,10 @@ function EventAction({
   const { mutate: transitionTableStatus, isPending } = useTransitionTableStatus();
   const { table } = event;
   const reservationId = table.activeReservation?.id;
-  const orderHref = `/orders/tables/${table.id}${reservationId ? `?reservationId=${reservationId}` : ''}`;
+  const starts = !table.openOrderId && Boolean(reservationId) && permissions.canStartOrder;
+  const orderHref = table.openOrderId
+    ? tableOrderHref(table.id)
+    : tableOrderHref(table.id, { reservationId, start: starts });
 
   switch (event.kind) {
     case 'cleaning-overdue':
@@ -82,7 +88,7 @@ function EventAction({
       if (!permissions.canViewOrder || (!table.openOrderId && !reservationId)) return null;
       return (
         <Link href={orderHref} className={ACTION_CLASS}>
-          View order
+          {starts ? 'Start order' : 'View order'}
         </Link>
       );
   }

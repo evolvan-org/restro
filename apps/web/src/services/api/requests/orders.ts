@@ -22,8 +22,6 @@ import {
   type OrderListResponse,
   orderListResponseSchema,
   orderSchema,
-  type Reservation,
-  reservationListResponseSchema,
   type RestaurantTable,
   restaurantTableSchema,
   type UpdateOrderItemInstructionsRequest,
@@ -31,7 +29,6 @@ import {
   type UpdateOrderItemQuantityRequest,
   updateOrderItemQuantityRequestSchema,
 } from '@rms/api-contract';
-import { MAX_PAGE_SIZE } from '@rms/shared';
 import {
   keepPreviousData,
   useMutation,
@@ -159,42 +156,6 @@ export function useFireOrder(): UseMutationResult<FireOrderResponse, Error, stri
       await queryClient.invalidateQueries({ queryKey: [OrderQueryKey.Current] });
     },
   });
-}
-
-/**
- * Fetch only this table’s live reservations (seated, or booked and not past the late-arrival grace;
- * REST-144), so an overdue booking can't be picked to start an order. Paging kept for long lists.
- */
-export function useOrderReservations(
-  tableId: string,
-  enabled: boolean,
-): UseQueryResult<Reservation[]> {
-  const query = useQuery({
-    queryKey: [OrderQueryKey.Reservations, tableId],
-    queryFn: async ({ signal }): Promise<Reservation[]> => {
-      const reservations: Reservation[] = [];
-      for (const status of ['BOOKED', 'SEATED'] as const) {
-        let page = 1;
-        let totalPages = 1;
-        do {
-          const response = await api.get('/reservations', {
-            params: { tableId, status, live: true, page, pageSize: MAX_PAGE_SIZE },
-            signal,
-            errorDisplay: 'inline',
-          });
-          const result = reservationListResponseSchema.parse(response.data);
-          reservations.push(...result.data);
-          totalPages = result.meta.totalPages;
-          page += 1;
-        } while (page <= totalPages);
-      }
-      return reservations;
-    },
-    enabled,
-    staleTime: 0,
-  });
-
-  return query;
 }
 
 export function useAddOrderItem(): UseMutationResult<
