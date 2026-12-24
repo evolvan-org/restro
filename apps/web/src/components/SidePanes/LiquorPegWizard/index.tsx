@@ -11,7 +11,7 @@ import {
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 import { Wine } from 'lucide-react';
-import { type ReactElement, useState } from 'react';
+import { type KeyboardEvent, type ReactElement, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
@@ -127,9 +127,22 @@ export default function LiquorPegWizard({
     );
   }
 
+  /** The wizard sits inside the menu item form, where Enter in an input would save the item. */
+  function onKeyDown(event: KeyboardEvent<HTMLElement>): void {
+    if (event.key !== 'Enter' || event.defaultPrevented) return;
+    const { target } = event;
+    if (!(target instanceof HTMLInputElement)) return;
+    event.preventDefault();
+    // Step 0's input is the liquor search box: Enter there only picks an option.
+    if (step === 0 || target.type === 'checkbox' || event.nativeEvent.isComposing) return;
+    if (step < STEPS.length - 1) next();
+    else apply();
+  }
+
   return (
     <section
       aria-labelledby="liquor-peg-wizard-title"
+      onKeyDown={onKeyDown}
       className="space-y-4 rounded-md border bg-muted/30 p-4"
     >
       <div className="flex items-center justify-between">
@@ -352,6 +365,12 @@ function BottleSizeStep({
           className="w-28"
           value={size}
           onChange={(event) => setSize(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter') return;
+            // Saves the size; also stops the wizard from moving on and the item form from saving.
+            event.preventDefault();
+            if (!saving && !event.nativeEvent.isComposing) void save();
+          }}
         />
         <Button type="button" size="sm" variant="outline" disabled={saving} onClick={save}>
           {saving ? 'Saving…' : 'Save size'}
