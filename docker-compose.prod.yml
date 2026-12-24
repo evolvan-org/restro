@@ -85,10 +85,25 @@ services:
       PUSHER_KEY: ${PUSHER_KEY}
       PUSHER_SECRET: ${PUSHER_SECRET}
       PUSHER_CLUSTER: ${PUSHER_CLUSTER}
+      # Web Push (staff alerts). Set all three in .env or none. Written without a value on purpose:
+      # Compose passes them only when .env sets them, and the API rejects empty strings.
+      VAPID_PUBLIC_KEY:
+      VAPID_PRIVATE_KEY:
+      VAPID_SUBJECT:
       # Razorpay online payments (REST-121). Restaurants save their own keys, encrypted with
       # RAZORPAY_ENCRYPTION_KEY; `fake` is switched off in production (online payment hidden until configured).
       RAZORPAY_PROVIDER: ${RAZORPAY_PROVIDER:-fake}
       RAZORPAY_ENCRYPTION_KEY: ${RAZORPAY_ENCRYPTION_KEY:-}
+      # WhatsApp (REST-119): receipts and phone verification codes. With `fake`, nothing is sent and
+      # every phone verification accepts a fixed code, so set WA_PROVIDER=meta in production.
+      # Meta webhook callback URL: https://<domain>/api/webhooks/whatsapp
+      WA_PROVIDER: ${WA_PROVIDER:-fake}
+      WA_API_VERSION: ${WA_API_VERSION:-v21.0}
+      WA_PLATFORM_PHONE_NUMBER_ID: ${WA_PLATFORM_PHONE_NUMBER_ID:-}
+      WA_PLATFORM_ACCESS_TOKEN: ${WA_PLATFORM_ACCESS_TOKEN:-}
+      WA_APP_SECRET: ${WA_APP_SECRET:-}
+      WA_WEBHOOK_VERIFY_TOKEN: ${WA_WEBHOOK_VERIFY_TOKEN:-}
+      WA_USE_SAMPLE_TEMPLATES: ${WA_USE_SAMPLE_TEMPLATES:-false}
       # AI scans (REST-89). Photos live on the ai-uploads volume until the scan is used.
       AI_PROVIDER: ${AI_PROVIDER:-gemini}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
