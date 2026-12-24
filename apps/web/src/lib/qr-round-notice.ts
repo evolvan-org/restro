@@ -3,7 +3,7 @@ import type { QrGuestRound } from '@rms/api-contract';
 export type RoundSnapshot = Pick<QrGuestRound, 'id' | 'status' | 'onMyWayAt'>;
 
 export const ON_MY_WAY_TEXT = 'Your server is on the way to your table';
-export const READY_TEXT = 'Your food is on its way';
+export const READY_TEXT = 'Your food is ready';
 
 /** The message for what changed since the last refresh; null on first load. Ready wins. */
 export function roundNotice(

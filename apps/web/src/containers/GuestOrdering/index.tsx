@@ -21,7 +21,7 @@ import {
   useState,
 } from 'react';
 
-import { roundNotice, type RoundSnapshot } from '@/lib/qr-round-notice';
+import { READY_TEXT, roundNotice, type RoundSnapshot } from '@/lib/qr-round-notice';
 import { type CheckoutOutcome, openRazorpayCheckout } from '@/lib/razorpay-checkout';
 
 import {
@@ -389,7 +389,7 @@ function OrderingApp({
   const [checkoutBusy, setCheckoutBusy] = useState(false);
 
   const onEvent = useCallback((event: QrChangedEvent) => {
-    if (event.kind === 'round.ready') setToast('Your food is on its way');
+    if (event.kind === 'round.ready') setToast(READY_TEXT);
   }, []);
   const realtimeState = useGuestRealtime({
     token,
