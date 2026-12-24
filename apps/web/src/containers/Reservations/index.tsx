@@ -18,6 +18,7 @@ import {
 import Link from 'next/link';
 import { type ReactElement, useState } from 'react';
 
+import { PageHeader, PageToolbar, STICKY_RAIL_XL } from '@/components/PageHeader';
 import GuestIntakeSidePane from '@/components/SidePanes/GuestIntakeSidePane';
 import type { GuestIntakeValues } from '@/components/SidePanes/GuestIntakeSidePane/mapper';
 import { reservationTablesLabel } from '@/components/SidePanes/ReservationTableSidePane/mapper';
@@ -194,34 +195,40 @@ export default function Reservations(): ReactElement | null {
   ];
 
   return (
-    <main className="flex min-h-full w-full flex-col">
-      <header className="flex flex-col gap-4 border-b px-4 pt-5 sm:px-8">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="flex flex-col gap-1">
-            <p className="text-xs text-muted-foreground">
-              Service <span aria-hidden>/</span> Reservations
-            </p>
-            <h1 className="text-2xl font-semibold tracking-tight">Reservations</h1>
-          </div>
-          {abilities.canWrite && (
-            <div className="flex flex-wrap gap-2">
+    <main className="flex min-h-[calc(100svh-3.5rem)] w-full flex-col xl:flex-row">
+      <PageHeader
+        title="Reservations"
+        actions={
+          abilities.canWrite && (
+            <>
               <Button
                 type="button"
-                variant="secondary"
+                variant="outline"
+                size="sm"
                 onClick={() => setPanel({ kind: 'walk', key: Date.now() })}
               >
                 <Plus aria-hidden />
-                Walk-in
+                <span className="max-lg:sr-only">Walk-in</span>
               </Button>
-              <Button type="button" onClick={() => openNew()} data-tour="reservations-new">
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => openNew()}
+                data-tour="reservations-new"
+              >
                 <Plus aria-hidden />
                 New reservation
               </Button>
-            </div>
-          )}
-        </div>
+            </>
+          )
+        }
+      />
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <section
+        aria-label="Reservations"
+        className="flex min-w-0 flex-1 flex-col gap-5 px-4 pb-6 sm:px-6"
+      >
+        <PageToolbar className="justify-between gap-x-5 gap-y-0 py-0">
           <div
             role="tablist"
             aria-label="Reservation status"
@@ -258,7 +265,7 @@ export default function Reservations(): ReactElement | null {
             })}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 pb-2">
+          <div className="flex flex-wrap items-center gap-2 py-2">
             <div className="inline-flex h-8 items-center overflow-hidden rounded-md border bg-card">
               <button
                 type="button"
@@ -301,192 +308,185 @@ export default function Reservations(): ReactElement | null {
               />
             </label>
           </div>
-        </div>
-      </header>
+        </PageToolbar>
 
-      <div className="flex flex-1 flex-col xl:flex-row">
-        <section
-          aria-label="Reservations"
-          className="flex min-w-0 flex-1 flex-col gap-5 px-4 py-5 sm:px-8 sm:pb-8"
+        <div
+          className={cn(
+            'grid grid-cols-2 gap-3',
+            statTiles.length === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3',
+          )}
         >
-          <div
-            className={cn(
-              'grid grid-cols-2 gap-3',
-              statTiles.length === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3',
-            )}
-          >
-            {statTiles.map((tile) => (
-              <div
-                key={tile.label}
-                className="flex flex-col gap-0.5 rounded-lg border bg-card px-4 py-3"
+          {statTiles.map((tile) => (
+            <div
+              key={tile.label}
+              className="flex flex-col gap-0.5 rounded-lg border bg-card px-4 py-3"
+            >
+              <span className="text-xs font-medium text-muted-foreground">{tile.label}</span>
+              <span className="text-2xl font-semibold tabular-nums">
+                {loading ? '–' : tile.value}
+              </span>
+              <span
+                className={cn(
+                  'text-xs',
+                  'warn' in tile && tile.warn
+                    ? 'font-medium text-amber-700 dark:text-amber-300'
+                    : 'text-muted-foreground',
+                )}
               >
-                <span className="text-xs font-medium text-muted-foreground">{tile.label}</span>
-                <span className="text-2xl font-semibold tabular-nums">
-                  {loading ? '–' : tile.value}
-                </span>
-                <span
+                {tile.sub}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        {reservations.isError ? (
+          <div className="flex flex-col items-center gap-3 rounded-lg border px-4 py-8 text-center">
+            <p role="alert" className="text-sm text-destructive">
+              Unable to load reservations.
+            </p>
+            <Button type="button" variant="outline" onClick={() => void reservations.refetch()}>
+              Try again
+            </Button>
+          </div>
+        ) : loading ? (
+          <p className="py-10 text-center text-sm text-muted-foreground">Loading reservations…</p>
+        ) : groups.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed px-6 py-12 text-center">
+            <CalendarDays className="size-10 text-muted-foreground/60" aria-hidden />
+            <h2 className="text-base font-semibold">{emptyState.title}</h2>
+            <p className="max-w-sm text-sm text-muted-foreground">{emptyState.body}</p>
+            <div className="mt-2 flex flex-wrap justify-center gap-2">
+              {dayOffset !== 0 && (
+                <Button type="button" variant="outline" onClick={() => setDayOffset(0)}>
+                  Go to today
+                </Button>
+              )}
+              {abilities.canWrite && (
+                <Button type="button" onClick={() => openNew()}>
+                  New reservation
+                </Button>
+              )}
+            </div>
+          </div>
+        ) : (
+          groups.map((group) => (
+            <section
+              key={group.key}
+              aria-label={group.label}
+              className={cn(
+                'flex flex-col gap-1',
+                group.attention &&
+                  'rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-400/30 dark:bg-amber-400/10',
+              )}
+            >
+              <div className="flex items-center gap-2 px-1 pb-1">
+                {group.attention && <TriangleAlert className="size-4 text-amber-600" aria-hidden />}
+                <h2
                   className={cn(
-                    'text-xs',
-                    'warn' in tile && tile.warn
-                      ? 'font-medium text-amber-700 dark:text-amber-300'
+                    'text-xs font-bold uppercase tracking-wider',
+                    group.attention
+                      ? 'text-amber-800 dark:text-amber-300'
                       : 'text-muted-foreground',
                   )}
                 >
-                  {tile.sub}
+                  {group.label}
+                </h2>
+                <span className="text-xs text-muted-foreground">
+                  {group.reservations.length}{' '}
+                  {group.reservations.length === 1 ? 'booking' : 'bookings'}
                 </span>
+                <span aria-hidden className="h-px flex-1 bg-border" />
               </div>
-            ))}
-          </div>
+              {group.reservations.map((reservation) => (
+                <ReservationRow
+                  key={reservation.id}
+                  reservation={reservation}
+                  abilities={abilities}
+                  nowMs={nowMs}
+                  selected={selected?.id === reservation.id}
+                  onSelect={() => select(reservation)}
+                  onAssign={() => {
+                    select(reservation);
+                    assign(reservation);
+                  }}
+                />
+              ))}
+            </section>
+          ))
+        )}
 
-          {reservations.isError ? (
-            <div className="flex flex-col items-center gap-3 rounded-lg border px-4 py-8 text-center">
-              <p role="alert" className="text-sm text-destructive">
-                Unable to load reservations.
-              </p>
-              <Button type="button" variant="outline" onClick={() => void reservations.refetch()}>
-                Try again
-              </Button>
-            </div>
-          ) : loading ? (
-            <p className="py-10 text-center text-sm text-muted-foreground">Loading reservations…</p>
-          ) : groups.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed px-6 py-12 text-center">
-              <CalendarDays className="size-10 text-muted-foreground/60" aria-hidden />
-              <h2 className="text-base font-semibold">{emptyState.title}</h2>
-              <p className="max-w-sm text-sm text-muted-foreground">{emptyState.body}</p>
-              <div className="mt-2 flex flex-wrap justify-center gap-2">
-                {dayOffset !== 0 && (
-                  <Button type="button" variant="outline" onClick={() => setDayOffset(0)}>
-                    Go to today
-                  </Button>
-                )}
-                {abilities.canWrite && (
-                  <Button type="button" onClick={() => openNew()}>
-                    New reservation
-                  </Button>
-                )}
-              </div>
-            </div>
-          ) : (
-            groups.map((group) => (
-              <section
-                key={group.key}
-                aria-label={group.label}
-                className={cn(
-                  'flex flex-col gap-1',
-                  group.attention &&
-                    'rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-400/30 dark:bg-amber-400/10',
-                )}
-              >
-                <div className="flex items-center gap-2 px-1 pb-1">
-                  {group.attention && (
-                    <TriangleAlert className="size-4 text-amber-600" aria-hidden />
-                  )}
-                  <h2
-                    className={cn(
-                      'text-xs font-bold uppercase tracking-wider',
-                      group.attention
-                        ? 'text-amber-800 dark:text-amber-300'
-                        : 'text-muted-foreground',
-                    )}
-                  >
-                    {group.label}
-                  </h2>
-                  <span className="text-xs text-muted-foreground">
-                    {group.reservations.length}{' '}
-                    {group.reservations.length === 1 ? 'booking' : 'bookings'}
-                  </span>
-                  <span aria-hidden className="h-px flex-1 bg-border" />
-                </div>
-                {group.reservations.map((reservation) => (
-                  <ReservationRow
-                    key={reservation.id}
-                    reservation={reservation}
-                    abilities={abilities}
-                    nowMs={nowMs}
-                    selected={selected?.id === reservation.id}
-                    onSelect={() => select(reservation)}
-                    onAssign={() => {
-                      select(reservation);
-                      assign(reservation);
-                    }}
-                  />
-                ))}
-              </section>
-            ))
-          )}
+        {truncated && (
+          <p className="text-center text-xs text-muted-foreground">
+            Showing the first {windowRows.length} reservations for this day.
+          </p>
+        )}
+      </section>
 
-          {truncated && (
-            <p className="text-center text-xs text-muted-foreground">
-              Showing the first {windowRows.length} reservations for this day.
-            </p>
-          )}
-        </section>
-
-        <aside
-          aria-label={
-            panel.kind === 'new'
-              ? 'New reservation'
-              : panel.kind === 'walk'
-                ? 'Seat a walk-in'
-                : 'Reservation details'
-          }
-          className="flex flex-col border-t bg-muted xl:w-[380px] xl:shrink-0 xl:border-t-0 xl:border-l"
-        >
-          {panel.kind === 'new' || panel.kind === 'walk' ? (
-            <div className="flex flex-1 flex-col">
-              <GuestIntakeSidePane
-                key={panel.key}
-                embedded
-                initialMode={panel.kind === 'new' ? 'RESERVATION' : 'WALK_IN'}
-                prefill={panel.kind === 'new' ? panel.prefill : undefined}
-                onCancel={() => setPanel({ kind: 'detail', id: null })}
-                onCreated={created}
-              />
-            </div>
-          ) : selected ? (
-            <ReservationDetail
-              key={selected.id}
-              reservation={selected}
-              abilities={abilities}
-              nowMs={nowMs}
-              captainName={
-                captains.data?.find((captain) => captain.id === selected.captainUserId)?.name ??
-                null
-              }
-              onClose={() => setPanel({ kind: 'detail', id: null })}
-              onAssign={() => assign(selected)}
-              onMove={() => move(selected)}
-              onEdit={() => {
-                showSidePane(SidePaneType.ReservationEdit, { reservation: selected });
-              }}
-              onNoShow={() =>
-                showNoShow({
-                  id: selected.id,
-                  guestName: selected.guest.guestName,
-                  partySize: selected.partySize,
-                  reservationAt: selected.reservationAt,
-                  tableNumber: reservationTablesLabel(selected),
-                })
-              }
-              onCancel={() => showCancel(selected)}
-              onRebook={() =>
-                openNew({
-                  guestName: selected.guest.guestName,
-                  phoneNumber: selected.guest.phoneNumber,
-                  partySize: selected.partySize,
-                })
-              }
+      <aside
+        aria-label={
+          panel.kind === 'new'
+            ? 'New reservation'
+            : panel.kind === 'walk'
+              ? 'Seat a walk-in'
+              : 'Reservation details'
+        }
+        className={cn(
+          'flex flex-col border-t bg-muted xl:w-[380px] xl:shrink-0 xl:border-t-0 xl:border-l',
+          STICKY_RAIL_XL,
+        )}
+      >
+        {panel.kind === 'new' || panel.kind === 'walk' ? (
+          <div className="flex flex-1 flex-col">
+            <GuestIntakeSidePane
+              key={panel.key}
+              embedded
+              initialMode={panel.kind === 'new' ? 'RESERVATION' : 'WALK_IN'}
+              prefill={panel.kind === 'new' ? panel.prefill : undefined}
+              onCancel={() => setPanel({ kind: 'detail', id: null })}
+              onCreated={created}
             />
-          ) : (
-            <div className="flex flex-1 flex-col items-center justify-center gap-2 px-8 py-12 text-center text-sm text-muted-foreground">
-              <ClipboardList className="size-9 text-muted-foreground/60" aria-hidden />
-              <span className="font-semibold text-foreground">No reservation selected</span>
-              <span>Pick a guest from the list to see details and actions.</span>
-            </div>
-          )}
-        </aside>
-      </div>
+          </div>
+        ) : selected ? (
+          <ReservationDetail
+            key={selected.id}
+            reservation={selected}
+            abilities={abilities}
+            nowMs={nowMs}
+            captainName={
+              captains.data?.find((captain) => captain.id === selected.captainUserId)?.name ?? null
+            }
+            onClose={() => setPanel({ kind: 'detail', id: null })}
+            onAssign={() => assign(selected)}
+            onMove={() => move(selected)}
+            onEdit={() => {
+              showSidePane(SidePaneType.ReservationEdit, { reservation: selected });
+            }}
+            onNoShow={() =>
+              showNoShow({
+                id: selected.id,
+                guestName: selected.guest.guestName,
+                partySize: selected.partySize,
+                reservationAt: selected.reservationAt,
+                tableNumber: reservationTablesLabel(selected),
+              })
+            }
+            onCancel={() => showCancel(selected)}
+            onRebook={() =>
+              openNew({
+                guestName: selected.guest.guestName,
+                phoneNumber: selected.guest.phoneNumber,
+                partySize: selected.partySize,
+              })
+            }
+          />
+        ) : (
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 px-8 py-12 text-center text-sm text-muted-foreground">
+            <ClipboardList className="size-9 text-muted-foreground/60" aria-hidden />
+            <span className="font-semibold text-foreground">No reservation selected</span>
+            <span>Pick a guest from the list to see details and actions.</span>
+          </div>
+        )}
+      </aside>
     </main>
   );
 }

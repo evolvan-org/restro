@@ -11,6 +11,7 @@ import { cn } from 'cn';
 import { LayoutGrid, List, Search } from 'lucide-react';
 import { type ReactElement, useState } from 'react';
 
+import { PAGE_ROOT, PageToolbar } from '@/components/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -107,16 +108,10 @@ export default function WasteLog(): ReactElement | null {
   const reset = () => setPage(1);
 
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-5 px-4 py-6 sm:px-6">
-      <WasteHeader
-        subtitle={
-          can(Permission.WASTE_READ) || can(Permission.WASTE_REVIEW)
-            ? 'All entries with their photos'
-            : 'Your entries with their photos'
-        }
-      />
-      <WasteTabs />
-      <div className="flex flex-wrap items-center gap-2">
+    <div className={`${PAGE_ROOT} gap-5`}>
+      <WasteHeader title="Waste log" />
+      <PageToolbar>
+        <WasteTabs />
         <label className="relative min-w-52 flex-1">
           <span className="sr-only">Search item or person</span>
           <Search
@@ -197,7 +192,7 @@ export default function WasteLog(): ReactElement | null {
             <LayoutGrid aria-hidden />
           </Button>
         </div>
-      </div>
+      </PageToolbar>
 
       {entries.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
       {!entries.isLoading && rows.length === 0 && (

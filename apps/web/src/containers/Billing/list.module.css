@@ -387,12 +387,18 @@
 }
 
 .overviewHeader {
+  position: sticky;
+  top: 3.5rem;
+  z-index: 10;
   display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
+  justify-content: flex-end;
+  align-items: center;
   flex-wrap: wrap;
   gap: 12px 24px;
-  padding: 14px 24px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+  padding: 12px 24px;
+  background: var(--background);
 }
 
 .overviewHeader .rangeBar {

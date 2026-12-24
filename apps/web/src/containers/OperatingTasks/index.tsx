@@ -5,6 +5,7 @@ import { Permission } from '@rms/permissions';
 import { type ReactElement, useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 
+import { PAGE_ROOT, PageHeader, PageToolbar } from '@/components/PageHeader';
 import { Button } from '@/components/ui/button';
 import { TomSelect } from '@/components/ui/tom-select';
 import useShowApiError from '@/hooks/api/useShowApiError';
@@ -48,72 +49,70 @@ export default function OperatingTasks(): ReactElement | null {
   if (!allowed) return null;
   const meta = tasks.data?.meta;
   return (
-    <main className="space-y-6 p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold" data-tour="tasks-title">
-            Daily operating checks
-          </h1>
-          <p className="text-muted-foreground">
-            {canManage
-              ? 'Assign and review service and food-safety checks.'
-              : 'Review and record your assigned checks.'}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={tasks.isFetching}
-            onClick={() => void tasks.refetch()}
-          >
-            Refresh checks
-          </Button>
-          {canManage && (
+    <main className={`${PAGE_ROOT} gap-6`}>
+      <PageHeader
+        title="Daily operating checks"
+        titleTourId="tasks-title"
+        actions={
+          <>
             <Button
               type="button"
-              onClick={() => setSelected({ mode: 'create' })}
-              data-tour="tasks-assign"
+              variant="outline"
+              size="sm"
+              disabled={tasks.isFetching}
+              onClick={() => void tasks.refetch()}
             >
-              Assign check
+              Refresh checks
             </Button>
-          )}
-        </div>
-      </div>
-      <form
-        className="flex flex-wrap gap-4"
-        aria-label="Operating check filters"
-        onSubmit={(event) => event.preventDefault()}
-      >
-        <label className="text-sm">
-          Status
-          <TomSelect
-            className="ml-2 inline-block align-middle"
-            {...filters.register('status', { onChange: () => filters.setValue('page', 1) })}
-          >
-            <option value="">All statuses</option>
-            {Object.entries(TASK_STATUS_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </TomSelect>
-        </label>
-        <label className="text-sm">
-          Check type
-          <TomSelect
-            className="ml-2 inline-block align-middle"
-            {...filters.register('kind', { onChange: () => filters.setValue('page', 1) })}
-          >
-            <option value="">All types</option>
-            {Object.entries(TASK_KIND_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </TomSelect>
-        </label>
-      </form>
+            {canManage && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => setSelected({ mode: 'create' })}
+                data-tour="tasks-assign"
+              >
+                Assign check
+              </Button>
+            )}
+          </>
+        }
+      />
+      <PageToolbar>
+        <form
+          className="flex flex-wrap gap-4"
+          aria-label="Operating check filters"
+          onSubmit={(event) => event.preventDefault()}
+        >
+          <label className="text-sm">
+            Status
+            <TomSelect
+              className="ml-2 inline-block align-middle"
+              {...filters.register('status', { onChange: () => filters.setValue('page', 1) })}
+            >
+              <option value="">All statuses</option>
+              {Object.entries(TASK_STATUS_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </TomSelect>
+          </label>
+          <label className="text-sm">
+            Check type
+            <TomSelect
+              className="ml-2 inline-block align-middle"
+              {...filters.register('kind', { onChange: () => filters.setValue('page', 1) })}
+            >
+              <option value="">All types</option>
+              {Object.entries(TASK_KIND_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </TomSelect>
+          </label>
+        </form>
+      </PageToolbar>
       {tasks.data && (
         <p className="text-sm text-muted-foreground">
           Last updated {new Date(tasks.data.updatedAt).toLocaleString()}. Refresh to check overdue

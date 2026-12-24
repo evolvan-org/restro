@@ -5,6 +5,7 @@ import { Permission } from '@rms/permissions';
 import { isDateRangePreset } from '@rms/shared';
 import { type FormEvent, type ReactElement, type ReactNode, useId, useState } from 'react';
 
+import { PAGE_ROOT, PageHeader, PageToolbar } from '@/components/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
@@ -163,14 +164,9 @@ export default function Guests(): ReactElement | null {
   const currency = data?.currency ?? 'INR';
 
   return (
-    <main className="mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 py-8 sm:px-6">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-semibold tracking-tight">Guests</h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            See who your best guests are, who has stopped coming and who doesn&apos;t turn up.
-          </p>
-        </div>
+    <main className={`${PAGE_ROOT} gap-5`}>
+      <PageHeader title="Guests" />
+      <PageToolbar className="justify-end">
         <div className="flex flex-col items-end gap-1.5">
           {view === 'LAPSED' ? (
             <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
@@ -193,7 +189,7 @@ export default function Guests(): ReactElement | null {
             </>
           )}
         </div>
-      </header>
+      </PageToolbar>
 
       <div className="grid gap-3 md:grid-cols-3">
         <Card label="Guests who visited" caption="In the selected dates">

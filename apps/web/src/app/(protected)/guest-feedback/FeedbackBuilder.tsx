@@ -3,9 +3,10 @@
 import { Switch as SwitchPrimitive } from '@base-ui/react/switch';
 import { type QrFeedbackForm, qrFeedbackFormSchema } from '@rms/api-contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowLeft, ArrowUp, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { type ReactElement, useState } from 'react';
 
+import { PAGE_ROOT, PageHeader } from '@/components/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { FeedbackFields } from '@/containers/GuestOrdering/GuestFeedback';
@@ -25,10 +26,11 @@ export default function FeedbackBuilder({ onBack }: { onBack: () => void }): Rea
   });
   if (result.data) return <Editor saved={result.data} onBack={onBack} />;
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-3 px-4 py-8 sm:px-6">
-      <Button variant="ghost" className="self-start" onClick={onBack}>
-        <ArrowLeft /> Guest feedback
-      </Button>
+    <div className={`${PAGE_ROOT} gap-3 pt-6`}>
+      <PageHeader
+        title="Customize feedback form"
+        back={{ label: 'Back to guest feedback', onClick: onBack }}
+      />
       {result.isError ? (
         <p role="alert">
           Unable to load the form.{' '}
@@ -81,16 +83,11 @@ function Editor({ saved, onBack }: { saved: QrFeedbackForm; onBack: () => void }
   }
 
   return (
-    <section className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6">
-      <Button variant="ghost" className="self-start" onClick={onBack}>
-        <ArrowLeft aria-hidden /> Guest feedback
-      </Button>
-      <header>
-        <h1 className="text-3xl font-semibold tracking-tight">Customize feedback form</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Choose what guests are asked when they leave feedback after scanning a table QR code.
-        </p>
-      </header>
+    <section className={`${PAGE_ROOT} gap-6 pt-6`}>
+      <PageHeader
+        title="Customize feedback form"
+        back={{ label: 'Back to guest feedback', onClick: onBack }}
+      />
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(285px,360px)]">
         <form
           className="space-y-3"
@@ -253,7 +250,7 @@ function Editor({ saved, onBack }: { saved: QrFeedbackForm; onBack: () => void }
             </Button>
           </div>
         </form>
-        <aside className="grid justify-items-center gap-2 self-start lg:sticky lg:top-4">
+        <aside className="grid justify-items-center gap-2 self-start lg:sticky lg:top-[calc(3.5rem+1rem)]">
           <h2 className="text-sm font-medium">Live mobile preview</h2>
           <div className="w-full max-w-[330px] overflow-hidden rounded-[28px] border-[5px] border-[#35261f] bg-[#fff8ef] text-[#2b1a12]">
             <div className="h-8 bg-[#95877b]" />

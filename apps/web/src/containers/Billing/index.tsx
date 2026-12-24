@@ -3,6 +3,7 @@
 import { Permission } from '@rms/permissions';
 import { type ReactElement, Suspense } from 'react';
 
+import { PageHeader } from '@/components/PageHeader';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import { formatAmount } from '@/lib/format';
 import { useBillTableTotals, useBillTimeline } from '@/services/api/requests/bills';
@@ -44,15 +45,9 @@ function BillingScreen(): ReactElement | null {
 
   return (
     <section className={styles.screen} aria-label="Billing">
-      <header className={styles.overviewHeader}>
-        <div className={styles.heading}>
-          <h1 className={styles.title} data-tour="billing-title">
-            Billing
-          </h1>
-          <p className={styles.subtitle}>
-            Tables shaded by paid revenue in the selected period. Select a table for its breakdown.
-          </p>
-        </div>
+      <PageHeader title="Billing" titleTourId="billing-title" />
+      {/* The range bar is the page toolbar: pinned under the app header. */}
+      <div className={styles.overviewHeader}>
         <BillingRangeBar
           key={rangeKey}
           range={range}
@@ -60,7 +55,7 @@ function BillingScreen(): ReactElement | null {
           resolved={data?.range}
           hideRangeLabel={Boolean(timeline.data)}
         />
-      </header>
+      </div>
       <div className={styles.overviewBody} aria-busy={totals.isFetching || timeline.isFetching}>
         {data &&
           (timeline.data ? (

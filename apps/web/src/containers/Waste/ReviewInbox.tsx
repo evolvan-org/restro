@@ -4,6 +4,7 @@ import { Permission } from '@rms/permissions';
 import { cn } from 'cn';
 import { type ReactElement, useState } from 'react';
 
+import { PAGE_ROOT, PageToolbar } from '@/components/PageHeader';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import { useWasteEntries } from '@/services/api/requests/waste';
@@ -34,31 +35,33 @@ export default function ReviewInbox(): ReactElement | null {
   if (!allowed) return null;
   const rows = entries.data?.data ?? [];
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-5 px-4 py-6 sm:px-6">
-      <WasteHeader subtitle="Entries escalated to the manager and the owner" />
-      <ContextualHelp topic="Waste review">
-        {'Entries can appear here when they exceed the configured waste limits.'}
-      </ContextualHelp>
-      <WasteTabs />
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Status">
-        {FILTERS.map((filter) => (
-          <button
-            key={filter.value}
-            type="button"
-            aria-pressed={status === filter.value}
-            onClick={() => setStatus(filter.value)}
-            className={cn(
-              'h-9 rounded-full border px-4 text-sm font-medium',
-              status === filter.value
-                ? 'border-primary bg-primary text-primary-foreground'
-                : 'bg-card',
-            )}
-          >
-            {filter.label}
-            {status === filter.value && entries.data ? ` · ${entries.data.meta.total}` : ''}
-          </button>
-        ))}
-      </div>
+    <div className={`${PAGE_ROOT} gap-5`}>
+      <WasteHeader title="Review" />
+      <PageToolbar>
+        <WasteTabs />
+        <ContextualHelp topic="Waste review">
+          {'Entries can appear here when they exceed the configured waste limits.'}
+        </ContextualHelp>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Status">
+          {FILTERS.map((filter) => (
+            <button
+              key={filter.value}
+              type="button"
+              aria-pressed={status === filter.value}
+              onClick={() => setStatus(filter.value)}
+              className={cn(
+                'h-9 rounded-full border px-4 text-sm font-medium',
+                status === filter.value
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : 'bg-card',
+              )}
+            >
+              {filter.label}
+              {status === filter.value && entries.data ? ` · ${entries.data.meta.total}` : ''}
+            </button>
+          ))}
+        </div>
+      </PageToolbar>
       {entries.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
       {!entries.isLoading && rows.length === 0 && (
         <p className="rounded-xl border bg-card p-8 text-center text-sm text-muted-foreground">

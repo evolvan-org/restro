@@ -12,7 +12,7 @@ import {
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, CircleCheck, TriangleAlert } from 'lucide-react';
+import { CircleCheck, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 import { type ReactElement, useEffect, useState } from 'react';
 
@@ -30,6 +30,7 @@ import {
 import { InvoiceReview, MarginDiffPanel } from '@/components/AiScan/invoice/InvoiceReview';
 import { InvoiceStreaming } from '@/components/AiScan/invoice/InvoiceStreaming';
 import { ScanCapture } from '@/components/AiScan/ScanCapture';
+import { PAGE_ROOT, PageHeader } from '@/components/PageHeader';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
@@ -230,28 +231,20 @@ export default function InvoiceReceipt(): ReactElement | null {
   const names = new Map(candidates.map((candidate) => [candidate.key, candidate.name]));
 
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6">
-      <div className="flex flex-col gap-2">
-        <Link
-          href="/inventory"
-          className="inline-flex min-h-11 items-center gap-1 self-start text-sm font-medium hover:underline"
-        >
-          <ArrowLeft className="size-4" aria-hidden />
-          Inventory
-        </Link>
-        <div className="flex flex-wrap items-center gap-1">
-          <h1 className="text-3xl font-semibold tracking-tight">Scan supplier invoice</h1>
-          <ContextualHelp topic="Saving a supplier invoice">
-            {
-              'Review ingredient matches and quantities before saving. The preview shows which ingredient costs the receipt would update.'
-            }
-          </ContextualHelp>
-        </div>
-        <p className="text-sm text-muted-foreground">
-          We read the invoice and match each line to an ingredient. You check it; then it is saved
-          as a goods receipt.
-        </p>
-      </div>
+    <main className={`${PAGE_ROOT} gap-6 pt-6`}>
+      <PageHeader
+        title={
+          <>
+            Scan supplier invoice{' '}
+            <ContextualHelp topic="Saving a supplier invoice">
+              {
+                'Review ingredient matches and quantities before saving. The preview shows which ingredient costs the receipt would update.'
+              }
+            </ContextualHelp>
+          </>
+        }
+        back={{ label: 'Back to inventory', href: '/inventory' }}
+      />
 
       {saved ? (
         <div className="flex flex-col gap-4">

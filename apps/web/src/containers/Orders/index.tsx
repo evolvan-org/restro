@@ -9,6 +9,7 @@ import Link from 'next/link';
 import type { ReactElement } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 
+import { PAGE_ROOT, PageHeader, PageToolbar } from '@/components/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
@@ -127,117 +128,113 @@ export default function Orders(): ReactElement | null {
   const columnCount = canSeeAll ? 7 : 6;
 
   return (
-    <main className="mx-auto w-full max-w-6xl px-6 py-10 sm:py-14">
-      <div className="mb-8 max-w-2xl">
-        <p className="text-sm font-medium text-muted-foreground">Service flow</p>
-        <h1 className="mt-1 text-3xl font-semibold tracking-tight" data-tour="orders-title">
-          Orders
-        </h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          {canSeeAll
-            ? 'Every order across the restaurant.'
-            : 'Orders on the tables assigned to you.'}
-        </p>
-      </div>
+    <main className={PAGE_ROOT}>
+      <PageHeader
+        title="Orders"
+        titleTourId="orders-title"
+        meta={meta ? `${meta.total} ${meta.total === 1 ? 'order' : 'orders'}` : undefined}
+      />
 
       {!canList ? (
-        <p role="alert" className="rounded-md border px-4 py-6 text-center text-sm">
+        <p role="alert" className="mt-4 rounded-md border px-4 py-6 text-center text-sm">
           You don&apos;t have access to the order list.
         </p>
       ) : (
         <>
-          <form
-            aria-label="Order filters"
-            onSubmit={(event) => event.preventDefault()}
-            className="mb-4 flex flex-wrap items-start gap-3"
-          >
-            <Field className="w-auto gap-1.5">
-              <FieldLabel htmlFor="orders-status" className={labelClassName}>
-                Status
-              </FieldLabel>
-              <TomSelect
-                id="orders-status"
-                className="min-w-40"
-                {...filters.register('status', resetPage)}
-              >
-                {STATUS_FILTERS.map((filter) => (
-                  <TomSelectOption key={filter.value} value={filter.value}>
-                    {filter.label}
-                  </TomSelectOption>
-                ))}
-              </TomSelect>
-            </Field>
-            <Field className="w-auto gap-1.5">
-              <FieldLabel htmlFor="orders-from" className={labelClassName}>
-                From
-              </FieldLabel>
-              <Input
-                id="orders-from"
-                type="date"
-                max={to || undefined}
-                {...filters.register('from', resetPage)}
-              />
-            </Field>
-            <Field className="w-auto gap-1.5" data-invalid={rangeInvalid || undefined}>
-              <FieldLabel htmlFor="orders-to" className={labelClassName}>
-                To
-              </FieldLabel>
-              <Input
-                id="orders-to"
-                type="date"
-                min={from || undefined}
-                aria-invalid={rangeInvalid || undefined}
-                aria-describedby={rangeInvalid ? 'orders-to-error' : undefined}
-                {...filters.register('to', resetPage)}
-              />
-              {rangeInvalid && (
-                <FieldError id="orders-to-error" className="max-w-48 text-xs">
-                  End date must be on or after the start date
-                </FieldError>
-              )}
-            </Field>
-            {canSeeAll && (
+          <PageToolbar className="mb-4">
+            <form
+              aria-label="Order filters"
+              onSubmit={(event) => event.preventDefault()}
+              className="flex flex-wrap items-start gap-3"
+            >
               <Field className="w-auto gap-1.5">
-                <FieldLabel htmlFor="orders-captain" className={labelClassName}>
-                  Captain
+                <FieldLabel htmlFor="orders-status" className={labelClassName}>
+                  Status
                 </FieldLabel>
                 <TomSelect
-                  id="orders-captain"
+                  id="orders-status"
                   className="min-w-40"
-                  {...filters.register('captainId', resetPage)}
+                  {...filters.register('status', resetPage)}
                 >
-                  <TomSelectOption value="">All captains</TomSelectOption>
-                  {(captains.data ?? []).map((captain) => (
-                    <TomSelectOption key={captain.id} value={captain.id}>
-                      {captain.name}
+                  {STATUS_FILTERS.map((filter) => (
+                    <TomSelectOption key={filter.value} value={filter.value}>
+                      {filter.label}
                     </TomSelectOption>
                   ))}
                 </TomSelect>
               </Field>
-            )}
-            <Field className="w-auto gap-1.5">
-              <FieldLabel htmlFor="orders-table" className={labelClassName}>
-                Table
-              </FieldLabel>
-              <Input
-                id="orders-table"
-                className="w-28"
-                placeholder="e.g. 12"
-                maxLength={20}
-                {...filters.register('tableNumber', resetPage)}
-              />
-            </Field>
-            <Button
-              type="button"
-              variant="ghost"
-              className="mt-5.5 text-muted-foreground"
-              disabled={!hasFilters && !tableNumber}
-              onClick={() => filters.reset(DEFAULT_FILTERS)}
-            >
-              <X aria-hidden />
-              Clear
-            </Button>
-          </form>
+              <Field className="w-auto gap-1.5">
+                <FieldLabel htmlFor="orders-from" className={labelClassName}>
+                  From
+                </FieldLabel>
+                <Input
+                  id="orders-from"
+                  type="date"
+                  max={to || undefined}
+                  {...filters.register('from', resetPage)}
+                />
+              </Field>
+              <Field className="w-auto gap-1.5" data-invalid={rangeInvalid || undefined}>
+                <FieldLabel htmlFor="orders-to" className={labelClassName}>
+                  To
+                </FieldLabel>
+                <Input
+                  id="orders-to"
+                  type="date"
+                  min={from || undefined}
+                  aria-invalid={rangeInvalid || undefined}
+                  aria-describedby={rangeInvalid ? 'orders-to-error' : undefined}
+                  {...filters.register('to', resetPage)}
+                />
+                {rangeInvalid && (
+                  <FieldError id="orders-to-error" className="max-w-48 text-xs">
+                    End date must be on or after the start date
+                  </FieldError>
+                )}
+              </Field>
+              {canSeeAll && (
+                <Field className="w-auto gap-1.5">
+                  <FieldLabel htmlFor="orders-captain" className={labelClassName}>
+                    Captain
+                  </FieldLabel>
+                  <TomSelect
+                    id="orders-captain"
+                    className="min-w-40"
+                    {...filters.register('captainId', resetPage)}
+                  >
+                    <TomSelectOption value="">All captains</TomSelectOption>
+                    {(captains.data ?? []).map((captain) => (
+                      <TomSelectOption key={captain.id} value={captain.id}>
+                        {captain.name}
+                      </TomSelectOption>
+                    ))}
+                  </TomSelect>
+                </Field>
+              )}
+              <Field className="w-auto gap-1.5">
+                <FieldLabel htmlFor="orders-table" className={labelClassName}>
+                  Table
+                </FieldLabel>
+                <Input
+                  id="orders-table"
+                  className="w-28"
+                  placeholder="e.g. 12"
+                  maxLength={20}
+                  {...filters.register('tableNumber', resetPage)}
+                />
+              </Field>
+              <Button
+                type="button"
+                variant="ghost"
+                className="mt-5.5 text-muted-foreground"
+                disabled={!hasFilters && !tableNumber}
+                onClick={() => filters.reset(DEFAULT_FILTERS)}
+              >
+                <X aria-hidden />
+                Clear
+              </Button>
+            </form>
+          </PageToolbar>
 
           {orders.isError ? (
             <div className="space-y-3 rounded-md border px-4 py-6 text-center">

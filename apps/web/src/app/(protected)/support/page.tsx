@@ -1,10 +1,12 @@
 import Link from 'next/link';
 import type { ReactElement } from 'react';
 
+import { PAGE_ROOT, PageHeader } from '@/components/PageHeader';
+
 export default function Support(): ReactElement {
   return (
-    <main className="mx-auto w-full max-w-2xl space-y-4 p-6">
-      <h1 className="text-2xl font-semibold">Contact support</h1>
+    <main className={`${PAGE_ROOT} max-w-2xl gap-4 pt-6`}>
+      <PageHeader title="Contact support" />
       <p>
         Contact your restaurant administrator for account access, printer setup, or problems using
         Restro.

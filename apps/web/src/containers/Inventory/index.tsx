@@ -12,6 +12,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type ReactElement, useCallback, useEffect, useId, useState } from 'react';
 
+import { PAGE_ROOT, PageHeader, PageToolbar, STICKY_RAIL_XL } from '@/components/PageHeader';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -58,9 +59,6 @@ type ItemDialog =
 
 const PAGE_SIZE = 20;
 const SEARCH_DEBOUNCE_MS = 300;
-/** Pinned beside the list from `xl` up, under the 3.5rem app header (as on Menu items). */
-const WIDE_RAIL =
-  'xl:sticky xl:top-14 xl:max-h-[calc(100svh_-_3.5rem_-_var(--mobile-bottom-bar-height,0px))] xl:self-start xl:overflow-y-auto xl:overscroll-contain';
 
 /** The Stock view: ingredient list on the left, the selected ingredient's details on the right. */
 function StockView({
@@ -147,7 +145,7 @@ function StockView({
           }}
         />
       </div>
-      <div className={cn(WIDE_RAIL, !detailOpen && 'max-lg:hidden')}>
+      <div className={cn(STICKY_RAIL_XL, !detailOpen && 'max-lg:hidden')}>
         {selected ? (
           <IngredientDetailPanel
             item={selected}
@@ -197,80 +195,85 @@ export default function Inventory(): ReactElement | null {
   ] as const;
 
   return (
-    <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-4 px-4 py-4 sm:px-6 lg:gap-5 lg:py-6">
-      <div className="flex items-end justify-between gap-4 lg:flex-wrap">
-        <div className="flex flex-col gap-1">
-          <h1 className="font-heading text-2xl font-semibold tracking-tight">Inventory</h1>
-          <p className="text-sm text-muted-foreground">
-            Track ingredients, batches and stock movement across your kitchen.
-          </p>
-        </div>
-        <Button
-          variant="outline"
-          className="size-11 lg:hidden"
-          aria-label="Inventory actions"
-          onClick={() => setActionsOpen(true)}
-        >
-          <MoreHorizontal aria-hidden />
-        </Button>
-        <div className="flex flex-wrap gap-2 max-lg:hidden">
-          {can(Permission.STOCK_COUNT_WRITE) && (
-            <Link href="/inventory/stock-count" className={buttonVariants({ variant: 'outline' })}>
-              <ClipboardCheck aria-hidden />
-              Stock count
-            </Link>
-          )}
-          {can(Permission.INVENTORY_SCAN_INVOICE) && (
-            <Link
-              href="/inventory/scan-invoice"
-              className={buttonVariants({ variant: 'outline' })}
-              data-tour="inventory-scan"
+    <div className={`${PAGE_ROOT} gap-4 lg:gap-5`}>
+      <PageHeader
+        title="Inventory"
+        actions={
+          <>
+            <Button
+              variant="outline"
+              size="icon-sm"
+              className="lg:hidden"
+              aria-label="Inventory actions"
+              onClick={() => setActionsOpen(true)}
             >
-              <Receipt aria-hidden />
-              Scan invoice
-            </Link>
-          )}
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button variant="outline" disabled={exporting}>
-                  <Download aria-hidden />
-                  {exporting ? 'Exporting…' : 'Import / Export'}
-                </Button>
-              }
-            />
-            <DropdownMenuContent align="end" className="w-64">
-              <DropdownMenuItem onClick={() => setDialog({ type: 'import' })}>
-                <Upload aria-hidden /> Import CSV
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={async () => {
-                  try {
-                    await exportCsv({ q: search, status: filter });
-                  } catch {
-                    // The request hook displays the error.
+              <MoreHorizontal aria-hidden />
+            </Button>
+            <div className="flex items-center gap-2 max-lg:hidden">
+              {can(Permission.STOCK_COUNT_WRITE) && (
+                <Link
+                  href="/inventory/stock-count"
+                  className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                >
+                  <ClipboardCheck aria-hidden />
+                  Stock count
+                </Link>
+              )}
+              {can(Permission.INVENTORY_SCAN_INVOICE) && (
+                <Link
+                  href="/inventory/scan-invoice"
+                  className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                  data-tour="inventory-scan"
+                >
+                  <Receipt aria-hidden />
+                  Scan invoice
+                </Link>
+              )}
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button variant="outline" size="sm" disabled={exporting}>
+                      <Download aria-hidden />
+                      {exporting ? 'Exporting…' : 'Import / Export'}
+                    </Button>
                   }
-                }}
-              >
-                <Download aria-hidden /> Export CSV (current filter)
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <Button onClick={() => setDialog({ type: 'create' })}>
-            <Plus aria-hidden /> New ingredient
-          </Button>
-        </div>
-      </div>
-
-      <SegmentedControl
-        idBase={idBase}
-        data-tour="inventory-views"
-        aria-label="Inventory views"
-        options={views}
-        value={view}
-        onChange={setView}
-        className="self-start max-lg:w-full max-lg:overflow-x-auto max-lg:[scrollbar-width:none] lg:flex-wrap"
+                />
+                <DropdownMenuContent align="end" className="w-64">
+                  <DropdownMenuItem onClick={() => setDialog({ type: 'import' })}>
+                    <Upload aria-hidden /> Import CSV
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={async () => {
+                      try {
+                        await exportCsv({ q: search, status: filter });
+                      } catch {
+                        // The request hook displays the error.
+                      }
+                    }}
+                  >
+                    <Download aria-hidden /> Export CSV (current filter)
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <Button size="sm" onClick={() => setDialog({ type: 'create' })}>
+                <Plus aria-hidden /> New ingredient
+              </Button>
+            </div>
+          </>
+        }
       />
+
+      <PageToolbar>
+        <SegmentedControl
+          idBase={idBase}
+          data-tour="inventory-views"
+          aria-label="Inventory views"
+          options={views}
+          value={view}
+          onChange={setView}
+          className="self-start max-lg:w-full max-lg:overflow-x-auto max-lg:[scrollbar-width:none] lg:flex-wrap"
+        />
+      </PageToolbar>
 
       <div
         role="tabpanel"
