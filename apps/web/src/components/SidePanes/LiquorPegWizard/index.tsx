@@ -3,6 +3,7 @@
 import {
   DEFAULT_PEG_PRESETS_ML,
   inventoryItemsSchema,
+  type InventoryListItem,
   MENU_ITEM_MAX_VARIANTS,
   menuItemPriceSchema,
   portionFactorSchema,
@@ -322,12 +323,16 @@ function BottleSizeStep({
     setSaving(true);
     try {
       // The inventory update replaces the whole item, so start from its stored fields.
-      const response = await api.get('/inventory/items', {
-        params: { q: liquor.name, status: 'ACTIVE', pageSize: 100 },
-      });
-      const item = inventoryItemsSchema
-        .parse(response.data)
-        .data.find((row) => row.id === liquor.id);
+      let item: InventoryListItem | undefined;
+      try {
+        const response = await api.get('/inventory/items', {
+          params: { q: liquor.name, status: 'ACTIVE', pageSize: 100 },
+        });
+        item = inventoryItemsSchema.parse(response.data).data.find((row) => row.id === liquor.id);
+      } catch {
+        setError('Could not load this ingredient. Check your connection and try again.');
+        return;
+      }
       if (!item?.baseUnit) {
         setError('Could not load this ingredient. Set its size in Inventory instead.');
         return;
@@ -348,7 +353,7 @@ function BottleSizeStep({
         },
       });
     } catch {
-      // useInventoryCommand reports API failures.
+      // useInventoryCommand reports a failed update.
     } finally {
       setSaving(false);
     }
