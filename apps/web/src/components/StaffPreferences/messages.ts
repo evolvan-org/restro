@@ -7,6 +7,7 @@ const translations: Record<string, readonly [string, string]> = {
   'Contact support': ['Contactar con soporte', 'Contacter le support'],
   Dashboard: ['Panel', 'Tableau de bord'],
   'Dining sections': ['Zonas del comedor', 'Salles'],
+  Dispatch: ['Despacho', 'Passe'],
   Floor: ['Plano', 'Plan de salle'],
   Home: ['Inicio', 'Accueil'],
   General: ['General', 'Général'],

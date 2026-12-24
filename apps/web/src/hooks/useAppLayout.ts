@@ -34,7 +34,11 @@ function matchesRoute(pathname: string, matcher: RouteMatcher): boolean {
  */
 export default function useAppLayout(): { variant: AppLayoutVariant } {
   const pathname = usePathname();
-  if (['/kitchen', '/bar'].some((path) => matchesRoute(pathname, { path, match: 'prefix' }))) {
+  if (
+    ['/kitchen', '/bar', '/dispatch'].some((path) =>
+      matchesRoute(pathname, { path, match: 'prefix' }),
+    )
+  ) {
     return { variant: 'station' };
   }
   const isBare = BARE_ROUTES.some((matcher) => matchesRoute(pathname, matcher));

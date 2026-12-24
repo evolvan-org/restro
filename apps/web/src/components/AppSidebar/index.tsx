@@ -8,6 +8,7 @@ import {
   ChefHat,
   ExternalLink,
   GlassWater,
+  HandPlatter,
   LifeBuoy,
   LogOut,
   PanelLeft,
@@ -26,7 +27,10 @@ import usePermissions from '@/hooks/auth/usePermissions';
 import { useNotifications } from '@/services/api/requests/notifications';
 import { useSetupChecklist } from '@/services/api/requests/onboarding';
 import { useQrSummary } from '@/services/api/requests/qr-orders';
-import { useRestaurantLogo } from '@/services/api/requests/restaurant-settings';
+import {
+  useDispatchSettings,
+  useRestaurantLogo,
+} from '@/services/api/requests/restaurant-settings';
 import { useWasteReviewCount } from '@/services/api/requests/waste';
 import { useLogout } from '@/store/hooks/auth';
 
@@ -248,12 +252,20 @@ const STATION_LINKS = [
   { label: 'Kitchen display', href: '/kitchen', icon: ChefHat },
   { label: 'Bar display', href: '/bar', icon: GlassWater },
 ] as const;
+const DISPATCH_LINK = { label: 'Dispatch', href: '/dispatch', icon: HandPlatter } as const;
 
 /** Launchers for the full-screen station displays; they always open in a new tab. */
 function StationDisplayLinks({ collapsed }: { collapsed?: boolean }): ReactElement | null {
   const { can } = usePermissions();
   const t = useStaffLanguage();
-  if (!can(Permission.KOT_READ)) return null;
+  const canDispatch = can(Permission.KOT_DISPATCH);
+  const dispatch = useDispatchSettings(canDispatch).data;
+  const links = [
+    ...(can(Permission.KOT_READ) ? STATION_LINKS : []),
+    // Only useful once a station sends its orders there (REST-180).
+    ...(canDispatch && (dispatch?.kitchenEnabled || dispatch?.barEnabled) ? [DISPATCH_LINK] : []),
+  ];
+  if (links.length === 0) return null;
 
   return (
     <div
@@ -265,7 +277,7 @@ function StationDisplayLinks({ collapsed }: { collapsed?: boolean }): ReactEleme
           {t('Station displays')}
         </span>
       )}
-      {STATION_LINKS.map(({ label, href, icon: Icon }) => (
+      {links.map(({ label, href, icon: Icon }) => (
         <a
           key={href}
           href={href}
