@@ -59,6 +59,8 @@ export default function Invoice({
   const invoice = query.data;
   const bill = invoice?.bill;
   const reprintNotice = bill?.status === 'PAID' && bill.printCount >= 1 ? REPRINT_NOTICE : null;
+  // Ctrl+P would skip the server's reprint gate, so a paid invoice prints only once it's recorded.
+  const printBlocked = bill?.status === 'PAID' && !print;
 
   function printInvoice(): void {
     void run({
@@ -111,8 +113,17 @@ export default function Invoice({
           error={query.error}
           retry={() => void query.refetch()}
         />
+        {printBlocked && (
+          <p className={styles.printBlockedNotice}>
+            Use the Print invoice button to print this paid bill.
+          </p>
+        )}
         {invoice && bill && !query.isError && (
-          <article className={styles.invoice} aria-label="Invoice">
+          <article
+            className={styles.invoice}
+            aria-label="Invoice"
+            data-print-blocked={printBlocked || undefined}
+          >
             {print?.copy === 'DUPLICATE' && (
               <div className={styles.watermark} aria-hidden>
                 DUPLICATE
