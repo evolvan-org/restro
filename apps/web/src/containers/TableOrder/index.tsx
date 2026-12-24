@@ -1,7 +1,6 @@
 'use client';
 
 import { Dialog as SheetPrimitive } from '@base-ui/react/dialog';
-import { zodResolver } from '@hookform/resolvers/zod';
 import {
   API_ERROR_CODES,
   type CreateOrderRequest,
@@ -27,7 +26,6 @@ import {
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { type ReactElement, useCallback, useEffect, useRef, useState } from 'react';
-import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 
 import AddOrderItemDialog from '@/components/AddOrderItemDialog';
@@ -35,11 +33,8 @@ import OrderingMenu from '@/components/OrderingMenu';
 import OrderItemEditors, { type OrderItemEditorsHandle } from '@/components/OrderItemEditors';
 import SendOrderDialog from '@/components/SendOrderDialog';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { ContextualHelp } from '@/components/ui/contextual-help';
-import { Input } from '@/components/ui/input';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Sheet, SheetClose, SheetPortal, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
-import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import SendToWasteDialog from '@/components/VoidDialogs/SendToWasteDialog';
 import VoidItemDialog from '@/components/VoidDialogs/VoidItemDialog';
 import VoidOrderDialog from '@/components/VoidDialogs/VoidOrderDialog';
@@ -48,6 +43,7 @@ import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useMobileLayout from '@/hooks/useMobileLayout';
 import { getApiErrorBody, getApiErrorMessage } from '@/lib/api-error';
+import { tableOrderHref } from '@/lib/table-order';
 import { cn } from '@/lib/utils';
 import {
   activeUnits,
@@ -64,7 +60,6 @@ import {
   useFireOrder,
   useOpenOrder,
   useOrderingTable,
-  useOrderReservations,
   useRemoveOrderItem,
   useUpdateOrderItemInstructions,
   useUpdateOrderItemQuantity,
@@ -72,12 +67,6 @@ import {
 import { useSettleKitchenWaste } from '@/services/api/requests/voids';
 import { useShowChangeTableModal } from '@/store/hooks/modal';
 
-import {
-  getOpenOrderFormDefaults,
-  openOrderFormSchema,
-  type OpenOrderFormValues,
-  toCreateOrderRequest,
-} from './mappers';
 import styles from './order.module.css';
 
 type Props = { tableId: string };
@@ -161,25 +150,21 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
     // An explicit null delays the portal until its grid host exists, avoiding a body fallback.
     setCartContainer(cartMount.current);
   }, [current.data?.id]);
-  const { mutateAsync: openOrder, isPending: isOpening } = useOpenOrder();
+  const {
+    mutateAsync: openOrder,
+    isPending: isOpening,
+    error: openError,
+    variables: openVariables,
+  } = useOpenOrder();
   const table = useOrderingTable(
     tableId,
     isAllowed && isValidId && canWrite && current.data === null,
   );
   const needsCleaning = table.data?.currentStatus.code === 'NEEDS_CLEANING';
-  const reservations = useOrderReservations(
-    tableId,
-    isAllowed && isValidId && canWrite && current.data === null && can(Permission.RESERVATION_READ),
-  );
-  const {
-    register,
-    handleSubmit,
-    watch,
-    formState: { errors },
-  } = useForm<OpenOrderFormValues>({
-    resolver: zodResolver(openOrderFormSchema),
-    defaultValues: getOpenOrderFormDefaults(searchParams.get('reservationId') ?? ''),
-  });
+  // REST-160: links that mean "start" carry start=1; the screen opens the order once, then drops it.
+  const linkReservationId = searchParams.get('reservationId');
+  const start = searchParams.get('start') === '1';
+  const startHandled = useRef(false);
 
   // Set when guests at this table are already ordering by QR and no party is linked to them yet.
   const [openVisit, setOpenVisit] = useState<{
@@ -187,10 +172,6 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
     message: string;
   } | null>(null);
   const openVisitPromptRef = useRef<HTMLDivElement>(null);
-  const selectedReservationId = watch('reservationId');
-  useEffect(() => {
-    setOpenVisit(null);
-  }, [selectedReservationId]);
   useEffect(() => {
     if (openVisit) openVisitPromptRef.current?.focus();
   }, [openVisit]);
@@ -208,16 +189,55 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
     });
   }
 
-  async function onSubmit(values: OpenOrderFormValues): Promise<void> {
-    if (needsCleaning || openVisit) return;
-    const input = toCreateOrderRequest(tableId, values);
+  async function startOrder(reservationId: string): Promise<void> {
+    const input: CreateOrderRequest = { tableId, reservationId };
     try {
-      await openOrder(input);
+      const opened = await openOrder(input);
+      setOpenVisit(null);
+      // The API's 409 can return the booking's open order on another table.
+      if (opened.tableId !== tableId) router.replace(tableOrderHref(opened.tableId));
     } catch (error) {
-      // useOpenOrder reports other API failures; retain the reservation choice for correction/retry.
+      // useOpenOrder reports other API failures; the screen shows the reason with Try again.
       showOpenVisit(input, error);
     }
   }
+
+  useEffect(() => {
+    if (!start) {
+      startHandled.current = false;
+      return;
+    }
+    if (startHandled.current || !isAllowed || !isValidId) return;
+    if (current.isPending || current.isFetching || current.isError) return;
+    const noOrder = current.data === null;
+    // Without a booking in the link, wait for the table's current booking.
+    if (noOrder && canWrite && !linkReservationId && (table.isPending || table.isFetching)) {
+      return;
+    }
+    startHandled.current = true;
+    // Drop start=1 even when an order exists, so Back, refresh or a voided order can't restart.
+    router.replace(tableOrderHref(tableId, { reservationId: linkReservationId }));
+    if (!noOrder || !canWrite) return;
+    const reservationId = linkReservationId ?? table.data?.activeReservation?.id;
+    if (reservationId) void startOrder(reservationId);
+    // startOrder is recreated each render; the guard ref makes this run once per start link.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    start,
+    isAllowed,
+    isValidId,
+    current.isPending,
+    current.isFetching,
+    current.isError,
+    current.data,
+    canWrite,
+    linkReservationId,
+    table.isPending,
+    table.isFetching,
+    table.data,
+    tableId,
+    router,
+  ]);
 
   async function attachToOpenVisit(): Promise<void> {
     const input = openVisit?.input;
@@ -394,149 +414,117 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
       )}
 
       {current.data === null && !error && (
-        <section className="max-w-lg space-y-4 rounded-lg border p-5" aria-label="Start order">
-          <h2 className="text-xl font-semibold">No open order</h2>
-          {canWrite ? (
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-              <p className="text-sm text-muted-foreground">Start an order for this table.</p>
-              <div className="space-y-2">
-                <div className="flex items-center gap-1">
-                  <label htmlFor="order-reservation" className="text-sm font-medium">
-                    Reservation
-                  </label>
-                  <ContextualHelp topic="Order reservation">
-                    Select an active reservation to associate this order with the booked visit.
-                  </ContextualHelp>
+        <section className="max-w-lg space-y-4 rounded-lg border p-5" aria-label="Table order">
+          {start || isOpening ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              Opening order…
+            </p>
+          ) : openVisit ? (
+            <div className="space-y-2">
+              <div
+                ref={openVisitPromptRef}
+                role="group"
+                tabIndex={-1}
+                aria-labelledby="start-order-visit-title"
+                aria-describedby="start-order-visit-description"
+                className="flex items-start gap-3 rounded-lg bg-muted/60 p-3"
+              >
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-amber-100 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300">
+                  <QrCode className="size-4" aria-hidden="true" />
                 </div>
-                <TomSelect
-                  id="order-reservation"
-                  disabled={isOpening || reservations.isPending || reservations.isError}
-                  aria-invalid={Boolean(errors.reservationId)}
-                  {...register('reservationId')}
-                >
-                  <TomSelectOption value="">Select an active reservation</TomSelectOption>
-                  {(reservations.data ?? []).map((reservation) => (
-                    <TomSelectOption key={reservation.id} value={reservation.id}>
-                      {reservation.guest.guestName} ·{' '}
-                      {new Date(reservation.reservationAt).toLocaleString()}
-                    </TomSelectOption>
-                  ))}
-                </TomSelect>
-                {errors.reservationId && (
-                  <p role="alert" className="text-sm text-destructive">
-                    {errors.reservationId.message}
+                <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+                  <p id="start-order-visit-title" className="font-semibold">
+                    {openVisit.input ? 'Is this the same party?' : 'QR visit in progress'}
                   </p>
-                )}
-                {reservations.isError && (
-                  <p role="alert" className="text-sm text-destructive">
-                    Reservations could not be loaded. Retry before starting the order.
-                    <Button type="button" variant="link" onClick={() => reservations.refetch()}>
-                      Retry reservations
-                    </Button>
+                  <p id="start-order-visit-description" className="text-sm text-muted-foreground">
+                    {openVisit.message}
                   </p>
-                )}
+                </div>
               </div>
-              <div className="space-y-2">
-                <label htmlFor="order-guests" className="text-sm font-medium">
-                  Guests
-                </label>
-                <Input
-                  id="order-guests"
-                  inputMode="numeric"
-                  maxLength={2}
-                  className="max-w-32"
+              <div className="flex flex-wrap gap-2">
+                {openVisit.input && (
+                  <Button
+                    type="button"
+                    className="min-h-11 whitespace-normal"
+                    disabled={isOpening}
+                    onClick={() => void attachToOpenVisit()}
+                  >
+                    {isOpening ? 'Attaching…' : 'Yes, attach to QR visit'}
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  className="min-h-11 whitespace-normal"
+                  variant="outline"
                   disabled={isOpening}
-                  aria-invalid={Boolean(errors.guestCount)}
-                  placeholder={String(
-                    reservations.data?.find((entry) => entry.id === watch('reservationId'))
-                      ?.partySize ?? '',
-                  )}
-                  {...register('guestCount')}
-                />
-                <p className="text-xs text-muted-foreground">
-                  Leave blank to use the reservation&apos;s party size.
-                </p>
-                {errors.guestCount && (
-                  <p role="alert" className="text-sm text-destructive">
-                    {errors.guestCount.message}
-                  </p>
-                )}
+                  onClick={() => {
+                    setOpenVisit(null);
+                    if (openVisit.input) {
+                      toast.info('Change this booking’s table, or review the QR order first.');
+                    }
+                  }}
+                >
+                  {openVisit.input ? 'No, different party' : 'Back'}
+                </Button>
               </div>
-              {table.data && !table.data.isActive && (
+            </div>
+          ) : openError ? (
+            <div role="alert" className="space-y-3">
+              <p className="text-sm text-destructive">
+                {getApiErrorMessage(openError, 'Unable to open the order.')}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {openVariables?.reservationId && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => void startOrder(openVariables.reservationId)}
+                  >
+                    Try again
+                  </Button>
+                )}
+                <Link href="/dashboard" className={buttonVariants({ variant: 'outline' })}>
+                  Back to floor
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <>
+              <h2 className="text-xl font-semibold">No open order</h2>
+              <p className="text-sm text-muted-foreground">
+                There is no open order for this table.
+              </p>
+              {canWrite && table.data && !table.data.isActive && (
                 <p role="alert" className="text-sm text-destructive">
                   This table is inactive.
                 </p>
               )}
-              {needsCleaning && (
+              {canWrite && needsCleaning && (
                 <p role="status" className="text-sm text-muted-foreground">
                   Mark the table available on the floor board before starting an order.
                 </p>
               )}
-              {openVisit ? (
-                <div className="space-y-2">
-                  <div
-                    ref={openVisitPromptRef}
-                    role="group"
-                    tabIndex={-1}
-                    aria-labelledby="start-order-visit-title"
-                    aria-describedby="start-order-visit-description"
-                    className="flex items-start gap-3 rounded-lg bg-muted/60 p-3"
-                  >
-                    <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-amber-100 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300">
-                      <QrCode className="size-4" aria-hidden="true" />
-                    </div>
-                    <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
-                      <p id="start-order-visit-title" className="font-semibold">
-                        {openVisit.input ? 'Is this the same party?' : 'QR visit in progress'}
-                      </p>
-                      <p
-                        id="start-order-visit-description"
-                        className="text-sm text-muted-foreground"
-                      >
-                        {openVisit.message}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {openVisit.input && (
-                      <Button
-                        type="button"
-                        className="min-h-11 whitespace-normal"
-                        disabled={isOpening}
-                        onClick={() => void attachToOpenVisit()}
-                      >
-                        {isOpening ? 'Attaching…' : 'Yes, attach to QR visit'}
-                      </Button>
-                    )}
+              <div className="flex flex-wrap gap-2">
+                {canWrite &&
+                  table.data?.isActive &&
+                  !needsCleaning &&
+                  table.data.activeReservation && (
                     <Button
                       type="button"
-                      className="min-h-11 whitespace-normal"
-                      variant="outline"
-                      disabled={isOpening}
+                      disabled={current.isFetching}
                       onClick={() => {
-                        setOpenVisit(null);
-                        if (openVisit.input) {
-                          toast.info('Change this booking’s table, or review the QR order first.');
-                        }
+                        const reservation = table.data?.activeReservation;
+                        if (reservation) void startOrder(reservation.id);
                       }}
                     >
-                      {openVisit.input ? 'No, different party' : 'Back'}
+                      Start order for {table.data.activeReservation.guest.guestName}
                     </Button>
-                  </div>
-                </div>
-              ) : (
-                <Button
-                  type="submit"
-                  disabled={
-                    isOpening || current.isFetching || !table.data?.isActive || needsCleaning
-                  }
-                >
-                  {isOpening ? 'Opening order...' : 'Start order'}
-                </Button>
-              )}
-            </form>
-          ) : (
-            <p className="text-sm text-muted-foreground">There is no open order for this table.</p>
+                  )}
+                <Link href="/dashboard" className={buttonVariants({ variant: 'outline' })}>
+                  Back to floor
+                </Link>
+              </div>
+            </>
           )}
         </section>
       )}

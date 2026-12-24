@@ -380,7 +380,6 @@ export function useRecordPayment(): UseMutationResult<
         queryClient.invalidateQueries({ queryKey: [BILL_QUERY_KEY] }),
         queryClient.invalidateQueries({ queryKey: [TableQueryKey.Tables] }),
         queryClient.invalidateQueries({ queryKey: [OrderQueryKey.Current] }),
-        queryClient.invalidateQueries({ queryKey: [OrderQueryKey.Reservations] }),
         queryClient.invalidateQueries({ queryKey: [ReservationQueryKey.Reservations] }),
         queryClient.invalidateQueries({ queryKey: [TODAY_SUMMARY_QUERY_KEY] }),
       ]);

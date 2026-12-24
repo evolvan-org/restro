@@ -319,6 +319,7 @@ export default function FloorBoard(): ReactElement | null {
       upNextTotal={upcoming.data?.meta.total ?? 0}
       nowMs={nowMs}
       canViewOrder={permissions.canViewOrder}
+      canStartOrder={permissions.canStartOrder}
       canTransitionStatus={permissions.canTransitionStatus}
       canEditReservation={permissions.canEditReservation}
       canReadReservations={canReadReservations}
