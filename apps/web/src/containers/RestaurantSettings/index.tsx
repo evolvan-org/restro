@@ -164,25 +164,6 @@ export default function RestaurantSettings({
 
   return (
     <div className={embedded ? 'w-full' : 'mx-auto w-full max-w-6xl px-6 py-10 sm:py-14'}>
-      {embedded ? (
-        <div className="mb-6">
-          <h2 className="text-xl font-bold tracking-tight">
-            {view === 'tax' ? 'Tax & discounts' : 'General settings'}
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {view === 'tax'
-              ? 'Configure GST details, default tax rate, and maximum discount limits.'
-              : 'Manage your restaurant identity, regional options, and address.'}
-          </p>
-        </div>
-      ) : (
-        <div className="mb-8">
-          <p className="text-sm font-medium text-muted-foreground">Restaurant</p>
-          <h1 className="mt-1 text-3xl font-semibold tracking-tight">Restaurant settings</h1>
-          <p className="mt-2 text-sm text-muted-foreground">Manage Basic Restaurant Settings</p>
-        </div>
-      )}
-
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">

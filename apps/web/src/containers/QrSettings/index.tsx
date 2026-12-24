@@ -128,8 +128,7 @@ export default function QrSettings(): ReactElement {
   }
 
   return (
-    <div className="mx-auto w-full max-w-[960px] px-4 py-6 md:px-7">
-      <h1 className="mb-4 text-xl font-bold">QR ordering</h1>
+    <div className="w-full max-w-[960px]">
       {settings.data && !canWrite && (
         <p
           className="mb-4 rounded-[9px] bg-muted px-3.5 py-2.5 text-sm text-muted-foreground"

@@ -89,13 +89,6 @@ export default function DayClosingSettings(): ReactElement {
 
   return (
     <div className="w-full">
-      <div className="mb-6">
-        <h2 className="text-xl font-bold tracking-tight">Day closing</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Choose when your trading day ends and when a cash difference needs a note.
-        </p>
-      </div>
-
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">

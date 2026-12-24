@@ -10,24 +10,6 @@ import { useStaffLanguage } from '@/components/StaffPreferences';
 import { Button } from '@/components/ui/button';
 import useFeatures from '@/hooks/auth/useFeatures';
 
-const SETTINGS_TAB_LABELS: Record<string, string> = {
-  general: 'General',
-  team: 'Team',
-  'dining-sections': 'Dining sections',
-  tables: 'Tables',
-  'floor-board': 'Floor board',
-  'menu-categories': 'Menu categories',
-  'tax-discounts': 'Tax & discounts',
-  'cancellation-reasons': 'Cancellation reasons',
-  'qr-ordering': 'QR ordering',
-  roles: 'Roles',
-  printing: 'Thermal printing',
-  'waste-policy': 'Waste policy',
-  'waste-reasons': 'Waste reasons',
-  'void-reasons': 'Void reasons',
-  'loss-detective': 'Loss Detective',
-};
-
 const PAGE_TITLE_SLOT_ID = 'app-header-title-slot';
 
 /**
