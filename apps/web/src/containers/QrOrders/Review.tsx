@@ -10,7 +10,6 @@ import {
 import { computeBillTotals } from '@rms/shared';
 import { cn } from 'cn';
 import {
-  ArrowLeft,
   Check,
   CircleAlert,
   Footprints,
@@ -28,6 +27,7 @@ import { useRouter } from 'next/navigation';
 import { type ReactElement, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
+import { PageHeader, STICKY_RAIL_MD } from '@/components/PageHeader';
 import { DestinationTag, QrStatusPill, QrTimer, VegMark } from '@/components/QrStatus';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
@@ -53,10 +53,17 @@ export default function QrRoundReview({ roundId }: { roundId: string }): ReactEl
   const round = useQrRound(roundId);
   const queue = useQrQueue('mine');
   const now = useNow(1000);
+  const loaded = !round.isPending && !round.isError && round.data;
 
   return (
     <div className="lg:grid lg:min-h-[calc(100svh-3.5rem)] lg:grid-cols-[300px_minmax(0,1fr)]">
-      <aside className="hidden border-r lg:block" aria-label="Awaiting approval">
+      {!loaded && (
+        <PageHeader title="QR order" back={{ label: 'Back to QR orders', href: '/qr-orders' }} />
+      )}
+      <aside
+        className={cn('hidden border-r lg:block', STICKY_RAIL_MD)}
+        aria-label="Awaiting approval"
+      >
         <div className="px-3.5 pt-4">
           <h2 className="mb-2 text-xs font-bold tracking-[0.06em] text-muted-foreground uppercase">
             Awaiting approval{' '}
@@ -185,23 +192,12 @@ function ReviewBody({ detail, now }: { detail: QrRoundDetail; now: number }): Re
 
   return (
     <div>
-      {/* top-14: sticks just under the sticky app header (h-14) instead of sliding beneath it. */}
-      <div className="sticky top-14 z-10 flex min-h-14 items-center gap-2.5 border-b bg-background px-2 lg:min-h-16 lg:px-6">
-        <Link
-          href="/qr-orders"
-          aria-label="Back to QR orders"
-          className={buttonVariants({ variant: 'ghost', size: 'icon-lg' })}
-        >
-          <ArrowLeft aria-hidden />
-        </Link>
-        <h1 className="flex-1 text-lg font-bold lg:text-[22px]">
-          Table {detail.table.number} · Round {detail.roundNumber}
-        </h1>
-        <span className="hidden lg:inline-flex">
-          <QrStatusPill status={detail.status} />
-        </span>
-        {waiting && <QrTimer tone={tone} text={formatWaiting(detail.submittedAt, now)} />}
-      </div>
+      <PageHeader
+        title={`Table ${detail.table.number} · Round ${detail.roundNumber}`}
+        back={{ label: 'Back to QR orders', href: '/qr-orders' }}
+        meta={<QrStatusPill status={detail.status} />}
+        actions={waiting && <QrTimer tone={tone} text={formatWaiting(detail.submittedAt, now)} />}
+      />
 
       <div className="mx-auto max-w-3xl px-4 lg:px-6">
         <div className="flex items-center gap-2.5 border-b py-3">
