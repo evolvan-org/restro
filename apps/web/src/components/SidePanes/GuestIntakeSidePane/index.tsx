@@ -45,10 +45,10 @@ import usePhoneOtp from '@/hooks/usePhoneOtp';
 import { getApiErrorBody, getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import { tableOrderHref } from '@/lib/table-order';
 import { showUndoToast } from '@/lib/undo-toast';
+import { isApprovalError } from '@/services/api/requests/bills';
 import { GUEST_PHONE_OTP_PATH, phoneOtpApi } from '@/services/api/requests/phone-otp';
 import {
   cancelReservationRequest,
-  isApprovalError,
   refreshReservationQueries,
   useCreateReservation,
   useCreateWalkIn,
@@ -440,7 +440,7 @@ export default function GuestIntakeSidePane({
               <Button
                 type="button"
                 variant="link"
-                className="h-auto min-h-11 self-start p-0 text-sm"
+                className="h-auto min-h-11 justify-start p-0 text-sm"
                 disabled={busy || !coversParty || openVisitWalkIn !== null}
                 onClick={() => void continueWithoutCode()}
               >

@@ -13,6 +13,9 @@ type ApiErrorBody = { message?: string; code?: string };
 /** Handled by routing (to onboarding / change-password), so a toast on top would only add noise. */
 const SETUP_CODES = new Set(['ONBOARDING_REQUIRED', 'PASSWORD_CHANGE_REQUIRED']);
 
+/** Shown in the manager approval dialog, which asks for a PIN or says it was wrong. */
+const APPROVAL_CODES = new Set(['APPROVAL_REQUIRED', 'APPROVAL_INVALID']);
+
 const FORBIDDEN_FALLBACK = 'You do not have permission to perform this action';
 const SERVER_ERROR_MESSAGE = 'Something went wrong. Please try again.';
 
@@ -82,7 +85,7 @@ export default function useSetupAxios(instance: AxiosInstance): boolean {
         } else if (status === 403) {
           // Authorization denied on an action — surface the reason (AC4).
           const body = error.response?.data as ApiErrorBody | undefined;
-          if (!(body?.code && SETUP_CODES.has(body.code))) {
+          if (!(body?.code && (SETUP_CODES.has(body.code) || APPROVAL_CODES.has(body.code)))) {
             toast.error(body?.message ?? FORBIDDEN_FALLBACK);
           }
         } else if (status !== undefined && status >= 500) {

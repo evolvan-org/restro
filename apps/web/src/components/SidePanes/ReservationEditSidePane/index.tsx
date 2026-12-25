@@ -190,7 +190,7 @@ export default function ReservationEditSidePane({
               <Button
                 type="button"
                 variant="link"
-                className="h-auto self-start p-0 text-sm"
+                className="h-auto justify-start p-0 text-sm"
                 disabled={isPending}
                 onClick={() => void saveWithoutCode()}
               >

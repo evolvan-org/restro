@@ -32,17 +32,12 @@ import { api } from '@/lib/api';
 import { getApiErrorCode } from '@/lib/api-error';
 
 import { ReservationQueryKey } from '../types/ReservationQueryKey';
+import { isApprovalError } from './bills';
 import { refreshTableStatusQueries } from './dashboard';
 
 type CancelReservationVariables = { id: string; input: CancelReservationRequest };
 type UpdateReservationVariables = { id: string; input: UpdateReservationRequest };
 type AssignReservationTableVariables = { id: string; input: AssignReservationTableRequest };
-
-/** Approval errors are shown by the manager approval dialog, not as a toast (REST-179). */
-export function isApprovalError(error: unknown): boolean {
-  const code = getApiErrorCode(error);
-  return code === API_ERROR_CODES.APPROVAL_REQUIRED || code === API_ERROR_CODES.APPROVAL_INVALID;
-}
 
 export async function getReservation(id: string): Promise<Reservation> {
   const response = await api.get(`/reservations/${id}`);
