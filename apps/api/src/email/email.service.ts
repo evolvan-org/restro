@@ -18,11 +18,10 @@ export const EMAIL_TEMPLATE_IDS: Readonly<Record<EmailRequest['template'], numbe
   STAFF_INVITE: 4,
   DEMO_REQUEST: 5,
   DEMO_REQUEST_CONFIRMATION: 6,
-  // Not created in Brevo yet (REST-172); null means the email isn't sent.
-  SUBSCRIPTION_EXPIRING: null,
-  SUBSCRIPTION_ENDED: null,
-  SUBSCRIPTION_PAYMENT_FAILED: null,
-  SUBSCRIPTION_LOCK_NOTICE: null,
+  SUBSCRIPTION_EXPIRING: 8,
+  SUBSCRIPTION_ENDED: 9,
+  SUBSCRIPTION_PAYMENT_FAILED: 10,
+  SUBSCRIPTION_LOCK_NOTICE: 11,
 };
 
 @Injectable()
