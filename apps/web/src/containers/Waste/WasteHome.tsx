@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { type ReactElement, useState } from 'react';
 
+import HubTabs from '@/components/HubTabs';
 import { buttonVariants } from '@/components/ui/button';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
@@ -127,6 +128,8 @@ function StaffHome(): ReactElement {
           <h1 className="font-heading text-2xl font-semibold tracking-tight">Waste</h1>
           {profile.data && <p className="text-sm text-muted-foreground">{profile.data.name}</p>}
         </div>
+        {/* REST-176: move into the sticky page toolbar once it lands. */}
+        <HubTabs hub="inventory" />
         <PendingVoidsBanner />
         <PhotoMissingList />
         {today.data && (
@@ -190,6 +193,8 @@ function ManagerOverview(): ReactElement {
   return (
     <div className="mx-auto w-full max-w-7xl space-y-5 px-4 py-6 sm:px-6">
       <WasteHeader subtitle={`${todayLabel()} · Kitchen and Bar`} />
+      {/* REST-176: move into the sticky page toolbar once it lands. */}
+      <HubTabs hub="inventory" />
       <WasteTabs />
       <PhotoMissingList />
       <div className="flex flex-wrap gap-2" role="group" aria-label="Station">

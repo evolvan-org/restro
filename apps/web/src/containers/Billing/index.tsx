@@ -3,6 +3,7 @@
 import { Permission } from '@rms/permissions';
 import { type ReactElement, Suspense } from 'react';
 
+import HubTabs from '@/components/HubTabs';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import { formatAmount } from '@/lib/format';
 import { useBillTableTotals, useBillTimeline } from '@/services/api/requests/bills';
@@ -61,6 +62,8 @@ function BillingScreen(): ReactElement | null {
           hideRangeLabel={Boolean(timeline.data)}
         />
       </header>
+      {/* REST-176: move into the sticky page toolbar once it lands. */}
+      <HubTabs hub="billing" className="mb-4" />
       <div className={styles.overviewBody} aria-busy={totals.isFetching || timeline.isFetching}>
         {data &&
           (timeline.data ? (

@@ -12,6 +12,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type ReactElement, useCallback, useEffect, useId, useState } from 'react';
 
+import HubTabs from '@/components/HubTabs';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -261,6 +262,8 @@ export default function Inventory(): ReactElement | null {
           </Button>
         </div>
       </div>
+      {/* REST-176: move into the sticky page toolbar once it lands. */}
+      <HubTabs hub="inventory" />
 
       <SegmentedControl
         idBase={idBase}

@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowRight, Lock, Printer, TriangleAlert } from 'lucide-reac
 import Link from 'next/link';
 import { type ReactElement, useEffect, useState } from 'react';
 
+import HubTabs from '@/components/HubTabs';
 import ThermalPrint from '@/components/ThermalPrint';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -223,6 +224,8 @@ export default function DayClosing(): ReactElement | null {
           />
         </label>
       </header>
+      {/* REST-176: move into the sticky page toolbar once it lands. */}
+      <HubTabs hub="billing" />
 
       {preview.isPending && (
         <p role="status" className="p-6 text-sm text-muted-foreground">

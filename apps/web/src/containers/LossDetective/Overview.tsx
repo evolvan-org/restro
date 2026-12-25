@@ -30,6 +30,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { type ReactElement, useMemo, useState } from 'react';
 
+import HubTabs from '@/components/HubTabs';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
@@ -190,6 +191,8 @@ export default function LossDetectiveOverview(): ReactElement | null {
           </Link>
         </div>
       </header>
+      {/* REST-176: move into the sticky page toolbar once it lands. */}
+      <HubTabs hub="inventory" />
 
       <nav
         data-tour="loss-sections"

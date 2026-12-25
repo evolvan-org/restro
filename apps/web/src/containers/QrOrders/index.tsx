@@ -5,6 +5,7 @@ import { Bell, Clock, Eye, Inbox, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 import { type ReactElement } from 'react';
 
+import HubTabs from '@/components/HubTabs';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useNow from '@/hooks/useNow';
@@ -77,6 +78,8 @@ export default function QrOrdersQueue(): ReactElement {
           </div>
         </div>
       </div>
+      {/* REST-176: move into the sticky page toolbar once it lands. */}
+      <HubTabs hub="orders" className="mb-3" />
 
       {waiting > 0 && oldest && (
         <div

@@ -7,6 +7,7 @@ import Link from 'next/link';
 import type { ReactElement } from 'react';
 
 import { CostBandBadge } from '@/components/AiScan/markers';
+import HubTabs from '@/components/HubTabs';
 import { buttonVariants } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
@@ -44,6 +45,8 @@ export default function Margins(): ReactElement | null {
           </Link>
         )}
       </div>
+      {/* REST-176: move into the sticky page toolbar once it lands. */}
+      <HubTabs hub="menu" />
 
       {report.isError && (
         <p role="alert" className="text-sm text-red-700">
