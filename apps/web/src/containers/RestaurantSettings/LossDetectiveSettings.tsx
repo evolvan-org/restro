@@ -67,12 +67,6 @@ export default function LossDetectiveSettings(): ReactElement | null {
   const editable = can(Permission.LOSS_MANAGE);
   return (
     <div className="w-full space-y-8">
-      <div>
-        <h2 className="text-xl font-bold tracking-tight">Loss Detective</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          When an ingredient&apos;s gap between counts becomes a case, and what raises a live flag.
-        </p>
-      </div>
       {settings.data ? (
         <ThresholdsForm
           key={JSON.stringify(settings.data)}

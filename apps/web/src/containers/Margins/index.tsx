@@ -8,6 +8,8 @@ import type { ReactElement } from 'react';
 
 import { CostBandBadge } from '@/components/AiScan/markers';
 import HubTabs from '@/components/HubTabs';
+import { PageHeader, PageToolbar } from '@/components/PageHeader';
+import { PAGE_ROOT } from '@/components/PageHeader/classes';
 import { buttonVariants } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
@@ -24,29 +26,30 @@ export default function Margins(): ReactElement | null {
   const needCost = data?.rows.filter((row) => row.missingPrices > 0).length ?? 0;
 
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-sm font-medium text-muted-foreground">Menu</p>
-          <h1 className="mt-1 text-3xl font-semibold tracking-tight" data-tour="margins-title">
+    <main className={`${PAGE_ROOT} gap-6`}>
+      <PageHeader
+        title={
+          <>
             Margins{' '}
             <ContextualHelp topic="Margins">
               {'Selling price and recipe ingredient cost determine the estimated margin.'}
             </ContextualHelp>
-          </h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            What every plate costs to make, from its recipe and the latest ingredient costs.
-          </p>
-        </div>
-        {can(Permission.INVENTORY_SCAN_INVOICE) && (
-          <Link href="/inventory/scan-invoice" className={buttonVariants({ variant: 'outline' })}>
-            <Receipt aria-hidden />
-            Scan a supplier invoice
-          </Link>
-        )}
-      </div>
-      {/* REST-176: move into the sticky page toolbar once it lands. */}
-      <HubTabs hub="menu" />
+          </>
+        }
+        titleTourId="margins-title"
+        actions={
+          can(Permission.INVENTORY_SCAN_INVOICE) && (
+            <Link
+              href="/inventory/scan-invoice"
+              className={buttonVariants({ variant: 'outline', size: 'sm' })}
+            >
+              <Receipt aria-hidden />
+              <span className="max-lg:sr-only">Scan a supplier invoice</span>
+            </Link>
+          )
+        }
+      />
+      <PageToolbar tabs={<HubTabs hub="menu" />} />
 
       {report.isError && (
         <p role="alert" className="text-sm text-red-700">
