@@ -40,13 +40,13 @@ Analyse waits until no waste in the count windows is awaiting review. The run al
 
 ## Cast
 
-| Person           | Role in the story                                                                 |
-| ---------------- | --------------------------------------------------------------------------------- |
-| Meera (Manager)  | Presses every void after cooking, applies discounts, acknowledges escalated waste |
-| Karan (Captain)  | Captain of the tables where the paneer voids happen                               |
-| Rohan (Captain)  | Captain of the tables with most of the discounts                                  |
-| Kiran (Kitchen)  | Moves KOTs, resolves voids, logs waste                                            |
-| Rina (Reception) | Seats walk-ins, takes payments                                                    |
+| Person           | Role in the story                                                                                 |
+| ---------------- | ------------------------------------------------------------------------------------------------- |
+| Meera (Manager)  | Seats walk-ins, presses every void after cooking, applies discounts, acknowledges escalated waste |
+| Karan (Captain)  | Captain of the tables where the paneer voids happen                                               |
+| Rohan (Captain)  | Captain of the tables with most of the discounts                                                  |
+| Kiran (Kitchen)  | Moves KOTs, resolves voids, logs waste                                                            |
+| Rina (Reception) | Takes payments                                                                                    |
 
 ## Voids
 
