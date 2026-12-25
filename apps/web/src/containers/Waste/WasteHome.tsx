@@ -42,26 +42,31 @@ export function WasteTabs(): ReactElement {
       show: can(Permission.WASTE_REVIEW),
     },
   ].filter((tab) => tab.show);
+  // The Inventory hub tabs sit above the Waste views, so every Waste view shows them.
   return (
-    <nav
-      aria-label="Waste views"
-      className="flex flex-wrap gap-1 rounded-xl border bg-card p-1.5"
-      data-tour="waste-tabs"
-    >
-      {tabs.map((tab) => {
-        const active = pathname === tab.href;
-        return (
-          <Link
-            key={tab.href}
-            href={tab.href}
-            aria-current={active ? 'page' : undefined}
-            className={buttonVariants({ variant: active ? 'secondary' : 'ghost' })}
-          >
-            {tab.label}
-          </Link>
-        );
-      })}
-    </nav>
+    <>
+      {/* REST-176: move into the sticky page toolbar once it lands. */}
+      <HubTabs hub="inventory" />
+      <nav
+        aria-label="Waste views"
+        className="flex flex-wrap gap-1 rounded-xl border bg-card p-1.5"
+        data-tour="waste-tabs"
+      >
+        {tabs.map((tab) => {
+          const active = pathname === tab.href;
+          return (
+            <Link
+              key={tab.href}
+              href={tab.href}
+              aria-current={active ? 'page' : undefined}
+              className={buttonVariants({ variant: active ? 'secondary' : 'ghost' })}
+            >
+              {tab.label}
+            </Link>
+          );
+        })}
+      </nav>
+    </>
   );
 }
 
@@ -193,8 +198,6 @@ function ManagerOverview(): ReactElement {
   return (
     <div className="mx-auto w-full max-w-7xl space-y-5 px-4 py-6 sm:px-6">
       <WasteHeader subtitle={`${todayLabel()} · Kitchen and Bar`} />
-      {/* REST-176: move into the sticky page toolbar once it lands. */}
-      <HubTabs hub="inventory" />
       <WasteTabs />
       <PhotoMissingList />
       <div className="flex flex-wrap gap-2" role="group" aria-label="Station">
