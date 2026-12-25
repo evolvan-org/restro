@@ -101,16 +101,14 @@ export class AuthController {
   @Post('phone-otp/send')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: "Send a sign-up code to the owner's phone on WhatsApp (same access gate as register)",
+    summary: "Send a sign-up code by SMS to the owner's phone (same access gate as register)",
   })
   @ApiBody({ schema: zodOpenApiSchema(sendPhoneOtpRequestSchema) })
   @ApiOkResponse({ schema: zodOpenApiSchema(sendPhoneOtpResponseSchema) })
-  @ApiBadRequestResponse(
-    apiError('Invalid phone number, or the number cannot get WhatsApp messages'),
-  )
+  @ApiBadRequestResponse(apiError('Invalid phone number, or the number cannot get texts'))
   @ApiResponse({ status: 429, ...apiError('Resend cooldown or hourly limit reached') })
   @ApiServiceUnavailableResponse(
-    apiError('WhatsApp delivery is unavailable (code OTP_DELIVERY_UNAVAILABLE)'),
+    apiError('SMS delivery is unavailable (code OTP_DELIVERY_UNAVAILABLE)'),
   )
   sendPhoneOtp(
     @Body(new ZodValidationPipe(sendPhoneOtpRequestSchema)) body: SendPhoneOtpRequest,
