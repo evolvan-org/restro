@@ -97,7 +97,6 @@ export default function RazorpaySettingsPage() {
             <ChevronLeft className="size-4" aria-hidden />
             Payments
           </Link>
-          <h1 className="text-3xl font-bold tracking-tight @xl:text-[36px]">Razorpay</h1>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3">

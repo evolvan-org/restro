@@ -9,10 +9,11 @@ import Link from 'next/link';
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
-import { AppHeaderSlot } from '@/components/AppHeader';
 import HubTabs from '@/components/HubTabs';
 import MenuCustomizationsDialog from '@/components/MenuCustomizationsDialog';
 import MenuItemHistoryDialog from '@/components/MenuItemHistoryDialog';
+import { PageHeader, PageToolbar } from '@/components/PageHeader';
+import { STICKY_RAIL_MD, STICKY_RAIL_XL } from '@/components/PageHeader/classes';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import useShowApiError from '@/hooks/api/useShowApiError';
@@ -42,11 +43,6 @@ const SEARCH_DEBOUNCE_MS = 300;
 const UNDO_TOAST_MS = 6000;
 /** Tailwind `xl`: the panel sits beside the list from here up. */
 const WIDE_LAYOUT_QUERY = '(min-width: 80rem)';
-/** Pinned under the 3.5rem app header at full height, above the bottom nav where it shows (as the floor rail). */
-const RAIL =
-  'md:sticky md:top-14 md:h-[calc(100svh_-_3.5rem_-_var(--mobile-bottom-bar-height,0px))] md:self-start md:overflow-y-auto md:overscroll-contain';
-const WIDE_RAIL =
-  'xl:sticky xl:top-14 xl:h-[calc(100svh_-_3.5rem_-_var(--mobile-bottom-bar-height,0px))] xl:self-start xl:overflow-y-auto xl:overscroll-contain';
 
 export default function MenuItems(): ReactElement | null {
   const isAllowed = usePermissionGuard([Permission.MENU_READ]);
@@ -149,17 +145,17 @@ export default function MenuItems(): ReactElement | null {
   const pendingId = isUpdatingAvailability ? (availabilityVariables?.id ?? null) : null;
 
   return (
-    <div className="flex min-h-[calc(100svh-3.5rem)] flex-col">
-      {/* REST-176: move into the sticky page toolbar once it lands. */}
-      <HubTabs hub="menu" className="px-4 sm:px-6" />
-      <main className="flex flex-1 flex-col md:flex-row">
-        {/* Title, counts and actions live in the sticky app header, as on the live floor. */}
-        <AppHeaderSlot>
-          <h1 className="shrink-0 text-[15px] font-semibold">Menu items</h1>
-          <span className="hidden truncate text-sm text-muted-foreground sm:inline">
+    <main className="flex min-h-[calc(100svh-3.5rem)] flex-col md:flex-row">
+      {/* Title, counts and actions live in the sticky app header, as on the live floor. */}
+      <PageHeader
+        title="Menu items"
+        meta={
+          <>
             {activeItems.length} {activeItems.length === 1 ? 'item' : 'items'} · {soldOut} sold out
-          </span>
-          <div className="ml-auto flex shrink-0 items-center gap-2">
+          </>
+        }
+        actions={
+          <>
             {canSeeMargins && (
               <Link href="/margins" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
                 <PieChart aria-hidden />
@@ -182,179 +178,177 @@ export default function MenuItems(): ReactElement | null {
                 Add item
               </Button>
             )}
-          </div>
-        </AppHeaderSlot>
+          </>
+        }
+      />
 
-        {/* Left rail: pinned under the app header, scrolls on its own. */}
+      {/* Left rail: pinned under the app header, scrolls on its own. */}
+      <div
+        className={cn(
+          'border-b px-4 py-3 md:w-56 md:shrink-0 md:border-r md:border-b-0 md:px-3',
+          STICKY_RAIL_MD,
+        )}
+      >
+        <CategoryNav
+          categories={allCategories}
+          counts={navCounts.byCategory}
+          total={navCounts.total}
+          value={categoryId}
+          onChange={setCategoryId}
+        />
+      </div>
+
+      {/* Middle: the only part that scrolls with the page; its toolbar stays pinned. */}
+      <div className="flex min-w-0 flex-1 flex-col xl:flex-row">
+        <section
+          aria-label="Items"
+          className="flex min-w-0 flex-1 flex-col gap-3.5 px-4 pb-6 sm:px-6"
+        >
+          <PageToolbar tabs={<HubTabs hub="menu" />}>
+            <div className="relative min-w-56 flex-1">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden
+              />
+              <Input
+                type="search"
+                className="h-10 pl-9"
+                placeholder="Search items"
+                aria-label="Search menu items by name or description"
+                value={q}
+                onChange={(event) => setQ(event.target.value)}
+              />
+            </div>
+            <div
+              role="group"
+              aria-label="Show"
+              className="flex flex-wrap gap-0.5 rounded-lg bg-muted p-[3px]"
+            >
+              {MENU_FILTERS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={filter === option.value}
+                  onClick={() => setFilter(option.value)}
+                  className={cn(
+                    'min-h-[34px] rounded-md px-3 text-[13px] font-medium transition-colors',
+                    filter === option.value ? 'bg-card shadow-sm' : 'hover:bg-card/60',
+                  )}
+                >
+                  {option.label}{' '}
+                  <span className="text-muted-foreground tabular-nums">{counts[option.value]}</span>
+                </button>
+              ))}
+            </div>
+          </PageToolbar>
+
+          {hasRecipes && filter !== 'attention' && attention.length > 0 && (
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
+              <AlertTriangle className="size-5 flex-none text-amber-800" aria-hidden />
+              <p className="min-w-64 flex-1 text-sm">
+                <b>
+                  {attention.length} {attention.length === 1 ? 'item needs' : 'items need'} a recipe
+                  check
+                </b>{' '}
+                <span className="text-amber-950/75">
+                  — {aiDrafts.length} AI {aiDrafts.length === 1 ? 'draft' : 'drafts'} to review,{' '}
+                  {noRecipe.length} with no recipe. Stock isn&apos;t deducted correctly until
+                  they&apos;re fixed.
+                </span>
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                className="bg-card"
+                onClick={() => {
+                  setFilter('attention');
+                  setCategoryId('');
+                  setQ('');
+                }}
+              >
+                Review now
+              </Button>
+            </div>
+          )}
+
+          {items.isError ? (
+            <div className="space-y-3 rounded-lg border px-4 py-6 text-center">
+              <p role="alert" className="text-sm text-destructive">
+                Unable to load menu items.
+              </p>
+              <Button type="button" variant="outline" onClick={() => items.refetch()}>
+                Try again
+              </Button>
+            </div>
+          ) : items.isPending ? (
+            <p className="py-10 text-center text-sm text-muted-foreground">Loading menu items…</p>
+          ) : allItems.length === 0 ? (
+            <p className="rounded-lg border border-dashed py-12 text-center text-sm text-muted-foreground">
+              No menu items yet.
+            </p>
+          ) : groups.length === 0 ? (
+            <div className="flex flex-col items-center gap-2.5 rounded-lg border border-dashed bg-card px-6 py-12 text-center">
+              <p className="font-semibold">No items match</p>
+              <p className="text-sm text-muted-foreground">
+                Try another search or category, or clear the filters.
+              </p>
+              <Button type="button" variant="outline" onClick={clearFilters}>
+                Clear filters
+              </Button>
+            </div>
+          ) : (
+            <ItemList
+              groups={groups}
+              selectedId={selectedId}
+              canWrite={canWrite}
+              pendingId={pendingId}
+              onSelect={setSelectedId}
+              onToggle={toggleAvailability}
+            />
+          )}
+        </section>
+
+        {/* Right rail from xl up; below it the panel stacks under the list. */}
         <div
+          ref={panelRef}
           className={cn(
-            'border-b px-4 py-3 md:w-56 md:shrink-0 md:border-r md:border-b-0 md:px-3',
-            RAIL,
+            'scroll-mt-16 border-t bg-card xl:w-[22rem] xl:shrink-0 xl:border-t-0 xl:border-l',
+            STICKY_RAIL_XL,
+            !selected && 'max-xl:hidden',
           )}
         >
-          <CategoryNav
-            categories={allCategories}
-            counts={navCounts.byCategory}
-            total={navCounts.total}
-            value={categoryId}
-            onChange={setCategoryId}
-          />
+          {selected ? (
+            <ItemDetailsPanel
+              // Remount after any save so the form shows what the server stored.
+              key={`${selected.id}-${selected.updatedAt}`}
+              item={selected}
+              categories={allCategories}
+              canWrite={canWrite}
+              showRecipe={hasRecipes}
+              pending={pendingId === selected.id}
+              onClose={() => setSelectedId(null)}
+              onToggle={toggleAvailability}
+              onOpenRecipe={() => showForm(selected)}
+              onOpenChoices={() => setCustomizationItem(selected)}
+              onOpenHistory={() => setHistoryItem(selected)}
+            />
+          ) : (
+            <p className="px-6 py-16 text-center text-sm text-muted-foreground">
+              Select an item to see and edit its details.
+            </p>
+          )}
         </div>
+      </div>
 
-        {/* Middle: the only part that scrolls with the page; its toolbar stays pinned. */}
-        <div className="flex min-w-0 flex-1 flex-col xl:flex-row">
-          <section
-            aria-label="Items"
-            className="flex min-w-0 flex-1 flex-col gap-3.5 px-4 pb-6 sm:px-6"
-          >
-            <div className="sticky top-14 z-10 -mx-4 flex flex-wrap items-center gap-2.5 border-b bg-background px-4 py-3 sm:-mx-6 sm:px-6">
-              <div className="relative min-w-56 flex-1">
-                <Search
-                  className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-                  aria-hidden
-                />
-                <Input
-                  type="search"
-                  className="h-10 pl-9"
-                  placeholder="Search items"
-                  aria-label="Search menu items by name or description"
-                  value={q}
-                  onChange={(event) => setQ(event.target.value)}
-                />
-              </div>
-              <div
-                role="group"
-                aria-label="Show"
-                className="flex flex-wrap gap-0.5 rounded-lg bg-muted p-[3px]"
-              >
-                {MENU_FILTERS.map((option) => (
-                  <button
-                    key={option.value}
-                    type="button"
-                    aria-pressed={filter === option.value}
-                    onClick={() => setFilter(option.value)}
-                    className={cn(
-                      'min-h-[34px] rounded-md px-3 text-[13px] font-medium transition-colors',
-                      filter === option.value ? 'bg-card shadow-sm' : 'hover:bg-card/60',
-                    )}
-                  >
-                    {option.label}{' '}
-                    <span className="text-muted-foreground tabular-nums">
-                      {counts[option.value]}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {hasRecipes && filter !== 'attention' && attention.length > 0 && (
-              <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
-                <AlertTriangle className="size-5 flex-none text-amber-800" aria-hidden />
-                <p className="min-w-64 flex-1 text-sm">
-                  <b>
-                    {attention.length} {attention.length === 1 ? 'item needs' : 'items need'} a
-                    recipe check
-                  </b>{' '}
-                  <span className="text-amber-950/75">
-                    — {aiDrafts.length} AI {aiDrafts.length === 1 ? 'draft' : 'drafts'} to review,{' '}
-                    {noRecipe.length} with no recipe. Stock isn&apos;t deducted correctly until
-                    they&apos;re fixed.
-                  </span>
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="bg-card"
-                  onClick={() => {
-                    setFilter('attention');
-                    setCategoryId('');
-                    setQ('');
-                  }}
-                >
-                  Review now
-                </Button>
-              </div>
-            )}
-
-            {items.isError ? (
-              <div className="space-y-3 rounded-lg border px-4 py-6 text-center">
-                <p role="alert" className="text-sm text-destructive">
-                  Unable to load menu items.
-                </p>
-                <Button type="button" variant="outline" onClick={() => items.refetch()}>
-                  Try again
-                </Button>
-              </div>
-            ) : items.isPending ? (
-              <p className="py-10 text-center text-sm text-muted-foreground">Loading menu items…</p>
-            ) : allItems.length === 0 ? (
-              <p className="rounded-lg border border-dashed py-12 text-center text-sm text-muted-foreground">
-                No menu items yet.
-              </p>
-            ) : groups.length === 0 ? (
-              <div className="flex flex-col items-center gap-2.5 rounded-lg border border-dashed bg-card px-6 py-12 text-center">
-                <p className="font-semibold">No items match</p>
-                <p className="text-sm text-muted-foreground">
-                  Try another search or category, or clear the filters.
-                </p>
-                <Button type="button" variant="outline" onClick={clearFilters}>
-                  Clear filters
-                </Button>
-              </div>
-            ) : (
-              <ItemList
-                groups={groups}
-                selectedId={selectedId}
-                canWrite={canWrite}
-                pendingId={pendingId}
-                onSelect={setSelectedId}
-                onToggle={toggleAvailability}
-              />
-            )}
-          </section>
-
-          {/* Right rail from xl up; below it the panel stacks under the list. */}
-          <div
-            ref={panelRef}
-            className={cn(
-              'scroll-mt-16 border-t bg-card xl:w-[22rem] xl:shrink-0 xl:border-t-0 xl:border-l',
-              WIDE_RAIL,
-              !selected && 'max-xl:hidden',
-            )}
-          >
-            {selected ? (
-              <ItemDetailsPanel
-                // Remount after any save so the form shows what the server stored.
-                key={`${selected.id}-${selected.updatedAt}`}
-                item={selected}
-                categories={allCategories}
-                canWrite={canWrite}
-                showRecipe={hasRecipes}
-                pending={pendingId === selected.id}
-                onClose={() => setSelectedId(null)}
-                onToggle={toggleAvailability}
-                onOpenRecipe={() => showForm(selected)}
-                onOpenChoices={() => setCustomizationItem(selected)}
-                onOpenHistory={() => setHistoryItem(selected)}
-              />
-            ) : (
-              <p className="px-6 py-16 text-center text-sm text-muted-foreground">
-                Select an item to see and edit its details.
-              </p>
-            )}
-          </div>
-        </div>
-
-        {canWrite && historyItem && (
-          <MenuItemHistoryDialog item={historyItem} onClose={() => setHistoryItem(null)} />
-        )}
-        {canWrite && customizationItem && (
-          <MenuCustomizationsDialog
-            item={customizationItem}
-            onClose={() => setCustomizationItem(null)}
-          />
-        )}
-      </main>
-    </div>
+      {canWrite && historyItem && (
+        <MenuItemHistoryDialog item={historyItem} onClose={() => setHistoryItem(null)} />
+      )}
+      {canWrite && customizationItem && (
+        <MenuCustomizationsDialog
+          item={customizationItem}
+          onClose={() => setCustomizationItem(null)}
+        />
+      )}
+    </main>
   );
 }

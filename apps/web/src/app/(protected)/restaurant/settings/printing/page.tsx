@@ -10,7 +10,7 @@ import {
   type ThermalTicketLayout,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
-import { Download, Printer, RefreshCw } from 'lucide-react';
+import { Download, RefreshCw } from 'lucide-react';
 import { type ReactElement, useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 
@@ -19,6 +19,7 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Input } from '@/components/ui/input';
 import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
+import { SettingsHeaderActions } from '@/containers/RestaurantSettings/SettingsHeader';
 import usePermissions from '@/hooks/auth/usePermissions';
 import {
   useCheckThermalConnection,
@@ -391,20 +392,10 @@ export default function PrinterSettings(): ReactElement {
   const config = printers.data?.find((printer) => printer.destination === destination);
   return (
     <section className="space-y-5 rounded-xl border bg-card p-4 sm:p-6">
-      <header className="flex items-start justify-between gap-3">
-        <div>
-          <h1 className="flex items-center gap-2 text-xl font-semibold">
-            <Printer className="size-5 text-primary" aria-hidden />
-            Thermal printing
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Set up direct ESC/POS printing for receipts, kitchen tickets, and bar tickets. Browser
-            printing is available from any bill or ticket.
-          </p>
-        </div>
+      <SettingsHeaderActions>
         <Button
           variant="outline"
-          size="icon"
+          size="icon-sm"
           aria-label="Refresh printer settings"
           title="Refresh printer settings"
           disabled={printers.isFetching || connector.isFetching}
@@ -412,7 +403,7 @@ export default function PrinterSettings(): ReactElement {
         >
           <RefreshCw aria-hidden />
         </Button>
-      </header>
+      </SettingsHeaderActions>
       <section className="space-y-3 rounded-md border p-4" aria-label="Restaurant print connector">
         <h2 className="font-semibold">Restaurant print connector</h2>
         <p role="status" className="text-sm text-muted-foreground">

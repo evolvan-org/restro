@@ -1,20 +1,12 @@
 'use client';
 
 import type { QrShare, QrStaffBill } from '@rms/api-contract';
-import {
-  ArrowLeft,
-  Banknote,
-  CheckCheck,
-  Clock,
-  CreditCard,
-  Printer,
-  QrCode,
-  Receipt,
-} from 'lucide-react';
+import { Banknote, CheckCheck, Clock, CreditCard, Printer, QrCode, Receipt } from 'lucide-react';
 import Link from 'next/link';
 import { type ReactElement, useState } from 'react';
 import { toast } from 'sonner';
 
+import { PageHeader } from '@/components/PageHeader';
 import { QrStatusPill } from '@/components/QrStatus';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
@@ -61,16 +53,10 @@ export default function QrBillView({ sessionId }: { sessionId: string }): ReactE
 
   return (
     <div className="mx-auto w-full max-w-2xl">
-      <div className="flex min-h-14 items-center gap-2.5 border-b px-2">
-        <Link
-          href="/qr-orders"
-          aria-label="Back to QR orders"
-          className={buttonVariants({ variant: 'ghost', size: 'icon-lg' })}
-        >
-          <ArrowLeft aria-hidden />
-        </Link>
-        <h1 className="flex-1 text-lg font-bold">Bill · Table {data?.table.number ?? ''}</h1>
-      </div>
+      <PageHeader
+        title={data ? `Bill · Table ${data.table.number}` : 'Bill'}
+        back={{ label: 'Back to QR orders', href: '/qr-orders' }}
+      />
       {bill.isPending ? (
         <div className="flex flex-col gap-3 p-4" aria-busy="true">
           <div className="qr-skeleton h-28 w-full" />

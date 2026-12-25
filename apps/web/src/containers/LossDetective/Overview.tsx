@@ -31,6 +31,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { type ReactElement, useMemo, useState } from 'react';
 
 import HubTabs from '@/components/HubTabs';
+import { PageHeader, PageToolbar } from '@/components/PageHeader';
+import { PAGE_ROOT } from '@/components/PageHeader/classes';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
@@ -127,110 +129,108 @@ export default function LossDetectiveOverview(): ReactElement | null {
   };
 
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-5 px-4 py-6 sm:px-6">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="font-heading text-2xl font-semibold tracking-tight">
-              Loss Detective{' '}
-              <ContextualHelp topic="Loss Detective">
-                {
-                  'Compare recorded stock usage with recipe-based expectations and review flagged differences.'
-                }
-              </ContextualHelp>
-            </h1>
-            <Badge variant="secondary" className="text-[11px] font-semibold">
-              NEW
-            </Badge>
-          </div>
-          <p className="text-sm text-muted-foreground">
-            Compares counted stock against recipe sales, receipts and post-cooking voids.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {analyses.length > 0 && (
-            <div className="flex items-center gap-2">
-              <label
-                htmlFor="loss-window-picker"
-                className="text-xs font-medium text-muted-foreground"
+    <div className={`${PAGE_ROOT} gap-5`}>
+      <PageHeader
+        title={
+          <>
+            Loss Detective{' '}
+            <ContextualHelp topic="Loss Detective">
+              {
+                'Compare recorded stock usage with recipe-based expectations and review flagged differences.'
+              }
+            </ContextualHelp>
+          </>
+        }
+        meta={
+          <Badge variant="secondary" className="text-[11px] font-semibold">
+            NEW
+          </Badge>
+        }
+        actions={
+          <>
+            {can(Permission.STOCK_COUNT_WRITE) && (
+              <Link
+                href="/inventory/stock-count"
+                className={buttonVariants({ variant: 'outline', size: 'sm' })}
               >
-                Window
-              </label>
-              <TomSelect
-                id="loss-window-picker"
-                aria-label="Count window"
-                value={selectedId ?? ''}
-                onChange={(e) => selectWindow(e.target.value)}
-                className="h-9 min-w-48 text-sm"
-              >
-                {analyses.map((a, index) => (
-                  <TomSelectOption key={a.id} value={a.id}>
-                    {a.countLabel} · {shortDate(a.computedAt)}
-                    {index === 0 ? ' (Latest)' : ''}
-                  </TomSelectOption>
-                ))}
-              </TomSelect>
-            </div>
-          )}
-          {can(Permission.STOCK_COUNT_WRITE) && (
+                <ClipboardCheck aria-hidden />
+                <span className="max-lg:sr-only">Stock count</span>
+              </Link>
+            )}
             <Link
-              href="/inventory/stock-count"
+              href="/restaurant/settings/loss-detective"
               className={buttonVariants({ variant: 'outline', size: 'sm' })}
             >
-              <ClipboardCheck aria-hidden />
-              Stock count
+              <Settings aria-hidden />
+              <span className="max-lg:sr-only">Settings</span>
             </Link>
-          )}
-          <Link
-            href="/restaurant/settings/loss-detective"
-            className={buttonVariants({ variant: 'outline', size: 'sm' })}
-          >
-            <Settings aria-hidden />
-            Settings
-          </Link>
-        </div>
-      </header>
-      {/* REST-176: move into the sticky page toolbar once it lands. */}
-      <HubTabs hub="inventory" />
+          </>
+        }
+      />
 
-      <nav
-        data-tour="loss-sections"
-        aria-label="Loss Detective sections"
-        className="flex flex-wrap items-center gap-1 rounded-xl border bg-card p-1.5"
-      >
-        <Button
-          type="button"
-          variant={tab === 'overview' ? 'secondary' : 'ghost'}
-          size="sm"
-          onClick={() => switchTab('overview')}
+      <PageToolbar tabs={<HubTabs hub="inventory" />} controlsClassName="justify-between">
+        <nav
+          data-tour="loss-sections"
+          aria-label="Loss Detective sections"
+          className="flex flex-wrap items-center gap-1 rounded-xl border bg-card p-1"
         >
-          <FolderSearch aria-hidden />
-          Overview
-        </Button>
-        <Button
-          type="button"
-          variant={tab === 'cases' ? 'secondary' : 'ghost'}
-          size="sm"
-          onClick={() => switchTab('cases')}
-        >
-          Cases
-        </Button>
-        <Button
-          type="button"
-          variant={tab === 'flags' ? 'secondary' : 'ghost'}
-          size="sm"
-          onClick={() => switchTab('flags')}
-        >
-          <Flag aria-hidden />
-          Live flags
-          {newFlagCount > 0 && (
-            <span className="ml-1 rounded-full bg-indigo-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
-              {newFlagCount}
-            </span>
-          )}
-        </Button>
-      </nav>
+          <Button
+            type="button"
+            variant={tab === 'overview' ? 'secondary' : 'ghost'}
+            size="sm"
+            onClick={() => switchTab('overview')}
+          >
+            <FolderSearch aria-hidden />
+            Overview
+          </Button>
+          <Button
+            type="button"
+            variant={tab === 'cases' ? 'secondary' : 'ghost'}
+            size="sm"
+            onClick={() => switchTab('cases')}
+          >
+            Cases
+          </Button>
+          <Button
+            type="button"
+            variant={tab === 'flags' ? 'secondary' : 'ghost'}
+            size="sm"
+            onClick={() => switchTab('flags')}
+          >
+            <Flag aria-hidden />
+            Live flags
+            {newFlagCount > 0 && (
+              <span className="ml-1 rounded-full bg-indigo-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                {newFlagCount}
+              </span>
+            )}
+          </Button>
+        </nav>
+        {analyses.length > 0 && (
+          <div className="flex items-center gap-2">
+            <label
+              htmlFor="loss-window-picker"
+              className="text-xs font-medium text-muted-foreground"
+            >
+              Window
+            </label>
+            <TomSelect
+              id="loss-window-picker"
+              aria-label="Count window"
+              value={selectedId ?? ''}
+              onChange={(e) => selectWindow(e.target.value)}
+              className="h-9 min-w-48 text-sm"
+            >
+              {analyses.map((a, index) => (
+                <TomSelectOption key={a.id} value={a.id}>
+                  {a.countLabel} · {shortDate(a.computedAt)}
+                  {index === 0 ? ' (Latest)' : ''}
+                </TomSelectOption>
+              ))}
+            </TomSelect>
+          </div>
+        )}
+      </PageToolbar>
 
       {tab === 'flags' ? (
         <FlagsTab />

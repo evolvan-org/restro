@@ -12,14 +12,6 @@ import { PAYMENT_PROVIDERS, type PaymentProvider, PAYMENTS_PATH } from './provid
 export default function PaymentsSettingsPage(): ReactElement {
   return (
     <section className="@container w-full max-w-[1120px] space-y-5 pb-6">
-      <header className="space-y-2 border-b pb-5">
-        <h1 className="text-3xl font-bold tracking-tight @xl:text-[36px]">Payments</h1>
-        <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
-          Connect a payment provider so guests can pay online. Payments taken at the counter don’t
-          need any setup.
-        </p>
-      </header>
-
       <section aria-labelledby="payment-providers" className="space-y-2.5">
         <h2 id="payment-providers" className="text-sm font-semibold">
           Online payment providers

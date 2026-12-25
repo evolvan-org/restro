@@ -6,6 +6,9 @@ import Link from 'next/link';
 import { type ReactElement } from 'react';
 
 import HubTabs from '@/components/HubTabs';
+import { PageHeader, PageToolbar } from '@/components/PageHeader';
+import { PAGE_ROOT } from '@/components/PageHeader/classes';
+import { buttonVariants } from '@/components/ui/button';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useNow from '@/hooks/useNow';
@@ -41,45 +44,48 @@ export default function QrOrdersQueue(): ReactElement {
   const oldestRound = data?.awaiting.find((card) => card.canAct);
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 pb-10 md:px-5">
-      <div className="flex min-h-14 flex-wrap items-center gap-2.5 py-3">
-        <h1 className="text-lg font-bold md:text-xl" data-tour="qr-orders-title">
-          QR orders
-        </h1>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <PushToggle />
-          {canManage && (
-            <Link
-              href="/qr-orders/alerts"
-              className="relative inline-flex min-h-11 items-center gap-2 rounded-md border px-3 text-sm font-semibold"
-            >
-              <Bell className="size-4" aria-hidden /> Alerts
-              {(summary.data?.openAlerts ?? 0) > 0 && (
-                <span
-                  className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[11px] font-bold text-white"
-                  style={{ background: 'var(--qs-es)' }}
-                >
-                  {summary.data?.openAlerts}
-                </span>
-              )}
-            </Link>
-          )}
-          <div className="w-full sm:w-[260px]">
-            <SegmentedControl<Scope>
-              idBase="qr-scope"
-              aria-label="Which tables"
-              value={scope}
-              onChange={setScope}
-              options={[
-                { value: 'mine', label: 'My tables' },
-                { value: 'all', label: 'All tables' },
-              ]}
-            />
-          </div>
+    <div className={PAGE_ROOT}>
+      <PageHeader
+        title="QR orders"
+        titleTourId="qr-orders-title"
+        meta={waiting > 0 ? `${waiting} waiting` : undefined}
+        actions={
+          <>
+            <PushToggle />
+            {canManage && (
+              <Link
+                href="/qr-orders/alerts"
+                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+              >
+                <Bell aria-hidden />
+                <span className="max-lg:sr-only">Alerts</span>
+                {(summary.data?.openAlerts ?? 0) > 0 && (
+                  <span
+                    className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[11px] font-bold text-white"
+                    style={{ background: 'var(--qs-es)' }}
+                  >
+                    {summary.data?.openAlerts}
+                  </span>
+                )}
+              </Link>
+            )}
+          </>
+        }
+      />
+      <PageToolbar tabs={<HubTabs hub="orders" />} className="mb-3">
+        <div className="w-full sm:w-[260px]">
+          <SegmentedControl<Scope>
+            idBase="qr-scope"
+            aria-label="Which tables"
+            value={scope}
+            onChange={setScope}
+            options={[
+              { value: 'mine', label: 'My tables' },
+              { value: 'all', label: 'All tables' },
+            ]}
+          />
         </div>
-      </div>
-      {/* REST-176: move into the sticky page toolbar once it lands. */}
-      <HubTabs hub="orders" className="mb-3" />
+      </PageToolbar>
 
       {waiting > 0 && oldest && (
         <div
