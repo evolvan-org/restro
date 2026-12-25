@@ -71,9 +71,10 @@ function invalidCode(message: string): BadRequestException {
 }
 
 /**
- * One-time codes for phone numbers, delivered on WhatsApp (REST-116). `send` sends a 6-digit code, `verify` swaps the
- * right code for a short-lived single-use proof, and the form that needs the verified number calls
- * `consumeIn` inside its own transaction. Codes are stored as HMACs, proofs as SHA-256 hashes.
+ * One-time codes for phone numbers, delivered by SMS (REST-116, REST-179). `send` sends a 6-digit
+ * code, `verify` swaps the right code for a short-lived single-use proof, and the form that needs
+ * the verified number calls `consumeIn` inside its own transaction. Codes are stored as HMACs,
+ * proofs as SHA-256 hashes.
  */
 @Injectable()
 export class PhoneVerificationService {
@@ -91,7 +92,7 @@ export class PhoneVerificationService {
     this.disabled = isPhoneVerificationDisabled(config);
     if (this.disabled) {
       this.logger.warn(
-        'PHONE_VERIFICATION_DISABLED=true: phone numbers are accepted without a WhatsApp code. ' +
+        'PHONE_VERIFICATION_DISABLED=true: phone numbers are accepted without a code. ' +
           'Use this only on local or staging servers.',
       );
     }
@@ -142,7 +143,7 @@ export class PhoneVerificationService {
     );
 
     if (!this.sender.isAvailable()) {
-      this.logger.error('Phone OTP requested but WhatsApp is not configured');
+      this.logger.error('Phone OTP requested but SMS sending is not configured');
       throw deliveryUnavailable();
     }
 
@@ -279,7 +280,7 @@ export function isPhoneVerificationDisabled(config: Pick<ConfigService, 'get'>):
 
 export function verificationRequired(field: string): BadRequestException {
   return new BadRequestException({
-    message: [`${field}: Verify this phone number with the code we send to it on WhatsApp.`],
+    message: [`${field}: Verify this phone number with the code we send to it by SMS.`],
     error: 'Bad Request',
     code: API_ERROR_CODES.PHONE_VERIFICATION_REQUIRED,
   });
@@ -298,7 +299,7 @@ function tooManyAttempts(): HttpException {
 
 function deliveryUnavailable(): ServiceUnavailableException {
   return new ServiceUnavailableException({
-    message: "We couldn't send the WhatsApp code right now. Try again in a few minutes.",
+    message: "We couldn't send the code right now. Try again in a few minutes.",
     error: 'Service Unavailable',
     code: API_ERROR_CODES.OTP_DELIVERY_UNAVAILABLE,
   });

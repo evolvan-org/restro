@@ -17,7 +17,7 @@ import {
   type OtpSender,
 } from './sender/otp-sender';
 
-/** Records sends and accepts a fixed code, like WA_PROVIDER=fake. */
+/** Records sends and accepts a fixed code, like SMS_PROVIDER=fake. */
 class FakeSender implements OtpSender {
   readonly name = 'fake';
   readonly outbox: { to: string; code: string; idempotencyKey: string }[] = [];
@@ -315,7 +315,7 @@ describe('PhoneVerificationService (REST-116)', () => {
     await expect(service.consumeIn(TX, GUEST, PHONE, undefined)).rejects.toMatchObject({
       response: {
         message: [
-          'phoneVerificationToken: Verify this phone number with the code we send to it on WhatsApp.',
+          'phoneVerificationToken: Verify this phone number with the code we send to it by SMS.',
         ],
       },
     });
@@ -344,7 +344,8 @@ describe('PhoneVerificationService (REST-116)', () => {
     const refusing: OtpSender = {
       name: 'refusing',
       isAvailable: () => true,
-      send: () => Promise.reject(new OtpRecipientRejectedError('131026', 'Not on WhatsApp')),
+      send: () =>
+        Promise.reject(new OtpRecipientRejectedError('Twilio 21614', 'Not a mobile number')),
     };
     await expect(
       setup(refusing).service.send(GUEST, PHONE, { ip: '1.1.1.1' }),
