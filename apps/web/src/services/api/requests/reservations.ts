@@ -38,6 +38,12 @@ type CancelReservationVariables = { id: string; input: CancelReservationRequest 
 type UpdateReservationVariables = { id: string; input: UpdateReservationRequest };
 type AssignReservationTableVariables = { id: string; input: AssignReservationTableRequest };
 
+/** Approval errors are shown by the manager approval dialog, not as a toast (REST-179). */
+export function isApprovalError(error: unknown): boolean {
+  const code = getApiErrorCode(error);
+  return code === API_ERROR_CODES.APPROVAL_REQUIRED || code === API_ERROR_CODES.APPROVAL_INVALID;
+}
+
 export async function getReservation(id: string): Promise<Reservation> {
   const response = await api.get(`/reservations/${id}`);
   return reservationSchema.parse(response.data);
@@ -142,7 +148,9 @@ export function useUpdateReservation(): UseMutationResult<
         refreshTableStatusQueries(queryClient),
       ]);
     },
-    onError: showApiError,
+    onError: (error) => {
+      if (!isApprovalError(error)) showApiError(error);
+    },
   });
 }
 
@@ -237,7 +245,9 @@ export function useCreateReservation(): UseMutationResult<
         queryClient.invalidateQueries({ queryKey: [ReservationQueryKey.Reservations] }),
         refreshTableStatusQueries(queryClient),
       ]),
-    onError: showApiError,
+    onError: (error) => {
+      if (!isApprovalError(error)) showApiError(error);
+    },
   });
 }
 
@@ -257,6 +267,7 @@ export function useCreateWalkIn(): UseMutationResult<Reservation, Error, CreateW
     onError: (error) => {
       // The intake pane asks staff whether this is the party already ordering by QR.
       if (getApiErrorCode(error) === API_ERROR_CODES.TABLE_HAS_OPEN_QR_VISIT) return;
+      if (isApprovalError(error)) return;
       showApiError(error);
     },
   });

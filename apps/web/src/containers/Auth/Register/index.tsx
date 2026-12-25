@@ -14,7 +14,7 @@ import { useRegister } from '@/services/api/requests/auth';
 import { phoneOtpApi, SIGNUP_PHONE_OTP_PATH } from '@/services/api/requests/phone-otp';
 
 // FE-only: confirm-password is validated in the browser and never sent to the API. The phone
-// proof comes from the inline WhatsApp code check, not from a field.
+// proof comes from the inline SMS code check, not from a field.
 const registerFormSchema = registerRequestSchema
   .omit({ phoneVerificationToken: true })
   .extend({ confirmPassword: z.string().min(1) })
@@ -63,7 +63,7 @@ export default function Register({ accessKey }: RegisterProps): ReactElement {
   const onSubmit = form.handleSubmit(({ confirmPassword: _confirmPassword, ...payload }) => {
     if (!otp.token || otp.phone !== payload.phone) {
       form.setError('phone', {
-        message: 'Verify your phone number with the code we send you on WhatsApp.',
+        message: 'Verify your phone number with the code we text you.',
       });
       return;
     }

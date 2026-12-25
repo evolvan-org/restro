@@ -7,10 +7,11 @@ import {
   errorResponseSchema,
   MAX_PARTY_SIZE,
   openQrVisitErrorSchema,
+  type PhoneOverride,
   type Reservation,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
-import { MAX_PAGE_SIZE, normalizePhone } from '@rms/shared';
+import { formatPhone, MAX_PAGE_SIZE, normalizePhone } from '@rms/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { Info, Link2, QrCode, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
@@ -38,14 +39,16 @@ import { PhoneInput } from '@/components/ui/phone-input';
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
 import usePermissions from '@/hooks/auth/usePermissions';
+import { useManagerApprovalRetry } from '@/hooks/billing/useManagerApprovalRetry';
 import useDebouncedValue from '@/hooks/useDebouncedValue';
 import usePhoneOtp from '@/hooks/usePhoneOtp';
-import { getApiErrorBody } from '@/lib/api-error';
+import { getApiErrorBody, getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import { tableOrderHref } from '@/lib/table-order';
 import { showUndoToast } from '@/lib/undo-toast';
 import { GUEST_PHONE_OTP_PATH, phoneOtpApi } from '@/services/api/requests/phone-otp';
 import {
   cancelReservationRequest,
+  isApprovalError,
   refreshReservationQueries,
   useCreateReservation,
   useCreateWalkIn,
@@ -139,9 +142,11 @@ export default function GuestIntakeSidePane({
   const existingGuest = phone.trim() === debouncedPhone ? (lookup.data ?? null) : null;
   const otpApi = useMemo(() => phoneOtpApi(GUEST_PHONE_OTP_PATH), []);
   const otp = usePhoneOtp(phone, otpApi);
-  // REST-116: new or unverified guests confirm their number with a WhatsApp code; verified guests skip it.
+  const { run: runWithApproval, dialog: approvalDialog } = useManagerApprovalRetry();
+  // REST-179: every guest confirms their number with an SMS code, even one verified before.
   const settled = phone.trim() === debouncedPhone && !lookup.isFetching;
-  const needsOtp = otp.phone !== null && settled && !existingGuest?.phoneVerified;
+  const needsOtp = otp.phone !== null && settled;
+  const offerNoCode = !otp.token && (otp.step === 'sent' || otp.error !== null);
   const tableId = useWatch({ control: form.control, name: 'tableId' });
   const secondaryTableIds = useWatch({ control: form.control, name: 'secondaryTableIds' });
   const reservationAt = useWatch({ control: form.control, name: 'reservationAt' });
@@ -189,8 +194,8 @@ export default function GuestIntakeSidePane({
   }, [mode, clearErrors]);
   // Submit sets a manual "verify the phone" error; drop it once the phone is verified.
   useEffect(() => {
-    if (otp.token || existingGuest?.phoneVerified) clearErrors('phoneNumber');
-  }, [otp.token, existingGuest?.phoneVerified, clearErrors]);
+    if (otp.token) clearErrors('phoneNumber');
+  }, [otp.token, clearErrors]);
   const setSelection = (next: TableSelection): void => {
     setOpenVisitWalkIn(null);
     form.setValue('tableId', next.tableId, { shouldDirty: true });
@@ -243,23 +248,49 @@ export default function GuestIntakeSidePane({
   }
   const submit = form.handleSubmit(async (values) => {
     if (openVisitWalkIn || !coversParty) return;
-    if (!existingGuest?.phoneVerified && !otp.token) {
+    if (!otp.token) {
       form.setError('phoneNumber', {
         message: settled
-          ? "Verify the guest's phone with the code we send them on WhatsApp."
+          ? "Verify the guest's phone with the code we text them."
           : 'Checking for an existing guest… try again in a moment.',
       });
       return;
     }
     let request: ReturnType<typeof toGuestIntakeRequest> | undefined;
     try {
-      request = toGuestIntakeRequest(values, otp.token ?? undefined);
+      request = toGuestIntakeRequest(values, {
+        phoneVerificationToken: otp.token,
+      });
       if (request.mode === 'WALK_IN') await createWalkIn(request.input);
       else await createReservation(request.input);
     } catch (error) {
       if (request?.mode === 'WALK_IN') showOpenVisit(request.input, error);
       /* Request hooks report other API failures; keep the form and its draft open. */
     }
+  });
+  /** The guest can't get a code: the user's own permission, or a manager's PIN, lets them in. */
+  const continueWithoutCode = form.handleSubmit(async (values) => {
+    if (openVisitWalkIn || !coversParty) return;
+    await runWithApproval({
+      title: 'Continue without a code',
+      summary: `${values.guestName} · ${formatPhone(values.phoneNumber)} will be saved as not verified`,
+      send: async (approval) => {
+        const phoneOverride: PhoneOverride = approval ? { approval } : {};
+        const request = toGuestIntakeRequest(values, { phoneOverride });
+        if (request.mode === 'RESERVATION') {
+          await createReservation(request.input);
+          return;
+        }
+        try {
+          await createWalkIn(request.input);
+        } catch (error) {
+          // Not a failure: ask "same party?" next. The input keeps the approval for the attach.
+          if (getApiErrorCode(error) !== API_ERROR_CODES.TABLE_HAS_OPEN_QR_VISIT) throw error;
+          showOpenVisit(request.input, error);
+        }
+      },
+      onDone: () => undefined,
+    });
   });
   const attachToOpenVisit = async (): Promise<void> => {
     const input = openVisitWalkIn?.input;
@@ -268,6 +299,8 @@ export default function GuestIntakeSidePane({
       await createWalkIn(input);
       setOpenVisitWalkIn(null);
     } catch (error) {
+      // No approval dialog is open here, and the request hook leaves approval errors to it.
+      if (isApprovalError(error)) toast.error(getApiErrorMessage(error, 'Unable to approve this.'));
       showOpenVisit(input, error);
     }
   };
@@ -388,8 +421,7 @@ export default function GuestIntakeSidePane({
             />
             <FieldDescription>
               {existingGuest
-                ? `Existing guest found: ${existingGuest.guestName}. Their saved name will be used.` +
-                  (existingGuest.phoneVerified ? ' Phone already verified.' : '')
+                ? `Existing guest found: ${existingGuest.guestName}. Their saved name will be used.`
                 : lookup.isFetching
                   ? 'Checking for an existing guest…'
                   : 'Existing guests are matched by phone number.'}
@@ -400,9 +432,20 @@ export default function GuestIntakeSidePane({
                 idPrefix="guest-intake-phone"
                 disabled={busy}
                 size="touch"
-                sendLabel="Send WhatsApp code"
+                sendLabel="Send SMS code"
                 hint="Ask the guest to read the code out to you."
               />
+            )}
+            {needsOtp && offerNoCode && (
+              <Button
+                type="button"
+                variant="link"
+                className="h-auto min-h-11 self-start p-0 text-sm"
+                disabled={busy || !coversParty || openVisitWalkIn !== null}
+                onClick={() => void continueWithoutCode()}
+              >
+                Guest can&apos;t get the code?
+              </Button>
             )}
             <FieldError>{errors.phoneNumber?.message}</FieldError>
           </Field>
@@ -570,6 +613,7 @@ export default function GuestIntakeSidePane({
           </>
         )}
       </SheetFooter>
+      {approvalDialog}
     </>
   );
 }

@@ -4,6 +4,7 @@ import {
   type CreateWalkInRequest,
   createWalkInRequestSchema,
   phoneDigitsError,
+  type PhoneOverride,
   type RestaurantTable,
 } from '@rms/api-contract';
 import { z } from 'zod';
@@ -22,6 +23,7 @@ export const guestIntakeFormSchema = createReservationRequestSchema
     tableId: true,
     secondaryTableIds: true,
     phoneVerificationToken: true,
+    phoneOverride: true,
   })
   .extend({
     mode: z.enum(['WALK_IN', 'RESERVATION']),
@@ -70,14 +72,14 @@ export function guestIntakeDefaults(
 
 export function toGuestIntakeRequest(
   values: GuestIntakeValues,
-  phoneVerificationToken?: string,
+  phoneProof: { phoneVerificationToken?: string; phoneOverride?: PhoneOverride } = {},
 ):
   | { mode: 'WALK_IN'; input: CreateWalkInRequest }
   | { mode: 'RESERVATION'; input: CreateReservationRequest } {
   const common = {
     guestName: values.guestName,
     phoneNumber: values.phoneNumber,
-    ...(phoneVerificationToken && { phoneVerificationToken }),
+    ...phoneProof,
     partySize: values.partySize,
     notes: values.notes,
   };

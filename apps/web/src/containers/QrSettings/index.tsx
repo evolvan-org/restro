@@ -85,7 +85,7 @@ export default function QrSettings(): ReactElement {
   const otp = usePhoneOtp(phone, otpApi);
   const savedPhone = settings.data?.guestPhone ?? '';
   const typedPhone = phone.trim() === '' ? '' : (normalizePhone(phone) ?? phone.trim());
-  // REST-116: a new or different number must be confirmed with a WhatsApp code; clearing it needs no code.
+  // REST-116: a new or different number must be confirmed with an SMS code; clearing it needs no code.
   const phoneChanged =
     typedPhone !== '' && typedPhone !== (normalizePhone(savedPhone) ?? savedPhone);
 
@@ -114,7 +114,7 @@ export default function QrSettings(): ReactElement {
   async function save(): Promise<void> {
     setErrors([]);
     if (phoneChanged && !otp.token) {
-      setErrors(['Verify the new restaurant phone with the code we send to it on WhatsApp.']);
+      setErrors(['Verify the new restaurant phone with the code we text to it.']);
       return;
     }
     try {
