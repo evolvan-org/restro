@@ -2,6 +2,7 @@ import {
   e164PhoneSchema,
   optionalE164PhoneSchema,
   qrJoinRequestSchema,
+  sendPhoneOtpRequestSchema,
   updateQrSettingsRequestSchema,
 } from '@rms/api-contract';
 import { formatPhone, maskPhone, normalizePhone, splitPhone } from '@rms/shared';
@@ -55,6 +56,14 @@ describe('contract phone schemas', () => {
     const bad = e164PhoneSchema.safeParse('12345');
     expect(bad.success || bad.error.issues[0]?.message).toBe('Enter a valid phone number');
     expect(optionalE164PhoneSchema.parse('')).toBeNull();
+  });
+
+  it('only sends codes to Indian mobiles', () => {
+    expect(sendPhoneOtpRequestSchema.parse({ phone: '98765 43210' }).phone).toBe('+919876543210');
+    const foreign = sendPhoneOtpRequestSchema.safeParse({ phone: '+44 7911 123456' });
+    expect(foreign.success || foreign.error.issues[0]?.message).toBe(
+      'We can only text codes to Indian mobile numbers',
+    );
   });
 
   it('requires the proof on QR join and normalizes the phone', () => {
