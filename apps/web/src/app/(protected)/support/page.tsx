@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import type { ReactElement } from 'react';
 
-import { PAGE_ROOT, PageHeader } from '@/components/PageHeader';
+import { PageHeader } from '@/components/PageHeader';
+import { PAGE_ROOT } from '@/components/PageHeader/classes';
 
 export default function Support(): ReactElement {
   return (

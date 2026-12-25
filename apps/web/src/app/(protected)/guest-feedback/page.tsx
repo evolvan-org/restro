@@ -8,7 +8,8 @@ import Link from 'next/link';
 import { type ReactElement, useState } from 'react';
 
 import HubTabs from '@/components/HubTabs';
-import { PAGE_ROOT, PageHeader, PageToolbar } from '@/components/PageHeader';
+import { PageHeader, PageToolbar } from '@/components/PageHeader';
+import { PAGE_ROOT } from '@/components/PageHeader/classes';
 import { Button } from '@/components/ui/button';
 import { TomSelect } from '@/components/ui/tom-select';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';

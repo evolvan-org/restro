@@ -6,7 +6,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { type ReactElement, useState } from 'react';
 
-import { PAGE_ROOT, PageHeader } from '@/components/PageHeader';
+import { PageHeader } from '@/components/PageHeader';
+import { PAGE_ROOT } from '@/components/PageHeader/classes';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { FeedbackFields } from '@/containers/GuestOrdering/GuestFeedback';

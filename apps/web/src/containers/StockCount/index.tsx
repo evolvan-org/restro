@@ -7,7 +7,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type ReactElement, useId, useState } from 'react';
 
-import { PAGE_ROOT, PageHeader } from '@/components/PageHeader';
+import { PageHeader } from '@/components/PageHeader';
+import { PAGE_ROOT } from '@/components/PageHeader/classes';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';

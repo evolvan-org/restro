@@ -21,7 +21,8 @@ import { reviewMenuRows, syncScanItems } from '@/components/AiScan/menu/menu-sca
 import { MenuScanReview } from '@/components/AiScan/menu/MenuScanReview';
 import { MenuScanStreaming } from '@/components/AiScan/menu/MenuScanStreaming';
 import { ScanCapture } from '@/components/AiScan/ScanCapture';
-import { PAGE_ROOT, PageHeader } from '@/components/PageHeader';
+import { PageHeader } from '@/components/PageHeader';
+import { PAGE_ROOT } from '@/components/PageHeader/classes';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';

@@ -27,7 +27,8 @@ import { useRouter } from 'next/navigation';
 import { type ReactElement, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
-import { PageHeader, STICKY_RAIL_MD } from '@/components/PageHeader';
+import { PageHeader } from '@/components/PageHeader';
+import { STICKY_RAIL_MD } from '@/components/PageHeader/classes';
 import { DestinationTag, QrStatusPill, QrTimer, VegMark } from '@/components/QrStatus';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';

@@ -12,7 +12,8 @@ import { LayoutGrid, List, Search } from 'lucide-react';
 import { type ReactElement, useState } from 'react';
 
 import HubTabs from '@/components/HubTabs';
-import { PAGE_ROOT, PageToolbar } from '@/components/PageHeader';
+import { PageToolbar } from '@/components/PageHeader';
+import { PAGE_ROOT } from '@/components/PageHeader/classes';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {

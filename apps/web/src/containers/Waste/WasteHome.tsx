@@ -8,7 +8,8 @@ import { usePathname } from 'next/navigation';
 import { type ReactElement, useState } from 'react';
 
 import HubTabs from '@/components/HubTabs';
-import { PAGE_ROOT, PageHeader, PageToolbar } from '@/components/PageHeader';
+import { PageHeader, PageToolbar } from '@/components/PageHeader';
+import { PAGE_ROOT } from '@/components/PageHeader/classes';
 import { buttonVariants } from '@/components/ui/button';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';

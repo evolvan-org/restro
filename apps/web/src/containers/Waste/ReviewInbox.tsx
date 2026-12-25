@@ -5,7 +5,8 @@ import { cn } from 'cn';
 import { type ReactElement, useState } from 'react';
 
 import HubTabs from '@/components/HubTabs';
-import { PAGE_ROOT, PageToolbar } from '@/components/PageHeader';
+import { PageToolbar } from '@/components/PageHeader';
+import { PAGE_ROOT } from '@/components/PageHeader/classes';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import { useWasteEntries } from '@/services/api/requests/waste';

@@ -30,7 +30,8 @@ import {
 import { InvoiceReview, MarginDiffPanel } from '@/components/AiScan/invoice/InvoiceReview';
 import { InvoiceStreaming } from '@/components/AiScan/invoice/InvoiceStreaming';
 import { ScanCapture } from '@/components/AiScan/ScanCapture';
-import { PAGE_ROOT, PageHeader } from '@/components/PageHeader';
+import { PageHeader } from '@/components/PageHeader';
+import { PAGE_ROOT } from '@/components/PageHeader/classes';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';

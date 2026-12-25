@@ -18,7 +18,8 @@ import {
 import Link from 'next/link';
 import { type ReactElement, useState } from 'react';
 
-import { PageHeader, PageToolbar, STICKY_RAIL_XL } from '@/components/PageHeader';
+import { PageHeader, PageToolbar } from '@/components/PageHeader';
+import { STICKY_RAIL_XL } from '@/components/PageHeader/classes';
 import GuestIntakeSidePane from '@/components/SidePanes/GuestIntakeSidePane';
 import type { GuestIntakeValues } from '@/components/SidePanes/GuestIntakeSidePane/mapper';
 import { reservationTablesLabel } from '@/components/SidePanes/ReservationTableSidePane/mapper';

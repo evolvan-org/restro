@@ -10,7 +10,8 @@ import type { ReactElement } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 
 import HubTabs from '@/components/HubTabs';
-import { PAGE_ROOT, PageHeader, PageToolbar } from '@/components/PageHeader';
+import { PageHeader, PageToolbar } from '@/components/PageHeader';
+import { PAGE_ROOT } from '@/components/PageHeader/classes';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';

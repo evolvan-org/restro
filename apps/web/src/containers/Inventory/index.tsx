@@ -13,7 +13,8 @@ import { useRouter } from 'next/navigation';
 import { type ReactElement, useCallback, useEffect, useId, useState } from 'react';
 
 import HubTabs from '@/components/HubTabs';
-import { PAGE_ROOT, PageHeader, PageToolbar } from '@/components/PageHeader';
+import { PageHeader, PageToolbar } from '@/components/PageHeader';
+import { PAGE_ROOT } from '@/components/PageHeader/classes';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
   DropdownMenu,

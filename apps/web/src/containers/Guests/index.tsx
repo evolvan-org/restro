@@ -6,7 +6,8 @@ import { isDateRangePreset } from '@rms/shared';
 import { type FormEvent, type ReactElement, type ReactNode, useId, useState } from 'react';
 
 import HubTabs from '@/components/HubTabs';
-import { PAGE_ROOT, PageHeader, PageToolbar } from '@/components/PageHeader';
+import { PageHeader, PageToolbar } from '@/components/PageHeader';
+import { PAGE_ROOT } from '@/components/PageHeader/classes';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';

@@ -11,7 +11,8 @@ import {
   SETTINGS_PATH,
   type SettingsNavItem,
 } from '@/app/(protected)/restaurant/settings/settings-nav';
-import { PageHeader, STICKY_RAIL_MD } from '@/components/PageHeader';
+import { PageHeader } from '@/components/PageHeader';
+import { STICKY_RAIL_MD } from '@/components/PageHeader/classes';
 import useFeatures from '@/hooks/auth/useFeatures';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { formatRoleLabel } from '@/lib/utils';

@@ -6,7 +6,8 @@ import Link from 'next/link';
 import { type ReactElement, useEffect, useState } from 'react';
 
 import HubTabs from '@/components/HubTabs';
-import { PAGE_ROOT, PageHeader, PageToolbar } from '@/components/PageHeader';
+import { PageHeader, PageToolbar } from '@/components/PageHeader';
+import { PAGE_ROOT } from '@/components/PageHeader/classes';
 import ThermalPrint from '@/components/ThermalPrint';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
