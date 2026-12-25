@@ -57,6 +57,7 @@ export class PlanMessagesService {
       },
       { url: PLANS_PATH, tag },
     );
+    if (!this.email.hasTemplate(email.template)) return;
     const plansUrl = new URL(
       PLANS_PATH,
       this.config.getOrThrow<string>('APP_PUBLIC_URL'),

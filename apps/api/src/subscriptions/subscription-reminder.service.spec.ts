@@ -43,7 +43,7 @@ function setup(
       return Promise.resolve(true);
     }),
   };
-  const email = { send: jest.fn().mockResolvedValue(undefined) };
+  const email = { send: jest.fn().mockResolvedValue(undefined), hasTemplate: jest.fn(() => true) };
   const notifications = { deliver: jest.fn().mockResolvedValue(undefined) };
   const service = new SubscriptionReminderService(
     repository as unknown as SubscriptionsRepository,
@@ -71,6 +71,14 @@ describe('reminderMilestone', () => {
 });
 
 describe('SubscriptionReminderService', () => {
+  it('still alerts in the app while the email has no Brevo template', async () => {
+    const { service, email, notifications } = setup([record()]);
+    email.hasTemplate.mockReturnValue(false);
+    await service.sendDue(NOW);
+    expect(notifications.deliver).toHaveBeenCalledTimes(1);
+    expect(email.send).not.toHaveBeenCalled();
+  });
+
   it('sends one email and one alert per milestone, however often it runs', async () => {
     const { service, email, notifications } = setup([record()]);
     await expect(service.sendDue(NOW)).resolves.toBe(1);
