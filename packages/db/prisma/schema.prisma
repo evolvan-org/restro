@@ -3746,7 +3746,8 @@ model RestaurantSubscription {
   /// Auto-debit: the plan keeps working until then if a charge is late. In the future while
   /// auto-debit is on; set to the moment it stopped when that was after the term had ended.
   graceUntil         DateTime?          @map("grace_until") @db.Timestamptz(6)
-  /// When the owner picked a plan in setup, which starts the trial. Null until then.
+  /// When the owner picked a plan in setup, which starts the trial. Null only for setups begun
+  /// before the row was created at that point.
   planChosenAt       DateTime?          @map("plan_chosen_at") @db.Timestamptz(6)
   /// An ended plan is only read-only before this date (notice for restaurants that signed up under
   /// the old rule). Null locks everything.

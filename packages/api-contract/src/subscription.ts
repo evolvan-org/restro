@@ -4,7 +4,7 @@ import { billingIntervalSchema, subscriptionSummarySchema } from './packages';
 
 const paise = z.number().int().min(0);
 
-/** `GET /subscription`: the restaurant's plan, state, dates and scheduled change. */
+/** `GET /subscription`: the restaurant's plan, state, dates and scheduled change. 404 before one is picked. */
 export const subscriptionResponseSchema = subscriptionSummarySchema
   .extend({
     /** Ex-GST price locked at purchase; null for trials and complimentary plans. */

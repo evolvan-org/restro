@@ -78,13 +78,14 @@ export const onEndedTrial = (): SubscriptionRecord => onTrial({ trialEndsAt: PAS
 
 /** An in-memory stand-in for the two tables, so the tests check the resulting state. */
 export function setup(
-  initial: SubscriptionRecord,
+  initial: SubscriptionRecord | null,
   gateway: PlatformPaymentGateway | null = new FakePlatformPaymentGateway(),
   trialPeriodMs?: number,
 ) {
   const packages: Record<string, PackageRecord> = PACKAGES;
   const state = {
-    sub: initial,
+    // Null only until a plan is picked; tests that start there read it afterwards.
+    sub: initial as SubscriptionRecord,
     payments: [] as (PaymentRecord & { appliedAt: Date | null; mandateId?: string | null })[],
     mandates: [] as (MandateRecord & { createdAt: Date })[],
   };
@@ -142,6 +143,13 @@ export function setup(
     },
     updatePayment: (_tx: unknown, id: string, data: object) =>
       Promise.resolve(void Object.assign(payment(id) ?? {}, data)),
+    createSubscription: (
+      _tx: unknown,
+      { restaurantId: _id, ...data }: { restaurantId: string },
+    ) => {
+      state.sub = onTrial({ trialEndsAt: null });
+      return update(data);
+    },
     updateSubscription: (_tx: unknown, _id: string, data: object) => update(data),
     schedulePending: (_tx: unknown, _id: string, pendingPackageId: string, pendingChangeAt: Date) =>
       update({ pendingPackageId, pendingChangeAt }),
@@ -226,8 +234,9 @@ export function setup(
   };
   const entitlements = { applyPackageSnapshot } as unknown as EntitlementsRepository;
   const notify = jest.fn().mockResolvedValue(undefined);
+  const ensureCustomer = jest.fn().mockResolvedValue(undefined);
   const customers = {
-    ensure: () => Promise.resolve(),
+    ensure: ensureCustomer,
   } as unknown as SubscriptionCustomersService;
   const mandates = new MandatesService(
     mandatesRepository as unknown as MandatesRepository,
@@ -277,6 +286,7 @@ export function setup(
     state,
     applyPackageSnapshot,
     notify,
+    ensureCustomer,
     checkout,
     pay,
     approve,

@@ -144,7 +144,7 @@ function PayStep({
   const confirmMandate = useConfirmMandate();
   const testMandate = useTestMandate();
   const { data: profile } = useProfile();
-  // The same email and phone as the Razorpay customer made at signup.
+  // The same email and phone as the Razorpay customer made when the plan was picked.
   const prefill = profile && {
     name: profile.name,
     email: profile.email,

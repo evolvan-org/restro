@@ -31,11 +31,11 @@ export async function loadSubscription(
 export async function requirePackage(
   repository: SubscriptionsRepository,
   id: string,
-  sub: SubscriptionRecord,
+  sub: SubscriptionRecord | null,
   tx?: Prisma.TransactionClient,
 ): Promise<PackageRecord> {
   const pkg = await repository.findPackage(id, tx);
-  const held = id === sub.package.id || id === sub.pendingPackageId;
+  const held = sub !== null && (id === sub.package.id || id === sub.pendingPackageId);
   if (!pkg || (!pkg.isActive && !held)) throw new NotFoundException('Plan not found');
   return pkg;
 }

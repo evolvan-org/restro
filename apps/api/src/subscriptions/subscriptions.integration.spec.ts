@@ -94,6 +94,20 @@ describeWithPostgres('Subscriptions in PostgreSQL', () => {
     expect((await service.listPayments(actor.restaurantId)).data).toHaveLength(1);
   });
 
+  it('creates one trial when the first plan is picked twice at the same moment', async () => {
+    const { restaurantId } = actor;
+    await prisma.restaurantSubscription.delete({ where: { restaurantId } });
+    const pick = (): Promise<unknown> =>
+      service.chooseTrialPlan(restaurantId, { packageId: packages.gold as string });
+    await Promise.all([pick(), pick()]);
+    expect(await service.get(restaurantId)).toMatchObject({
+      state: 'TRIAL',
+      planChosen: true,
+      package: { key: 'gold' },
+    });
+    expect((await features()).length).toBeGreaterThan(1);
+  });
+
   it('tries the chosen plan, then keeps it once auto-debit is approved', async () => {
     const { restaurantId } = actor;
     await prisma.restaurantSubscription.update({

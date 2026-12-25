@@ -67,6 +67,6 @@ function createGateway(config: ConfigService): PlatformPaymentGateway | null {
       inject: [ConfigService],
     },
   ],
-  exports: [SubscriptionsService, SubscriptionCustomersService],
+  exports: [SubscriptionsService],
 })
 export class SubscriptionsModule {}

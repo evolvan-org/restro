@@ -42,8 +42,8 @@ export default function PlanStep(): ReactElement {
 
   /** The first choice starts the trial; picking the same plan again changes nothing. */
   const start = async (then: () => void | Promise<void>): Promise<void> => {
-    if (!selected || !sub) return;
-    if (!sub.planChosen || sub.package.id !== selected.id) {
+    if (!selected || sub === undefined) return;
+    if (!sub?.planChosen || sub.package.id !== selected.id) {
       try {
         await choose.mutateAsync({ packageId: selected.id });
       } catch {

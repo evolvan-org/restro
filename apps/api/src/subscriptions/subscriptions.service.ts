@@ -227,27 +227,33 @@ export class SubscriptionsService {
   ): Promise<SubscriptionResponse> {
     await this.repository.transaction(async (tx) => {
       await this.repository.lockRestaurant(tx, restaurantId);
-      const sub = await loadSubscription(this.repository, restaurantId, tx);
+      const sub = await this.repository.findByRestaurant(restaurantId, tx);
       const now = new Date();
-      const first = sub.planChosenAt === null;
-      if (sub.status !== 'TRIALING' || (!first && !runningTrialEnd(sub, now))) {
+      const first = !sub?.planChosenAt;
+      if (sub && (sub.status !== 'TRIALING' || (!first && !runningTrialEnd(sub, now)))) {
         throw new ConflictException('The free trial is over, so choose a plan to pay for.');
       }
-      if (sub.graceUntil) {
+      if (sub?.graceUntil) {
         throw new ConflictException(
           'Auto-debit is on for another plan. Approve it for this one instead.',
         );
       }
       const target = await requirePackage(this.repository, packageId, sub, tx);
-      await this.repository.updateSubscription(tx, restaurantId, {
+      const plan = {
         packageId: target.id,
         ...(first && {
           planChosenAt: now,
           trialEndsAt: new Date(now.getTime() + this.trialPeriodMs),
         }),
-      });
+      };
+      if (sub) await this.repository.updateSubscription(tx, restaurantId, plan);
+      else {
+        await this.repository.createSubscription(tx, { ...plan, restaurantId, status: 'TRIALING' });
+      }
       await this.entitlements.applyPackageSnapshot(tx, restaurantId, target.id);
     });
+    // Not awaited: setup shouldn't wait for Razorpay, and a failure is retried on its own.
+    void this.customers.ensure(restaurantId);
     return this.get(restaurantId);
   }
 

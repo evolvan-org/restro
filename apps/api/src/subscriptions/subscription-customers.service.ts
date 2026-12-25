@@ -4,10 +4,10 @@ import { errorDiagnostics } from '../common/logging/error-diagnostics';
 import { PLATFORM_PAYMENT_GATEWAY, type PlatformPaymentGateway } from './platform-payment.gateway';
 import { SubscriptionsRepository } from './subscriptions.repository';
 
-/** How long after signup a customer that couldn't be created is tried again on its own. */
+/** How long after the plan was picked a customer that couldn't be created is tried again on its own. */
 const RETRY_FOR_MS = 24 * 60 * 60_000;
 
-/** Every restaurant is a customer in Restro's Razorpay account from signup, paying or not. */
+/** A restaurant becomes a customer in Restro's Razorpay account when it picks a plan, paying or not. */
 @Injectable()
 export class SubscriptionCustomersService {
   private readonly logger = new Logger(SubscriptionCustomersService.name);
@@ -17,7 +17,7 @@ export class SubscriptionCustomersService {
     @Inject(PLATFORM_PAYMENT_GATEWAY) private readonly gateway: PlatformPaymentGateway | null,
   ) {}
 
-  /** Never throws: neither signup nor a payment may fail because of this. */
+  /** Never throws: neither picking a plan nor a payment may fail because of this. */
   async ensure(restaurantId: string): Promise<void> {
     const { gateway } = this;
     // A made-up ID would stop the real customer from being created later.
@@ -25,7 +25,8 @@ export class SubscriptionCustomersService {
     try {
       const found = await this.repository.findCustomer(restaurantId);
       const owner = found?.users[0];
-      if (!found || !owner || found.subscription?.gatewayCustomerId) return;
+      if (!owner || !found.subscription?.planChosenAt || found.subscription.gatewayCustomerId)
+        return;
       const { id } = await gateway.createCustomer({
         name: customerName(found.name),
         email: owner.email,

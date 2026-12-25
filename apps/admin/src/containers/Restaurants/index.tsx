@@ -316,7 +316,7 @@ function EmptyList({ onClear }: { onClear: (() => void) | null }): ReactElement 
       <p className="max-w-[300px] text-sm text-muted-foreground">
         {onClear
           ? 'Try another name or phone number, or clear the filters.'
-          : 'Restaurants appear here as soon as an owner signs up and starts their Diamond trial.'}
+          : 'Restaurants appear here as soon as an owner signs up.'}
       </p>
       {onClear && (
         <Button variant="outline" className="mt-1.5" onClick={onClear}>

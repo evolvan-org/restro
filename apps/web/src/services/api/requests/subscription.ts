@@ -37,14 +37,20 @@ import { SubscriptionQueryKey } from '../types/SubscriptionQueryKey';
 
 const ENDPOINT = '/subscription';
 
-export function useSubscription(): UseQueryResult<SubscriptionResponse> {
+/** Null until the owner picks a plan in setup. */
+export function useSubscription(): UseQueryResult<SubscriptionResponse | null> {
   const accessToken = useAccessToken();
 
   return useQuery({
     queryKey: [SubscriptionQueryKey.Subscription],
-    queryFn: async (): Promise<SubscriptionResponse> => {
-      const response = await api.get(ENDPOINT, { errorDisplay: 'inline' });
-      return subscriptionResponseSchema.parse(response.data);
+    queryFn: async (): Promise<SubscriptionResponse | null> => {
+      try {
+        const response = await api.get(ENDPOINT, { errorDisplay: 'inline' });
+        return subscriptionResponseSchema.parse(response.data);
+      } catch (error) {
+        if (axios.isAxiosError(error) && error.response?.status === 404) return null;
+        throw error;
+      }
     },
     enabled: Boolean(accessToken),
   });

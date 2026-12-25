@@ -7,7 +7,6 @@ import { RateLimitModule } from '../common/rate-limit/rate-limit.module';
 import { EmailModule } from '../email/email.module';
 import { PhoneVerificationModule } from '../phone-verification/phone-verification.module';
 import { ProvisioningModule } from '../provisioning/provisioning.module';
-import { SubscriptionsModule } from '../subscriptions/subscriptions.module';
 import { AuthController } from './auth.controller';
 import { AuthRepository } from './auth.repository';
 import { AuthService } from './auth.service';
@@ -23,7 +22,6 @@ import { AuthenticatorService } from './authenticator.service';
     RateLimitModule,
     AuthorizationModule,
     PhoneVerificationModule,
-    SubscriptionsModule,
   ],
   controllers: [AuthController, AuthenticatorController],
   providers: [AuthRepository, AuthService, AuthenticatorService],

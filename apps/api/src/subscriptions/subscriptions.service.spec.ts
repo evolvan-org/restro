@@ -42,6 +42,21 @@ describe('choosing a plan to try', () => {
     expect(applyPackageSnapshot).toHaveBeenCalledTimes(2);
   });
 
+  it('has no plan or Razorpay customer until one is picked in setup', async () => {
+    const { service, state, ensureCustomer, applyPackageSnapshot } = setup(null);
+    await expect(service.get('r1')).rejects.toBeInstanceOf(NotFoundException);
+    expect(ensureCustomer).not.toHaveBeenCalled();
+    await service.chooseTrialPlan('r1', { packageId: 'silver' });
+    expect(state.sub).toMatchObject({
+      status: 'TRIALING',
+      package: PACKAGES.silver,
+      planChosenAt: NOW,
+      trialEndsAt: new Date('2026-12-31T10:00:00Z'),
+    });
+    expect(applyPackageSnapshot).toHaveBeenCalledWith(expect.anything(), 'r1', 'silver');
+    expect(ensureCustomer).toHaveBeenCalledWith('r1');
+  });
+
   it.each([
     ['the trial has ended', onEndedTrial()],
     ['a plan is paid for', onGold()],

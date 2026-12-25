@@ -86,6 +86,7 @@ export class SubscriptionsController {
     description: 'Plan, state, dates and scheduled change. Any signed-in user.',
   })
   @ApiOkResponse({ description: 'Plan', schema: zodOpenApiSchema(subscriptionResponseSchema) })
+  @ApiNotFoundResponse(apiError('No plan picked yet, so setup is unfinished'))
   get(@CurrentActor() actor: Actor): Promise<SubscriptionResponse> {
     return this.subscriptions.get(actor.restaurantId);
   }

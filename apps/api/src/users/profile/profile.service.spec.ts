@@ -65,6 +65,20 @@ describe('ProfileService.getProfile', () => {
     });
   });
 
+  it('has no plan until one is picked in setup', async () => {
+    const restaurant = { ...record().restaurant, subscription: null, entitlements: [] };
+    const { service } = setup(
+      record({ restaurant: { ...restaurant, onboardingCompletedAt: null } }),
+      record({ restaurant: { ...restaurant, onboardingCompletedAt: new Date() } }),
+    );
+    await expect(service.getProfile('u1')).resolves.toMatchObject({
+      onboarding: 'PENDING',
+      features: [],
+      subscription: null,
+    });
+    await expect(service.getProfile('u1')).rejects.toThrow('has no subscription');
+  });
+
   it('gives an all-access package every catalog feature', async () => {
     const base = record();
     const sub = base.restaurant.subscription!;

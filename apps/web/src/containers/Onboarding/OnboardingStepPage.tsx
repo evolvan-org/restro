@@ -35,7 +35,8 @@ export default function OnboardingStepPage(): ReactElement | null {
   const params = useParams<{ step: string }>();
   const { draft } = useOnboarding();
   const hasInventory = usePlanHasInventory();
-  const planChosen = useSubscription().data?.planChosen;
+  const { data: subscription } = useSubscription();
+  const planChosen = subscription === null ? false : subscription?.planChosen;
   const step = onboardingStepSchema.safeParse(params.step).data;
   // Steps are taken in order: a URL ahead of the furthest step reached goes back to that step.
   const allowed = step ? canOpenStep(draft, step) : false;

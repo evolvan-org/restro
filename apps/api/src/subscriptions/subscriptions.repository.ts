@@ -199,6 +199,13 @@ export class SubscriptionsRepository {
     await tx.subscriptionPayment.update({ where: { id }, data, select: { id: true } });
   }
 
+  async createSubscription(
+    tx: Prisma.TransactionClient,
+    data: Prisma.RestaurantSubscriptionUncheckedCreateInput,
+  ): Promise<void> {
+    await tx.restaurantSubscription.create({ data, select: { restaurantId: true } });
+  }
+
   async updateSubscription(
     tx: Prisma.TransactionClient,
     restaurantId: string,
@@ -333,14 +340,18 @@ export class SubscriptionsRepository {
     });
   }
 
-  findCustomer(
-    restaurantId: string,
-  ): Promise<
-    (ContactRecord & { subscription: { gatewayCustomerId: string | null } | null }) | null
+  findCustomer(restaurantId: string): Promise<
+    | (ContactRecord & {
+        subscription: { gatewayCustomerId: string | null; planChosenAt: Date | null } | null;
+      })
+    | null
   > {
     return this.prisma.restaurant.findUnique({
       where: { id: restaurantId },
-      select: { ...contactSelect, subscription: { select: { gatewayCustomerId: true } } },
+      select: {
+        ...contactSelect,
+        subscription: { select: { gatewayCustomerId: true, planChosenAt: true } },
+      },
     });
   }
 
@@ -352,10 +363,10 @@ export class SubscriptionsRepository {
     });
   }
 
-  /** Not tenant-scoped: signups since `since` whose Razorpay customer couldn't be created. */
+  /** Not tenant-scoped: plans picked since `since` whose Razorpay customer couldn't be created. */
   async findWithoutCustomer(since: Date): Promise<string[]> {
     const rows = await this.prisma.restaurantSubscription.findMany({
-      where: { gatewayCustomerId: null, createdAt: { gte: since } },
+      where: { gatewayCustomerId: null, planChosenAt: { gte: since } },
       take: RECONCILE_BATCH,
       select: { restaurantId: true },
     });

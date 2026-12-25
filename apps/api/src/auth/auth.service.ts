@@ -39,7 +39,6 @@ import { EmailService } from '../email/email.service';
 import { deliverBestEffort } from '../email/email-delivery';
 import { PhoneVerificationService } from '../phone-verification/phone-verification.service';
 import { ProvisioningService } from '../provisioning/provisioning.service';
-import { SubscriptionCustomersService } from '../subscriptions/subscription-customers.service';
 import { signAccessToken } from './access-token';
 import { AuthRepository, type AuthUserRecord } from './auth.repository';
 import { AuthenticatorService } from './authenticator.service';
@@ -62,7 +61,6 @@ export class AuthService {
     private readonly rateLimit: RateLimitService,
     private readonly authenticator: AuthenticatorService,
     private readonly phoneVerification: PhoneVerificationService,
-    private readonly customers: SubscriptionCustomersService,
   ) {}
 
   private registrationSettings(): Pick<RegistrationAccess, 'accessKey' | 'whitelist'> {
@@ -78,8 +76,6 @@ export class AuthService {
   ): Promise<RegisterResponse> {
     this.assertRegistrationOpen(access);
     const { userId, restaurantId, roleId } = await this.provisioning.provisionOwner(input);
-    // Not awaited: signup shouldn't wait for Razorpay, and a failure is retried on its own.
-    void this.customers.ensure(restaurantId);
     // The account is committed at this point, so a provider outage must not turn registration into
     // an error: a retry would only hit "Email is already registered". The user can resend later.
     const emailSent = await deliverBestEffort(this.logger, { flow: 'register', userId }, () =>
