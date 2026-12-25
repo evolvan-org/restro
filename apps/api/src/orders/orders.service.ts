@@ -246,7 +246,7 @@ export class OrdersService {
       input.status === 'PREPARING',
     );
     if (input.status === 'READY') {
-      await this.notifications.ticketReady(actor.restaurantId, record.id);
+      await this.notifications.ticketReady(actor.restaurantId, record.id, actor.userId);
     }
     if (record.qrRound) {
       // Push kitchen progress to the guest tracker within seconds instead of its next refresh.
