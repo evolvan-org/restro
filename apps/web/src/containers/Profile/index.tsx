@@ -128,17 +128,6 @@ export default function Profile({ security = false }: { security?: boolean }): R
 
   return (
     <section className="max-w-2xl space-y-5">
-      <div>
-        <h2 className="text-2xl font-semibold tracking-tight">
-          {security ? 'Security' : 'Profile'}
-        </h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {security
-            ? 'Manage your password and authenticator.'
-            : 'Manage your personal information.'}
-        </p>
-      </div>
-
       {!security && (
         <Card>
           <CardHeader>

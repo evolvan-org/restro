@@ -4,6 +4,7 @@ import { Permission } from '@rms/permissions';
 import { type ReactElement, Suspense } from 'react';
 
 import HubTabs from '@/components/HubTabs';
+import { PageHeader } from '@/components/PageHeader';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import { formatAmount } from '@/lib/format';
 import { useBillTableTotals, useBillTimeline } from '@/services/api/requests/bills';
@@ -45,25 +46,20 @@ function BillingScreen(): ReactElement | null {
 
   return (
     <section className={styles.screen} aria-label="Billing">
-      <header className={styles.overviewHeader}>
-        <div className={styles.heading}>
-          <h1 className={styles.title} data-tour="billing-title">
-            Billing
-          </h1>
-          <p className={styles.subtitle}>
-            Tables shaded by paid revenue in the selected period. Select a table for its breakdown.
-          </p>
+      <PageHeader title="Billing" titleTourId="billing-title" />
+      {/* The hub tabs and range bar are the page toolbar: pinned under the app header. */}
+      <div className={styles.overviewHeader}>
+        <HubTabs hub="billing" />
+        <div className={styles.overviewControls}>
+          <BillingRangeBar
+            key={rangeKey}
+            range={range}
+            onChange={setRange}
+            resolved={data?.range}
+            hideRangeLabel={Boolean(timeline.data)}
+          />
         </div>
-        <BillingRangeBar
-          key={rangeKey}
-          range={range}
-          onChange={setRange}
-          resolved={data?.range}
-          hideRangeLabel={Boolean(timeline.data)}
-        />
-      </header>
-      {/* REST-176: move into the sticky page toolbar once it lands. */}
-      <HubTabs hub="billing" className="mb-4" />
+      </div>
       <div className={styles.overviewBody} aria-busy={totals.isFetching || timeline.isFetching}>
         {data &&
           (timeline.data ? (

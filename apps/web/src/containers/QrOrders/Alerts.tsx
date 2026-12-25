@@ -1,11 +1,12 @@
 'use client';
 
 import type { QrAlert } from '@rms/api-contract';
-import { ArrowLeft, Check, Info, TriangleAlert, User, Users, UserX } from 'lucide-react';
+import { Check, Info, TriangleAlert, User, Users, UserX } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { type ReactElement, useState } from 'react';
 
+import { PageHeader } from '@/components/PageHeader';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import useNow from '@/hooks/useNow';
@@ -28,21 +29,19 @@ export default function QrAlerts(): ReactElement {
 
   return (
     <div className="mx-auto w-full max-w-2xl pb-10">
-      <div className="flex min-h-14 items-center gap-2.5 border-b px-2">
-        <Link
-          href="/qr-orders"
-          aria-label="Back to QR orders"
-          className={buttonVariants({ variant: 'ghost', size: 'icon-lg' })}
-        >
-          <ArrowLeft aria-hidden />
-        </Link>
-        <h1 className="flex-1 text-lg font-bold">Alerts</h1>
-        <ContextualHelp topic="QR ordering alerts">
-          {
-            'Review rounds that have waited past the escalation timeout and tables that need a captain.'
-          }
-        </ContextualHelp>
-      </div>
+      <PageHeader
+        title={
+          <>
+            Alerts{' '}
+            <ContextualHelp topic="QR ordering alerts">
+              {
+                'Review rounds that have waited past the escalation timeout and tables that need a captain.'
+              }
+            </ContextualHelp>
+          </>
+        }
+        back={{ label: 'Back to QR orders', href: '/qr-orders' }}
+      />
       {alerts.isPending ? (
         <div className="flex flex-col gap-3 p-4" aria-busy="true">
           <div className="qr-skeleton h-44 w-full" />

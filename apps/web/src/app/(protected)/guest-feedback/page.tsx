@@ -8,6 +8,8 @@ import Link from 'next/link';
 import { type ReactElement, useState } from 'react';
 
 import HubTabs from '@/components/HubTabs';
+import { PageHeader, PageToolbar } from '@/components/PageHeader';
+import { PAGE_ROOT } from '@/components/PageHeader/classes';
 import { Button } from '@/components/ui/button';
 import { TomSelect } from '@/components/ui/tom-select';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
@@ -75,21 +77,23 @@ export default function GuestFeedbackPage(): ReactElement | null {
   const summary = response?.summary;
   const total = response?.meta.total ?? 0;
   return (
-    <section className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-sm font-medium text-muted-foreground">Guest experience</p>
-          <h1 className="mt-1 text-3xl font-semibold tracking-tight">Guest feedback</h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            See how guests rate their visits and the team that serves them.
-          </p>
-        </div>
-        <Button variant="outline" onClick={() => setBuilder(true)} data-tour="feedback-customize">
-          <SlidersHorizontal aria-hidden /> Customize form
-        </Button>
-      </header>
-      {/* REST-176: move into the sticky page toolbar once it lands. */}
-      <HubTabs hub="guests" />
+    <section className={`${PAGE_ROOT} gap-6`}>
+      <PageHeader
+        title="Guest feedback"
+        meta={response ? `${total} ${total === 1 ? 'response' : 'responses'}` : undefined}
+        actions={
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setBuilder(true)}
+            data-tour="feedback-customize"
+          >
+            <SlidersHorizontal aria-hidden />
+            <span className="max-lg:sr-only">Customize form</span>
+          </Button>
+        }
+      />
+      <PageToolbar tabs={<HubTabs hub="guests" />} />
       {feedback.isError && (
         <p role="alert" className="text-sm text-destructive">
           Unable to load feedback.{' '}

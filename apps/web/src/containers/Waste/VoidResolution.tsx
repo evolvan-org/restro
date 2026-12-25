@@ -9,6 +9,7 @@ import { useRouter } from 'next/navigation';
 import { type ReactElement, type ReactNode, useState } from 'react';
 import { toast } from 'sonner';
 
+import { PageHeader } from '@/components/PageHeader';
 import { Button } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Input } from '@/components/ui/input';
@@ -74,15 +75,19 @@ function PendingList({ activeId }: { activeId?: string }): ReactElement {
   const rows = pending.data ?? [];
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-3 p-4">
-      <h1 className="text-base font-semibold">Voided dishes</h1>
-      <ContextualHelp topic="Resolving voided dishes">
-        {
-          'Log cooked food as waste if discarded, or choose another table if it was served there. Stock can go back only if the dish was not cooked yet, or for an unopened bar item. If the guest still paid, you can mark it as given to them.'
+      <PageHeader
+        title={
+          <>
+            Voided dishes{' '}
+            <ContextualHelp topic="Resolving voided dishes">
+              {
+                'Log cooked food as waste if discarded, or choose another table if it was served there. Stock can go back only if the dish was not cooked yet, or for an unopened bar item. If the guest still paid, you can mark it as given to them.'
+              }
+            </ContextualHelp>
+          </>
         }
-      </ContextualHelp>
-      <p className="-mt-2 text-xs text-muted-foreground">
-        Say what happened to dishes the kitchen had already started.
-      </p>
+        back={{ label: 'Back to waste', href: '/waste' }}
+      />
       {pending.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
       {!pending.isLoading && rows.length === 0 && (
         <p className="rounded-[10px] border p-4 text-sm text-muted-foreground">

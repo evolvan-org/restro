@@ -8,6 +8,8 @@ import { usePathname } from 'next/navigation';
 import { type ReactElement, useState } from 'react';
 
 import HubTabs from '@/components/HubTabs';
+import { PageHeader, PageToolbar } from '@/components/PageHeader';
+import { PAGE_ROOT } from '@/components/PageHeader/classes';
 import { buttonVariants } from '@/components/ui/button';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
@@ -42,48 +44,44 @@ export function WasteTabs(): ReactElement {
       show: can(Permission.WASTE_REVIEW),
     },
   ].filter((tab) => tab.show);
-  // The Inventory hub tabs sit above the Waste views, so every Waste view shows them.
   return (
-    <>
-      {/* REST-176: move into the sticky page toolbar once it lands. */}
-      <HubTabs hub="inventory" />
-      <nav
-        aria-label="Waste views"
-        className="flex flex-wrap gap-1 rounded-xl border bg-card p-1.5"
-        data-tour="waste-tabs"
-      >
-        {tabs.map((tab) => {
-          const active = pathname === tab.href;
-          return (
-            <Link
-              key={tab.href}
-              href={tab.href}
-              aria-current={active ? 'page' : undefined}
-              className={buttonVariants({ variant: active ? 'secondary' : 'ghost' })}
-            >
-              {tab.label}
-            </Link>
-          );
-        })}
-      </nav>
-    </>
+    <nav
+      aria-label="Waste views"
+      className="flex flex-wrap gap-1 rounded-xl border bg-card p-1.5"
+      data-tour="waste-tabs"
+    >
+      {tabs.map((tab) => {
+        const active = pathname === tab.href;
+        return (
+          <Link
+            key={tab.href}
+            href={tab.href}
+            aria-current={active ? 'page' : undefined}
+            className={buttonVariants({ variant: active ? 'secondary' : 'ghost' })}
+          >
+            {tab.label}
+          </Link>
+        );
+      })}
+    </nav>
   );
 }
 
-export function WasteHeader({ subtitle }: { subtitle: string }): ReactElement {
+/** The Waste pages' app-header title, with the Log waste action for staff who can log. */
+export function WasteHeader({ title, meta }: { title: string; meta?: string }): ReactElement {
   const { can } = usePermissions();
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h1 className="font-heading text-2xl font-semibold tracking-tight">Waste</h1>
-        <p className="text-sm text-muted-foreground">{subtitle}</p>
-      </div>
-      {can(Permission.WASTE_LOG) && (
-        <span className="inline-flex" data-tour="waste-log">
-          <LogWasteButton />
-        </span>
-      )}
-    </div>
+    <PageHeader
+      title={title}
+      meta={meta}
+      actions={
+        can(Permission.WASTE_LOG) && (
+          <span className="inline-flex" data-tour="waste-log">
+            <LogWasteButton />
+          </span>
+        )
+      }
+    />
   );
 }
 
@@ -128,12 +126,8 @@ function StaffHome(): ReactElement {
   );
   return (
     <div className="mx-auto flex min-h-[calc(100dvh-3.5rem)] w-full max-w-md flex-col">
+      <PageHeader title="Waste" meta={profile.data?.name} />
       <div className="flex-1 space-y-4 px-4 py-5">
-        <div>
-          <h1 className="font-heading text-2xl font-semibold tracking-tight">Waste</h1>
-          {profile.data && <p className="text-sm text-muted-foreground">{profile.data.name}</p>}
-        </div>
-        {/* REST-176: move into the sticky page toolbar once it lands. */}
         <HubTabs hub="inventory" />
         <PendingVoidsBanner />
         <PhotoMissingList />
@@ -196,28 +190,30 @@ function ManagerOverview(): ReactElement {
   const overview = useWasteOverview(station === 'ALL' ? {} : { station });
   const data = overview.data;
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-5 px-4 py-6 sm:px-6">
-      <WasteHeader subtitle={`${todayLabel()} · Kitchen and Bar`} />
-      <WasteTabs />
+    <div className={`${PAGE_ROOT} gap-5`}>
+      <WasteHeader title="Waste" meta={`${todayLabel()} · Kitchen and Bar`} />
+      <PageToolbar tabs={<HubTabs hub="inventory" />}>
+        <WasteTabs />
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Station">
+          {STATIONS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={station === option.value}
+              onClick={() => setStation(option.value)}
+              className={cn(
+                'h-9 rounded-full border px-4 text-sm font-medium',
+                station === option.value
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : 'bg-card',
+              )}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      </PageToolbar>
       <PhotoMissingList />
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Station">
-        {STATIONS.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            aria-pressed={station === option.value}
-            onClick={() => setStation(option.value)}
-            className={cn(
-              'h-9 rounded-full border px-4 text-sm font-medium',
-              station === option.value
-                ? 'border-primary bg-primary text-primary-foreground'
-                : 'bg-card',
-            )}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
       {overview.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
       {data && <OverviewBody data={data} />}
     </div>

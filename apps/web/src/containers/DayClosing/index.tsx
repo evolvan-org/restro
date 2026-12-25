@@ -6,6 +6,8 @@ import Link from 'next/link';
 import { type ReactElement, useEffect, useState } from 'react';
 
 import HubTabs from '@/components/HubTabs';
+import { PageHeader, PageToolbar } from '@/components/PageHeader';
+import { PAGE_ROOT } from '@/components/PageHeader/classes';
 import ThermalPrint from '@/components/ThermalPrint';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -201,31 +203,26 @@ export default function DayClosing(): ReactElement | null {
   const closed = data?.status === 'CLOSED' ? data.closing : null;
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-5 p-4 md:p-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Day closing</h1>
-          {data && (
-            <p className="text-sm text-muted-foreground">
-              Business day {formatBusinessDate(data.businessDate)}
-            </p>
-          )}
-        </div>
-        <label className="space-y-1 text-sm">
-          <span className="block">Business date</span>
-          <Input
-            type="date"
-            value={data?.businessDate ?? ''}
-            max={currentDate}
-            className="w-44"
-            onChange={(event) => {
-              if (event.target.value) selectDate(event.target.value);
-            }}
-          />
-        </label>
-      </header>
-      {/* REST-176: move into the sticky page toolbar once it lands. */}
-      <HubTabs hub="billing" />
+    <div className={`${PAGE_ROOT} gap-5`}>
+      <PageHeader
+        title="Day closing"
+        meta={data ? `Business day ${formatBusinessDate(data.businessDate)}` : undefined}
+        actions={
+          <label className="text-sm">
+            <span className="sr-only">Business date</span>
+            <Input
+              type="date"
+              value={data?.businessDate ?? ''}
+              max={currentDate}
+              className="h-8 w-40"
+              onChange={(event) => {
+                if (event.target.value) selectDate(event.target.value);
+              }}
+            />
+          </label>
+        }
+      />
+      <PageToolbar tabs={<HubTabs hub="billing" />} />
 
       {preview.isPending && (
         <p role="status" className="p-6 text-sm text-muted-foreground">

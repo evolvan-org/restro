@@ -31,6 +31,7 @@ import { toast } from 'sonner';
 import AddOrderItemDialog from '@/components/AddOrderItemDialog';
 import OrderingMenu from '@/components/OrderingMenu';
 import OrderItemEditors, { type OrderItemEditorsHandle } from '@/components/OrderItemEditors';
+import { PageHeader } from '@/components/PageHeader';
 import SendOrderDialog from '@/components/SendOrderDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -325,18 +326,13 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
 
   return (
     <section className={styles.screen}>
+      {/* Only the title and back sit in the app header; this route keeps its fixed-height shell. */}
+      <PageHeader
+        title={tableNumber ? `Table ${tableNumber}` : 'Table order'}
+        back={{ label: 'Back to floor', href: '/dashboard' }}
+      />
       <div className={styles.toolbar}>
-        <Link
-          href="/dashboard"
-          className="inline-flex shrink-0 items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="size-4" aria-hidden />
-          Back to floor
-        </Link>
         <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
-          <h1 className="text-sm font-semibold">
-            {tableNumber ? `Table ${tableNumber}` : 'Table order'}
-          </h1>
           {order && (
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <Badge>{order.status}</Badge>

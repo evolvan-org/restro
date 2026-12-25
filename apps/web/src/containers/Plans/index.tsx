@@ -48,13 +48,10 @@ export default function Plans(): ReactElement {
 
   return (
     <div className="@container flex w-full max-w-[1240px] flex-col gap-6 pb-6">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-semibold tracking-tight">Plans and billing</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Prices are per restaurant, plus 18% GST. Paid securely with Razorpay.
-          </p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">
+          Prices are per restaurant, plus 18% GST. Paid securely with Razorpay.
+        </p>
         <div className="flex flex-wrap items-center gap-3">
           <SegmentedControl
             idBase="plans-interval"
@@ -68,7 +65,7 @@ export default function Plans(): ReactElement {
           />
           <span className="text-xs font-semibold text-primary">Annual: 2 months free</span>
         </div>
-      </header>
+      </div>
 
       {sub && <CurrentPlan subscription={sub} />}
       {sub?.pendingPackage && sub.state === 'ACTIVE' && (
