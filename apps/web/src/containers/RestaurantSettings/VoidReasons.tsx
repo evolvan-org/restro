@@ -41,19 +41,17 @@ export default function VoidReasonsSettings(): ReactElement | null {
   const editable = can(Permission.RESTAURANT_WRITE);
   return (
     <div className="w-full space-y-8">
-      <div>
-        <div className="flex flex-wrap items-center gap-1">
-          <h2 className="text-xl font-bold tracking-tight">Void reasons</h2>
-          <ContextualHelp topic="Void reasons">
-            {
-              'Staff choose a reason when voiding an item or an order. Deactivated reasons are unavailable for new voids.'
-            }
-          </ContextualHelp>
-        </div>
-        <p className="mt-1 text-sm text-muted-foreground">
+      {/* The settings header names the page; this help stays next to the lists it explains. */}
+      <div className="flex items-start gap-1">
+        <p className="text-sm text-muted-foreground">
           Reasons staff pick when voiding. A reason marked <strong>usually innocent</strong> is
           listed by Loss Detective as an explanation, not as a suspicious void.
         </p>
+        <ContextualHelp topic="Void reasons">
+          {
+            'Staff choose a reason when voiding an item or an order. Deactivated reasons are unavailable for new voids.'
+          }
+        </ContextualHelp>
       </div>
       {SCOPES.map((section) => (
         <ReasonList

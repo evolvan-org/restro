@@ -10,6 +10,7 @@ import { type ReactElement, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Input } from '@/components/ui/input';
+import { SettingsHeaderActions } from '@/containers/RestaurantSettings/SettingsHeader';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { formatRoleLabel } from '@/lib/utils';
@@ -90,20 +91,15 @@ export function WastePolicySettings(): ReactElement | null {
 
   return (
     <div className="w-full space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold tracking-tight">Waste policy</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Limits and escalation for Kitchen and Bar
-          </p>
-        </div>
+      <SettingsHeaderActions>
         <Button
+          size="sm"
           disabled={!dirty || !thresholdValid || !limitValid || save.isPending}
           onClick={() => save.mutate({ dailyThresholdPct: threshold, singleEntryLimit: limit })}
         >
           Save changes
         </Button>
-      </div>
+      </SettingsHeaderActions>
 
       <div className="grid gap-3 sm:grid-cols-3" role="group" aria-label="Presets">
         {WASTE_POLICY_PRESETS.map((preset) => {
@@ -259,11 +255,6 @@ export function WasteReasonsSettings(): ReactElement | null {
 
   return (
     <div className="w-full space-y-6">
-      <div>
-        <h2 className="text-xl font-bold tracking-tight">Waste reasons</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Reasons staff pick when logging</p>
-      </div>
-
       <form
         className="flex flex-wrap gap-2"
         onSubmit={(event) => {
