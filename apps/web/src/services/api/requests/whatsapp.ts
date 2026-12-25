@@ -148,13 +148,6 @@ export function useOwnerWhatsApp(): UseQueryResult<OwnerWhatsApp> {
       const { data } = await api.get('/users/profile/whatsapp');
       return ownerWhatsAppSchema.parse(data);
     },
-    // Watch the code's delivery so an undeliverable number shows up without a reload.
-    refetchInterval: (query) => {
-      const pending = query.state.data?.pending;
-      return pending && !pending.expired && ['QUEUED', 'SENT'].includes(pending.delivery)
-        ? 4000
-        : false;
-    },
   });
 }
 

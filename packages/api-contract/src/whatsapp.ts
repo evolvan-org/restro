@@ -191,7 +191,7 @@ export const metaMessagesValueSchema = z.object({
 export type MetaWebhookPayload = z.infer<typeof metaWebhookPayloadSchema>;
 
 // ---------------------------------------------------------------------------
-// Owner WhatsApp number (verified with a one-time code sent over WhatsApp)
+// Owner WhatsApp number (verified with a one-time code sent by SMS)
 // ---------------------------------------------------------------------------
 
 export const WA_CODE_LENGTH = 6;
@@ -218,8 +218,6 @@ export const ownerWhatsAppSchema = z
         attemptsLeft: z.number().int().min(0),
         /** True once the code expired or ran out of attempts: a new code is needed. */
         expired: z.boolean(),
-        /** Meta's delivery status for the code message. FAILED usually means the number isn't on WhatsApp. */
-        delivery: whatsAppMsgStatusSchema,
       })
       .nullable(),
   })

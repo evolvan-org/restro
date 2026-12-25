@@ -1,7 +1,7 @@
 'use client';
 
 import { indianMobileSchema, type OwnerWhatsApp } from '@rms/api-contract';
-import { CircleCheck, MessageCircle, TriangleAlert } from 'lucide-react';
+import { CircleCheck, MessageCircle } from 'lucide-react';
 import { type FormEvent, type ReactElement, useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -41,8 +41,7 @@ function useSecondsUntil(iso: string | undefined): number {
 
 /**
  * The user's WhatsApp number in Profile. Sign-up saves the verified phone here; changing it needs a
- * one-time code sent over WhatsApp. A delivered code also proves the number is on WhatsApp; Meta
- * reports a number that isn't as an undeliverable send.
+ * one-time code sent by SMS. The code proves the number is theirs, not that it uses WhatsApp.
  */
 export default function OwnerWhatsAppNumber(): ReactElement | null {
   const state = useOwnerWhatsApp();
@@ -76,8 +75,6 @@ export default function OwnerWhatsAppNumber(): ReactElement | null {
         onCancel={data.phone || pending ? () => setEditing(false) : undefined}
       />
     );
-  } else if (pending && pending.delivery === 'FAILED') {
-    body = <Undeliverable pending={pending} onChange={() => setEditing(true)} />;
   } else if (pending && pending.expired) {
     body = <Expired pending={pending} />;
   } else if (pending) {
@@ -184,7 +181,8 @@ function EnterNumber({
         </span>
       </label>
       <p id="wa-phone-help" className="text-xs text-muted-foreground">
-        We&apos;ll send a 6-digit code on WhatsApp to confirm the number is yours.
+        We&apos;ll text a 6-digit code to confirm the number is yours. Use a number that has
+        WhatsApp.
       </p>
     </form>
   );
@@ -217,7 +215,7 @@ function EnterCode({
   return (
     <form className="flex flex-col gap-3" onSubmit={submit} noValidate>
       <p className="text-sm text-foreground">
-        Enter the 6-digit code we sent to <b>{pretty(pending.phone)}</b> on WhatsApp.{' '}
+        Enter the 6-digit code we texted to <b>{pretty(pending.phone)}</b>.{' '}
         <button type="button" className="font-semibold text-primary underline" onClick={onChange}>
           Change number
         </button>
@@ -271,7 +269,6 @@ function EnterCode({
             {send.isPending ? 'Sending…' : 'Resend code'}
           </button>
         )}
-        <span>· Make sure WhatsApp is installed on this number.</span>
       </p>
     </form>
   );
@@ -294,49 +291,6 @@ function Expired({ pending }: { pending: Pending }): ReactElement {
       </Button>
       {send.isError && (
         <p role="alert" className="text-sm text-destructive">
-          {getApiErrorMessage(send.error, "We couldn't send a new code. Try again.")}
-        </p>
-      )}
-    </div>
-  );
-}
-
-function Undeliverable({
-  pending,
-  onChange,
-}: {
-  pending: Pending;
-  onChange: () => void;
-}): ReactElement {
-  const send = useSendOwnerWhatsAppCode();
-  const wait = useSecondsUntil(pending.resendAvailableAt);
-  return (
-    <div
-      className="flex flex-col gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-950 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-100"
-      role="status"
-    >
-      <p className="flex items-start gap-2 text-sm">
-        <TriangleAlert className="mt-0.5 size-4 flex-none" aria-hidden />
-        <span>
-          We couldn&apos;t deliver a code to <b>{pretty(pending.phone)}</b>. Check that WhatsApp is
-          installed and active on this number, or use another number.
-        </span>
-      </p>
-      <div className="flex gap-4 pl-6 text-sm font-semibold">
-        <button type="button" className="text-primary" onClick={onChange}>
-          Change number
-        </button>
-        <button
-          type="button"
-          className="text-primary disabled:opacity-50"
-          disabled={wait > 0 || send.isPending}
-          onClick={() => send.mutate({ phone: pending.phone, optIn: true })}
-        >
-          {wait > 0 ? `Try again in ${wait}s` : 'Try again'}
-        </button>
-      </div>
-      {send.isError && (
-        <p role="alert" className="pl-6 text-sm text-destructive">
           {getApiErrorMessage(send.error, "We couldn't send a new code. Try again.")}
         </p>
       )}

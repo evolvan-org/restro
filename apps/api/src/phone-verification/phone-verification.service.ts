@@ -297,7 +297,7 @@ function tooManyAttempts(): HttpException {
   );
 }
 
-function deliveryUnavailable(): ServiceUnavailableException {
+export function deliveryUnavailable(): ServiceUnavailableException {
   return new ServiceUnavailableException({
     message: "We couldn't send the code right now. Try again in a few minutes.",
     error: 'Service Unavailable',
