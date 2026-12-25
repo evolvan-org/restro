@@ -5,6 +5,7 @@ import { Permission } from '@rms/permissions';
 import { isDateRangePreset } from '@rms/shared';
 import { type FormEvent, type ReactElement, type ReactNode, useId, useState } from 'react';
 
+import HubTabs from '@/components/HubTabs';
 import { PAGE_ROOT, PageHeader, PageToolbar } from '@/components/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -166,7 +167,7 @@ export default function Guests(): ReactElement | null {
   return (
     <main className={`${PAGE_ROOT} gap-5`}>
       <PageHeader title="Guests" />
-      <PageToolbar className="justify-end">
+      <PageToolbar tabs={<HubTabs hub="guests" />} controlsClassName="justify-end">
         <div className="flex flex-col items-end gap-1.5">
           {view === 'LAPSED' ? (
             <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">

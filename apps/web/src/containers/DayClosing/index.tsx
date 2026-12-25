@@ -5,7 +5,8 @@ import { ArrowLeft, ArrowRight, Lock, Printer, TriangleAlert } from 'lucide-reac
 import Link from 'next/link';
 import { type ReactElement, useEffect, useState } from 'react';
 
-import { PAGE_ROOT, PageHeader } from '@/components/PageHeader';
+import HubTabs from '@/components/HubTabs';
+import { PAGE_ROOT, PageHeader, PageToolbar } from '@/components/PageHeader';
 import ThermalPrint from '@/components/ThermalPrint';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -201,7 +202,7 @@ export default function DayClosing(): ReactElement | null {
   const closed = data?.status === 'CLOSED' ? data.closing : null;
 
   return (
-    <div className={`${PAGE_ROOT} gap-5 pt-5`}>
+    <div className={`${PAGE_ROOT} gap-5`}>
       <PageHeader
         title="Day closing"
         meta={data ? `Business day ${formatBusinessDate(data.businessDate)}` : undefined}
@@ -220,6 +221,7 @@ export default function DayClosing(): ReactElement | null {
           </label>
         }
       />
+      <PageToolbar tabs={<HubTabs hub="billing" />} />
 
       {preview.isPending && (
         <p role="status" className="p-6 text-sm text-muted-foreground">

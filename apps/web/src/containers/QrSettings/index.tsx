@@ -97,6 +97,11 @@ export default function QrSettings(): ReactElement {
     setBrand(settings.data.brandColor ?? '');
   }, [settings.data]);
 
+  // Save sets a "verify the new phone" message; drop it once the phone is verified.
+  useEffect(() => {
+    if (otp.token) setErrors([]);
+  }, [otp.token]);
+
   const dirty =
     settings.data &&
     (enabled !== settings.data.enabled ||
@@ -200,7 +205,10 @@ export default function QrSettings(): ReactElement {
               id="qr-guest-phone"
               value={phone}
               disabled={!canWrite}
-              onChange={setPhone}
+              onChange={(value) => {
+                setPhone(value);
+                setErrors([]);
+              }}
               placeholder="98765 43210"
               inputClassName="h-11 rounded-[7px] bg-background"
               countryClassName="h-11 rounded-[7px]"

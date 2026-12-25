@@ -7,7 +7,8 @@ import { MapPin, SlidersHorizontal, Star } from 'lucide-react';
 import Link from 'next/link';
 import { type ReactElement, useState } from 'react';
 
-import { PAGE_ROOT, PageHeader } from '@/components/PageHeader';
+import HubTabs from '@/components/HubTabs';
+import { PAGE_ROOT, PageHeader, PageToolbar } from '@/components/PageHeader';
 import { Button } from '@/components/ui/button';
 import { TomSelect } from '@/components/ui/tom-select';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
@@ -75,7 +76,7 @@ export default function GuestFeedbackPage(): ReactElement | null {
   const summary = response?.summary;
   const total = response?.meta.total ?? 0;
   return (
-    <section className={`${PAGE_ROOT} gap-6 pt-6`}>
+    <section className={`${PAGE_ROOT} gap-6`}>
       <PageHeader
         title="Guest feedback"
         meta={response ? `${total} ${total === 1 ? 'response' : 'responses'}` : undefined}
@@ -91,6 +92,7 @@ export default function GuestFeedbackPage(): ReactElement | null {
           </Button>
         }
       />
+      <PageToolbar tabs={<HubTabs hub="guests" />} />
       {feedback.isError && (
         <p role="alert" className="text-sm text-destructive">
           Unable to load feedback.{' '}

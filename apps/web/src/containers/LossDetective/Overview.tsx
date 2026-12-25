@@ -30,6 +30,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { type ReactElement, useMemo, useState } from 'react';
 
+import HubTabs from '@/components/HubTabs';
 import { PAGE_ROOT, PageHeader, PageToolbar } from '@/components/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -166,7 +167,7 @@ export default function LossDetectiveOverview(): ReactElement | null {
         }
       />
 
-      <PageToolbar className="justify-between">
+      <PageToolbar tabs={<HubTabs hub="inventory" />} controlsClassName="justify-between">
         <nav
           data-tour="loss-sections"
           aria-label="Loss Detective sections"

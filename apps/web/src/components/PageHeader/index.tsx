@@ -82,23 +82,47 @@ export function PageHeader({
 
 /**
  * Search, filters and tabs, pinned directly under the app header and bleeding to the page edges.
- * Sit it inside a container with `px-4 sm:px-6`.
+ * Sit it inside a container with `px-4 sm:px-6`. With `tabs` (a hub's `HubTabs`) the tabs sit as
+ * their own full-width row above the controls, and `controlsClassName` lays out the controls row.
  */
 export function PageToolbar({
+  tabs,
   children,
   className,
+  controlsClassName,
 }: {
-  children: ReactNode;
+  tabs?: ReactNode;
+  children?: ReactNode;
   className?: string;
+  controlsClassName?: string;
 }): ReactElement {
+  if (!tabs) {
+    return (
+      <div
+        className={cn(
+          'sticky top-14 z-10 -mx-4 flex flex-wrap items-center gap-2.5 border-b bg-background px-4 py-3 sm:-mx-6 sm:px-6',
+          className,
+        )}
+      >
+        {children}
+      </div>
+    );
+  }
+  // The tabs draw their own bottom rule, so the toolbar adds one only under a controls row.
   return (
     <div
       className={cn(
-        'sticky top-14 z-10 -mx-4 flex flex-wrap items-center gap-2.5 border-b bg-background px-4 py-3 sm:-mx-6 sm:px-6',
+        'sticky top-14 z-10 -mx-4 bg-background px-4 sm:-mx-6 sm:px-6',
+        children && 'border-b',
         className,
       )}
     >
-      {children}
+      {tabs}
+      {children && (
+        <div className={cn('flex flex-wrap items-center gap-2.5 py-3', controlsClassName)}>
+          {children}
+        </div>
+      )}
     </div>
   );
 }

@@ -390,15 +390,19 @@
   position: sticky;
   top: 3.5rem;
   z-index: 10;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+  padding-inline: 24px;
+  background: var(--background);
+}
+
+.overviewControls {
   display: flex;
   justify-content: flex-end;
   align-items: center;
   flex-wrap: wrap;
   gap: 12px 24px;
-  margin-bottom: 14px;
-  border-bottom: 1px solid var(--border);
-  padding: 12px 24px;
-  background: var(--background);
+  padding-block: 12px;
 }
 
 .overviewHeader .rangeBar {

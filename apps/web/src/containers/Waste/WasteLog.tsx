@@ -11,6 +11,7 @@ import { cn } from 'cn';
 import { LayoutGrid, List, Search } from 'lucide-react';
 import { type ReactElement, useState } from 'react';
 
+import HubTabs from '@/components/HubTabs';
 import { PAGE_ROOT, PageToolbar } from '@/components/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -110,7 +111,7 @@ export default function WasteLog(): ReactElement | null {
   return (
     <div className={`${PAGE_ROOT} gap-5`}>
       <WasteHeader title="Waste log" />
-      <PageToolbar>
+      <PageToolbar tabs={<HubTabs hub="inventory" />}>
         <WasteTabs />
         <label className="relative min-w-52 flex-1">
           <span className="sr-only">Search item or person</span>

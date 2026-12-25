@@ -7,7 +7,8 @@ import Link from 'next/link';
 import type { ReactElement } from 'react';
 
 import { CostBandBadge } from '@/components/AiScan/markers';
-import { PAGE_ROOT, PageHeader } from '@/components/PageHeader';
+import HubTabs from '@/components/HubTabs';
+import { PAGE_ROOT, PageHeader, PageToolbar } from '@/components/PageHeader';
 import { buttonVariants } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
@@ -24,7 +25,7 @@ export default function Margins(): ReactElement | null {
   const needCost = data?.rows.filter((row) => row.missingPrices > 0).length ?? 0;
 
   return (
-    <main className={`${PAGE_ROOT} gap-6 pt-6`}>
+    <main className={`${PAGE_ROOT} gap-6`}>
       <PageHeader
         title={
           <>
@@ -47,6 +48,7 @@ export default function Margins(): ReactElement | null {
           )
         }
       />
+      <PageToolbar tabs={<HubTabs hub="menu" />} />
 
       {report.isError && (
         <p role="alert" className="text-sm text-red-700">

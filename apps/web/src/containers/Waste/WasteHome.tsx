@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { type ReactElement, useState } from 'react';
 
+import HubTabs from '@/components/HubTabs';
 import { PAGE_ROOT, PageHeader, PageToolbar } from '@/components/PageHeader';
 import { buttonVariants } from '@/components/ui/button';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
@@ -126,6 +127,7 @@ function StaffHome(): ReactElement {
     <div className="mx-auto flex min-h-[calc(100dvh-3.5rem)] w-full max-w-md flex-col">
       <PageHeader title="Waste" meta={profile.data?.name} />
       <div className="flex-1 space-y-4 px-4 py-5">
+        <HubTabs hub="inventory" />
         <PendingVoidsBanner />
         <PhotoMissingList />
         {today.data && (
@@ -189,7 +191,7 @@ function ManagerOverview(): ReactElement {
   return (
     <div className={`${PAGE_ROOT} gap-5`}>
       <WasteHeader title="Waste" meta={`${todayLabel()} · Kitchen and Bar`} />
-      <PageToolbar>
+      <PageToolbar tabs={<HubTabs hub="inventory" />}>
         <WasteTabs />
         <div className="flex flex-wrap gap-2" role="group" aria-label="Station">
           {STATIONS.map((option) => (

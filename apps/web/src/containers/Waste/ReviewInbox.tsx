@@ -4,6 +4,7 @@ import { Permission } from '@rms/permissions';
 import { cn } from 'cn';
 import { type ReactElement, useState } from 'react';
 
+import HubTabs from '@/components/HubTabs';
 import { PAGE_ROOT, PageToolbar } from '@/components/PageHeader';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
@@ -37,7 +38,7 @@ export default function ReviewInbox(): ReactElement | null {
   return (
     <div className={`${PAGE_ROOT} gap-5`}>
       <WasteHeader title="Review" />
-      <PageToolbar>
+      <PageToolbar tabs={<HubTabs hub="inventory" />}>
         <WasteTabs />
         <ContextualHelp topic="Waste review">
           {'Entries can appear here when they exceed the configured waste limits.'}

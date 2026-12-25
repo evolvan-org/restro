@@ -9,6 +9,7 @@ import Link from 'next/link';
 import type { ReactElement } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 
+import HubTabs from '@/components/HubTabs';
 import { PAGE_ROOT, PageHeader, PageToolbar } from '@/components/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -136,12 +137,15 @@ export default function Orders(): ReactElement | null {
       />
 
       {!canList ? (
-        <p role="alert" className="mt-4 rounded-md border px-4 py-6 text-center text-sm">
-          You don&apos;t have access to the order list.
-        </p>
+        <>
+          <PageToolbar tabs={<HubTabs hub="orders" />} />
+          <p role="alert" className="mt-4 rounded-md border px-4 py-6 text-center text-sm">
+            You don&apos;t have access to the order list.
+          </p>
+        </>
       ) : (
         <>
-          <PageToolbar className="mb-4">
+          <PageToolbar tabs={<HubTabs hub="orders" />} className="mb-4">
             <form
               aria-label="Order filters"
               onSubmit={(event) => event.preventDefault()}

@@ -9,6 +9,7 @@ import Link from 'next/link';
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import HubTabs from '@/components/HubTabs';
 import MenuCustomizationsDialog from '@/components/MenuCustomizationsDialog';
 import MenuItemHistoryDialog from '@/components/MenuItemHistoryDialog';
 import { PageHeader, PageToolbar, STICKY_RAIL_MD, STICKY_RAIL_XL } from '@/components/PageHeader';
@@ -202,7 +203,7 @@ export default function MenuItems(): ReactElement | null {
           aria-label="Items"
           className="flex min-w-0 flex-1 flex-col gap-3.5 px-4 pb-6 sm:px-6"
         >
-          <PageToolbar>
+          <PageToolbar tabs={<HubTabs hub="menu" />}>
             <div className="relative min-w-56 flex-1">
               <Search
                 className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"

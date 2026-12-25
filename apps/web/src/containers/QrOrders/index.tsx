@@ -5,6 +5,7 @@ import { Bell, Clock, Eye, Inbox, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 import { type ReactElement } from 'react';
 
+import HubTabs from '@/components/HubTabs';
 import { PAGE_ROOT, PageHeader, PageToolbar } from '@/components/PageHeader';
 import { buttonVariants } from '@/components/ui/button';
 import { SegmentedControl } from '@/components/ui/segmented-control';
@@ -70,7 +71,7 @@ export default function QrOrdersQueue(): ReactElement {
           </>
         }
       />
-      <PageToolbar className="mb-3">
+      <PageToolbar tabs={<HubTabs hub="orders" />} className="mb-3">
         <div className="w-full sm:w-[260px]">
           <SegmentedControl<Scope>
             idBase="qr-scope"
