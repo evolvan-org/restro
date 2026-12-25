@@ -22,6 +22,7 @@ export class WalkInsService {
   async create(actor: Actor, input: CreateWalkInRequest): Promise<Reservation> {
     const reservationAt = new Date();
     const { tableId, secondaryTableIds } = input;
+    const approvedBy = await this.bookings.phoneOverrideApprover(actor, input);
     try {
       const created = await this.reservations.createWalkIn(
         actor.restaurantId,
@@ -76,13 +77,14 @@ export class WalkInsService {
               );
             }
           }
-          const phoneVerifiedAt = await this.bookings.guestPhoneProof(
+          const phoneCheck = await this.bookings.checkGuestPhone(
             context,
             actor.restaurantId,
             input.phoneNumber,
             input.phoneVerificationToken,
+            approvedBy,
           );
-          return { captainUserId, attach, phoneVerifiedAt };
+          return { captainUserId, attach, ...phoneCheck };
         },
       );
       return toReservation(created, actor);

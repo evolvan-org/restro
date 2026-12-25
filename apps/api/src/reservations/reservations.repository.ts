@@ -104,8 +104,10 @@ export type BookingDetails = Omit<WalkInDetails, 'tableId'> & {
 /** What the service decided inside a walk-in/booking transaction. */
 export type IntakeDecision = {
   captainUserId: string | null;
-  /** Set when a phone proof was spent for this intake; null for an already verified guest. */
+  /** When the guest's phone was verified for this visit; null when someone approved it instead. */
   phoneVerifiedAt: Date | null;
+  /** Who let the visit continue without a code (REST-179). */
+  phoneApprovedByUserId: string | null;
 };
 
 export type ReservationUpdateDetails = {
@@ -116,6 +118,8 @@ export type ReservationUpdateDetails = {
   reservationAt?: Date;
   partySize?: number;
   notes?: string | null;
+  guestPhoneVerifiedAt?: Date | null;
+  guestPhoneApprovedByUserId?: string | null;
 };
 
 /**
@@ -132,7 +136,6 @@ export type ReservationOverlapFilters = {
 export type ReservationTableContext = {
   /** The open transaction, for collaborators that must write inside it (phone proofs). */
   tx: Prisma.TransactionClient;
-  findGuestByPhone: (phoneNumber: string) => Promise<{ phoneVerifiedAt: Date | null } | null>;
   findTable: (tableId: string) => Promise<{
     id: string;
     sectionId: string;
@@ -320,7 +323,6 @@ export class ReservationsRepository {
   ): ReservationTableContext {
     return {
       tx,
-      findGuestByPhone: (phoneNumber) => this.guests.findByPhoneInTx(tx, restaurantId, phoneNumber),
       findTable: (tableId) =>
         tx.restaurantTable.findFirst({
           where: { id: tableId, restaurantId },
@@ -472,7 +474,7 @@ export class ReservationsRepository {
   ): Promise<ReservationRecord> {
     return this.prisma.$transaction(async (tx) => {
       await lockTables(tx, restaurantId, [details.tableId, ...details.secondaryTableIds]);
-      const { captainUserId, attach, phoneVerifiedAt } = await validate({
+      const { captainUserId, attach, phoneVerifiedAt, phoneApprovedByUserId } = await validate({
         ...this.tableContext(tx, restaurantId),
         findOpenVisit: (tableId) => findOpenVisit(tx, restaurantId, tableId),
       });
@@ -507,6 +509,8 @@ export class ReservationsRepository {
           partySize: details.partySize,
           status: ReservationStatus.SEATED,
           notes: details.notes,
+          guestPhoneVerifiedAt: phoneVerifiedAt,
+          guestPhoneApprovedByUserId: phoneApprovedByUserId,
           secondaryTables: {
             create: details.secondaryTableIds.map((tableId) => ({ restaurantId, tableId })),
           },
@@ -541,7 +545,7 @@ export class ReservationsRepository {
         await lockTables(tx, restaurantId, [details.tableId, ...details.secondaryTableIds]);
       }
 
-      const { captainUserId, phoneVerifiedAt } = await validate(
+      const { captainUserId, phoneVerifiedAt, phoneApprovedByUserId } = await validate(
         this.tableContext(tx, restaurantId),
       );
 
@@ -564,6 +568,8 @@ export class ReservationsRepository {
           partySize: details.partySize,
           status: ReservationStatus.BOOKED,
           notes: details.notes,
+          guestPhoneVerifiedAt: phoneVerifiedAt,
+          guestPhoneApprovedByUserId: phoneApprovedByUserId,
           ...(details.tableId && {
             secondaryTables: {
               create: details.secondaryTableIds.map((tableId) => ({ restaurantId, tableId })),

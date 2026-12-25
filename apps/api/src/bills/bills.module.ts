@@ -25,6 +25,6 @@ import { BillsService } from './bills.service';
   ],
   controllers: [BillsController],
   providers: [BillsService, BillApprovalService, BillsRepository, WhatsAppSettingsRepository],
-  exports: [BillsService],
+  exports: [BillsService, BillApprovalService],
 })
 export class BillsModule {}

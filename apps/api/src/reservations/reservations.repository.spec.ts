@@ -167,7 +167,12 @@ describe('ReservationsRepository booking writes reconcile the table immediately 
       RESTAURANT,
       'u1',
       { ...details, tableId: 't3' },
-      () => Promise.resolve({ captainUserId: null, phoneVerifiedAt: null }),
+      () =>
+        Promise.resolve({
+          captainUserId: null,
+          phoneVerifiedAt: null,
+          phoneApprovedByUserId: null,
+        }),
     );
     expect(reconcileTableStatus).toHaveBeenCalledWith(tx, RESTAURANT, 't3');
     expect(created).toMatchObject({ reread: true });
@@ -176,7 +181,7 @@ describe('ReservationsRepository booking writes reconcile the table immediately 
   it('does not reconcile anything for a booking without a table', async () => {
     const { repository } = setup(null);
     await repository.createBooking(RESTAURANT, 'u1', { ...details, tableId: null }, () =>
-      Promise.resolve({ captainUserId: null, phoneVerifiedAt: null }),
+      Promise.resolve({ captainUserId: null, phoneVerifiedAt: null, phoneApprovedByUserId: null }),
     );
     expect(reconcileTableStatus).not.toHaveBeenCalled();
   });

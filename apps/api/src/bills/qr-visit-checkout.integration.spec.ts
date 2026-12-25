@@ -38,6 +38,7 @@ describeWithPostgres('QR visit checkout in PostgreSQL', () => {
     reservationsRepository,
     { reservationCreated: jest.fn() } as unknown as NotificationsService,
     { consumeIn: () => Promise.resolve(new Date()) } as unknown as PhoneVerificationService,
+    {} as BillApprovalService,
   );
   const walkIns = new WalkInsService(reservationsRepository, reservations);
   const qrStaff = new QrStaffRepository(prisma);

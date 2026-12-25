@@ -26,14 +26,6 @@ export class GuestsRepository {
     return this.findByPhoneIn(this.prisma, restaurantId, phoneNumber);
   }
 
-  findByPhoneInTx(
-    tx: Prisma.TransactionClient,
-    restaurantId: string,
-    phoneNumber: string,
-  ): Promise<GuestRecord | null> {
-    return this.findByPhoneIn(tx, restaurantId, phoneNumber);
-  }
-
   async updateIn(
     tx: Prisma.TransactionClient,
     restaurantId: string,
