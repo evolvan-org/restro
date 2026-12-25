@@ -50,7 +50,7 @@ export default function ReservationEditSidePane({
     resolver: zodResolver(getReservationEditFormSchema()),
     defaultValues: toReservationEditFormDefaults(reservation),
   });
-  const { reset } = form;
+  const { reset, clearErrors } = form;
   const { errors } = form.formState;
   const phone = useWatch({ control: form.control, name: 'guest.phoneNumber' });
   const otpApi = useMemo(() => phoneOtpApi(GUEST_PHONE_OTP_PATH), []);
@@ -65,6 +65,11 @@ export default function ReservationEditSidePane({
   useEffect(() => {
     reset(toReservationEditFormDefaults(reservation));
   }, [reservation, reset]);
+
+  // Submit sets a manual "verify the new phone" error; drop it once the phone is verified.
+  useEffect(() => {
+    if (otp.token) clearErrors('guest.phoneNumber');
+  }, [otp.token, clearErrors]);
 
   useEffect(() => {
     if (isSuccess && data) {
