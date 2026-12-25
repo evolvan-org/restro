@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { type ReactElement, useState } from 'react';
 
+import HubTabs from '@/components/HubTabs';
 import { buttonVariants } from '@/components/ui/button';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
@@ -41,26 +42,31 @@ export function WasteTabs(): ReactElement {
       show: can(Permission.WASTE_REVIEW),
     },
   ].filter((tab) => tab.show);
+  // The Inventory hub tabs sit above the Waste views, so every Waste view shows them.
   return (
-    <nav
-      aria-label="Waste views"
-      className="flex flex-wrap gap-1 rounded-xl border bg-card p-1.5"
-      data-tour="waste-tabs"
-    >
-      {tabs.map((tab) => {
-        const active = pathname === tab.href;
-        return (
-          <Link
-            key={tab.href}
-            href={tab.href}
-            aria-current={active ? 'page' : undefined}
-            className={buttonVariants({ variant: active ? 'secondary' : 'ghost' })}
-          >
-            {tab.label}
-          </Link>
-        );
-      })}
-    </nav>
+    <>
+      {/* REST-176: move into the sticky page toolbar once it lands. */}
+      <HubTabs hub="inventory" />
+      <nav
+        aria-label="Waste views"
+        className="flex flex-wrap gap-1 rounded-xl border bg-card p-1.5"
+        data-tour="waste-tabs"
+      >
+        {tabs.map((tab) => {
+          const active = pathname === tab.href;
+          return (
+            <Link
+              key={tab.href}
+              href={tab.href}
+              aria-current={active ? 'page' : undefined}
+              className={buttonVariants({ variant: active ? 'secondary' : 'ghost' })}
+            >
+              {tab.label}
+            </Link>
+          );
+        })}
+      </nav>
+    </>
   );
 }
 
@@ -127,6 +133,8 @@ function StaffHome(): ReactElement {
           <h1 className="font-heading text-2xl font-semibold tracking-tight">Waste</h1>
           {profile.data && <p className="text-sm text-muted-foreground">{profile.data.name}</p>}
         </div>
+        {/* REST-176: move into the sticky page toolbar once it lands. */}
+        <HubTabs hub="inventory" />
         <PendingVoidsBanner />
         <PhotoMissingList />
         {today.data && (

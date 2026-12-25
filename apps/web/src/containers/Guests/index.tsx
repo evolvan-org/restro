@@ -5,6 +5,7 @@ import { Permission } from '@rms/permissions';
 import { isDateRangePreset } from '@rms/shared';
 import { type FormEvent, type ReactElement, type ReactNode, useId, useState } from 'react';
 
+import HubTabs from '@/components/HubTabs';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
@@ -194,6 +195,8 @@ export default function Guests(): ReactElement | null {
           )}
         </div>
       </header>
+      {/* REST-176: move into the sticky page toolbar once it lands. */}
+      <HubTabs hub="guests" />
 
       <div className="grid gap-3 md:grid-cols-3">
         <Card label="Guests who visited" caption="In the selected dates">

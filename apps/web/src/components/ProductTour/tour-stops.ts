@@ -326,12 +326,12 @@ export const TOUR_STOPS: readonly TourStop[] = [
     preview: 'stations',
     group: 'settings',
     anchor: 'nav-stations',
-    // In the sidebar, which is a drawer below the `md` breakpoint.
+    // The account row at the foot of the sidebar, which is a drawer below the `md` breakpoint.
     minWidth: 768,
     requires: [Permission.KOT_READ],
     title: 'Kitchen and bar displays',
     description:
-      'Open these on the kitchen and bar screens. Tickets arrive the moment an order is sent; cooks mark them preparing, ready and complete.',
+      'Open them from your account menu, on the kitchen and bar screens. Tickets arrive the moment an order is sent; cooks mark them preparing, ready and complete.',
   },
   // ---- Finish ---------------------------------------------------------------------------------
   {

@@ -7,6 +7,7 @@ import { MapPin, SlidersHorizontal, Star } from 'lucide-react';
 import Link from 'next/link';
 import { type ReactElement, useState } from 'react';
 
+import HubTabs from '@/components/HubTabs';
 import { Button } from '@/components/ui/button';
 import { TomSelect } from '@/components/ui/tom-select';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
@@ -87,6 +88,8 @@ export default function GuestFeedbackPage(): ReactElement | null {
           <SlidersHorizontal aria-hidden /> Customize form
         </Button>
       </header>
+      {/* REST-176: move into the sticky page toolbar once it lands. */}
+      <HubTabs hub="guests" />
       {feedback.isError && (
         <p role="alert" className="text-sm text-destructive">
           Unable to load feedback.{' '}

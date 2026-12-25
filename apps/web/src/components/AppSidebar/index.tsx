@@ -1,36 +1,44 @@
 'use client';
 
-import { Feature } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 import { cn } from 'cn';
 import {
-  ArrowUpRight,
   ChefHat,
+  ChevronsUpDown,
   ExternalLink,
   GlassWater,
   LifeBuoy,
   LogOut,
   PanelLeft,
   Settings,
+  UserRound,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { type ReactElement, useEffect, useState } from 'react';
+import { Fragment, type ReactElement, useEffect, useState } from 'react';
 
 import RestaurantLogo from '@/components/RestaurantLogo';
 import { useStaffLanguage } from '@/components/StaffPreferences';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import useFeatures from '@/hooks/auth/useFeatures';
 import usePermissions from '@/hooks/auth/usePermissions';
-import { useNotifications } from '@/services/api/requests/notifications';
-import { useSetupChecklist } from '@/services/api/requests/onboarding';
-import { useQrSummary } from '@/services/api/requests/qr-orders';
+import { formatRoleLabel } from '@/lib/utils';
+import { useProfile } from '@/services/api/requests/profile';
 import { useRestaurantLogo } from '@/services/api/requests/restaurant-settings';
-import { useWasteReviewCount } from '@/services/api/requests/waste';
 import { useLogout } from '@/store/hooks/auth';
 
-import { isNavItemVisible, NAV_GROUPS } from './navigation';
+import { hubForPath, NAV_HUBS, visibleHubPages } from './navigation';
+import useNavCounts, { ALERT_BADGE_COLOR, REVIEW_BADGE_COLOR } from './useNavCounts';
 
 const COLLAPSED_STORAGE_KEY = 'rms-sidebar-collapsed';
 /** Phones and tablets (below the `xl` desktop breakpoint) start with the sidebar collapsed. */
@@ -117,7 +125,8 @@ function SidebarBrand({
 }
 
 /**
- * Grouped navigation links, gated by permission and rendered only for modules that have a live page.
+ * One row per hub, gated by permission and package, with thin dividers between sections. A row links
+ * to the first page of its hub the user can open and is active on any of its pages.
  * Shared by the desktop rail and the mobile drawer.
  */
 function SidebarNav({
@@ -131,113 +140,75 @@ function SidebarNav({
   const { can } = usePermissions();
   const { has } = useFeatures();
   const t = useStaffLanguage();
-  const notifications = useNotifications().data?.data;
-  const attention = {
-    '/orders':
-      notifications?.filter(({ type, readAt }) => !readAt && type === 'kot.ready').length ?? 0,
-    '/reservations':
-      notifications?.filter(({ type, readAt }) => !readAt && type === 'reservation.created')
-        .length ?? 0,
-  } as Partial<Record<string, number>>;
-  // Recipes belong to the inventory module; without it there's nothing to count (REST-167). The
-  // query is shared with the setup checklist, so the count is dropped, not just left unfetched.
-  const recipeCount = useSetupChecklist(can(Permission.MENU_WRITE)).data?.missingRecipeCount ?? 0;
-  const missingRecipes = has(Feature.INVENTORY) ? recipeCount : 0;
-  const qrWaiting =
-    useQrSummary(can(Permission.QR_ORDER_READ) && has(Feature.QR_ORDERING), false).data
-      ?.myWaitingCount ?? 0;
-  const wasteReview = useWasteReviewCount(can(Permission.WASTE_REVIEW) && has(Feature.WASTE));
+  const countOf = useNavCounts();
+  const activeHub = hubForPath(pathname)?.key;
 
-  const visibleGroups = NAV_GROUPS.map((group) => ({
-    ...group,
-    items: group.items.filter((item) => isNavItemVisible(item, can, has)),
-  })).filter((group) => group.items.length > 0);
+  const rows = NAV_HUBS.map((hub) => ({ hub, pages: visibleHubPages(hub, can, has) })).filter(
+    ({ pages }) => pages.length > 0,
+  );
 
   return (
     <nav
       aria-label={t('Primary')}
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-3 py-2 [scrollbar-width:thin]"
     >
-      {visibleGroups.map((group, groupIdx) => {
-        const groupKey = group.label ?? `group-${groupIdx}`;
+      {rows.map(({ hub, pages }, index) => {
+        const { key, label, icon: Icon, dividerAfter } = hub;
+        const href = pages[0]!.href;
+        const counted = pages.filter((page) => countOf(page) > 0);
+        const count = counted.reduce((sum, page) => sum + countOf(page), 0);
+        const reviewOnly = counted.length > 0 && counted.every((p) => p.badge === 'waste-review');
+        const badgeColor = reviewOnly ? REVIEW_BADGE_COLOR : ALERT_BADGE_COLOR;
+        const active = activeHub === key;
         return (
-          <div key={groupKey} className={cn(groupIdx > 0 && (group.label ? 'mt-5' : 'mt-1'))}>
-            {collapsed ? (
-              groupIdx > 0 ? (
-                <div className="my-2 mx-1 border-t border-sidebar-border/60" aria-hidden />
-              ) : null
-            ) : group.label ? (
-              <div className="px-3 pb-1.5 text-xs font-semibold uppercase tracking-wider text-sidebar-foreground/60 select-none">
-                {t(group.label)}
-              </div>
-            ) : null}
-            <div className="flex flex-col gap-1">
-              {group.items.map(({ label, icon: Icon, href, activePaths, badge }) => {
-                const count =
-                  badge === 'missing-recipes'
-                    ? missingRecipes
-                    : badge === 'qr-waiting'
-                      ? qrWaiting
-                      : badge === 'waste-review'
-                        ? wasteReview
-                        : (attention[href] ?? 0);
-                const badgeColor = badge === 'waste-review' ? '#b45309' : 'var(--qs-es)';
-                const active =
-                  (isActiveRoute(pathname, href) ||
-                    Boolean(activePaths?.some((path) => isActiveRoute(pathname, path)))) &&
-                  !(href === '/inventory' && isActiveRoute(pathname, '/inventory/loss'));
-                return (
-                  <Link
-                    key={href}
-                    href={href}
-                    onClick={onNavigate}
-                    aria-current={active ? 'page' : undefined}
-                    title={collapsed ? t(label) : undefined}
-                    className={cn(
-                      'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-sidebar-ring/50',
-                      collapsed && 'justify-center px-0',
-                      active
-                        ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
-                        : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-                    )}
+          <Fragment key={key}>
+            <Link
+              href={href}
+              onClick={onNavigate}
+              aria-current={active ? 'page' : undefined}
+              title={collapsed ? t(label) : undefined}
+              className={cn(
+                'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-sidebar-ring/50',
+                collapsed && 'justify-center px-0',
+                active
+                  ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
+                  : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+              )}
+            >
+              <span className="relative shrink-0">
+                <Icon className="size-5" aria-hidden />
+                {count > 0 && collapsed && (
+                  <span
+                    className="absolute -top-1.5 -right-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[11px] font-bold text-white"
+                    style={{ background: badgeColor }}
+                    aria-hidden
                   >
-                    <span className="relative shrink-0">
-                      <Icon className="size-5" aria-hidden />
-                      {count > 0 && collapsed && (
-                        <span
-                          className="absolute -top-1.5 -right-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[11px] font-bold text-white"
-                          style={{ background: badgeColor }}
-                          aria-hidden
-                        >
-                          {count}
-                        </span>
-                      )}
-                    </span>
-                    <span className={cn('truncate', collapsed && 'sr-only')}>
-                      {t(label)}
-                      {count > 0 && (
-                        <span className="sr-only">
-                          ,{' '}
-                          {badge === 'waste-review'
-                            ? `${count} to review`
-                            : `${t('Needs attention')}: ${count}`}
-                        </span>
-                      )}
-                    </span>
-                    {count > 0 && !collapsed && (
-                      <span
-                        className="ml-auto flex h-[22px] min-w-[22px] items-center justify-center rounded-full px-2 text-[11px] font-semibold text-white"
-                        style={{ background: badgeColor }}
-                        aria-hidden
-                      >
-                        {count}
-                      </span>
-                    )}
-                  </Link>
-                );
-              })}
-            </div>
-          </div>
+                    {count}
+                  </span>
+                )}
+              </span>
+              <span className={cn('truncate', collapsed && 'sr-only')}>
+                {t(label)}
+                {count > 0 && (
+                  <span className="sr-only">
+                    , {reviewOnly ? `${count} to review` : `${t('Needs attention')}: ${count}`}
+                  </span>
+                )}
+              </span>
+              {count > 0 && !collapsed && (
+                <span
+                  className="ml-auto flex h-[22px] min-w-[22px] items-center justify-center rounded-full px-2 text-[11px] font-semibold text-white"
+                  style={{ background: badgeColor }}
+                  aria-hidden
+                >
+                  {count}
+                </span>
+              )}
+            </Link>
+            {dividerAfter && index < rows.length - 1 && (
+              <div className="mx-1 my-1.5 border-t border-sidebar-border/60" aria-hidden />
+            )}
+          </Fragment>
         );
       })}
     </nav>
@@ -249,56 +220,16 @@ const STATION_LINKS = [
   { label: 'Bar display', href: '/bar', icon: GlassWater },
 ] as const;
 
-/** Launchers for the full-screen station displays; they always open in a new tab. */
-function StationDisplayLinks({ collapsed }: { collapsed?: boolean }): ReactElement | null {
-  const { can } = usePermissions();
-  const t = useStaffLanguage();
-  if (!can(Permission.KOT_READ)) return null;
-
-  return (
-    <div
-      className="flex flex-col gap-0.5 border-b border-sidebar-border pb-2"
-      data-tour="nav-stations"
-    >
-      {!collapsed && (
-        <span className="px-3 pt-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-sidebar-foreground/60 select-none">
-          {t('Station displays')}
-        </span>
-      )}
-      {STATION_LINKS.map(({ label, href, icon: Icon }) => (
-        <a
-          key={href}
-          href={href}
-          target="_blank"
-          rel="noopener"
-          aria-label={`${t(label)}, ${t('opens in a new tab')}`}
-          title={`${label} (opens in new tab)`}
-          className={cn(
-            'group relative flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-sidebar-foreground/70 outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-3 focus-visible:ring-sidebar-ring/50',
-            collapsed && 'justify-center px-0',
-          )}
-        >
-          <Icon className="size-5 shrink-0" aria-hidden />
-          {collapsed ? (
-            <ArrowUpRight
-              className="absolute top-1 right-1.5 size-[11px] text-sidebar-foreground/70"
-              strokeWidth={3}
-              aria-hidden
-            />
-          ) : (
-            <>
-              <span className="flex-1 truncate">{t(label)}</span>
-              <ExternalLink className="size-4 shrink-0 text-sidebar-foreground/60" aria-hidden />
-            </>
-          )}
-        </a>
-      ))}
-    </div>
-  );
+/** Up to two initials from a person's name, for the avatar. */
+function initialsOf(name: string | undefined): string {
+  const words = (name ?? '').trim().split(/\s+/).filter(Boolean);
+  const letters = words.length > 1 ? [words[0]![0], words.at(-1)![0]] : [words[0]?.[0]];
+  return letters.join('').toUpperCase() || '?';
 }
 
 /**
- * Sidebar footer with station displays, Settings, and logout.
+ * The account row: avatar, name and role. It opens a menu (upwards) with the station displays,
+ * Profile, Settings, Contact support and Log out. In the collapsed rail only the avatar shows.
  */
 function SidebarFooter({
   collapsed,
@@ -310,62 +241,115 @@ function SidebarFooter({
   const pathname = usePathname();
   const router = useRouter();
   const logout = useLogout();
+  const { can } = usePermissions();
+  const profile = useProfile().data;
   const active = isActiveRoute(pathname, '/restaurant/settings');
   const t = useStaffLanguage();
-  const logoutLabel = t('Log out');
   const support = process.env.NEXT_PUBLIC_SUPPORT_URL?.trim();
   const supportHref = support && /^(https:\/\/|mailto:)/i.test(support) ? support : undefined;
+  const name = profile?.name ?? '';
+  const accountLabel = name ? `${t('Account')}: ${name}` : t('Account');
 
   return (
-    <div className="flex shrink-0 flex-col gap-1.5 border-t border-sidebar-border p-3">
-      <StationDisplayLinks collapsed={collapsed} />
-      <a
-        href={supportHref ?? '/support'}
-        target={supportHref ? '_blank' : undefined}
-        rel={supportHref ? 'noopener noreferrer' : undefined}
-        onClick={onNavigate}
-        title={collapsed ? t('Contact support') : undefined}
-        className={cn(
-          'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-sidebar-foreground/70 outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-sidebar-ring/50',
-          collapsed && 'justify-center px-0',
-        )}
-      >
-        <LifeBuoy className="size-5 shrink-0" aria-hidden />
-        <span className={cn('truncate', collapsed && 'sr-only')}>{t('Contact support')}</span>
-      </a>
-      <div className={cn('flex gap-1.5', collapsed ? 'flex-col' : 'items-center')}>
-        <Link
-          href="/restaurant/settings"
-          onClick={onNavigate}
-          aria-current={active ? 'page' : undefined}
-          title={collapsed ? 'Settings' : undefined}
+    <div className={cn('shrink-0 border-t border-sidebar-border', collapsed ? 'p-2' : 'px-3 py-2')}>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          data-tour="nav-stations"
+          aria-label={collapsed ? accountLabel : undefined}
+          title={collapsed ? name || undefined : undefined}
           className={cn(
-            'flex min-w-0 flex-1 items-center gap-3 rounded-md px-3 py-2 text-sm font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-sidebar-ring/50',
+            'flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-sidebar-ring/50 data-popup-open:bg-sidebar-accent',
             collapsed && 'justify-center px-0',
-            active
-              ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
-              : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+            active && 'bg-sidebar-accent',
           )}
         >
-          <Settings className="size-5 shrink-0" aria-hidden />
-          <span className={cn('truncate', collapsed && 'sr-only')}>Settings</span>
-        </Link>
-        <Button
-          type="button"
-          variant="destructive-ghost"
-          size={collapsed ? 'icon' : 'icon-lg'}
-          className="self-center"
-          aria-label={logoutLabel}
-          title={logoutLabel}
-          onClick={() => {
-            onNavigate?.();
-            logout();
-            router.replace('/auth/login');
-          }}
-        >
-          <LogOut className="size-5" aria-hidden />
-        </Button>
-      </div>
+          <span
+            className="flex size-8 shrink-0 items-center justify-center rounded-full bg-sidebar-primary text-xs font-bold text-sidebar-primary-foreground"
+            aria-hidden
+          >
+            {initialsOf(name)}
+          </span>
+          {!collapsed && (
+            <>
+              <span className="min-w-0 flex-1 leading-tight">
+                <span className="block truncate text-[13px] font-semibold">{name}</span>
+                <span className="block truncate text-xs text-sidebar-foreground/60">
+                  {profile?.role ? formatRoleLabel(profile.role) : null}
+                </span>
+              </span>
+              <ChevronsUpDown className="size-4 shrink-0 text-sidebar-foreground/60" aria-hidden />
+            </>
+          )}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-60 p-1.5">
+          {can(Permission.KOT_READ) && (
+            <>
+              <DropdownMenuGroup>
+                <DropdownMenuLabel className="pt-2 text-[11px] font-semibold uppercase tracking-wider">
+                  {t('Station displays')}
+                </DropdownMenuLabel>
+                {STATION_LINKS.map(({ label, href, icon: Icon }) => (
+                  <DropdownMenuItem
+                    key={href}
+                    onClick={onNavigate}
+                    render={
+                      // eslint-disable-next-line jsx-a11y/anchor-has-content -- the item's children fill it
+                      <a
+                        href={href}
+                        target="_blank"
+                        rel="noopener"
+                        aria-label={`${t(label)}, ${t('opens in a new tab')}`}
+                      />
+                    }
+                  >
+                    <Icon className="size-[18px] text-muted-foreground" aria-hidden />
+                    <span className="flex-1">{t(label)}</span>
+                    <ExternalLink className="size-3.5 text-muted-foreground" aria-hidden />
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+            </>
+          )}
+          <DropdownMenuItem
+            onClick={onNavigate}
+            render={<Link href="/restaurant/settings/profile" />}
+          >
+            <UserRound className="size-[18px] text-muted-foreground" aria-hidden />
+            {t('Profile')}
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={onNavigate} render={<Link href="/restaurant/settings" />}>
+            <Settings className="size-[18px] text-muted-foreground" aria-hidden />
+            {t('Settings')}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onClick={onNavigate}
+            render={
+              // eslint-disable-next-line jsx-a11y/anchor-has-content -- the item's children fill it
+              <a
+                href={supportHref ?? '/support'}
+                target={supportHref ? '_blank' : undefined}
+                rel={supportHref ? 'noopener noreferrer' : undefined}
+              />
+            }
+          >
+            <LifeBuoy className="size-[18px] text-muted-foreground" aria-hidden />
+            {t('Contact support')}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            variant="destructive"
+            onClick={() => {
+              onNavigate?.();
+              logout();
+              router.replace('/auth/login');
+            }}
+          >
+            <LogOut className="size-[18px]" aria-hidden />
+            {t('Log out')}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
 }

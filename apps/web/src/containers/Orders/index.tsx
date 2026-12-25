@@ -9,6 +9,7 @@ import Link from 'next/link';
 import type { ReactElement } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 
+import HubTabs from '@/components/HubTabs';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
@@ -139,6 +140,8 @@ export default function Orders(): ReactElement | null {
             : 'Orders on the tables assigned to you.'}
         </p>
       </div>
+      {/* REST-176: move into the sticky page toolbar once it lands. */}
+      <HubTabs hub="orders" className="mb-6" />
 
       {!canList ? (
         <p role="alert" className="rounded-md border px-4 py-6 text-center text-sm">
