@@ -32,6 +32,7 @@ import {
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import useFeatures from '@/hooks/auth/useFeatures';
 import usePermissions from '@/hooks/auth/usePermissions';
+import { formatRoleLabel } from '@/lib/utils';
 import { useProfile } from '@/services/api/requests/profile';
 import { useRestaurantLogo } from '@/services/api/requests/restaurant-settings';
 import { useLogout } from '@/store/hooks/auth';
@@ -273,7 +274,7 @@ function SidebarFooter({
               <span className="min-w-0 flex-1 leading-tight">
                 <span className="block truncate text-[13px] font-semibold">{name}</span>
                 <span className="block truncate text-xs text-sidebar-foreground/60">
-                  {profile?.role}
+                  {profile?.role ? formatRoleLabel(profile.role) : null}
                 </span>
               </span>
               <ChevronsUpDown className="size-4 shrink-0 text-sidebar-foreground/60" aria-hidden />
