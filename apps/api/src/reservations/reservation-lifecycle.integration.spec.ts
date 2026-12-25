@@ -197,8 +197,14 @@ describeWithPostgres('Reservation lifecycle in PostgreSQL', () => {
     });
 
     // Same number, no code: the visit is unverified, the guest keeps their last verification.
-    const { reservationAt: _at, tableId: _table, ...party } = input;
-    const approved = await walkIns.create(actor, { ...party, tableId: tableA, phoneOverride: {} });
+    const approved = await walkIns.create(actor, {
+      guestName: input.guestName,
+      phoneNumber: input.phoneNumber,
+      partySize: input.partySize,
+      tableId: tableA,
+      secondaryTableIds: [],
+      phoneOverride: {},
+    });
     expect(await phoneFields(approved.id)).toEqual({
       guestPhoneVerifiedAt: null,
       guestPhoneApprovedByUserId: actor.userId,
