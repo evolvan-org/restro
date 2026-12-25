@@ -31,6 +31,7 @@ const ticketSelect = {
   kotNumber: true,
   destination: true,
   orderId: true,
+  createdByUserId: true,
   order: {
     select: {
       tableId: true,
