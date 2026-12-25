@@ -243,9 +243,12 @@ export default function Profile({ security = false }: { security?: boolean }): R
         </Card>
       )}
 
-      {!security && canAny([Permission.BILL_APPROVE_DISCOUNT, Permission.BILL_REPRINT]) && (
-        <ApprovalPin hasPin={profile.data.hasApprovalPin} />
-      )}
+      {!security &&
+        canAny([
+          Permission.BILL_APPROVE_DISCOUNT,
+          Permission.BILL_REPRINT,
+          Permission.RESERVATION_APPROVE_UNVERIFIED,
+        ]) && <ApprovalPin hasPin={profile.data.hasApprovalPin} />}
 
       {/* The owner's WhatsApp number is part of the WhatsApp module (REST-166 gates its API). */}
       {!security && has(Feature.WHATSAPP) && (
