@@ -1,8 +1,17 @@
-import { type SubscriptionStatus, subscriptionState } from './resolve';
+import type { SubscriptionStatus } from './resolve';
 
 /** Pure billing maths. Every amount is integer paise; prices are ex-GST. */
 
 export type BillingInterval = 'MONTHLY' | 'ANNUAL';
+
+/**
+ * Monthly plans are invoiced. Razorpay auto-debit stays in the code but can't be started: its
+ * scheduled charges have not been seen to work (REST-172).
+ */
+export const AUTO_DEBIT_ENABLED: boolean = false;
+
+/** The end of a term that starts at `start`. */
+export type TermEnd = (start: Date, interval: BillingInterval) => Date;
 
 export const GST_RATE = 0.18;
 const GST_PERCENT = Math.round(GST_RATE * 100);
@@ -159,14 +168,25 @@ export function isPendingChangePaid(sub: {
   );
 }
 
+/** The unpaid invoice for the term that follows the one that has just ended. */
+export interface DueInvoice {
+  packageId: string;
+  interval: BillingInterval;
+  pricePaise: number;
+  periodStart: Date;
+}
+
 /** Works out what `target` costs right now, or why it can't be bought. */
 export function quote(input: {
   subscription: QuoteSubscription;
   target: QuotePackage;
   interval: BillingInterval;
   now: Date;
+  /** Whatever is bought instead of this invoice covers the same dates. */
+  due?: DueInvoice | null;
+  endOfTerm?: TermEnd;
 }): QuoteResult {
-  const { subscription: sub, target, interval, now } = input;
+  const { subscription: sub, target, interval, now, due, endOfTerm = addTerm } = input;
   const samePackage = sub.package.id === target.id;
   const fullTerm = (kind: 'NEW' | 'RENEWAL', start: Date, pricePaise: number): QuoteResult => ({
     ok: true,
@@ -178,7 +198,7 @@ export function quote(input: {
       creditPaise: 0,
       proration: null,
       periodStart: start,
-      periodEnd: addTerm(start, interval),
+      periodEnd: endOfTerm(start, interval),
     },
   });
   // The locked price is for the term that was bought; another interval pays today's price.
@@ -190,14 +210,17 @@ export function quote(input: {
   const runningEnd = runningTermEnd(sub, now);
   if (!runningEnd) {
     // Complimentary, or active with no end date.
-    const freeAccess = subscriptionState({ ...sub, graceUntil: null }, now) === 'ACTIVE';
+    const freeAccess =
+      sub.status === 'COMPLIMENTARY' || (sub.status === 'ACTIVE' && !sub.currentPeriodEnd);
     if (freeAccess && !isUpgrade(sub.package, target)) {
       return { ok: false, reason: 'ALREADY_INCLUDED' };
     }
     const boughtBefore = samePackage && sub.status !== 'TRIALING' && sub.pricePaise !== null;
     // Bought during the trial, the term starts after the free days.
-    const start = runningTrialEnd(sub, now) ?? now;
-    return fullTerm(boughtBefore ? 'RENEWAL' : 'NEW', start, renewalPrice);
+    const start = runningTrialEnd(sub, now) ?? due?.periodStart ?? now;
+    const invoiced = due?.packageId === target.id && due.interval === interval;
+    const kind = boughtBefore ? 'RENEWAL' : 'NEW';
+    return fullTerm(kind, start, invoiced ? due.pricePaise : renewalPrice);
   }
 
   if (isPendingChangePaid(sub)) return { ok: false, reason: 'CHANGE_PAID' };

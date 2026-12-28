@@ -31,10 +31,18 @@ export function termEnd(
   return sub.status === 'ACTIVE' ? sub.currentPeriodEnd : null;
 }
 
-/** The last moment that is covered, counting the wait for a late charge. */
-export function coveredUntil(sub: SubscriptionDates): Date | null {
+/**
+ * The last moment that is covered: the time to pay the invoice that comes when a trial or term
+ * ends (`dueAt`), or the wait for a late auto-debit charge.
+ */
+export function coveredUntil(
+  sub: SubscriptionDates,
+  dueAt: (end: Date) => Date = (end) => end,
+): Date | null {
   const end = termEnd(sub);
-  return end && sub.graceUntil && sub.graceUntil > end ? sub.graceUntil : end;
+  if (!end) return null;
+  const due = dueAt(end);
+  return sub.graceUntil && sub.graceUntil > due ? sub.graceUntil : due;
 }
 
 /** `locksAt` can put the lapse later than the end itself, e.g. at the end of the business day. */
@@ -42,8 +50,9 @@ export function subscriptionState(
   sub: SubscriptionDates,
   now: Date,
   locksAt: (end: Date) => Date = (end) => end,
+  dueAt?: (end: Date) => Date,
 ): SubscriptionState {
-  const until = coveredUntil(sub);
+  const until = coveredUntil(sub, dueAt);
   const covered = until !== null && locksAt(until).getTime() > now.getTime();
   switch (sub.status) {
     case 'COMPLIMENTARY':

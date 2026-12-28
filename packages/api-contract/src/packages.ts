@@ -66,6 +66,11 @@ export const subscriptionSummarySchema = z
     autoRenew: z.boolean(),
     /** The term has ended but its renewal charge hasn't gone through yet; still fully usable. */
     paymentRetrying: z.boolean(),
+    /**
+     * An invoice is waiting: the trial or term has ended, everything still works, and it can be
+     * paid until this moment. Null otherwise.
+     */
+    paymentDueBy: z.string().datetime().nullable(),
     lock: accessLockSchema,
     /** When access stops unless something is paid: the end of that business day. */
     locksAt: z.string().datetime().nullable(),

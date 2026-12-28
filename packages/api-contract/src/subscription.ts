@@ -122,6 +122,43 @@ export const subscriptionPaymentListResponseSchema = z
   .object({ data: z.array(subscriptionPaymentSchema) })
   .strict();
 
+export const subscriptionInvoiceStatusSchema = z.enum(['OPEN', 'OVERDUE', 'PAID', 'CANCELLED']);
+
+export const subscriptionInvoiceSchema = z
+  .object({
+    id: z.string().uuid(),
+    number: z.string(),
+    status: subscriptionInvoiceStatusSchema,
+    kind: subscriptionPaymentKindSchema,
+    packageName: z.string(),
+    interval: billingIntervalSchema,
+    amountPaise: paise,
+    gstPaise: paise,
+    totalPaise: paise,
+    periodStart: z.string().datetime(),
+    periodEnd: z.string().datetime(),
+    issuedAt: z.string().datetime(),
+    /** The last day to pay ends at this moment. Null when it was paid as it was issued. */
+    dueAt: z.string().datetime().nullable(),
+    paidAt: z.string().datetime().nullable(),
+    cancelReason: z.string().nullable(),
+    /** It can be paid now. An older unpaid one is replaced by a new month instead. */
+    payable: z.boolean(),
+    /** Payments that didn't go through, newest first. */
+    failedPayments: z.array(
+      z.object({ failedAt: z.string().datetime(), reason: z.string().nullable() }).strict(),
+    ),
+  })
+  .strict();
+
+/** `GET /subscription/invoices`: every invoice, newest first. */
+export const subscriptionInvoiceListResponseSchema = z
+  .object({ data: z.array(subscriptionInvoiceSchema) })
+  .strict();
+
+export type SubscriptionInvoiceStatus = z.infer<typeof subscriptionInvoiceStatusSchema>;
+export type SubscriptionInvoice = z.infer<typeof subscriptionInvoiceSchema>;
+export type SubscriptionInvoiceListResponse = z.infer<typeof subscriptionInvoiceListResponseSchema>;
 export type SubscriptionResponse = z.infer<typeof subscriptionResponseSchema>;
 export type QuoteRequest = z.infer<typeof quoteRequestSchema>;
 export type QuoteResponse = z.infer<typeof quoteResponseSchema>;
