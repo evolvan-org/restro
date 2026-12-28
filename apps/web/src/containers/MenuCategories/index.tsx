@@ -18,6 +18,7 @@ import { SettingsHeaderActions } from '@/containers/RestaurantSettings/SettingsH
 import useShowApiError from '@/hooks/api/useShowApiError';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
+import { servingGroupName } from '@/lib/serving-groups';
 import { getServingTypeLabel } from '@/lib/serving-types';
 import {
   useMenuCategories,
@@ -92,6 +93,7 @@ export default function MenuCategories({
                 <TableHead>Name</TableHead>
                 <TableHead>Type</TableHead>
                 <TableHead>Tax</TableHead>
+                <TableHead>Served</TableHead>
                 <TableHead>Status</TableHead>
                 {canWrite && <TableHead className="text-right">Actions</TableHead>}
               </TableRow>
@@ -133,6 +135,7 @@ export default function MenuCategories({
                   <TableCell>
                     {category.taxClass === 'LIQUOR_VAT' ? 'Liquor (VAT)' : 'GST'}
                   </TableCell>
+                  <TableCell>{servingGroupName(category.servingGroup)}</TableCell>
                   <TableCell>
                     <Badge variant={category.isActive ? 'active' : 'inactive'}>
                       {category.isActive ? 'Active' : 'Inactive'}
@@ -170,7 +173,7 @@ export default function MenuCategories({
               {rows.length === 0 && (
                 <TableRow>
                   <TableCell
-                    colSpan={canWrite ? 6 : 5}
+                    colSpan={canWrite ? 7 : 6}
                     className="py-10 text-center text-muted-foreground"
                   >
                     {categories.isPending ? 'Loading menu categories…' : 'No menu categories yet.'}
