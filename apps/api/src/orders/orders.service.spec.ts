@@ -258,7 +258,7 @@ describe('OrdersService.updateKotStatus · QR tickets (REST-88)', () => {
     return { service, publish };
   }
 
-  it('tells the guest "on its way" once the whole round is ready', async () => {
+  it('tells the guest the food is ready once the whole round is ready', async () => {
     const { service, publish } = setupKot({ status: 'READY', guestNotifiedAt: new Date() });
     await service.updateKotStatus(actor, 'k1', { status: 'READY', expectedStatus: 'PREPARING' });
     expect(publish).toHaveBeenCalledWith('r1', ['visit-1'], {
@@ -345,6 +345,150 @@ describe('OrdersService.updateKotStatus · sales deduction (REST-102)', () => {
     const { service, consumeKot } = setupConsumption('PREPARING');
     await service.updateKotStatus(actor, 'k1', { status: 'READY', expectedStatus: 'PREPARING' });
     expect(consumeKot).not.toHaveBeenCalled();
+  });
+});
+
+describe('OrdersService · order dispatch (REST-180)', () => {
+  const actor = { userId: 'dispatcher', restaurantId: 'r1' } as unknown as Actor;
+
+  function ticket(id: string, overrides: Record<string, unknown> = {}) {
+    return {
+      id,
+      orderId: 'o1',
+      kotNumber: 'KOT-000001',
+      destination: 'KITCHEN',
+      status: 'READY',
+      voidedAt: null,
+      heldAt: null,
+      createdAt: new Date(),
+      items: [],
+      order: {
+        table: { id: 't7', tableNumber: '7', mergedTables: [], section: { id: 's', name: 'Main' } },
+      },
+      source: 'STAFF',
+      guestNotifiedAt: null,
+      approvedByUser: null,
+      qrRoundId: null,
+      qrRound: null,
+      ...overrides,
+    };
+  }
+
+  function setupDispatch(
+    tickets: ReturnType<typeof ticket>[],
+    switches: { kitchen?: boolean; bar?: boolean } = {},
+  ) {
+    const dispatchSettings = async () => ({
+      dispatchKitchenEnabled: switches.kitchen ?? true,
+      dispatchBarEnabled: switches.bar ?? true,
+    });
+    const setStatus = jest.fn(async (status: string) => ({ ...tickets[0], status }));
+    const complete = jest.fn(async (row: ReturnType<typeof ticket>) => ({
+      ...row,
+      status: 'COMPLETED',
+    }));
+    const repository = {
+      withLockedKot: (_r: string, _id: string, run: (c: unknown) => unknown) =>
+        run({ kot: tickets[0], setStatus, dispatchSettings }),
+      withLockedOrderKots: (
+        _r: string,
+        _o: string,
+        _ids: string[],
+        _u: string,
+        run: (c: unknown) => unknown,
+      ) => run({ tickets, dispatchSettings, complete }),
+    } as unknown as OrdersRepository;
+    const publish = jest.fn().mockResolvedValue(undefined);
+    const service = new OrdersService(
+      repository,
+      { ticketReady: jest.fn() } as unknown as NotificationsService,
+      { publish } as unknown as QrRealtimePublisher,
+      { scheduleAutomatic: jest.fn() } as unknown as ThermalPrintingService,
+      { consumeKot: jest.fn() } as unknown as StockConsumptionService,
+    );
+    return { service, setStatus, complete, publish };
+  }
+
+  const completeAtStation = { status: 'COMPLETED', expectedStatus: 'READY' } as const;
+
+  it('refuses completion at a station that uses dispatch', async () => {
+    const { service, setStatus } = setupDispatch([ticket('k1')], { bar: false });
+    await expect(service.updateKotStatus(actor, 'k1', completeAtStation)).rejects.toThrow(
+      new ConflictException('This order goes through dispatch. Send it from the Dispatch screen.'),
+    );
+    expect(setStatus).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['dispatch is off', { kitchen: false, bar: false }],
+    ['only the other station uses dispatch', { kitchen: false, bar: true }],
+  ])('lets the kitchen complete its ticket when %s', async (_name, switches) => {
+    const { service, setStatus } = setupDispatch([ticket('k1')], switches);
+    await service.updateKotStatus(actor, 'k1', completeAtStation);
+    expect(setStatus).toHaveBeenCalledWith('COMPLETED');
+  });
+
+  it('completes every ticket on the slip', async () => {
+    const { service, complete } = setupDispatch([
+      ticket('k1'),
+      ticket('k2', { destination: 'BAR' }),
+    ]);
+    await expect(
+      service.sendDispatch(actor, { orderId: 'o1', kotIds: ['k2', 'k1'] }),
+    ).resolves.toEqual({ orderId: 'o1', kotIds: ['k1', 'k2'] });
+    expect(complete).toHaveBeenCalledTimes(2);
+  });
+
+  it('returns 404 when a ticket is not on that order', async () => {
+    const { service, complete } = setupDispatch([ticket('k1')]);
+    await expect(
+      service.sendDispatch(actor, { orderId: 'o1', kotIds: ['k1', 'missing'] }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['was already sent', { status: 'COMPLETED' }],
+    ['was voided', { voidedAt: new Date() }],
+  ])('sends nothing when one ticket %s', async (_name, change) => {
+    const { service, complete, publish } = setupDispatch([ticket('k1'), ticket('k2', change)]);
+    await expect(
+      service.sendDispatch(actor, { orderId: 'o1', kotIds: ['k1', 'k2'] }),
+    ).rejects.toThrow(/changed on another screen/);
+    expect(complete).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing when dispatch is off for one of the stations', async () => {
+    const { service, complete } = setupDispatch(
+      [ticket('k1'), ticket('k2', { destination: 'BAR' })],
+      { bar: false },
+    );
+    await expect(
+      service.sendDispatch(actor, { orderId: 'o1', kotIds: ['k1', 'k2'] }),
+    ).rejects.toThrow('Dispatch is off for this station.');
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it('updates the guest tracker once per QR round', async () => {
+    const round = (id: string) => ({
+      qrRoundId: id,
+      qrRound: { sessionId: 'visit-1', tableId: 't7' },
+    });
+    const { service, publish } = setupDispatch([
+      ticket('k1', round('round-1')),
+      ticket('k2', { ...round('round-1'), destination: 'BAR' }),
+      ticket('k3', round('round-2')),
+      ticket('k4'),
+    ]);
+    await service.sendDispatch(actor, { orderId: 'o1', kotIds: ['k1', 'k2', 'k3', 'k4'] });
+    expect(publish.mock.calls).toEqual(
+      ['round-1', 'round-2'].map((roundId) => [
+        'r1',
+        ['visit-1'],
+        { kind: 'round.kitchen', tableId: 't7', roundId },
+      ]),
+    );
   });
 });
 

@@ -9,6 +9,7 @@ import {
 import { taxClassSchema } from './menu-categories';
 import { orderSelectionSnapshotSchema } from './order-selections';
 import { kotStatusSchema, preparationSchema } from './preparation';
+import { dispatchSettingsSchema } from './restaurant-settings';
 import { servingTypeSchema } from './serving-types';
 import { openQrVisitSchema, tableActiveQrSessionSchema } from './tables';
 import { thermalTicketPrintStatusSchema } from './thermal-printing';
@@ -320,6 +321,71 @@ export const kotQueueResponseSchema = paginatedResponseSchema(kotQueueItemSchema
 export type KotQueueItem = z.infer<typeof kotQueueItemSchema>;
 export type KotQueueQuery = z.infer<typeof kotQueueQuerySchema>;
 export type KotQueueResponse = z.infer<typeof kotQueueResponseSchema>;
+
+const dispatchTableSchema = kotQueueItemSchema.shape.table;
+
+/** REST-180: one slip on the Dispatch screen, holding an order's ready tickets. */
+export const dispatchOrderSchema = z
+  .object({
+    orderId: z.string().uuid(),
+    table: dispatchTableSchema,
+    captainName: z.string().nullable(),
+    /** When the longest-waiting ticket on this slip became ready. */
+    readySince: z.string().datetime(),
+    tickets: z
+      .array(
+        z
+          .object({
+            id: z.string().uuid(),
+            kotNumber: z.string(),
+            destination: kotDestinationSchema,
+            items: z.array(kotItemSchema),
+          })
+          .strict(),
+      )
+      .min(1),
+  })
+  .strict();
+
+/** A ticket that will reach dispatch once its station marks it ready. */
+export const dispatchCookingSchema = z
+  .object({
+    kotId: z.string().uuid(),
+    orderId: z.string().uuid(),
+    table: dispatchTableSchema,
+    destination: kotDestinationSchema,
+    status: z.enum(['PENDING', 'PREPARING']),
+    sentAt: z.string().datetime(),
+  })
+  .strict();
+
+export const dispatchBoardResponseSchema = z
+  .object({
+    settings: dispatchSettingsSchema,
+    sections: z.array(z.object({ id: z.string().uuid(), name: z.string() }).strict()),
+    ready: z.array(dispatchOrderSchema),
+    cooking: z.array(dispatchCookingSchema),
+  })
+  .strict();
+
+/** Completes every listed ticket of one order together, or none of them. */
+export const sendDispatchRequestSchema = z
+  .object({
+    orderId: z.string().uuid(),
+    kotIds: z
+      .array(z.string().uuid())
+      .min(1)
+      .max(50)
+      .refine((ids) => new Set(ids).size === ids.length, 'Tickets must not repeat'),
+  })
+  .strict();
+export const sendDispatchResponseSchema = sendDispatchRequestSchema;
+
+export type DispatchOrder = z.infer<typeof dispatchOrderSchema>;
+export type DispatchCooking = z.infer<typeof dispatchCookingSchema>;
+export type DispatchBoardResponse = z.infer<typeof dispatchBoardResponseSchema>;
+export type SendDispatchRequest = z.infer<typeof sendDispatchRequestSchema>;
+export type SendDispatchResponse = z.infer<typeof sendDispatchResponseSchema>;
 
 /** Ticket-level lifecycle: each status may only move to the next one (no skipping, no undo). */
 export const KOT_STATUS_TRANSITIONS: Record<KotStatus, readonly KotStatus[]> = {

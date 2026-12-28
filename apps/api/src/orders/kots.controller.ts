@@ -3,9 +3,11 @@ import {
   Controller,
   Get,
   Header,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Patch,
+  Post,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -22,6 +24,8 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import {
+  type DispatchBoardResponse,
+  dispatchBoardResponseSchema,
   type KotBoardQuery,
   kotBoardQuerySchema,
   type KotBoardResponse,
@@ -36,6 +40,10 @@ import {
   preparationHistoryQuerySchema,
   type PreparationHistoryResponse,
   preparationHistoryResponseSchema,
+  type SendDispatchRequest,
+  sendDispatchRequestSchema,
+  type SendDispatchResponse,
+  sendDispatchResponseSchema,
   type UpdateKotStatusRequest,
   updateKotStatusRequestSchema,
   type UpdateKotStatusResponse,
@@ -105,6 +113,39 @@ export class KotsController {
     @Query(new ZodValidationPipe(kotBoardQuerySchema)) query: KotBoardQuery,
   ): Promise<KotBoardResponse> {
     return this.service.kotBoard(actor, query);
+  }
+
+  @Get('dispatch')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.KOT_DISPATCH)
+  @ApiOperation({
+    summary: 'Get the Dispatch screen: ready orders and what is still cooking',
+    description:
+      'Ready tickets grouped by order, longest wait first, for the stations that use dispatch. Covers every table, whoever its captain is.',
+  })
+  @ApiOkResponse({ schema: zodOpenApiSchema(dispatchBoardResponseSchema) })
+  dispatchBoard(@CurrentActor() actor: Actor): Promise<DispatchBoardResponse> {
+    return this.service.dispatchBoard(actor);
+  }
+
+  @Post('dispatch')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.KOT_DISPATCH)
+  @ApiOperation({
+    summary: "Send an order's ready tickets to the table",
+    description: 'Completes every listed ticket together. If any of them changed, none is sent.',
+  })
+  @ApiBody({ schema: zodOpenApiSchema(sendDispatchRequestSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(sendDispatchResponseSchema) })
+  @ApiBadRequestResponse(apiError('Invalid order or ticket ids'))
+  @ApiNotFoundResponse(apiError('Order or ticket not found in the caller restaurant'))
+  @ApiConflictResponse(apiError('A ticket changed, or dispatch is off for its station'))
+  sendDispatch(
+    @CurrentActor() actor: Actor,
+    @Body(new ZodValidationPipe(sendDispatchRequestSchema)) input: SendDispatchRequest,
+  ): Promise<SendDispatchResponse> {
+    return this.service.sendDispatch(actor, input);
   }
 
   @Get()
