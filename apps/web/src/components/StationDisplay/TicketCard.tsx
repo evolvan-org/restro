@@ -283,7 +283,7 @@ function TicketCard({
                   {entry.items.map((item) => (
                     <li key={item.id}>
                       {activeUnits(item) > 0 && (
-                        <div className="flex items-start gap-3">
+                        <div className="flex items-start gap-2">
                           {item.status !== 'PENDING' && canAdvance ? (
                             <DishTick
                               item={item}
@@ -311,10 +311,10 @@ function TicketCard({
                               type="button"
                               onClick={() => setWastingId(item.id)}
                               aria-label={`Send ${item.name} to waste, table ${tableNumber}`}
-                              className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg border border-[var(--border)] px-2 text-sm font-semibold text-[var(--muted)]"
+                              title="Send to waste"
+                              className="grid size-11 shrink-0 place-items-center rounded-lg border border-[var(--border)] text-[var(--muted)]"
                             >
-                              <Flame className="size-4" strokeWidth={2.4} aria-hidden />
-                              Waste
+                              <Flame className="size-5" strokeWidth={2.4} aria-hidden />
                             </button>
                           )}
                         </div>
