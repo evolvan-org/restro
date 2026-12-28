@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   description: 'Tell us about your restaurant and we will walk you through Restro.',
 };
 
-/** Public "Book a demo" page (REST-129). Self-serve registration links point here. */
+/** Public "Book a demo" page (REST-129). */
 export default function BookDemoPage() {
   return <DemoStudio />;
 }

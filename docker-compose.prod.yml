@@ -75,8 +75,6 @@ services:
       EMAIL_FROM_ADDRESS: ${EMAIL_FROM_ADDRESS:-sabarjits@evolvan.com}
       EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-Restaurant Management System}
       DEMO_REQUEST_NOTIFY_EMAIL: ${DEMO_REQUEST_NOTIFY_EMAIL:-}
-      REGISTRATION_ACCESS_KEY: ${REGISTRATION_ACCESS_KEY:-}
-      REGISTER_IP_WHITELIST: ${REGISTER_IP_WHITELIST:-}
       # Public URL of the web app (used in emailed links).
       APP_PUBLIC_URL: ${APP_PUBLIC_URL:?APP_PUBLIC_URL is required (public web URL)}
       # true when nginx sits in front of the API (real client IPs for rate limiting).
@@ -161,8 +159,6 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: production
-      REGISTRATION_ACCESS_KEY: ${REGISTRATION_ACCESS_KEY:-}
-      REGISTER_IP_WHITELIST: ${REGISTER_IP_WHITELIST:-}
       WEB_PORT: 3001
     ports:
       - '${HOST_BIND_IP:-127.0.0.1}:${WEB_HOST_PORT:-3001}:3001'

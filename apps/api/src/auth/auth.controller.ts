@@ -1,13 +1,4 @@
-import {
-  Body,
-  Controller,
-  Headers,
-  HttpCode,
-  HttpStatus,
-  Post,
-  Req,
-  UseGuards,
-} from '@nestjs/common';
+import { Body, Controller, HttpCode, HttpStatus, Post, Req, UseGuards } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -65,9 +56,6 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { apiError, zodOpenApiSchema } from '../common/swagger/zod-openapi';
 import { AuthService } from './auth.service';
 
-/** Carries the sign-up access key from the register page (REST-129). */
-export const REGISTRATION_KEY_HEADER = 'x-registration-key';
-
 @ApiTags('authentication')
 @AllowDuringLapse()
 @Controller('auth')
@@ -89,19 +77,14 @@ export class AuthController {
   )
   register(
     @Body(new ZodValidationPipe(registerRequestSchema)) body: RegisterRequest,
-    @Headers(REGISTRATION_KEY_HEADER) registrationKey: string | undefined,
-    @Req() request: Request,
   ): Promise<RegisterResponse> {
-    return this.authService.register(body, {
-      ip: clientIp(request),
-      providedKey: registrationKey,
-    });
+    return this.authService.register(body);
   }
 
   @Post('phone-otp/send')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: "Send a sign-up code to the owner's phone on WhatsApp (same access gate as register)",
+    summary: "Send a sign-up code to the owner's phone on WhatsApp",
   })
   @ApiBody({ schema: zodOpenApiSchema(sendPhoneOtpRequestSchema) })
   @ApiOkResponse({ schema: zodOpenApiSchema(sendPhoneOtpResponseSchema) })
@@ -114,13 +97,9 @@ export class AuthController {
   )
   sendPhoneOtp(
     @Body(new ZodValidationPipe(sendPhoneOtpRequestSchema)) body: SendPhoneOtpRequest,
-    @Headers(REGISTRATION_KEY_HEADER) registrationKey: string | undefined,
     @Req() request: Request,
   ): Promise<SendPhoneOtpResponse> {
-    return this.authService.sendSignupPhoneOtp(body, {
-      ip: clientIp(request),
-      providedKey: registrationKey,
-    });
+    return this.authService.sendSignupPhoneOtp(body, clientIp(request));
   }
 
   @Post('phone-otp/verify')
@@ -132,13 +111,9 @@ export class AuthController {
   @ApiResponse({ status: 429, ...apiError('Too many wrong codes or checks') })
   verifyPhoneOtp(
     @Body(new ZodValidationPipe(verifyPhoneOtpRequestSchema)) body: VerifyPhoneOtpRequest,
-    @Headers(REGISTRATION_KEY_HEADER) registrationKey: string | undefined,
     @Req() request: Request,
   ): Promise<VerifyPhoneOtpResponse> {
-    return this.authService.verifySignupPhoneOtp(body, {
-      ip: clientIp(request),
-      providedKey: registrationKey,
-    });
+    return this.authService.verifySignupPhoneOtp(body, clientIp(request));
   }
 
   @Post('login')

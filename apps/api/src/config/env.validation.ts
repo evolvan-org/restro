@@ -1,4 +1,3 @@
-import { isValidIpEntry, parseIpWhitelist } from '@rms/shared/server';
 import { z } from 'zod';
 
 import { parseTrialPeriod } from '../subscriptions/trial-period';
@@ -27,18 +26,6 @@ const envSchema = z.object({
   EMAIL_PROVIDER_API_KEY: z.string().min(1),
   EMAIL_FROM_ADDRESS: z.string().email(),
   EMAIL_FROM_NAME: z.string().trim().min(1).max(255),
-  /**
-   * Restaurant sign-up gate (REST-129). Unset = /auth/register is closed. The IP whitelist is an
-   * extra layer on top of the key; when set, only listed addresses (IPs or CIDR ranges) may sign up.
-   */
-  REGISTRATION_ACCESS_KEY: z.preprocess(emptyToUndefined, z.string().min(16).optional()),
-  REGISTER_IP_WHITELIST: z
-    .string()
-    .optional()
-    .refine(
-      (value) => parseIpWhitelist(value).every(isValidIpEntry),
-      'REGISTER_IP_WHITELIST must be comma-separated IP addresses or CIDR ranges',
-    ),
   /**
    * "Book a demo" team notification (REST-129). Unset, leads are still saved to demo_requests but
    * the team is not emailed. Empty strings (compose `${X:-}`) count as unset.

@@ -1,10 +1,4 @@
-import {
-  ForbiddenException,
-  Injectable,
-  Logger,
-  NotFoundException,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   type AcceptInviteRequest,
@@ -27,7 +21,6 @@ import {
   type VerifyPhoneOtpResponse,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
-import { isRegistrationOpen, parseIpWhitelist, type RegistrationAccess } from '@rms/shared/server';
 import { compare, hash } from 'bcrypt';
 
 import { AuthTokenService } from '../auth-tokens/auth-token.service';
@@ -63,18 +56,7 @@ export class AuthService {
     private readonly phoneVerification: PhoneVerificationService,
   ) {}
 
-  private registrationSettings(): Pick<RegistrationAccess, 'accessKey' | 'whitelist'> {
-    return {
-      accessKey: this.config.get<string>('REGISTRATION_ACCESS_KEY'),
-      whitelist: parseIpWhitelist(this.config.get<string>('REGISTER_IP_WHITELIST')),
-    };
-  }
-
-  async register(
-    input: RegisterRequest,
-    access: Omit<RegistrationAccess, 'accessKey' | 'whitelist'>,
-  ): Promise<RegisterResponse> {
-    this.assertRegistrationOpen(access);
+  async register(input: RegisterRequest): Promise<RegisterResponse> {
     const { userId, restaurantId, roleId } = await this.provisioning.provisionOwner(input);
     // The account is committed at this point, so a provider outage must not turn registration into
     // an error: a retry would only hit "Email is already registered". The user can resend later.
@@ -105,30 +87,16 @@ export class AuthService {
     };
   }
 
-  /** Sends a sign-up code to the owner's phone on WhatsApp. Behind the same gate as registration itself. */
-  async sendSignupPhoneOtp(
-    input: SendPhoneOtpRequest,
-    access: Omit<RegistrationAccess, 'accessKey' | 'whitelist'>,
-  ): Promise<SendPhoneOtpResponse> {
-    this.assertRegistrationOpen(access);
-    return this.phoneVerification.send(SIGNUP_OTP_SCOPE, input.phone, { ip: access.ip });
+  /** Sends a sign-up code to the owner's phone on WhatsApp. Limited per phone and per visitor. */
+  async sendSignupPhoneOtp(input: SendPhoneOtpRequest, ip: string): Promise<SendPhoneOtpResponse> {
+    return this.phoneVerification.send(SIGNUP_OTP_SCOPE, input.phone, { ip });
   }
 
   async verifySignupPhoneOtp(
     input: VerifyPhoneOtpRequest,
-    access: Omit<RegistrationAccess, 'accessKey' | 'whitelist'>,
+    ip: string,
   ): Promise<VerifyPhoneOtpResponse> {
-    this.assertRegistrationOpen(access);
-    return this.phoneVerification.verify(SIGNUP_OTP_SCOPE, input, access.ip);
-  }
-
-  private assertRegistrationOpen(
-    access: Omit<RegistrationAccess, 'accessKey' | 'whitelist'>,
-  ): void {
-    // Closed sign-up looks like a missing route, so outsiders cannot tell it exists.
-    if (!isRegistrationOpen({ ...access, ...this.registrationSettings() })) {
-      throw new NotFoundException();
-    }
+    return this.phoneVerification.verify(SIGNUP_OTP_SCOPE, input, ip);
   }
 
   async login(input: LoginRequest): Promise<LoginResponse> {
