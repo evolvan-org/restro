@@ -73,6 +73,8 @@ function orderRecord(overrides: Partial<VoidOrderRecord> = {}): VoidOrderRecord 
             status: 'PREPARING',
             quantity: 3,
             voidedQuantity: 0,
+            readyQuantity: 0,
+            servedQuantity: 0,
             componentMenuItemId: null,
             createdAt: new Date('2026-12-01T08:00:00Z'),
           },
@@ -97,7 +99,7 @@ function setup(order: VoidOrderRecord, chargeIfPrepared = false) {
     settleStationWaste: jest.fn().mockResolvedValue(true),
     updateLine: jest.fn(),
     addKotItemVoided: jest.fn(),
-    retireEmptyTickets: jest.fn(),
+    settleTickets: jest.fn(),
     createVoids: jest.fn().mockResolvedValue(['v1']),
     updateBill: jest.fn(),
     clearUnpaidShares: jest.fn(),
@@ -192,7 +194,8 @@ describe('VoidsService.voidItem', () => {
         reasonId: REASON.id,
       })
       .catch(() => undefined); // response read is mocked out
-    expect(context.addKotItemVoided).toHaveBeenCalledWith('ki1', 1);
+    expect(context.addKotItemVoided).toHaveBeenCalledWith('ki1', 1, 'PREPARING');
+    expect(context.settleTickets).toHaveBeenCalledWith(['k1']);
     expect(context.createVoids.mock.calls[0]?.[0]).toEqual([
       expect.objectContaining({
         kotItemId: 'ki1',
@@ -255,7 +258,9 @@ describe('VoidsService.voidItem', () => {
       ...order.items[0]!,
       quantity: 1,
       sentQuantity: 1,
-      kotItems: [{ ...order.items[0]!.kotItems[0]!, status: 'READY', quantity: 1 }],
+      kotItems: [
+        { ...order.items[0]!.kotItems[0]!, status: 'READY', quantity: 1, readyQuantity: 1 },
+      ],
     };
     const { service, context } = setup(order, true);
     await service.voidItem(manager, 'o1', 'oi1', { reasonId: REASON.id }).catch(() => undefined);
@@ -372,7 +377,7 @@ describe('VoidsService.voidOrder', () => {
       expect.objectContaining({ kotItemId: null, quantity: 1 }),
     ]);
     expect(context.updateLine).toHaveBeenCalledWith('oi1', { voidedQuantity: 3, cancel: true });
-    expect(context.retireEmptyTickets).toHaveBeenCalledWith(['k1']);
+    expect(context.settleTickets).toHaveBeenCalledWith(['k1']);
     expect(context.updateBill).toHaveBeenCalledWith(
       { status: 'CANCELLED', cancellationReason: REASON.name },
       expect.objectContaining({ kind: 'CANCELLED', actorId: 'u-captain', reason: REASON.name }),

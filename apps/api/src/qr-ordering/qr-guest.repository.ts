@@ -132,7 +132,16 @@ const sessionViewSelect = {
         },
         orderBy: { id: 'asc' },
       },
-      kots: { select: { status: true, guestNotifiedAt: true, completedAt: true, updatedAt: true } },
+      kots: {
+        where: { voidedAt: null },
+        select: {
+          status: true,
+          guestNotifiedAt: true,
+          completedAt: true,
+          updatedAt: true,
+          items: { select: { quantity: true, voidedQuantity: true, servedQuantity: true } },
+        },
+      },
     },
     orderBy: { roundNumber: 'asc' },
   },

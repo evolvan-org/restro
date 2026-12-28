@@ -47,7 +47,7 @@ const kotItemSelect = {
 } satisfies Prisma.KotItemSelect;
 
 /**
- * Sales deduction (REST-102): when a kitchen or bar ticket leaves PENDING, each of its lines deducts
+ * Sales deduction (REST-102): when the kitchen or bar starts a dish (REST-182), its ticket line deducts
  * its recipe × quantity × portion factor, oldest batch first, exactly once (`stock_deducted_at`).
  * Short stock never blocks the kitchen: the balance may go negative and is flagged for a recount.
  */
@@ -58,10 +58,11 @@ export class StockConsumptionService {
     tx: Prisma.TransactionClient,
     restaurantId: string,
     actorId: string,
-    kot: { id: string; kotNumber: string },
+    kot: { id: string; kotNumber: string; itemIds: readonly string[] },
   ): Promise<void> {
     const lines = await tx.kotItem.findMany({
       where: {
+        id: { in: [...kot.itemIds] },
         kotId: kot.id,
         kot: { restaurantId },
         orderItem: { status: 'ACTIVE' },
@@ -87,7 +88,7 @@ export class StockConsumptionService {
             portionFactor: line.orderItem.variant?.portionFactor,
             modifierIds: modifierIdsOf(line.orderItem.selectionSnapshot),
           });
-      // Units voided while the ticket was still pending were never cooked (REST-115).
+      // Units voided before the dish was started were never cooked (REST-115).
       const units = line.quantity - line.voidedQuantity;
       let used = false;
       if (units > 0) {

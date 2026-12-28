@@ -12,9 +12,11 @@ import {
   formatThermalReceipt,
   formatThermalTicket,
   type ItemVoid,
+  type KotQueueItem,
   reprintBanner,
   sampleThermalReceipt,
   sampleThermalTicket,
+  servingGroupLabel,
   type ThermalConfiguration,
   type ThermalConnectorTarget,
   type ThermalDestination,
@@ -31,6 +33,7 @@ import {
   thermalUsbDeviceSchema,
 } from '@rms/api-contract';
 import type { ThermalPrinter } from '@rms/db';
+import { formatTableLabel } from '@rms/shared';
 import { encode } from 'iconv-lite';
 
 import { BillsService } from '../bills/bills.service';
@@ -261,24 +264,46 @@ export class ThermalPrintingService {
       byTicket.set(entry.kotId, [...(byTicket.get(entry.kotId) ?? []), entry]);
     }
     if (byTicket.size === 0) return;
+    this.queueSlips(
+      restaurantId,
+      [...byTicket.values()].map((entries) => ({
+        destination: entries[0]!.destination!,
+        ...voidSlip(entries),
+      })),
+    );
+  }
+
+  /** "START 2ND" slips, so a kitchen that works from paper knows the captain started a group. */
+  printGroupSlips(restaurantId: string, tickets: readonly KotQueueItem[], group: number): void {
+    this.queueSlips(
+      restaurantId,
+      tickets.map((ticket) => ({
+        destination: ticket.destination,
+        ...groupSlip(ticket, group),
+      })),
+    );
+  }
+
+  /** Prints slips on stations set to print on send, behind any tickets still printing. */
+  private queueSlips(restaurantId: string, slips: readonly Job[]): void {
+    if (slips.length === 0) return;
     const previous = this.automaticQueue.get(restaurantId) ?? Promise.resolve();
     const pending = previous.then(async () => {
-      for (const entries of byTicket.values()) {
-        const first = entries[0]!;
+      for (const slip of slips) {
         try {
           const settings = this.configuration(
-            first.destination!,
-            await this.repository.find(restaurantId, first.destination!),
+            slip.destination,
+            await this.repository.find(restaurantId, slip.destination),
           );
           if (!settings.autoPrint) continue;
           await this.deliver(
             restaurantId,
-            { destination: first.destination!, ...voidSlip(entries) },
+            slip,
             { paper: settings.paper, transport: settings.connection },
             settings,
           );
         } catch {
-          this.logger.warn('VOID slip was not confirmed for ticket ' + (first.kotNumber ?? ''));
+          this.logger.warn('Slip was not confirmed: ' + slip.title);
         }
       }
     });
@@ -391,6 +416,27 @@ export function voidSlip(entries: readonly ItemVoid[]): Pick<ThermalDocument, 't
       `Reason: ${first.reason}`,
       `By ${first.voidedBy.name}`,
       first.voidedAt,
+    ],
+  };
+}
+
+/** The slip the station prints when the captain starts a serving group (REST-182). */
+export function groupSlip(
+  ticket: KotQueueItem,
+  group: number,
+): Pick<ThermalDocument, 'title' | 'lines'> {
+  return {
+    title: `*** START ${servingGroupLabel(group)} *** ${ticket.kotNumber}`,
+    lines: [
+      'Table ' + formatTableLabel(ticket.table.tableNumber, ticket.table.mergedTableNumbers),
+      ...ticket.items.flatMap((item) => {
+        const quantity = item.quantity - item.voidedQuantity;
+        if (item.servingGroup !== group || quantity <= 0) return [];
+        return [
+          `${quantity} x ${item.name}`,
+          ...(item.specialInstructions ? ['  ' + item.specialInstructions] : []),
+        ];
+      }),
     ],
   };
 }

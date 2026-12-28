@@ -11,6 +11,7 @@ import { Prisma } from '@rms/db';
 import { z } from 'zod';
 
 import { type BillRates, billRates } from '../bills/billing-calc';
+import { activeQuantity as activeUnits } from '../orders/kot-progress';
 import { activeQuantity } from '../orders/orders.mapper';
 import { computeTotals, type QrTotals, type QrTotalsLine, toTotalsDto } from './qr-billing';
 import type { QrSessionView } from './qr-guest.repository';
@@ -107,6 +108,7 @@ export function guestRound(
     unitPrice: item.unitPrice,
     taxClass: item.menuItem.category.taxClass,
   }));
+  const dishes = round.kots.flatMap((kot) => kot.items);
   const readyAt = ['ready', 'served'].includes(status)
     ? latest(round.kots.map((kot) => kot.guestNotifiedAt ?? kot.updatedAt))
     : null;
@@ -130,6 +132,8 @@ export function guestRound(
     edits: parseEditLog(round.editLog),
     editNote: round.editNote,
     itemCount: counted.reduce((count, item) => count + qty(item), 0),
+    servedCount: dishes.reduce((count, dish) => count + dish.servedQuantity, 0),
+    dishCount: dishes.reduce((count, dish) => count + activeUnits(dish), 0),
     items: round.items.map((item) => ({
       id: item.id,
       name: item.menuItem.name,

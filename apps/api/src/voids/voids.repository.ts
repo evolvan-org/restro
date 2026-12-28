@@ -1,11 +1,18 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, type VoidReasonScope, type VoidResolutionStatus } from '@rms/db';
+import { type KotStatus, Prisma, type VoidReasonScope, type VoidResolutionStatus } from '@rms/db';
 
 import type { BillAmounts } from '../bills/billing-calc';
 import { lockRestaurantInventory } from '../common/database/inventory-lock';
 import { lockOrderLifecycle, lockRestaurantPayments } from '../common/database/order-lifecycle';
 import { PrismaService } from '../common/database/prisma.service';
 import { reconcileTableStatus } from '../common/database/table-lifecycle';
+import {
+  activeQuantity,
+  earliestReadyAt,
+  rollUpStatus,
+  settledLine,
+  voidUnits,
+} from '../orders/kot-progress';
 import { InventoryWriteContext } from '../stock/inventory.repository';
 import { returnSaleToStock, type SaleShare, saleShares } from '../stock/sale-reversal';
 
@@ -56,6 +63,8 @@ const voidOrderSelect = {
           status: true,
           quantity: true,
           voidedQuantity: true,
+          readyQuantity: true,
+          servedQuantity: true,
           componentMenuItemId: true,
           createdAt: true,
         },
@@ -68,6 +77,15 @@ const voidOrderSelect = {
     select: { id: true, shares: { select: { id: true, status: true } } },
   },
 } satisfies Prisma.OrderSelect;
+
+const ticketLineSelect = {
+  status: true,
+  quantity: true,
+  voidedQuantity: true,
+  readyQuantity: true,
+  servedQuantity: true,
+  readyAt: true,
+} satisfies Prisma.KotItemSelect;
 
 export const itemVoidSelect = {
   id: true,
@@ -174,9 +192,13 @@ export type LockedVoidContext = {
       cancel: boolean;
     },
   ) => Promise<void>;
-  addKotItemVoided: (id: string, quantity: number) => Promise<void>;
-  /** Stamps `voided_at` on pending tickets whose every unit is now voided. */
-  retireEmptyTickets: (kotIds: readonly string[]) => Promise<void>;
+  /** Voids units of a ticket line that had reached `stage`, which lowers its ready and served counts. */
+  addKotItemVoided: (id: string, quantity: number, stage: KotStatus) => Promise<void>;
+  /**
+   * Brings tickets in line with their voided dishes: a pending ticket with nothing left is stamped
+   * `voided_at`; a started one is rolled up again, so voiding its last open dish completes it.
+   */
+  settleTickets: (kotIds: readonly string[]) => Promise<void>;
   createVoids: (
     rows: readonly NewItemVoid[],
     shared: {
@@ -324,24 +346,49 @@ export class VoidsRepository {
               },
             });
           },
-          addKotItemVoided: async (id, quantity) => {
+          addKotItemVoided: async (id, quantity, stage) => {
+            const where = { id, kot: { restaurantId, orderId } };
+            const item = await tx.kotItem.findFirstOrThrow({ where, select: ticketLineSelect });
+            const next = voidUnits(item, quantity, stage);
             await tx.kotItem.update({
-              where: { id, kot: { restaurantId, orderId } },
-              data: { voidedQuantity: { increment: quantity } },
+              where,
+              data: {
+                voidedQuantity: next.voidedQuantity,
+                readyQuantity: next.readyQuantity,
+                servedQuantity: next.servedQuantity,
+                // A line with nothing left keeps the stage it had reached.
+                ...(activeQuantity(next) > 0
+                  ? settledLine(
+                      { ...next, readyAt: item.readyAt },
+                      item.status !== 'PENDING',
+                      new Date(),
+                    )
+                  : { readyAt: null }),
+              },
             });
           },
-          retireEmptyTickets: async (kotIds) => {
+          settleTickets: async (kotIds) => {
             for (const kotId of new Set(kotIds)) {
-              const items = await tx.kotItem.findMany({
-                where: { kotId, kot: { restaurantId, orderId, status: 'PENDING' } },
-                select: { quantity: true, voidedQuantity: true },
+              const ticket = await tx.kot.findFirst({
+                where: { id: kotId, restaurantId, orderId, voidedAt: null },
+                select: { status: true, completedAt: true, items: { select: ticketLineSelect } },
               });
-              if (items.length && items.every((item) => item.voidedQuantity >= item.quantity)) {
-                await tx.kot.update({
-                  where: { id: kotId, restaurantId },
-                  data: { voidedAt: new Date(), controlVersion: { increment: 1 } },
-                });
-              }
+              if (!ticket?.items.length) continue;
+              const now = new Date();
+              const empty = ticket.items.every((item) => activeQuantity(item) <= 0);
+              const status = rollUpStatus(ticket.items);
+              await tx.kot.update({
+                where: { id: kotId, restaurantId },
+                data:
+                  empty && ticket.status === 'PENDING'
+                    ? { voidedAt: now, controlVersion: { increment: 1 } }
+                    : {
+                        status,
+                        readyAt: earliestReadyAt(ticket.items),
+                        completedAt: status === 'COMPLETED' ? (ticket.completedAt ?? now) : null,
+                        controlVersion: { increment: 1 },
+                      },
+              });
             }
           },
           createVoids: async (rows, shared) => {
@@ -514,7 +561,12 @@ export class VoidsRepository {
         select: { userId: true },
       }),
       this.prisma.preparationEvent.findMany({
-        where: { restaurantId, kotId: { in: [...kotIds] }, action: 'STATUS', status: 'PREPARING' },
+        where: {
+          restaurantId,
+          kotId: { in: [...kotIds] },
+          // ITEM_START since REST-182; STATUS on tickets started before it.
+          OR: [{ action: 'ITEM_START' }, { action: 'STATUS', status: 'PREPARING' }],
+        },
         select: { recordedByUserId: true },
       }),
     ]);

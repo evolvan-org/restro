@@ -1,13 +1,38 @@
 import { dispatchBoardResponseSchema } from '@rms/api-contract';
 
-import { toDispatchBoard } from './orders.mapper';
+import { kitchenStages, toDispatchBoard } from './orders.mapper';
 import type { DispatchBoardRecord, DispatchTicketRecord } from './orders.repository';
 
 const uuid = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const at = (minute: number): Date => new Date(Date.UTC(2026, 11, 24, 12, minute));
 const SECTION = { id: uuid(900), name: 'Rooftop' };
 
+/** One Dal Makhani on ticket `kot`, started and cooking unless overridden. */
+function dish(kot: number, overrides: Record<string, unknown> = {}) {
+  return {
+    id: uuid(kot + 1000),
+    orderItemId: uuid(kot + 2000),
+    quantity: 1,
+    voidedQuantity: 0,
+    readyQuantity: 0,
+    servedQuantity: 0,
+    servingGroup: 1,
+    calledAt: at(0),
+    readyAt: null,
+    status: 'PREPARING',
+    componentMenuItemId: null,
+    nameSnapshot: 'Dal Makhani',
+    instructionsSnapshot: null,
+    stockUsageIssue: null,
+    voids: [],
+    coveredBy: [],
+    orderItem: { menuItemId: uuid(3000), specialInstructions: null, variantName: null },
+    ...overrides,
+  };
+}
+
 function ticket(id: number, order: number, overrides: Record<string, unknown> = {}) {
+  const status = overrides.status ?? 'READY';
   return {
     id: uuid(id),
     orderId: uuid(order),
@@ -17,7 +42,7 @@ function ticket(id: number, order: number, overrides: Record<string, unknown> = 
     createdAt: at(0),
     updatedAt: at(30),
     readyAt: at(10),
-    items: [],
+    items: [dish(id, status === 'READY' ? { readyQuantity: 1 } : { status })],
     order: {
       table: {
         id: uuid(order + 500),
@@ -73,13 +98,81 @@ describe('toDispatchBoard (REST-180)', () => {
 
   it('lists tickets that are not ready as cooking, oldest first', () => {
     const { ready, cooking } = board([
-      ticket(1, 3, { status: 'PREPARING', createdAt: at(4) }),
-      ticket(2, 4, { status: 'PENDING', createdAt: at(1) }),
+      ticket(1, 3, { status: 'PREPARING', items: [dish(1, { calledAt: at(4) })] }),
+      ticket(2, 4, {
+        status: 'PENDING',
+        items: [dish(2, { status: 'PENDING', calledAt: at(1) })],
+      }),
     ]);
     expect(ready).toEqual([]);
     expect(cooking.map(({ status, sentAt }) => [status, sentAt])).toEqual([
       ['PENDING', at(1).toISOString()],
       ['PREPARING', at(4).toISOString()],
+    ]);
+  });
+
+  it('shows only what is ready and not yet sent, and how much is still cooking (REST-182)', () => {
+    const { ready, cooking } = board([
+      ticket(1, 12, {
+        status: 'PREPARING',
+        items: [
+          dish(1, { quantity: 6, voidedQuantity: 1, readyQuantity: 3, servedQuantity: 1 }),
+          dish(2, { quantity: 1, readyQuantity: 1, servedQuantity: 1 }),
+          dish(3),
+          dish(4, { servingGroup: 2, status: 'PENDING', calledAt: null }),
+        ],
+      }),
+    ]);
+    expect(ready[0]?.tickets[0]?.items).toEqual([
+      expect.objectContaining({ kotItemId: uuid(1001), quantity: 2, totalQuantity: 5 }),
+    ]);
+    expect(ready[0]?.cookingCount).toBe(2);
+    expect(cooking).toHaveLength(1);
+  });
+
+  it('does not list a ticket that only waits for the captain', () => {
+    const waiting = dish(1, { status: 'PENDING', calledAt: null, servingGroup: 2 });
+    expect(board([ticket(1, 3, { status: 'PENDING', items: [waiting] })])).toMatchObject({
+      ready: [],
+      cooking: [],
+    });
+  });
+});
+
+describe('kitchenStages', () => {
+  const part = (overrides: Record<string, unknown>) =>
+    ({
+      quantity: 6,
+      voidedQuantity: 0,
+      readyQuantity: 0,
+      servedQuantity: 0,
+      status: 'PREPARING',
+      componentMenuItemId: null,
+      ...overrides,
+    }) as never;
+
+  it('splits a line by quantity', () => {
+    expect(kitchenStages([part({ readyQuantity: 4, servedQuantity: 1 })], null)).toEqual([
+      { status: 'PREPARING', quantity: 2 },
+      { status: 'READY', quantity: 3 },
+      { status: 'COMPLETED', quantity: 1 },
+    ]);
+  });
+
+  it('keeps a half-ready combo unit at its earlier stage', () => {
+    const naan = uuid(1);
+    const selection = {
+      version: 1,
+      basePrice: '100.00',
+      unitPrice: '100.00',
+      variant: null,
+      modifiers: [],
+      components: [{ menuItemId: naan, name: 'Naan', itemType: 'FOOD', quantity: 2 }],
+    };
+    const item = part({ quantity: 4, readyQuantity: 3, componentMenuItemId: naan });
+    expect(kitchenStages([item], selection)).toEqual([
+      { status: 'PREPARING', quantity: 1 },
+      { status: 'READY', quantity: 1 },
     ]);
   });
 });

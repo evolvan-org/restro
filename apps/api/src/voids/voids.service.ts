@@ -42,6 +42,7 @@ import { errorDiagnostics } from '../common/logging/error-diagnostics';
 import { LossFlagService } from '../loss/loss-flag.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
+import { unitsByStage } from '../orders/kot-progress';
 import { lineName, sentQuantity, toOrder, voidReasonText } from '../orders/orders.mapper';
 import { OrdersRepository } from '../orders/orders.repository';
 import { OrdersService } from '../orders/orders.service';
@@ -141,7 +142,7 @@ export class VoidsService {
           for (const kotItem of item.kotItems) {
             const left = kotItem.quantity - kotItem.voidedQuantity;
             if (left <= 0) continue;
-            await context.addKotItemVoided(kotItem.id, left);
+            await context.addKotItemVoided(kotItem.id, left, kotItem.status);
             rows.push({
               orderItemId: item.id,
               kotId: kotItem.kotId,
@@ -159,7 +160,7 @@ export class VoidsService {
             cancel: true,
           });
         }
-        await context.retireEmptyTickets(order.kots.map((ticket) => ticket.id));
+        await context.settleTickets(order.kots.map((ticket) => ticket.id));
         const voidIds = await context.createVoids(
           rows,
           this.shared(actor, order, reason, input.note, now),
@@ -275,7 +276,7 @@ export class VoidsService {
         const rows: NewItemVoid[] = [];
         if (allocation.unsentUnits > 0) rows.push(this.unsentRow(item.id, allocation.unsentUnits));
         for (const part of allocation.parts) {
-          await context.addKotItemVoided(part.kotItemId, part.quantity);
+          await context.addKotItemVoided(part.kotItemId, part.quantity, part.status);
           rows.push({
             orderItemId: item.id,
             kotId: part.kotId,
@@ -303,9 +304,7 @@ export class VoidsService {
           ...(compedAfter !== item.compedQuantity && { compedQuantity: compedAfter }),
           cancel: !keepLine,
         });
-        await context.retireEmptyTickets(
-          allocation.parts.filter((part) => part.status === 'PENDING').map((part) => part.kotId),
-        );
+        await context.settleTickets(allocation.parts.map((part) => part.kotId));
         const voidIds = await context.createVoids(
           rows,
           this.shared(actor, order, reason, input.note, new Date()),
@@ -415,7 +414,7 @@ export class VoidsService {
 
         const rows: NewItemVoid[] = [];
         for (const part of parts) {
-          await context.addKotItemVoided(part.kotItemId, part.quantity);
+          await context.addKotItemVoided(part.kotItemId, part.quantity, part.status);
           rows.push({
             orderItemId: item.id,
             kotId: part.kotId,
@@ -428,6 +427,7 @@ export class VoidsService {
             ...(station && { stationWaste: 'AWAITING_CAPTAIN' as const }),
           });
         }
+        await context.settleTickets(parts.map((part) => part.kotId));
         const activeAfter = item.quantity - item.voidedQuantity - input.quantity;
         const chargedAfter = item.chargedVoidQuantity + (charge ? input.quantity : 0);
         const wasteCompedAfter = Math.min(
@@ -614,15 +614,14 @@ export class VoidsService {
   }[] {
     const rank = { COMPLETED: 0, READY: 1, PREPARING: 2, PENDING: 3 } as const;
     const started = kotItems
-      .filter(
-        (kotItem) => kotItem.status !== 'PENDING' && kotItem.quantity > kotItem.voidedQuantity,
-      )
       .filter((kotItem) => !kotItemId || kotItem.id === kotItemId)
+      .flatMap((kotItem) => unitsByStage(kotItem).map((stage) => ({ kotItem, ...stage })))
+      .filter(({ status }) => status !== 'PENDING')
       .sort(
         (a, b) =>
           rank[a.status] - rank[b.status] ||
-          a.createdAt.getTime() - b.createdAt.getTime() ||
-          a.id.localeCompare(b.id),
+          a.kotItem.createdAt.getTime() - b.kotItem.createdAt.getTime() ||
+          a.kotItem.id.localeCompare(b.kotItem.id),
       );
     if (kotItemId && !started.length) {
       const named = kotItems.find((kotItem) => kotItem.id === kotItemId);
@@ -630,10 +629,7 @@ export class VoidsService {
         ? new ConflictException('Start this ticket before sending it to waste')
         : new ConflictException('Nothing left on this ticket line to waste');
     }
-    const available = started.reduce(
-      (sum, kotItem) => sum + kotItem.quantity - kotItem.voidedQuantity,
-      0,
-    );
+    const available = started.reduce((sum, units) => sum + units.quantity, 0);
     if (available === 0) {
       throw new ConflictException(
         'The kitchen has not started this item yet. Void it instead of sending it to waste.',
@@ -646,13 +642,13 @@ export class VoidsService {
     }
     const parts = [];
     let need = quantity;
-    for (const kotItem of started) {
+    for (const { kotItem, status, quantity: units } of started) {
       if (need === 0) break;
-      const take = Math.min(need, kotItem.quantity - kotItem.voidedQuantity);
+      const take = Math.min(need, units);
       parts.push({
         kotItemId: kotItem.id,
         kotId: kotItem.kotId,
-        status: kotItem.status,
+        status,
         quantity: take,
       });
       need -= take;

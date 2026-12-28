@@ -141,6 +141,33 @@ export class NotificationsService {
     });
   }
 
+  /** REST-182: everything started is served and another group waits, so tell the table's captain. */
+  async nextGroupReminder(restaurantId: string, orderId: string): Promise<void> {
+    await this.bestEffort(async () => {
+      const order = await this.repository.findOrderTable(restaurantId, orderId);
+      if (!order?.table.captainUserId) return;
+      const recipients = await this.recipients(
+        restaurantId,
+        Permission.ORDER_READ,
+        order.table.captainUserId,
+        Permission.TABLE_BE_CAPTAIN,
+      );
+      await this.deliver(
+        restaurantId,
+        recipients,
+        {
+          type: NotificationType.ORDER_NEXT_GROUP,
+          title: 'Start the next dishes?',
+          body: `Table ${ticketTableLabel({ order })} has been served. Start the next group when the guests are ready.`,
+          entity: NotificationEntity.ORDER,
+          entityId: orderId,
+          tableId: order.tableId,
+        },
+        { url: `/orders/tables/${order.tableId}`, tag: `next-group-${orderId}` },
+      );
+    });
+  }
+
   async reservationCreated(restaurantId: string, reservation: Reservation): Promise<void> {
     await this.bestEffort(() =>
       this.notify(restaurantId, Permission.RESERVATION_WRITE, {

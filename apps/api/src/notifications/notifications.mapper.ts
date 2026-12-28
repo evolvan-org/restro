@@ -24,6 +24,7 @@ const notificationTypes = {
   [NotificationType.DAY_CLOSED]: 'day-closing.closed',
   [NotificationType.PAYMENT_RECEIVED]: 'payment.received',
   [NotificationType.SUBSCRIPTION_EXPIRING]: 'subscription.expiring',
+  [NotificationType.ORDER_NEXT_GROUP]: 'order.next-group',
 } satisfies Record<NotificationType, Notification['type']>;
 
 const notificationEntities = {

@@ -43,7 +43,7 @@ export class OrderItemsService {
         const line = await buildOrderLine(menuItem, input, context.findMenuItem, stockTracked);
         // Fold into an identical active line (same item, note and price snapshot) so repeated
         // additions raise its quantity. Units already sent stay on their KOT; the next send
-        // carries only the difference.
+        // carries only the difference. The line keeps the serving group the captain gave it.
         const existing = await context.findMergeableItem({
           menuItemId: menuItem.id,
           variantId: line.variantId,

@@ -9,13 +9,13 @@ import {
   ACTIVE_KOT_STATUSES,
   ACTIVE_RESERVATION_STATUSES,
   API_ERROR_CODES,
+  type ArrangeServingGroupsRequest,
   type CaptainOrderListQuery,
   type CaptainOrderListResponse,
   type CompleteOrderResponse,
   type CreateOrderRequest,
   type DispatchBoardResponse,
   type FireOrderResponse,
-  KOT_STATUS_TRANSITIONS,
   type KotBoardQuery,
   type KotBoardResponse,
   type KotQueueQuery,
@@ -30,7 +30,8 @@ import {
   type PreparationHistoryResponse,
   type SendDispatchRequest,
   type SendDispatchResponse,
-  type UpdateKotStatusRequest,
+  type StartNextGroupRequest,
+  type UpdateKotItemsRequest,
   type UpdateKotStatusResponse,
 } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
@@ -44,6 +45,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import { StockConsumptionService } from '../stock/stock-consumption.service';
 import { ThermalPrintingService } from '../thermal-printing/thermal-printing.service';
+import { activeQuantity, groupOrdinal, nextServingGroup, readyGroups } from './kot-progress';
 import {
   lineName,
   sentQuantity,
@@ -57,6 +59,7 @@ import {
 } from './orders.mapper';
 import {
   type DispatchSettingsRecord,
+  type KotItemChange,
   type KotQueueRecord,
   type KotRecord,
   type NewKotLine,
@@ -214,58 +217,63 @@ export class OrdersService {
     };
   }
 
-  async updateKotStatus(
+  /** Dish-level progress on a ticket (REST-182): start, tick ready (or undo), or serve. */
+  async updateKotItems(
     actor: Actor,
     kotId: string,
-    input: UpdateKotStatusRequest,
+    input: UpdateKotItemsRequest,
   ): Promise<UpdateKotStatusResponse> {
-    const record = await this.repository.withLockedKot(
+    const { record, roundReady, groupReady, nextGroupDue } = await this.repository.withLockedKot(
       actor.restaurantId,
       kotId,
       async (context) => {
-        if (!context.kot) throw new NotFoundException('KOT not found');
-        if (context.kot.voidedAt) throw new ConflictException('This ticket was voided');
-        if (context.kot.status !== input.expectedStatus) {
-          throw new ConflictException(
-            'This ticket has changed on another screen. Refresh and try again.',
-          );
-        }
-        if (context.kot.heldAt) {
+        const { kot } = context;
+        if (!kot) throw new NotFoundException('KOT not found');
+        if (kot.voidedAt) throw new ConflictException('This ticket was voided');
+        if (kot.heldAt) {
           throw new ConflictException('Release this ticket from hold before advancing it');
         }
-        if (!KOT_STATUS_TRANSITIONS[context.kot.status].includes(input.status)) {
-          throw new ConflictException(
-            `A KOT cannot move from ${context.kot.status} to ${input.status}`,
-          );
-        }
         if (
-          input.status === 'COMPLETED' &&
-          usesDispatch(await context.dispatchSettings(), context.kot.destination)
+          input.action === 'SERVE' &&
+          usesDispatch(await context.dispatchSettings(), kot.destination)
         ) {
           throw new ConflictException(
             'This order goes through dispatch. Send it from the Dispatch screen.',
           );
         }
-        const updated = await context.setStatus(input.status);
-        // REST-102: the recipe stock of a ticket is used once the kitchen starts preparing it.
-        if (context.kot.status === 'PENDING') {
+        const { changes, event } = planItemChanges(kot, input);
+        const applied = await context.applyItems(changes, event);
+        if (input.action === 'START') {
+          // REST-102: a dish's recipe stock is used once the kitchen starts it, not when it's sent.
           await this.stockConsumption.consumeKot(context.tx, actor.restaurantId, actor.userId, {
-            id: context.kot.id,
-            kotNumber: context.kot.kotNumber,
+            id: kot.id,
+            kotNumber: kot.kotNumber,
+            itemIds: input.itemIds,
           });
         }
-        return updated;
+        const readyBefore = readyGroups(kot.items);
+        return {
+          ...applied,
+          // One "Order ready" per group on the ticket, not one per dish.
+          groupReady:
+            input.action === 'READY' &&
+            [...readyGroups(applied.record.items)].some((group) => !readyBefore.has(group)),
+          nextGroupDue:
+            input.action === 'SERVE' && Boolean((await context.nextServingGroup())?.reminder),
+        };
       },
       actor.userId,
-      input.status === 'PREPARING',
+      input.action === 'START',
     );
-    if (input.status === 'READY') {
+    if (groupReady) {
       await this.notifications.ticketReady(actor.restaurantId, record.id, actor.userId);
+    }
+    if (nextGroupDue) {
+      await this.notifications.nextGroupReminder(actor.restaurantId, record.orderId);
     }
     if (record.qrRound) {
       // Push kitchen progress to the guest tracker within seconds instead of its next refresh.
-      // "round.ready" fires once the whole round is Ready (tickets were stamped together).
-      const roundReady = input.status === 'READY' && record.guestNotifiedAt !== null;
+      // "round.ready" fires once, when the whole round is Ready (tickets were stamped together).
       await this.qrRealtime.publish(actor.restaurantId, [record.qrRound.sessionId], {
         kind: roundReady ? 'round.ready' : 'round.kitchen',
         tableId: record.qrRound.tableId,
@@ -280,29 +288,61 @@ export class OrdersService {
     return toDispatchBoard(await this.repository.findDispatchBoard(actor.restaurantId));
   }
 
-  /** REST-180: "Send to table" completes every ticket on the slip, or none of them. */
+  /** REST-180: "Send to table" sends exactly what the slip shows, or nothing if it changed. */
   async sendDispatch(actor: Actor, input: SendDispatchRequest): Promise<SendDispatchResponse> {
-    const sent = await this.repository.withLockedOrderKots(
+    const { sent, nextGroupDue } = await this.repository.withLockedOrderKots(
       actor.restaurantId,
       input.orderId,
-      input.kotIds,
+      input.items.map(({ kotItemId }) => kotItemId),
       actor.userId,
-      async ({ tickets, dispatchSettings, complete }) => {
-        if (tickets.length < input.kotIds.length) throw new NotFoundException('Order not found');
-        if (tickets.some((ticket) => ticket.voidedAt || ticket.status !== 'READY')) {
-          throw new ConflictException(
-            'This order changed on another screen. Check it and try again.',
+      async (context) => {
+        const { tickets } = context;
+        const known = new Set(tickets.flatMap(({ items }) => items.map(({ id }) => id)));
+        if (input.items.some(({ kotItemId }) => !known.has(kotItemId))) {
+          throw new NotFoundException('Order not found');
+        }
+        const wanted = new Map(input.items.map((item) => [item.kotItemId, item.quantity]));
+        const settings = await context.dispatchSettings();
+        const plans = tickets.map((ticket) => ({
+          ticket,
+          lines: ticket.items.filter(({ id }) => wanted.has(id)),
+        }));
+        for (const { ticket, lines } of plans) {
+          if (
+            ticket.voidedAt ||
+            lines.some((line) => line.readyQuantity - line.servedQuantity !== wanted.get(line.id))
+          ) {
+            throw new ConflictException(
+              'This order changed on another screen. Check it and try again.',
+            );
+          }
+          if (!usesDispatch(settings, ticket.destination)) {
+            throw new ConflictException('Dispatch is off for this station.');
+          }
+        }
+        const records: KotQueueRecord[] = [];
+        for (const { ticket, lines } of plans) {
+          const { record } = await context.applyItems(
+            ticket,
+            lines.map((line) => ({ id: line.id, servedQuantity: line.readyQuantity })),
+            {
+              action: 'ITEM_SERVED',
+              reason: describeItems(
+                lines.map((line) => ({ line, quantity: wanted.get(line.id) ?? 0 })),
+              ),
+            },
           );
+          records.push(record);
         }
-        const settings = await dispatchSettings();
-        if (tickets.some((ticket) => !usesDispatch(settings, ticket.destination))) {
-          throw new ConflictException('Dispatch is off for this station.');
-        }
-        const completed: KotQueueRecord[] = [];
-        for (const ticket of tickets) completed.push(await complete(ticket));
-        return completed;
+        return {
+          sent: records,
+          nextGroupDue: Boolean((await context.nextServingGroup())?.reminder),
+        };
       },
     );
+    if (nextGroupDue) {
+      await this.notifications.nextGroupReminder(actor.restaurantId, input.orderId);
+    }
     const rounds = new Map(sent.map((ticket) => [ticket.qrRoundId, ticket.qrRound]));
     for (const [roundId, round] of rounds) {
       if (!round) continue;
@@ -312,7 +352,7 @@ export class OrdersService {
         ...(roundId && { roundId }),
       });
     }
-    return { orderId: input.orderId, kotIds: sent.map((ticket) => ticket.id) };
+    return input;
   }
 
   async controlPreparation(
@@ -494,6 +534,8 @@ export class OrdersService {
               quantity: component.quantity * item.quantity,
               nameSnapshot: selection?.components.length ? `${component.name} — ${name}` : name,
               instructionsSnapshot: notes,
+              // A combo's parts are served together.
+              servingGroup: item.servingGroup,
             };
             (component.itemType === 'FOOD' ? kitchenItems : barItems).push(line);
           }
@@ -531,6 +573,173 @@ export class OrdersService {
       kots.map((kot) => kot.id),
     );
     return { kots: kots.map(toKot), order: toOrder(order) };
+  }
+
+  /**
+   * Moves dishes between Serve 1st, 2nd and 3rd (REST-182). A dish can move until the kitchen or bar
+   * starts it: unsent units and ticket lines not yet started follow the new group.
+   */
+  async arrangeServingGroups(
+    actor: Actor,
+    orderId: string,
+    input: ArrangeServingGroupsRequest,
+  ): Promise<Order> {
+    const order = await this.repository.withLockedOrder(
+      actor.restaurantId,
+      orderId,
+      async (context) => {
+        requireOpenOrder(context.order);
+        const state = await context.servingState();
+        const now = new Date();
+        for (const { orderItemId, servingGroup } of input.items) {
+          const line = state.items.find(({ id }) => id === orderItemId);
+          if (!line) throw new NotFoundException('Order item not found');
+          const unsent = line.quantity - sentQuantity(line.kotItems, line.sentQuantity);
+          const movable = line.kotItems.filter(
+            (item) => item.status === 'PENDING' && activeQuantity(item) > 0,
+          );
+          if (
+            line.servingGroup === servingGroup &&
+            movable.every((item) => item.servingGroup === servingGroup)
+          ) {
+            continue;
+          }
+          if (unsent <= 0 && movable.length === 0) {
+            throw new ConflictException('This dish has already been started, so it can’t be moved');
+          }
+          const started = servingGroup <= state.servingGroup;
+          await context.moveLine(
+            line.id,
+            servingGroup,
+            movable.map((item) => ({
+              id: item.id,
+              calledAt: started ? (item.calledAt ?? now) : null,
+            })),
+          );
+        }
+        return context.refresh();
+      },
+    );
+    return toOrder(order);
+  }
+
+  /** The captain starts the next waiting group, early if they like (REST-182). */
+  async startNextGroup(
+    actor: Actor,
+    orderId: string,
+    input: StartNextGroupRequest,
+  ): Promise<Order> {
+    const { order, tickets } = await this.repository.withLockedOrder(
+      actor.restaurantId,
+      orderId,
+      async (context) => {
+        requireOpenOrder(context.order);
+        const { items } = await context.servingState();
+        const next = nextServingGroup(items.flatMap(({ kotItems }) => kotItems));
+        if (next?.group !== input.expectedGroup) {
+          throw new ConflictException(
+            next
+              ? `Serve ${groupOrdinal(next.group)} is next. Refresh and try again.`
+              : 'Every group has already been started.',
+          );
+        }
+        const started = await context.startGroup(next.group, actor.userId);
+        return { tickets: started, order: await context.refresh() };
+      },
+    );
+    this.printing.printGroupSlips(
+      actor.restaurantId,
+      tickets.map(toKotQueueItem),
+      input.expectedGroup,
+    );
+    return toOrder(order);
+  }
+}
+
+function requireOpenOrder(order: Pick<OrderRecord, 'status'> | null): void {
+  if (!order) throw new NotFoundException('Order not found');
+  if (!['OPEN', 'SUBMITTED'].includes(order.status)) {
+    throw new ConflictException('Order cannot be changed');
+  }
+}
+
+type KotLine = KotQueueRecord['items'][number];
+
+/** "Butter Naan 2 of 6, Dal Makhani 1 of 1" for the ticket's history. */
+function describeItems(entries: readonly { line: KotLine; quantity: number }[]): string {
+  return entries
+    .map(({ line, quantity }) => {
+      const name =
+        line.nameSnapshot ?? lineName(line.orderItem.menuItem.name, line.orderItem.variantName);
+      return `${name} ${quantity} of ${activeQuantity(line)}`;
+    })
+    .join(', ');
+}
+
+/** Checks a request against the locked ticket and turns it into line changes with their history. */
+function planItemChanges(
+  kot: KotQueueRecord,
+  input: UpdateKotItemsRequest,
+): { changes: KotItemChange[]; event: { action: string; reason: string } } {
+  const lineOf = (id: string): KotLine => {
+    const line = kot.items.find((item) => item.id === id);
+    if (!line) throw new NotFoundException('Dish not found on this ticket');
+    if (activeQuantity(line) <= 0) throw new ConflictException('This dish was voided');
+    return line;
+  };
+  const stale = (): ConflictException =>
+    new ConflictException('This ticket has changed on another screen. Refresh and try again.');
+
+  switch (input.action) {
+    case 'START': {
+      const lines = input.itemIds.map(lineOf);
+      for (const line of lines) {
+        if (!line.calledAt) {
+          throw new ConflictException('This dish is waiting for the captain to start its group');
+        }
+        if (line.status !== 'PENDING') throw stale();
+      }
+      return {
+        changes: lines.map(({ id }) => ({ id, start: true })),
+        event: {
+          action: 'ITEM_START',
+          reason: describeItems(lines.map((line) => ({ line, quantity: activeQuantity(line) }))),
+        },
+      };
+    }
+    case 'READY': {
+      const entries = input.items.map(({ id, expectedReadyQuantity, readyQuantity }) => {
+        const line = lineOf(id);
+        if (line.status === 'PENDING') {
+          throw new ConflictException('Start this dish before marking it ready');
+        }
+        if (line.readyQuantity !== expectedReadyQuantity) throw stale();
+        if (readyQuantity < line.servedQuantity) {
+          throw new ConflictException('This was already sent to the table, so it can’t be undone');
+        }
+        if (readyQuantity > activeQuantity(line)) throw stale();
+        return { line, quantity: readyQuantity };
+      });
+      const undo = entries.some(({ line, quantity }) => quantity < line.readyQuantity);
+      return {
+        changes: entries.map(({ line, quantity }) => ({ id: line.id, readyQuantity: quantity })),
+        event: { action: undo ? 'ITEM_UNDO' : 'ITEM_READY', reason: describeItems(entries) },
+      };
+    }
+    case 'SERVE': {
+      const entries = input.items.map(({ id, quantity }) => {
+        const line = lineOf(id);
+        if (quantity > line.readyQuantity - line.servedQuantity) throw stale();
+        return { line, quantity };
+      });
+      return {
+        changes: entries.map(({ line, quantity }) => ({
+          id: line.id,
+          servedQuantity: line.servedQuantity + quantity,
+        })),
+        event: { action: 'ITEM_SERVED', reason: describeItems(entries) },
+      };
+    }
   }
 }
 

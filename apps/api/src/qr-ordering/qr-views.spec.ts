@@ -1,7 +1,7 @@
 import { Prisma } from '@rms/db';
 
 import type { QrSessionView } from './qr-guest.repository';
-import { computeSessionBill } from './qr-views';
+import { computeSessionBill, guestRound } from './qr-views';
 
 const d = (value: string): Prisma.Decimal => new Prisma.Decimal(value);
 const rates = { gstRate: d('5'), vatRate: d('0'), serviceChargeRate: d('0') };
@@ -80,5 +80,39 @@ describe('computeSessionBill', () => {
     expect(bill.totals.payable.toFixed(2)).toBe('262.50');
     expect(bill.remaining.toFixed(2)).toBe('131.25');
     expect(bill.settled).toBe(false);
+  });
+});
+
+describe('guestRound', () => {
+  it('counts the dishes already at the table, without voided ones (REST-182)', () => {
+    const kot = (
+      items: { quantity: number; voidedQuantity: number; servedQuantity: number }[],
+    ) => ({
+      status: 'PREPARING',
+      guestNotifiedAt: null,
+      completedAt: null,
+      updatedAt: new Date(),
+      items,
+    });
+    const round = {
+      id: 'r1',
+      roundNumber: 1,
+      status: 'APPROVED',
+      submittedAt: new Date(),
+      editLog: null,
+      items: [],
+      kots: [
+        kot([
+          { quantity: 6, voidedQuantity: 1, servedQuantity: 2 },
+          { quantity: 2, voidedQuantity: 0, servedQuantity: 0 },
+        ]),
+        kot([{ quantity: 1, voidedQuantity: 0, servedQuantity: 1 }]),
+      ],
+    } as unknown as QrSessionView['rounds'][number];
+    expect(guestRound(round, rates, new Map())).toMatchObject({
+      status: 'preparing',
+      servedCount: 3,
+      dishCount: 8,
+    });
   });
 });
