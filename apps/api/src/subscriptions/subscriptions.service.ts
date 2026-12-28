@@ -188,10 +188,10 @@ export class SubscriptionsService {
     const found = await this.repository.findPaymentById(paymentId);
     if (!found) throw new NotFoundException('Payment not found');
     const { restaurantId } = found;
-    const outdated = await this.repository.transaction(async (tx) => {
+    const settled = await this.repository.transaction(async (tx) => {
       await this.repository.lockRestaurant(tx, restaurantId);
       const now = new Date();
-      if (!(await this.repository.markCaptured(tx, paymentId, gatewayPaymentId, now))) return false;
+      if (!(await this.repository.markCaptured(tx, paymentId, gatewayPaymentId, now))) return null;
       const payment = found;
 
       const sub = await loadSubscription(this.repository, restaurantId, tx);
@@ -232,10 +232,12 @@ export class SubscriptionsService {
       }
       // Paid by hand from here, so the old amount must not be charged as well.
       if (outcome !== 'outdated') await this.mandates.cancel(tx, restaurantId);
-      return outcome === 'outdated';
+      return { invoiceId };
     });
     await this.mandates.closeAtGateway(restaurantId);
-    if (outdated) {
+    // Not awaited: the owner is waiting for the checkout to finish.
+    if (settled?.invoiceId) void this.invoices.announcePaid(restaurantId, settled.invoiceId);
+    if (settled && !settled.invoiceId) {
       this.logger.error('Plan payment received for an outdated checkout; refund it', {
         paymentId,
       });

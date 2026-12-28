@@ -107,6 +107,7 @@ export function setup(
     return Promise.resolve();
   };
   const payment = (id: string) => state.payments.find((row) => row.id === id) ?? null;
+  const users = [{ id: 'owner', name: 'Asha', email: 'asha@example.test', phone: null }];
   const claimed = new Set<string>();
   const repository = {
     transaction: (work: (tx: unknown) => unknown) => work({}),
@@ -163,7 +164,7 @@ export function setup(
       update({ pendingPackageId, pendingChangeAt }),
     clearPending: () => update({ pendingPackageId: null, pendingChangeAt: null }),
     findContact: () =>
-      Promise.resolve({ id: 'r1', name: 'Spice Hub', timezone: 'Asia/Kolkata', users: [] }),
+      Promise.resolve({ id: 'r1', name: 'Spice Hub', timezone: 'Asia/Kolkata', users }),
     claimReminder: (_id: string, end: Date, days: number) => {
       const key = `${end.getTime()}|${days}`;
       const isNew = !claimed.has(key);
@@ -227,7 +228,6 @@ export function setup(
       return Promise.resolve(end && end <= now ? ['r1'] : []);
     },
     findAllOpen: () => {
-      const users = [{ id: 'owner', name: 'Asha', email: 'asha@example.test', phone: null }];
       const restaurant = { id: 'r1', name: 'Spice Hub', timezone: 'Asia/Kolkata', users };
       const open = openInvoice();
       return Promise.resolve(open ? [{ ...open, restaurant }] : []);

@@ -6,11 +6,12 @@ const DAYS_TO_PAY = 7;
 
 /**
  * Shortened periods for testing a whole billing cycle in minutes (`BILLING_MONTH`,
- * `INVOICE_DUE_PERIOD`). Set once at startup and refused in production.
+ * `INVOICE_DUE_PERIOD`, and `TRIAL_PERIOD` for the trial). Set once at startup and refused in production.
  */
 interface TestTerms {
   monthMs: number | null;
   dueMs: number | null;
+  shortTrial?: boolean;
 }
 let testTerms: TestTerms = { monthMs: null, dueMs: null };
 
@@ -19,7 +20,12 @@ export function configureTestTerms(terms: TestTerms): void {
 }
 
 export function usesTestTerms(): boolean {
-  return testTerms.monthMs !== null || testTerms.dueMs !== null;
+  return testTerms.monthMs !== null || testTerms.dueMs !== null || testTerms.shortTrial === true;
+}
+
+/** With a shortened time to pay, the only "due soon" reminder comes halfway. Null in real use. */
+export function testDueReminderAt(dueAt: Date): Date | null {
+  return testTerms.dueMs === null ? null : new Date(dueAt.getTime() - testTerms.dueMs / 2);
 }
 
 /** A shortened time to pay locks to the second instead of when the business day closes. */

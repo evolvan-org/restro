@@ -12,7 +12,12 @@ import {
 } from '@rms/entitlements';
 
 import { planAccess } from '../common/auth/plan-access';
-import { endOfTerm, localDate, paymentDueAt, usesTestTerms } from '../common/billing/billing-terms';
+import {
+  endOfTerm,
+  localDate,
+  paymentDueAt,
+  testDueReminderAt,
+} from '../common/billing/billing-terms';
 import { errorDiagnostics } from '../common/logging/error-diagnostics';
 import { renderInvoicePdf } from './invoice-pdf';
 import {
@@ -260,6 +265,43 @@ export class InvoicesService {
     });
   }
 
+  /** Thanks the owners for a payment. The money is already settled, so a failure is only logged. */
+  async announcePaid(restaurantId: string, invoiceId: string): Promise<void> {
+    try {
+      const [invoice, contact] = await Promise.all([
+        this.invoices.find(restaurantId, invoiceId),
+        this.subscriptions.findContact(restaurantId),
+      ]);
+      if (!invoice?.paidAt || !contact || contact.users.length === 0) return;
+      const { timezone } = contact;
+      const amount = formatInr(invoice.totalPaise);
+      const coversFrom = planDate(invoice.periodStart, timezone);
+      const coversTo = planDate(lastDayOf(invoice.periodEnd), timezone);
+      await this.messages.send(
+        contact,
+        {
+          title: `Payment received for your ${invoice.packageName} plan`,
+          body: `${amount} paid. It covers ${coversFrom} to ${coversTo}.`,
+          tag: 'subscription-payment-received',
+        },
+        {
+          template: 'SUBSCRIPTION_PAYMENT_RECEIVED',
+          variables: {
+            invoiceNumber: invoice.number,
+            plan: `${invoice.packageName} plan`,
+            amount,
+            paidOn: planDate(invoice.paidAt, timezone),
+            coversFrom,
+            coversTo,
+          },
+          key: invoice.number,
+        },
+      );
+    } catch (error) {
+      this.logger.error('Payment message failed', { restaurantId, ...errorDiagnostics(error) });
+    }
+  }
+
   /** When the invoice is ready, then 3 days and 1 day before it has to be paid. */
   private async remind(invoice: OpenInvoiceRecord, now: Date): Promise<void> {
     const { restaurant, dueAt } = invoice;
@@ -287,8 +329,9 @@ export class InvoicesService {
       );
       return;
     }
-    // Shortened test periods would send the countdown in the same minute.
-    const milestone = usesTestTerms() ? null : reminderMilestone(dueAt, now, DUE_MILESTONES);
+    const testReminderAt = testDueReminderAt(dueAt);
+    const milestone =
+      testReminderAt && testReminderAt > now ? null : reminderMilestone(dueAt, now, DUE_MILESTONES);
     if (milestone === null || !(await claim(milestone))) return;
     await this.messages.send(
       restaurant,

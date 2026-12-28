@@ -74,6 +74,10 @@ function createGateway(config: ConfigService): PlatformPaymentGateway | null {
 export class SubscriptionsModule {
   constructor(config: ConfigService) {
     const period = (key: string): number | null => parseTrialPeriod(config.get<string>(key) ?? '');
-    configureTestTerms({ monthMs: period('BILLING_MONTH'), dueMs: period('INVOICE_DUE_PERIOD') });
+    configureTestTerms({
+      monthMs: period('BILLING_MONTH'),
+      dueMs: period('INVOICE_DUE_PERIOD'),
+      shortTrial: period('TRIAL_PERIOD') !== null,
+    });
   }
 }

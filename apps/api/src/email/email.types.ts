@@ -93,6 +93,20 @@ export type SubscriptionInvoiceVariables = {
   plansUrl: string;
 };
 
+export type SubscriptionPaymentReceivedVariables = {
+  name: string;
+  restaurantName: string;
+  invoiceNumber: string;
+  plan: string;
+  /** Including GST, e.g. "₹4,718.82". */
+  amount: string;
+  paidOn: string;
+  /** First and last day the payment covers. */
+  coversFrom: string;
+  coversTo: string;
+  plansUrl: string;
+};
+
 export type EmailRequest =
   | {
       to: { email: string; name: string };
@@ -140,6 +154,12 @@ export type EmailRequest =
       to: { email: string; name: string };
       template: 'SUBSCRIPTION_INVOICE_READY' | 'SUBSCRIPTION_INVOICE_DUE';
       variables: SubscriptionInvoiceVariables;
+      idempotencyKey: string;
+    }
+  | {
+      to: { email: string; name: string };
+      template: 'SUBSCRIPTION_PAYMENT_RECEIVED';
+      variables: SubscriptionPaymentReceivedVariables;
       idempotencyKey: string;
     }
   | {

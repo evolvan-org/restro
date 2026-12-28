@@ -1,5 +1,6 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 
+import { configureTestTerms } from '../common/billing/billing-terms';
 import { gstLines } from './invoice-pdf';
 import { financialYear } from './invoices.service';
 import { actor, onGold, onTrial, PACKAGES, setup } from './testing/subscriptions-setup';
@@ -269,4 +270,51 @@ it('splits GST by state', () => {
   expect(labels(null, seller)).toEqual(['CGST (9%) 50', 'SGST (9%) 51']);
   expect(labels('29BBBBB0000B1Z5', seller)).toEqual(['IGST (18%) 101']);
   expect(labels('29BBBBB0000B1Z5', null)).toEqual(['GST (18%) 101']);
+});
+
+describe('messages', () => {
+  const sent = ({ notify }: Context, template: string) =>
+    notify.mock.calls.filter(
+      ([, , email]) => (email as { template: string }).template === template,
+    );
+
+  it('thanks the owner once for a payment, however often it is reported', async () => {
+    const context = await invoiced();
+    const { state, service } = context;
+    await pay(context, state.invoices[0]?.id ?? '');
+    const paid = state.payments[0];
+    await service.capturePayment(paid?.id ?? '', paid?.gatewayPaymentId ?? '');
+    await jest.advanceTimersByTimeAsync(0);
+    const calls = sent(context, 'SUBSCRIPTION_PAYMENT_RECEIVED');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.[2]).toMatchObject({
+      variables: {
+        invoiceNumber: 'RST/26-27/000001',
+        amount: '₹1,768.82',
+        paidOn: '25 Dec 2026',
+        coversFrom: '25 Dec 2026',
+        coversTo: '24 Jan 2027',
+      },
+    });
+  });
+
+  it('with a shortened time to pay, reminds once, halfway', async () => {
+    configureTestTerms({ monthMs: null, dueMs: 60 * 60_000 });
+    try {
+      const context = await signUp();
+      const due = (): number => sent(context, 'SUBSCRIPTION_INVOICE_DUE').length;
+      for (const [time, count] of [
+        ['2026-12-25T00:01:00', 0],
+        ['2026-12-25T00:20:00', 0],
+        ['2026-12-25T00:31:00', 1],
+        ['2026-12-25T00:50:00', 1],
+      ] as const) {
+        travel(time);
+        await context.invoices.run();
+        expect(due()).toBe(count);
+      }
+    } finally {
+      configureTestTerms({ monthMs: null, dueMs: null });
+    }
+  });
 });
