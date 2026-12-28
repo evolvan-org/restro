@@ -52,6 +52,9 @@ export function planDates(
     };
   }
   if (!end) return { name: 'Ends', date: 'No expiry', note: null, urgent: false };
+  // The 7 days to pay the invoice that follows.
+  if (end <= now)
+    return { name: 'Ended', date: formatDate(end), note: 'Payment due', urgent: true };
   if (status === 'Active') {
     return { name: 'Renews', date: formatDate(end), note: null, urgent: false };
   }
