@@ -111,6 +111,8 @@ services:
       TWILIO_MESSAGING_SERVICE_SID: ${TWILIO_MESSAGING_SERVICE_SID:-}
       # Fixed here so a copied .env can never switch phone codes off in production.
       PHONE_VERIFICATION_DISABLED: 'false'
+      # Fixed here so a copied .env can never shorten trials and billing months in production.
+      ALLOW_TEST_PERIODS: 'false'
       # WhatsApp (REST-119): receipts and guest messages. With `fake`, nothing is sent, so set
       # WA_PROVIDER=meta in production.
       # Meta webhook callback URL: https://<domain>/api/webhooks/whatsapp

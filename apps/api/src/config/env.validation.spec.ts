@@ -40,6 +40,18 @@ describe('validateEnv (trial length)', () => {
       /testing only/,
     );
   });
+
+  it('takes short periods in a PR preview, which runs in production mode', () => {
+    const preview = {
+      ...base,
+      NODE_ENV: 'production',
+      TRIAL_PERIOD: '5m',
+      BILLING_MONTH: '10m',
+      INVOICE_DUE_PERIOD: '5m',
+    };
+    expect(validateEnv({ ...preview, ALLOW_TEST_PERIODS: 'true' }).BILLING_MONTH).toBe('10m');
+    expect(() => validateEnv({ ...preview, ALLOW_TEST_PERIODS: 'false' })).toThrow(/testing only/);
+  });
 });
 
 describe('validateEnv (SMS codes)', () => {

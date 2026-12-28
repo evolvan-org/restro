@@ -152,13 +152,15 @@ const envSchema = z.object({
    */
   WA_USE_SAMPLE_TEMPLATES: z.enum(['true', 'false']).default('false'),
   /**
-   * Testing only, refused in production: shorter periods for trying a whole billing cycle, e.g.
-   * `30s`, `2m`, `1h`, `1d`. The free trial (14 days), a billing month, and the time to pay an
-   * invoice (7 days).
+   * Testing only, refused in production without `ALLOW_TEST_PERIODS`: shorter periods for trying a
+   * whole billing cycle, e.g. `30s`, `2m`, `1h`, `1d`. The free trial (14 days), a billing month,
+   * and the time to pay an invoice (7 days).
    */
   TRIAL_PERIOD: testPeriod,
   BILLING_MONTH: testPeriod,
   INVOICE_DUE_PERIOD: testPeriod,
+  /** `true` only in PR previews, which run with NODE_ENV=production. Never on the real server. */
+  ALLOW_TEST_PERIODS: z.enum(['true', 'false']).default('false'),
 
   /** Printed on plan invoices. Without a GSTIN they are not tax invoices. */
   INVOICE_SELLER_NAME: z.preprocess(emptyToUndefined, z.string().max(255).optional()),
@@ -205,9 +207,15 @@ export function validateEnv(config: Record<string, unknown>): Env {
         message: `Production with RAZORPAY_PROVIDER=razorpay needs ${RAZORPAY_PLATFORM_KEYS.join(', ')}`,
       },
     )
-    .refine((env) => env.NODE_ENV !== 'production' || !TEST_PERIODS.some((key) => env[key]), {
-      message: `${TEST_PERIODS.join(', ')} are for testing only; remove them in production`,
-    })
+    .refine(
+      (env) =>
+        env.NODE_ENV !== 'production' ||
+        env.ALLOW_TEST_PERIODS === 'true' ||
+        !TEST_PERIODS.some((key) => env[key]),
+      {
+        message: `${TEST_PERIODS.join(', ')} are for testing only; remove them in production`,
+      },
+    )
     .refine((env) => env.ADMIN_JWT_SECRET !== env.JWT_SECRET, {
       message: 'ADMIN_JWT_SECRET must differ from JWT_SECRET',
     })

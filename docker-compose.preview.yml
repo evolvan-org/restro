@@ -18,6 +18,9 @@ services:
     # under `environment:` in the prod file is interpolated from the same file.
     env_file:
       - ops/preview/generated.env
+    environment:
+      # Lets the preview secrets shorten the trial, billing month and time to pay (REST-172).
+      ALLOW_TEST_PERIODS: 'true'
 
   proxy:
     image: caddy:2-alpine
