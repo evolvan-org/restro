@@ -14,7 +14,7 @@ import type { PhoneOtp } from '@/hooks/usePhoneOtp';
 
 /**
  * Register form values, including the FE-only confirm-password field. The phone proof is sent
- * alongside, from the inline WhatsApp code check.
+ * alongside, from the inline SMS code check.
  */
 export type RegisterFormValues = Omit<RegisterRequest, 'phoneVerificationToken'> & {
   confirmPassword: string;
@@ -120,7 +120,7 @@ export function RegisterForm({
                 otp={otp}
                 idPrefix="register-phone"
                 disabled={isSubmitting}
-                hint="We'll send a code on WhatsApp to confirm it's yours."
+                hint="We'll text you a code to confirm it's yours."
               />
               <FieldError>{errors?.phone}</FieldError>
               <label className="flex cursor-pointer items-start gap-2.5 text-sm text-foreground">

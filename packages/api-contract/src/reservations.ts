@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { billSummarySchema } from './bill-summary';
 import { paginatedResponseSchema, paginationQuerySchema } from './common';
+import { managerApprovalSchema } from './manager-approval';
 import { e164PhoneSchema, phoneVerificationTokenSchema } from './phone-verification';
 import { openQrVisitSchema, restaurantTableSchema } from './tables';
 
@@ -20,10 +21,15 @@ const guestNameSchema = z
 const guestPhoneSchema = e164PhoneSchema;
 
 /**
- * Proof from `POST /reservations/guests/phone-otp/verify`. Required unless the phone belongs to a
- * guest of this restaurant whose number is already verified (REST-116).
+ * Proof from `POST /reservations/guests/phone-otp/verify`. Required for every guest, including ones
+ * verified before, unless `phoneOverride` is sent (REST-179).
  */
 const guestPhoneVerificationTokenSchema = phoneVerificationTokenSchema.optional();
+
+/** Staff continue without a code: the caller's own permission, or a manager's email + PIN. */
+export const phoneOverrideSchema = z
+  .object({ approval: managerApprovalSchema.optional() })
+  .strict();
 
 function withPartySizeConstraints(schema: z.ZodNumber): z.ZodNumber {
   return schema
@@ -69,7 +75,7 @@ export const guestSchema = z
     id: z.string().uuid(),
     guestName: z.string(),
     phoneNumber: z.string(),
-    /** True once the guest confirmed this number with a WhatsApp code; staff can then skip the code. */
+    /** True once the guest confirmed this number with a code. Every new visit still needs one. */
     phoneVerified: z.boolean(),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
@@ -165,6 +171,7 @@ export const createWalkInRequestSchema = z
     guestName: guestNameSchema,
     phoneNumber: guestPhoneSchema,
     phoneVerificationToken: guestPhoneVerificationTokenSchema,
+    phoneOverride: phoneOverrideSchema.optional(),
     partySize: partySizeSchema,
     tableId: z.string().uuid('Table id must be a valid UUID'),
     secondaryTableIds: secondaryTableIdsSchema,
@@ -182,6 +189,7 @@ export const createReservationRequestSchema = z
     guestName: guestNameSchema,
     phoneNumber: guestPhoneSchema,
     phoneVerificationToken: guestPhoneVerificationTokenSchema,
+    phoneOverride: phoneOverrideSchema.optional(),
     partySize: partySizeSchema,
     reservationAt: z
       .string({ required_error: 'Reservation date and time is required' })
@@ -211,8 +219,9 @@ export const updateReservationRequestSchema = createReservationRequestSchema
   .extend({
     partySize: updatePartySizeSchema.optional(),
     guest: updateReservationGuestSchema.optional(),
-    /** Required when `guest.phoneNumber` changes the guest's number. */
+    /** This or `phoneOverride` is required when `guest.phoneNumber` changes the guest's number. */
     phoneVerificationToken: guestPhoneVerificationTokenSchema,
+    phoneOverride: phoneOverrideSchema.optional(),
   })
   .strict()
   .describe(
@@ -221,6 +230,7 @@ export const updateReservationRequestSchema = createReservationRequestSchema
       'Guest changes update the shared guest profile for all its reservations.',
   );
 
+export type PhoneOverride = z.infer<typeof phoneOverrideSchema>;
 export type ReservationStatus = z.infer<typeof reservationStatusSchema>;
 export type Guest = z.infer<typeof guestSchema>;
 export type Reservation = z.infer<typeof reservationSchema>;

@@ -1,7 +1,8 @@
 import { formatTableLabel } from '@rms/shared';
 import { z } from 'zod';
 
-import { managerApprovalSchema, type BillInvoice } from './bills';
+import { type BillInvoice } from './bills';
+import { managerApprovalSchema } from './manager-approval';
 
 export const thermalDestinations = ['RECEIPT', 'KITCHEN', 'BAR'] as const;
 export const thermalDestinationSchema = z.enum(thermalDestinations);

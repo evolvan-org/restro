@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, type WhatsAppMsgStatus } from '@rms/db';
+import { Prisma } from '@rms/db';
 
 import { PrismaService } from '../../common/database/prisma.service';
 
@@ -18,7 +18,6 @@ const verificationSelect = {
   codeHash: true,
   expiresAt: true,
   attemptsLeft: true,
-  metaMessageId: true,
   createdAt: true,
 } satisfies Prisma.WhatsAppPhoneVerificationSelect;
 
@@ -43,15 +42,6 @@ export class OwnerWhatsAppRepository {
     });
   }
 
-  async deliveryStatus(metaMessageId: string | null): Promise<WhatsAppMsgStatus> {
-    if (!metaMessageId) return 'QUEUED';
-    const message = await this.prisma.whatsAppMessage.findFirst({
-      where: { metaMessageId },
-      select: { status: true },
-    });
-    return message?.status ?? 'QUEUED';
-  }
-
   /** Replaces any unused code with a new one. */
   async createVerification(data: {
     id: string;
@@ -72,32 +62,6 @@ export class OwnerWhatsAppRepository {
 
   async deleteVerification(id: string): Promise<void> {
     await this.prisma.whatsAppPhoneVerification.deleteMany({ where: { id } });
-  }
-
-  /** Records the send so delivery-status webhooks can update it. */
-  async recordSent(params: {
-    verificationId: string;
-    restaurantId: string;
-    toPhone: string;
-    metaMessageId: string;
-    templateName: string;
-  }): Promise<void> {
-    await this.prisma.$transaction([
-      this.prisma.whatsAppPhoneVerification.update({
-        where: { id: params.verificationId },
-        data: { metaMessageId: params.metaMessageId },
-      }),
-      this.prisma.whatsAppMessage.create({
-        data: {
-          restaurantId: params.restaurantId,
-          sender: 'RESTRO',
-          toPhone: params.toPhone,
-          metaMessageId: params.metaMessageId,
-          templateName: params.templateName,
-          status: 'QUEUED',
-        },
-      }),
-    ]);
   }
 
   /**

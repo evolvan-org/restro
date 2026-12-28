@@ -85,6 +85,8 @@ enum AuthRateLimitAction {
   PHONE_OTP_SEND_PHONE_HOUR
   PHONE_OTP_SEND_IP_HOUR
   PHONE_OTP_SEND_ACTOR_HOUR
+  /// QR guest codes per restaurant, so an attack on one QR page is capped (REST-179).
+  PHONE_OTP_SEND_RESTAURANT_HOUR
   PHONE_OTP_VERIFY_IP
   /// Manager approval PIN attempts per approver, and PIN changes per user (REST-133).
   BILL_APPROVAL_PIN
@@ -95,7 +97,7 @@ enum AuthRateLimitAction {
   ADMIN_LOGIN_EMAIL
 }
 
-/// What a WhatsApp one-time code verifies a phone number for (REST-116).
+/// What an SMS one-time code verifies a phone number for (REST-116).
 enum PhoneOtpPurpose {
   OWNER_SIGNUP
   QR_GUEST_JOIN
@@ -515,49 +517,50 @@ model User {
   tokens               UserToken[]
   waPhoneVerifications WhatsAppPhoneVerification[]
 
-  reservationsCaptained   Reservation[]               @relation("ReservationCaptain")
-  reservationsCreated     Reservation[]               @relation("ReservationCreatedBy")
-  tablesCaptained         RestaurantTable[]           @relation("TableCaptain")
-  ordersCreated           Order[]                     @relation("OrderCreatedBy")
-  kotsCreated             Kot[]                       @relation("KotCreatedBy")
-  preparationEvents       PreparationEvent[]
-  billsGenerated          Bill[]                      @relation("BillGeneratedBy")
-  paymentsRecorded        Payment[]                   @relation("PaymentRecordedBy")
-  gatewayTips             PaymentGatewayTransaction[] @relation("GatewayTipRecipient")
-  notifications           Notification[]
-  stockMovements          StockMovement[]
-  inventoryPurchaseOrders InventoryPurchaseOrder[]
-  inventoryReceipts       InventoryReceipt[]
-  roleAuditLogs           RoleAuditLog[]
-  tableStatusAuditLogs    TableStatusAuditLog[]
-  kotsApproved            Kot[]                       @relation("KotApprovedBy")
-  qrRoundsOwned           QrRound[]                   @relation("QrRoundOwner")
-  qrRoundsApproved        QrRound[]                   @relation("QrRoundApprovedBy")
-  qrRoundsRejected        QrRound[]                   @relation("QrRoundRejectedBy")
-  qrSharesRecorded        QrBillShare[]               @relation("QrShareRecordedBy")
-  qrShareTips             QrBillShare[]               @relation("QrShareTipRecipient")
-  qrAlertsResolved        QrAlert[]                   @relation("QrAlertResolvedBy")
-  pushSubscriptions       PushSubscription[]
-  wasteEntriesLogged      WasteEntry[]                @relation("WasteEntryLoggedBy")
-  wasteEntriesReviewed    WasteEntry[]                @relation("WasteEntryReviewedBy")
-  ordersVoided            Order[]                     @relation("OrderVoidedBy")
-  itemVoids               KotItemVoid[]               @relation("KotItemVoidedBy")
-  itemVoidsCaptained      KotItemVoid[]               @relation("KotItemVoidCaptain")
-  itemVoidsResolved       KotItemVoid[]               @relation("KotItemVoidResolvedBy")
-  voidRestrictions        VoidRestriction[]           @relation("VoidRestrictionUser")
-  voidRestrictionsCreated VoidRestriction[]           @relation("VoidRestrictionCreatedBy")
-  voidRestrictionsLifted  VoidRestriction[]           @relation("VoidRestrictionLiftedBy")
-  billEvents              BillEvent[]                 @relation("BillEventActor")
-  billEventsApproved      BillEvent[]                 @relation("BillEventApprovedBy")
-  billsDiscountApproved   Bill[]                      @relation("BillDiscountApprovedBy")
-  stockCountsStarted      StockCount[]                @relation("StockCountStartedBy")
-  stockCountsSubmitted    StockCount[]                @relation("StockCountSubmittedBy")
-  stockCountsApplied      StockCount[]                @relation("StockCountAppliedBy")
-  stockCountLines         StockCountLine[]
-  assignedLossCases       LossCase[]                  @relation("LossCaseAssignee")
-  analysedLossAnalyses    LossAnalysis[]              @relation("LossAnalysisAnalysedBy")
-  lossCaseEvents          LossCaseEvent[]             @relation("LossCaseEventActor")
-  lossFlagsSeen           LossFlag[]                  @relation("LossFlagSeenBy")
+  reservationsCaptained     Reservation[]               @relation("ReservationCaptain")
+  reservationsCreated       Reservation[]               @relation("ReservationCreatedBy")
+  reservationsPhoneApproved Reservation[]               @relation("ReservationPhoneApprovedBy")
+  tablesCaptained           RestaurantTable[]           @relation("TableCaptain")
+  ordersCreated             Order[]                     @relation("OrderCreatedBy")
+  kotsCreated               Kot[]                       @relation("KotCreatedBy")
+  preparationEvents         PreparationEvent[]
+  billsGenerated            Bill[]                      @relation("BillGeneratedBy")
+  paymentsRecorded          Payment[]                   @relation("PaymentRecordedBy")
+  gatewayTips               PaymentGatewayTransaction[] @relation("GatewayTipRecipient")
+  notifications             Notification[]
+  stockMovements            StockMovement[]
+  inventoryPurchaseOrders   InventoryPurchaseOrder[]
+  inventoryReceipts         InventoryReceipt[]
+  roleAuditLogs             RoleAuditLog[]
+  tableStatusAuditLogs      TableStatusAuditLog[]
+  kotsApproved              Kot[]                       @relation("KotApprovedBy")
+  qrRoundsOwned             QrRound[]                   @relation("QrRoundOwner")
+  qrRoundsApproved          QrRound[]                   @relation("QrRoundApprovedBy")
+  qrRoundsRejected          QrRound[]                   @relation("QrRoundRejectedBy")
+  qrSharesRecorded          QrBillShare[]               @relation("QrShareRecordedBy")
+  qrShareTips               QrBillShare[]               @relation("QrShareTipRecipient")
+  qrAlertsResolved          QrAlert[]                   @relation("QrAlertResolvedBy")
+  pushSubscriptions         PushSubscription[]
+  wasteEntriesLogged        WasteEntry[]                @relation("WasteEntryLoggedBy")
+  wasteEntriesReviewed      WasteEntry[]                @relation("WasteEntryReviewedBy")
+  ordersVoided              Order[]                     @relation("OrderVoidedBy")
+  itemVoids                 KotItemVoid[]               @relation("KotItemVoidedBy")
+  itemVoidsCaptained        KotItemVoid[]               @relation("KotItemVoidCaptain")
+  itemVoidsResolved         KotItemVoid[]               @relation("KotItemVoidResolvedBy")
+  voidRestrictions          VoidRestriction[]           @relation("VoidRestrictionUser")
+  voidRestrictionsCreated   VoidRestriction[]           @relation("VoidRestrictionCreatedBy")
+  voidRestrictionsLifted    VoidRestriction[]           @relation("VoidRestrictionLiftedBy")
+  billEvents                BillEvent[]                 @relation("BillEventActor")
+  billEventsApproved        BillEvent[]                 @relation("BillEventApprovedBy")
+  billsDiscountApproved     Bill[]                      @relation("BillDiscountApprovedBy")
+  stockCountsStarted        StockCount[]                @relation("StockCountStartedBy")
+  stockCountsSubmitted      StockCount[]                @relation("StockCountSubmittedBy")
+  stockCountsApplied        StockCount[]                @relation("StockCountAppliedBy")
+  stockCountLines           StockCountLine[]
+  assignedLossCases         LossCase[]                  @relation("LossCaseAssignee")
+  analysedLossAnalyses      LossAnalysis[]              @relation("LossAnalysisAnalysedBy")
+  lossCaseEvents            LossCaseEvent[]             @relation("LossCaseEventActor")
+  lossFlagsSeen             LossFlag[]                  @relation("LossFlagSeenBy")
 
   menuItemRevisions      MenuItemRevision[]
   operatingTasksAssigned OperatingTask[]      @relation("TaskAssignee")
@@ -611,8 +614,8 @@ model UserToken {
   @@map("user_tokens")
 }
 
-/// A one-time code sent to a phone on WhatsApp (REST-116). Only an HMAC of the code is stored. Entering
-/// the right code sets `verifiedAt` and issues a single-use proof (stored hashed) that the form
+/// A one-time code sent to a phone by SMS (REST-116, REST-179). Only an HMAC of the code is stored.
+/// Entering the right code sets `verifiedAt` and issues a single-use proof (stored hashed) that the form
 /// needing the verified number consumes, in its own transaction, before `expiresAt`.
 /// `restaurantId` is null for owner sign-up, which happens before the restaurant exists.
 model PhoneOtpChallenge {
@@ -924,36 +927,42 @@ model Guest {
 }
 
 model Reservation {
-  id                 String            @id @default(uuid()) @db.Uuid
-  restaurantId       String            @map("restaurant_id") @db.Uuid
-  guestId            String            @map("guest_id") @db.Uuid
-  tableId            String?           @map("table_id") @db.Uuid
-  captainUserId      String?           @map("captain_user_id") @db.Uuid
-  createdByUserId    String            @map("created_by_user_id") @db.Uuid
-  reservationAt      DateTime          @map("reservation_at") @db.Timestamptz(6)
-  partySize          Int               @map("party_size")
-  status             ReservationStatus @default(BOOKED)
-  notes              String?           @db.VarChar(255)
-  cancellationReason String?           @map("cancellation_reason") @db.VarChar(255)
-  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                         String            @id @default(uuid()) @db.Uuid
+  restaurantId               String            @map("restaurant_id") @db.Uuid
+  guestId                    String            @map("guest_id") @db.Uuid
+  tableId                    String?           @map("table_id") @db.Uuid
+  captainUserId              String?           @map("captain_user_id") @db.Uuid
+  createdByUserId            String            @map("created_by_user_id") @db.Uuid
+  reservationAt              DateTime          @map("reservation_at") @db.Timestamptz(6)
+  partySize                  Int               @map("party_size")
+  status                     ReservationStatus @default(BOOKED)
+  notes                      String?           @db.VarChar(255)
+  cancellationReason         String?           @map("cancellation_reason") @db.VarChar(255)
+  /// When the guest's phone was verified for this visit; null if approved without a code (or older).
+  guestPhoneVerifiedAt       DateTime?         @map("guest_phone_verified_at") @db.Timestamptz(6)
+  /// Who let this visit continue without a code.
+  guestPhoneApprovedByUserId String?           @map("guest_phone_approved_by_user_id") @db.Uuid
+  createdAt                  DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                  DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  restaurant      Restaurant         @relation(fields: [restaurantId], references: [id])
-  guest           Guest              @relation(fields: [guestId], references: [id])
-  table           RestaurantTable?   @relation(fields: [tableId], references: [id])
-  captain         User?              @relation("ReservationCaptain", fields: [captainUserId], references: [id])
-  createdByUser   User               @relation("ReservationCreatedBy", fields: [createdByUserId], references: [id])
-  orders          Order[]
-  qrSessions      QrSession[]
+  restaurant           Restaurant         @relation(fields: [restaurantId], references: [id])
+  guest                Guest              @relation(fields: [guestId], references: [id])
+  table                RestaurantTable?   @relation(fields: [tableId], references: [id])
+  captain              User?              @relation("ReservationCaptain", fields: [captainUserId], references: [id])
+  createdByUser        User               @relation("ReservationCreatedBy", fields: [createdByUserId], references: [id])
+  guestPhoneApprovedBy User?              @relation("ReservationPhoneApprovedBy", fields: [guestPhoneApprovedByUserId], references: [id])
+  orders               Order[]
+  qrSessions           QrSession[]
   /// Secondary (merged) tables; the primary stays `tableId` (REST-117).
-  secondaryTables ReservationTable[]
-  tableMoves      TableMoveLog[]
+  secondaryTables      ReservationTable[]
+  tableMoves           TableMoveLog[]
 
   @@index([restaurantId])
   @@index([guestId])
   @@index([tableId])
   @@index([createdByUserId])
   @@index([captainUserId])
+  @@index([guestPhoneApprovedByUserId])
   @@index([restaurantId, status, reservationAt])
   @@index([restaurantId, createdAt])
   @@map("reservations")
@@ -3534,7 +3543,7 @@ model LossFlag {
   @@map("loss_flags")
 }
 
-/// One-time code sent over WhatsApp to prove a user owns a number that is on WhatsApp.
+/// One-time code sent by SMS to prove a user owns the number they want WhatsApp updates on.
 model WhatsAppPhoneVerification {
   id            String    @id @default(uuid()) @db.Uuid
   userId        String    @map("user_id") @db.Uuid
@@ -3544,7 +3553,7 @@ model WhatsAppPhoneVerification {
   codeHash      String    @map("code_hash") @db.VarChar(64)
   expiresAt     DateTime  @map("expires_at") @db.Timestamptz(6)
   attemptsLeft  Int       @default(3) @map("attempts_left")
-  /// Matches the delivery status in whatsapp_messages.
+  /// Unused since codes go by SMS (REST-179); set only on older rows.
   metaMessageId String?   @map("meta_message_id") @db.VarChar(255)
   /// Set when verified or replaced by a newer code.
   consumedAt    DateTime? @map("consumed_at") @db.Timestamptz(6)

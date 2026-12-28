@@ -5,6 +5,7 @@ import {
   OTP_CODE_LENGTH,
   type QrGuestIdentity,
   qrGuestIdentitySchema,
+  sendPhoneOtpRequestSchema,
 } from '@rms/api-contract';
 import { maskPhone } from '@rms/shared';
 import axios from 'axios';
@@ -105,9 +106,15 @@ export default function JoinView({
     }
   }
 
-  /** Order Food: confirm the number with a WhatsApp code first (REST-116), on every join. */
+  /** Order Food: confirm the number with an SMS code first (REST-116), on every join. */
   async function startVerification(): Promise<void> {
     setErrors({});
+    if (!otp.bypassed && !sendPhoneOtpRequestSchema.safeParse({ phone }).success) {
+      setErrors({
+        form: 'We can only text codes to Indian mobile numbers. Please ask our staff to take your order.',
+      });
+      return;
+    }
     await otp.sendCode();
   }
 
@@ -245,7 +252,7 @@ export default function JoinView({
               <strong>Order Food</strong>
               <small>
                 {otp.sending
-                  ? 'Sending a code on WhatsApp…'
+                  ? 'Sending a code by SMS…'
                   : 'Browse the menu and order from your table'}
               </small>
             </span>
@@ -333,7 +340,7 @@ export default function JoinView({
             Continue
           </button>
           <p className="gm" style={{ fontSize: 13, textAlign: 'center' }}>
-            No app to install. We’ll confirm your number with a WhatsApp code before you order.
+            No app to install. We’ll text you a code to confirm your number before you order.
           </p>
         </form>
       )}

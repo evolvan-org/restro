@@ -105,7 +105,7 @@ export class AuthService {
     };
   }
 
-  /** Sends a sign-up code to the owner's phone on WhatsApp. Behind the same gate as registration itself. */
+  /** Texts a sign-up code to the owner's phone. Behind the same gate as registration itself. */
   async sendSignupPhoneOtp(
     input: SendPhoneOtpRequest,
     access: Omit<RegistrationAccess, 'accessKey' | 'whitelist'>,

@@ -155,12 +155,12 @@ export class QrGuestController {
 
   @Post('phone-otp/send')
   @HttpCode(200)
-  @ApiOperation({ summary: "Send a WhatsApp code to the guest's phone; needed before every join" })
+  @ApiOperation({ summary: "Send a code by SMS to the guest's phone; needed before every join" })
   @ApiBody({ schema: zodOpenApiSchema(sendPhoneOtpRequestSchema) })
   @ApiOkResponse({ schema: zodOpenApiSchema(sendPhoneOtpResponseSchema) })
   @ApiConflictResponse(apiError('Ordering is not available at this table'))
   @ApiServiceUnavailableResponse(
-    apiError('WhatsApp delivery is unavailable (code OTP_DELIVERY_UNAVAILABLE)'),
+    apiError('SMS delivery is unavailable (code OTP_DELIVERY_UNAVAILABLE)'),
   )
   sendPhoneOtp(
     @Param('token', QrTokenPipe) token: string,
@@ -188,7 +188,7 @@ export class QrGuestController {
   @HttpCode(200)
   @ApiOperation({
     summary:
-      'Join the table with name and a WhatsApp-verified phone (both required); returns the device secret',
+      'Join the table with name and an SMS-verified phone (both required); returns the device secret',
   })
   @ApiBadRequestResponse(apiError('Phone not verified (code PHONE_VERIFICATION_REQUIRED)'))
   @ApiBody({ schema: zodOpenApiSchema(qrJoinRequestSchema) })

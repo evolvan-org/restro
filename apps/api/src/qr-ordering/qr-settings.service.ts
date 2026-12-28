@@ -73,7 +73,7 @@ export class QrSettingsService {
           guestPhone: input.guestPhone,
           brandColor: input.brandColor,
         },
-        // REST-116: a new or changed number needs a WhatsApp code proof; clearing it needs none and
+        // REST-116: a new or changed number needs an SMS code proof; clearing it needs none and
         // drops the verification; an unchanged number keeps whatever state it had.
         async (tx) => {
           if (input.guestPhone === null) return { guestPhoneVerifiedAt: null };
@@ -92,7 +92,7 @@ export class QrSettingsService {
     );
   }
 
-  /** Sends a WhatsApp code to the restaurant's new guest-facing number. */
+  /** Sends a code by SMS to the restaurant's new guest-facing number. */
   sendPhoneOtp(
     actor: Actor,
     input: SendPhoneOtpRequest,

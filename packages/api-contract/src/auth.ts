@@ -26,7 +26,7 @@ export const registerRequestSchema = z.object({
   name: userNameSchema,
   restaurantName: z.string().trim().min(1).max(255),
   email: userEmailSchema,
-  /** The owner's mobile, verified by a WhatsApp code before the account is created (REST-116). */
+  /** The owner's mobile, verified by an SMS code before the account is created (REST-116). */
   phone: e164PhoneSchema,
   /** From `POST /auth/phone-otp/verify` for this same phone. */
   phoneVerificationToken: phoneVerificationTokenSchema,

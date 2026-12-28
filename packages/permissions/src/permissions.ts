@@ -63,6 +63,8 @@ export const Permission = {
   RESERVATION_ASSIGN_TABLE: 'reservation:assign-table',
   /** Move booked or seated guests, with their order and QR session, to another table (REST-118). */
   RESERVATION_MOVE_TABLE: 'reservation:move-table',
+  /** Let a walk-in or reservation continue without the guest's phone code (REST-179). */
+  RESERVATION_APPROVE_UNVERIFIED: 'reservation:approve-unverified',
 
   // Guest statistics (top spenders, lapsed regulars, no-shows; shows phone numbers)
   GUEST_READ: 'guest:read',

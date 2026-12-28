@@ -86,16 +86,16 @@ export class GuestsController {
   @HttpCode(200)
   @RequirePermissions(Permission.RESERVATION_WRITE)
   @ApiOperation({
-    summary: "Send a WhatsApp verification code to a guest's phone",
+    summary: "Send a verification code by SMS to a guest's phone",
     description:
-      'Needed before a walk-in or reservation for a new or unverified guest, or when an edit ' +
+      'Needed for every walk-in and reservation, or when an edit ' +
       'changes the guest phone. Requires `reservation:write`.',
   })
   @ApiBody({ schema: zodOpenApiSchema(sendPhoneOtpRequestSchema) })
   @ApiOkResponse({ schema: zodOpenApiSchema(sendPhoneOtpResponseSchema) })
   @ApiResponse({ status: 429, ...apiError('Resend cooldown or hourly limit reached') })
   @ApiServiceUnavailableResponse(
-    apiError('WhatsApp delivery is unavailable (code OTP_DELIVERY_UNAVAILABLE)'),
+    apiError('SMS delivery is unavailable (code OTP_DELIVERY_UNAVAILABLE)'),
   )
   sendPhoneOtp(
     @CurrentActor() actor: Actor,

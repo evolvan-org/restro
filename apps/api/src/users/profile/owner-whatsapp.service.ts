@@ -1,13 +1,12 @@
 import { createHmac, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 
 import {
-  BadGatewayException,
   BadRequestException,
   HttpException,
   HttpStatus,
+  Inject,
   Injectable,
   Logger,
-  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -25,9 +24,16 @@ import {
 
 import { RateLimitService } from '../../common/rate-limit/rate-limit.service';
 import type { Env } from '../../config/env.validation';
-import { isPhoneVerificationDisabled } from '../../phone-verification/phone-verification.service';
-import { WhatsAppService } from '../../whatsapp/whatsapp.service';
-import { WA_TEMPLATE, WhatsAppDeliveryError } from '../../whatsapp/whatsapp.types';
+import {
+  deliveryUnavailable,
+  isPhoneVerificationDisabled,
+} from '../../phone-verification/phone-verification.service';
+import {
+  OTP_SENDER,
+  OtpDeliveryUnavailableError,
+  OtpRecipientRejectedError,
+  type OtpSender,
+} from '../../phone-verification/sender/otp-sender';
 import { OwnerWhatsAppRepository, type OwnerWhatsAppUser } from './owner-whatsapp.repository';
 
 const SENDS_PER_HOUR = 5;
@@ -38,7 +44,7 @@ export class OwnerWhatsAppService {
 
   constructor(
     private readonly repository: OwnerWhatsAppRepository,
-    private readonly whatsApp: WhatsAppService,
+    @Inject(OTP_SENDER) private readonly sender: OtpSender,
     private readonly rateLimit: RateLimitService,
     private readonly config: ConfigService<Env, false>,
   ) {}
@@ -69,10 +75,17 @@ export class OwnerWhatsAppService {
     }
     await this.rateLimit.consume('WA_CODE_SEND_HOUR', userId, SENDS_PER_HOUR, 60 * 60 * 1000);
 
+    if (!this.sender.isAvailable()) {
+      this.logger.error('Owner WhatsApp number code requested but SMS sending is not configured');
+      throw deliveryUnavailable();
+    }
+
     const id = randomUUID();
-    const code = randomInt(0, 10 ** WA_CODE_LENGTH)
-      .toString()
-      .padStart(WA_CODE_LENGTH, '0');
+    const code =
+      this.sender.fixedCode ??
+      randomInt(0, 10 ** WA_CODE_LENGTH)
+        .toString()
+        .padStart(WA_CODE_LENGTH, '0');
     await this.repository.createVerification({
       id,
       userId,
@@ -82,25 +95,12 @@ export class OwnerWhatsAppService {
       attemptsLeft: WA_CODE_MAX_ATTEMPTS,
     });
 
-    let metaMessageId: string;
     try {
-      metaMessageId = await this.whatsApp.sendVerificationCode({
-        toPhone: input.phone,
-        code,
-        idempotencyKey: id,
-      });
+      await this.sender.send({ to: input.phone, code, idempotencyKey: id });
     } catch (error) {
       await this.repository.deleteVerification(id);
       throw this.toSendError(error);
     }
-
-    await this.repository.recordSent({
-      verificationId: id,
-      restaurantId: user.restaurantId,
-      toPhone: input.phone,
-      metaMessageId,
-      templateName: WA_TEMPLATE.VERIFY_CODE,
-    });
     return this.toResponse(user);
   }
 
@@ -161,34 +161,18 @@ export class OwnerWhatsAppService {
             ).toISOString(),
             attemptsLeft: pending.attemptsLeft,
             expired: pending.attemptsLeft <= 0 || pending.expiresAt.getTime() <= now,
-            delivery: await this.repository.deliveryStatus(pending.metaMessageId),
           }
         : null,
     });
   }
 
-  private toSendError(error: unknown): HttpException {
-    if (!(error instanceof WhatsAppDeliveryError)) throw error;
-    this.logger.warn('WhatsApp verification code not sent', {
-      waCode: error.code,
-      waError: error.metaError,
-    });
-    switch (error.metaError) {
-      case 'NOT_CONFIGURED':
-        return new ServiceUnavailableException("WhatsApp isn't set up on this server yet.");
-      case '131030':
-        return new BadRequestException(
-          "This number isn't on the WhatsApp test number's allowed list. Add it in Meta's API Setup, or use another number.",
-        );
-      case '132001':
-        return new ServiceUnavailableException(
-          "The verification message isn't approved by WhatsApp yet. Try again later.",
-        );
-      default:
-        return new BadGatewayException(
-          "We couldn't send a code to this number on WhatsApp. Check the number and try again.",
-        );
+  /** The sender already logged why; this turns it into what the user can do about it. */
+  private toSendError(error: unknown): unknown {
+    if (error instanceof OtpRecipientRejectedError) {
+      return new BadRequestException(error.userMessage);
     }
+    if (error instanceof OtpDeliveryUnavailableError) return deliveryUnavailable();
+    return error;
   }
 
   private hash(verificationId: string, code: string): string {

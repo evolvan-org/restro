@@ -1,7 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 
 import {
-  WA_TEMPLATE,
   type WaMediaUpload,
   type WaRequest,
   type WaSendResult,
@@ -23,12 +22,6 @@ export class FakeWhatsAppAdapter implements WhatsAppAdapter {
       toPhone: request.toPhone,
       metaMessageId,
     });
-    if (request.template === WA_TEMPLATE.VERIFY_CODE) {
-      // No real WhatsApp in dev: the code is only visible here.
-      this.logger.warn(
-        `Fake WhatsApp verification code for ${request.toPhone}: ${request.variables.code}`,
-      );
-    }
     return { metaMessageId };
   }
 

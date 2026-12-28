@@ -6,6 +6,7 @@ import {
 } from '@rms/api-contract';
 import { SYSTEM_TABLE_STATUSES } from '@rms/db';
 
+import type { BillApprovalService } from '../bills/bill-approval.service';
 import type { Actor } from '../common/auth/authenticated-request';
 import { PrismaService } from '../common/database/prisma.service';
 import type { NotificationsService } from '../notifications/notifications.service';
@@ -49,6 +50,7 @@ describeWithPostgres('Reservation lifecycle in PostgreSQL', () => {
     repository,
     { reservationCreated: notify } as unknown as NotificationsService,
     phoneVerification,
+    { approve: () => Promise.resolve(actor.userId) } as unknown as BillApprovalService,
   );
   const walkIns = new WalkInsService(repository, reservations);
   const orders = new OrdersService(
@@ -174,6 +176,50 @@ describeWithPostgres('Reservation lifecycle in PostgreSQL', () => {
     expect(audits.filter(({ isManual }) => !isManual)).toEqual([
       expect.objectContaining({ actorUserId: actor.userId, toStatusId: statuses.RESERVED }),
     ]);
+  });
+
+  it('REST-179: records on the visit whether the phone was verified or who approved it', async () => {
+    const phoneFields = (id: string) =>
+      prisma.reservation.findUniqueOrThrow({
+        where: { id },
+        select: {
+          guestPhoneVerifiedAt: true,
+          guestPhoneApprovedByUserId: true,
+          guest: { select: { phoneVerifiedAt: true } },
+        },
+      });
+    const input = newBooking(300);
+    const verified = await reservations.create(actor, input);
+    const first = await phoneFields(verified.id);
+    expect(first).toMatchObject({
+      guestPhoneVerifiedAt: expect.any(Date),
+      guestPhoneApprovedByUserId: null,
+    });
+
+    // Same number, no code: the visit is unverified, the guest keeps their last verification.
+    const approved = await walkIns.create(actor, {
+      guestName: input.guestName,
+      phoneNumber: input.phoneNumber,
+      partySize: input.partySize,
+      tableId: tableA,
+      secondaryTableIds: [],
+      phoneOverride: {},
+    });
+    expect(await phoneFields(approved.id)).toEqual({
+      guestPhoneVerifiedAt: null,
+      guestPhoneApprovedByUserId: actor.userId,
+      guest: first.guest,
+    });
+
+    await reservations.update(actor, verified.id, {
+      guest: { phoneNumber: '+919876500179' },
+      phoneOverride: {},
+    });
+    expect(await phoneFields(verified.id)).toEqual({
+      guestPhoneVerifiedAt: null,
+      guestPhoneApprovedByUserId: actor.userId,
+      guest: { phoneVerifiedAt: null },
+    });
   });
 
   it('keeps a past booking out of Available tiles and selects the booking that holds a Reserved tile', async () => {

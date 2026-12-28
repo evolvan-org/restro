@@ -21,8 +21,6 @@ export const WA_TEMPLATE = {
    * approved on Restro's WABA; until then receipts fall back to BILL_PAID_FALLBACK (text only).
    */
   BILL_RECEIPT: 'restro_bill_receipt',
-  /** Authentication template (copy-code button) that verifies an owner's WhatsApp number. */
-  VERIFY_CODE: 'restro_verify_code',
   /** End-of-day summary to owners and managers when a business day is closed (REST-131). */
   DAY_CLOSING_SUMMARY: 'restro_day_closing_summary',
 } as const;
@@ -53,10 +51,6 @@ export type BillPaidFallbackVariables = BillPaidVariables;
 export type BillReceiptVariables = BillPaidVariables & {
   /** The receipt PDF, already uploaded to Meta. */
   document: { mediaId: string; filename: string };
-};
-
-export type VerifyCodeVariables = {
-  code: string;
 };
 
 /** Every value is single-line text: Meta rejects newlines in template variables. */
@@ -99,14 +93,6 @@ export type WaRequest =
       toPhone: string;
       template: typeof WA_TEMPLATE.BILL_RECEIPT;
       variables: BillReceiptVariables;
-      idempotencyKey: string;
-      phoneNumberId: string;
-      accessToken: string;
-    }
-  | {
-      toPhone: string;
-      template: typeof WA_TEMPLATE.VERIFY_CODE;
-      variables: VerifyCodeVariables;
       idempotencyKey: string;
       phoneNumberId: string;
       accessToken: string;

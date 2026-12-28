@@ -28,6 +28,33 @@ describe('validateEnv (Master Admin)', () => {
   });
 });
 
+describe('validateEnv (SMS codes)', () => {
+  it('defaults to the fake provider', () => {
+    expect(validateEnv(base).SMS_PROVIDER).toBe('fake');
+  });
+
+  it('boots with Twilio selected but not configured', () => {
+    const env = validateEnv({
+      ...base,
+      SMS_PROVIDER: 'twilio',
+      TWILIO_ACCOUNT_SID: '',
+      TWILIO_API_KEY_SID: '',
+      TWILIO_API_KEY_SECRET: '',
+      TWILIO_MESSAGING_SERVICE_SID: '',
+    });
+    expect(env.SMS_PROVIDER).toBe('twilio');
+    expect(env.TWILIO_ACCOUNT_SID).toBeUndefined();
+    expect(env.TWILIO_API_KEY_SECRET).toBeUndefined();
+  });
+
+  it.each(['TWILIO_ACCOUNT_SID', 'TWILIO_API_KEY_SID', 'TWILIO_MESSAGING_SERVICE_SID'])(
+    'rejects a malformed %s',
+    (key) => {
+      expect(() => validateEnv({ ...base, [key]: 'XX123' })).toThrow(new RegExp(key));
+    },
+  );
+});
+
 describe('validateEnv (Razorpay)', () => {
   it('defaults to the fake provider with no secrets', () => {
     expect(validateEnv(base).RAZORPAY_PROVIDER).toBe('fake');

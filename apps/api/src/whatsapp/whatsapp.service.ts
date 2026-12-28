@@ -21,7 +21,6 @@ import { deliverWhatsAppBestEffort } from './whatsapp-delivery';
  *   - sendBillPaidReceipt   – after a payment is recorded (best-effort)
  *   - sendOnboardingWelcome – after onboarding completes (best-effort)
  *   - sendDayClosingSummary – end-of-day summary to owners and managers (best-effort)
- *   - sendVerificationCode  – one-time codes (throws on failure)
  *   - sendTestMessage       – a sample receipt (with a sample PDF) from Settings (throws on failure)
  *
  * Best-effort sends log a provider failure and never bubble it up to callers.
@@ -290,33 +289,6 @@ export class WhatsAppService {
         return result.metaMessageId;
       },
     );
-  }
-
-  // ---------------------------------------------------------------------------
-  // Owner number verification (system message, not best-effort)
-  // ---------------------------------------------------------------------------
-
-  /** Sends a one-time code from Restro's platform number. Throws WhatsAppDeliveryError on failure. */
-  async sendVerificationCode(params: {
-    toPhone: string;
-    code: string;
-    idempotencyKey: string;
-  }): Promise<string> {
-    const fake = this.config.get<string>('WA_PROVIDER') === 'fake';
-    const phoneNumberId = this.platformPhoneNumberId ?? (fake ? 'fake' : undefined);
-    const accessToken = this.platformAccessToken ?? (fake ? 'fake' : undefined);
-    if (!phoneNumberId || !accessToken) {
-      throw new WhatsAppDeliveryError(undefined, 'NOT_CONFIGURED');
-    }
-    const result = await this.adapter.send({
-      toPhone: params.toPhone,
-      template: WA_TEMPLATE.VERIFY_CODE,
-      variables: { code: params.code },
-      idempotencyKey: params.idempotencyKey,
-      phoneNumberId,
-      accessToken,
-    });
-    return result.metaMessageId;
   }
 
   // ---------------------------------------------------------------------------

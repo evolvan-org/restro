@@ -26,7 +26,7 @@ export class GuestsService {
     return guest ? toGuest(guest) : null;
   }
 
-  /** Staff sends a WhatsApp code to the guest; the guest reads it out and staff enters it (REST-116). */
+  /** Staff texts a code to the guest; the guest reads it out and staff enters it (REST-116). */
   sendPhoneOtp(
     actor: Actor,
     input: SendPhoneOtpRequest,

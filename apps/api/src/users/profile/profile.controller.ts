@@ -113,10 +113,14 @@ export class ProfileController {
   @Put('approval-pin')
   @HttpCode(HttpStatus.OK)
   @UseGuards(PermissionsGuard)
-  @RequireAnyPermission(Permission.BILL_APPROVE_DISCOUNT, Permission.BILL_REPRINT)
+  @RequireAnyPermission(
+    Permission.BILL_APPROVE_DISCOUNT,
+    Permission.BILL_REPRINT,
+    Permission.RESERVATION_APPROVE_UNVERIFIED,
+  )
   @ApiOperation({
     summary:
-      "Set or change the caller's manager approval PIN (needs bill:approve-discount or bill:reprint)",
+      "Set or change the caller's manager approval PIN (needs bill:approve-discount, bill:reprint or reservation:approve-unverified)",
   })
   @ApiBody({ schema: zodOpenApiSchema(setApprovalPinRequestSchema) })
   @ApiOkResponse({
@@ -124,7 +128,9 @@ export class ProfileController {
     schema: zodOpenApiSchema(changePasswordResponseSchema),
   })
   @ApiBadRequestResponse(apiError('The PIN is invalid or the current password is incorrect'))
-  @ApiForbiddenResponse(apiError('Missing bill:approve-discount or bill:reprint'))
+  @ApiForbiddenResponse(
+    apiError('Missing bill:approve-discount, bill:reprint and reservation:approve-unverified'),
+  )
   @ApiUnauthorizedResponse(apiError('Authentication failed or the account is inactive'))
   setApprovalPin(
     @CurrentActor() actor: Actor,

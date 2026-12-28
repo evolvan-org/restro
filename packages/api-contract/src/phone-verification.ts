@@ -2,7 +2,7 @@ import { normalizePhone } from '@rms/shared';
 import { z } from 'zod';
 
 /**
- * Phone numbers and WhatsApp one-time codes (REST-116). Every phone the app verifies is normalized to
+ * Phone numbers and SMS one-time codes (REST-116, REST-179). Every phone the app verifies is normalized to
  * E.164 (`+919876543210`); a number typed without a country code is read as Indian (`+91`).
  */
 
@@ -62,7 +62,15 @@ export const phoneOtpPurposeSchema = z.enum([
 ]);
 export type PhoneOtpPurpose = z.infer<typeof phoneOtpPurposeSchema>;
 
-export const sendPhoneOtpRequestSchema = z.object({ phone: e164PhoneSchema }).strict();
+/** Codes only go to Indian mobiles: it blocks SMS fraud from the public QR page (REST-179). */
+export const sendPhoneOtpRequestSchema = z
+  .object({
+    phone: e164PhoneSchema.refine(
+      (value) => /^\+91[6-9]\d{9}$/.test(value),
+      'We can only text codes to Indian mobile numbers',
+    ),
+  })
+  .strict();
 
 export const sendPhoneOtpResponseSchema = z
   .object({
@@ -105,7 +113,7 @@ export const phoneVerificationTokenSchema = z
 
 /**
  * GET /phone-verification/config (public). `required` is false when the server runs with
- * PHONE_VERIFICATION_DISABLED=true (local, staging): forms skip the WhatsApp code step.
+ * PHONE_VERIFICATION_DISABLED=true (local, staging): forms skip the code step.
  */
 export const phoneVerificationConfigSchema = z.object({ required: z.boolean() }).strict();
 export type PhoneVerificationConfig = z.infer<typeof phoneVerificationConfigSchema>;

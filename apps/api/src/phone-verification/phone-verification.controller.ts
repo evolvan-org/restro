@@ -13,7 +13,7 @@ export class PhoneVerificationController {
 
   // GET /phone-verification/config
   @Get('config')
-  @ApiOperation({ summary: 'Whether phone numbers must be verified with a WhatsApp code' })
+  @ApiOperation({ summary: 'Whether phone numbers must be verified with an SMS code' })
   @ApiOkResponse({ schema: zodOpenApiSchema(phoneVerificationConfigSchema) })
   getConfig(): PhoneVerificationConfig {
     return this.service.publicConfig();
