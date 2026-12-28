@@ -1,6 +1,6 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 
-import { type GatewayPaymentState, RazorpayGatewayError } from '../payments/razorpay.gateway';
+import { RazorpayGatewayError } from '../payments/razorpay.gateway';
 
 /** Restro's own payment account, used by restaurants to pay for their plan. */
 export interface PlatformPaymentGateway {
@@ -16,7 +16,8 @@ export interface PlatformPaymentGateway {
     orderId: string,
   ): Promise<
     | { status: 'paid'; paymentId: string }
-    | { status: Exclude<GatewayPaymentState['status'], 'paid'> }
+    | { status: 'failed'; reason: string | null }
+    | { status: 'cancelled' | 'expired' | 'pending' }
   >;
   /** Returns the existing one for the same email and phone. */
   createCustomer(input: {

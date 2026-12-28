@@ -24,7 +24,13 @@ const eventSchema = z.object({
   payload: z.object({
     subscription: z.object({ entity: z.object({ id: z.string() }) }).optional(),
     payment: z
-      .object({ entity: z.object({ id: z.string(), order_id: z.string().nullish() }) })
+      .object({
+        entity: z.object({
+          id: z.string(),
+          order_id: z.string().nullish(),
+          error_description: z.string().nullish(),
+        }),
+      })
       .optional(),
   }),
 });
@@ -67,8 +73,14 @@ export class PlatformWebhookController {
       const paid = payload.payment?.entity;
       const payment = paid?.order_id && (await this.payments.findPaymentByOrder(paid.order_id));
       if (paid && payment) await this.subscriptions.capturePayment(payment.id, paid.id);
+    } else if (event === 'payment.failed') {
+      // Only shown on the invoice: the same order can be tried again.
+      const failed = payload.payment?.entity;
+      const payment = failed?.order_id && (await this.payments.findPaymentByOrder(failed.order_id));
+      if (failed && payment) {
+        await this.payments.recordFailure(payment.id, failed.error_description ?? null);
+      }
     }
-    // `payment.failed` needs nothing: the owner can try the same order again.
     return { ok: true };
   }
 }

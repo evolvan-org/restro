@@ -30,7 +30,8 @@ describe('choosing a plan to try', () => {
       onTrial({ planChosenAt: null, trialEndsAt: PAST }),
     );
     await service.chooseTrialPlan('r1', { packageId: 'silver' });
-    const trialEndsAt = new Date('2026-12-31T10:00:00Z');
+    // Free for the rest of the 17th and 14 full days: the first invoice comes on 1 January.
+    const trialEndsAt = new Date('2027-01-01T00:00:00+05:30');
     expect(state.sub).toMatchObject({
       package: PACKAGES.silver,
       planChosenAt: NOW,
@@ -51,7 +52,7 @@ describe('choosing a plan to try', () => {
       status: 'TRIALING',
       package: PACKAGES.silver,
       planChosenAt: NOW,
-      trialEndsAt: new Date('2026-12-31T10:00:00Z'),
+      trialEndsAt: new Date('2027-01-01T00:00:00+05:30'),
     });
     expect(applyPackageSnapshot).toHaveBeenCalledWith(expect.anything(), 'r1', 'silver');
     expect(ensureCustomer).toHaveBeenCalledWith('r1');
@@ -128,7 +129,9 @@ describe('buying', () => {
   });
 
   it('restarts a lapsed plan from the payment, not from the old end', async () => {
-    const { service, state, pay } = setup(onAnnualGold({ currentPeriodEnd: PAST }));
+    const { service, state, pay } = setup(
+      onAnnualGold({ currentPeriodEnd: new Date('2026-12-01T00:00:00Z') }),
+    );
     expect((await service.get('r1')).state).toBe('LAPSED');
     await pay('gold');
     expect(state.sub).toMatchObject({
@@ -151,7 +154,7 @@ describe('buying', () => {
     );
   });
 
-  it('sells monthly plans only through auto-debit', async () => {
+  it('has nothing to sell for a month that is already paid', async () => {
     const { checkout } = setup(onGold());
     await expect(checkout('gold', 'MONTHLY')).rejects.toBeInstanceOf(ConflictException);
   });
@@ -295,11 +298,12 @@ describe('scheduling a downgrade', () => {
     expect(state.sub).toMatchObject({ pendingPackageId: null, pendingChangeAt: null });
   });
 
-  it('leaves monthly plans to auto-debit', async () => {
+  it('works on monthly plans too', async () => {
     const { service } = setup(onGold());
-    await expect(service.scheduleDowngrade('r1', { packageId: 'silver' })).rejects.toBeInstanceOf(
-      ConflictException,
-    );
+    await expect(service.scheduleDowngrade('r1', { packageId: 'silver' })).resolves.toMatchObject({
+      pendingPackage: { id: 'silver' },
+      pendingChangeAt: END.toISOString(),
+    });
   });
 
   it('needs a running paid term', async () => {

@@ -80,6 +80,11 @@ export class PlanMessagesService {
   }
 }
 
+/** A moment on the last day of something that ends at `end`, which is often midnight. */
+export function lastDayOf(end: Date): Date {
+  return new Date(end.getTime() - 1);
+}
+
 /** "7 Jan 2027" where the restaurant is. */
 export function planDate(date: Date, timeZone: string): string {
   return new Intl.DateTimeFormat('en-IN', {

@@ -7,6 +7,8 @@ import {
 } from '@rms/entitlements';
 import { businessDateFor, businessDayWindow } from '@rms/shared';
 
+import { locksExactly, paymentDueAt } from '../billing/billing-terms';
+
 /** Prisma `subscription` select for everything that decides whether a restaurant can be used. */
 export const planAccessSelect = {
   status: true,
@@ -38,12 +40,14 @@ function endOfBusinessDay(end: Date, { restaurant }: PlanAccessRecord): Date {
 }
 
 export function planAccess(sub: PlanAccessRecord, now: Date): PlanAccess {
-  const until = coveredUntil(sub);
-  const state = subscriptionState(sub, now, (end) => endOfBusinessDay(end, sub));
+  const dueAt = (end: Date): Date => paymentDueAt(end, sub.restaurant.timezone);
+  const locksAt = (end: Date): Date => (locksExactly() ? end : endOfBusinessDay(end, sub));
+  const until = coveredUntil(sub, dueAt);
+  const state = subscriptionState(sub, now, locksAt, dueAt);
   const noticePeriod = sub.fullLockAt !== null && sub.fullLockAt > now;
   return {
     state,
     lock: state !== 'LAPSED' ? 'NONE' : noticePeriod ? 'READ_ONLY' : 'FULL',
-    locksAt: until && endOfBusinessDay(until, sub),
+    locksAt: until && locksAt(until),
   };
 }

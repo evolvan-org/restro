@@ -81,6 +81,18 @@ export type SubscriptionLockNoticeVariables = {
   plansUrl: string;
 };
 
+export type SubscriptionInvoiceVariables = {
+  name: string;
+  restaurantName: string;
+  invoiceNumber: string;
+  plan: string;
+  /** Including GST, e.g. "₹4,718.82". */
+  amount: string;
+  /** The last day to pay. */
+  dueOn: string;
+  plansUrl: string;
+};
+
 export type EmailRequest =
   | {
       to: { email: string; name: string };
@@ -122,6 +134,12 @@ export type EmailRequest =
       to: { email: string; name: string };
       template: 'SUBSCRIPTION_LOCK_NOTICE';
       variables: SubscriptionLockNoticeVariables;
+      idempotencyKey: string;
+    }
+  | {
+      to: { email: string; name: string };
+      template: 'SUBSCRIPTION_INVOICE_READY' | 'SUBSCRIPTION_INVOICE_DUE';
+      variables: SubscriptionInvoiceVariables;
       idempotencyKey: string;
     }
   | {

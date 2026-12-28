@@ -1,0 +1,136 @@
+import PDFDocument from 'pdfkit';
+
+import type { InvoiceRecord } from './invoices.repository';
+
+const LEFT = 48;
+const RIGHT = 547;
+const GREY = '#6b5f57';
+
+/** Helvetica has no ₹ glyph. */
+function money(paise: number): string {
+  const value = (paise / 100).toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return `INR ${value}`;
+}
+
+/**
+ * Same state: half CGST, half SGST. Different states: IGST. A GSTIN starts with its state's code;
+ * a restaurant without one is billed as in Restro's own state.
+ */
+export function gstLines(
+  invoice: Pick<InvoiceRecord, 'gstPaise' | 'buyerGstin' | 'sellerGstin'>,
+): { label: string; paise: number }[] {
+  const { gstPaise, buyerGstin, sellerGstin } = invoice;
+  if (!sellerGstin) return [{ label: 'GST (18%)', paise: gstPaise }];
+  const buyerState = /^\d{2}/.exec(buyerGstin?.trim() ?? '')?.[0];
+  if (buyerState && buyerState !== sellerGstin.slice(0, 2)) {
+    return [{ label: 'IGST (18%)', paise: gstPaise }];
+  }
+  const half = Math.floor(gstPaise / 2);
+  return [
+    { label: 'CGST (9%)', paise: half },
+    { label: 'SGST (9%)', paise: gstPaise - half },
+  ];
+}
+
+/** An A4 invoice. It is a tax invoice only when Restro's GSTIN was configured at the time. */
+export function renderInvoicePdf(invoice: InvoiceRecord, timeZone: string): Promise<Buffer> {
+  const date = (at: Date): string =>
+    new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone }).format(at);
+  const lastDay = (end: Date): string => date(new Date(end.getTime() - 1));
+  const title = invoice.sellerGstin ? 'Tax invoice' : 'Invoice';
+
+  const doc = new PDFDocument({
+    size: 'A4',
+    margins: { top: 48, bottom: 48, left: LEFT, right: 595 - RIGHT },
+    info: { Title: `${title} ${invoice.number}`, Author: invoice.sellerName },
+  });
+  const chunks: Buffer[] = [];
+  doc.on('data', (chunk: Buffer) => chunks.push(chunk));
+  const done = new Promise<Buffer>((resolve, reject) => {
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+  });
+
+  const party = (
+    heading: string,
+    x: number,
+    y: number,
+    lines: (string | null | undefined)[],
+  ): number => {
+    doc.font('Helvetica').fontSize(9).fillColor(GREY).text(heading, x, y, { width: 235 });
+    const [name, ...rest] = lines.filter((line): line is string => Boolean(line));
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(11)
+      .fillColor('black')
+      .text(name ?? '', { width: 235 });
+    doc.font('Helvetica').fontSize(10);
+    for (const line of rest) doc.text(line, { width: 235 });
+    return doc.y;
+  };
+  const row = (label: string, value: string, bold = false): void => {
+    const y = doc.y + 6;
+    doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(bold ? 12 : 10);
+    doc.text(value, 380, y, { width: RIGHT - 380, align: 'right' });
+    doc.text(label, LEFT, y, { width: 320 });
+  };
+  const rule = (): void => {
+    const y = doc.y + 8;
+    doc.moveTo(LEFT, y).lineTo(RIGHT, y).lineWidth(0.5).strokeColor('#d8cfc6').stroke();
+    doc.y = y;
+  };
+
+  doc.font('Helvetica-Bold').fontSize(20).text(title, LEFT, 48);
+  doc.font('Helvetica').fontSize(10).fillColor(GREY);
+  doc.text(`No. ${invoice.number}`).text(`Date: ${date(invoice.issuedAt)}`);
+  if (invoice.dueAt) doc.text(`Pay by: ${lastDay(invoice.dueAt)}`);
+  const status =
+    invoice.status === 'PAID' && invoice.paidAt
+      ? `PAID on ${date(invoice.paidAt)}`
+      : invoice.status === 'CANCELLED'
+        ? 'CANCELLED'
+        : 'UNPAID';
+  doc.font('Helvetica-Bold').fillColor('black');
+  doc.text(status, 380, 54, { width: RIGHT - 380, align: 'right' });
+
+  const top = 130;
+  const from = party('From', LEFT, top, [
+    invoice.sellerName,
+    invoice.sellerAddress,
+    invoice.sellerGstin && `GSTIN: ${invoice.sellerGstin}`,
+  ]);
+  const to = party('Billed to', 312, top, [
+    invoice.buyerName,
+    invoice.buyerAddress,
+    invoice.buyerGstin && `GSTIN: ${invoice.buyerGstin}`,
+  ]);
+  doc.y = Math.max(from, to) + 16;
+
+  rule();
+  const term = invoice.interval === 'ANNUAL' ? 'annual' : 'monthly';
+  const what = invoice.kind === 'UPGRADE' ? 'upgrade, for the days left' : `${term} plan`;
+  row(`Restro ${invoice.packageName}: ${what}`, money(invoice.amountPaise));
+  doc.fontSize(9).fillColor(GREY);
+  const covers = `${date(invoice.periodStart)} to ${lastDay(invoice.periodEnd)}`;
+  doc.text(invoice.sacCode ? `${covers} · SAC ${invoice.sacCode}` : covers, LEFT);
+  doc.fillColor('black');
+  rule();
+  row('Taxable value', money(invoice.amountPaise));
+  for (const line of gstLines(invoice)) row(line.label, money(line.paise));
+  rule();
+  row('Total', money(invoice.totalPaise), true);
+
+  if (invoice.cancelReason) {
+    doc
+      .font('Helvetica')
+      .fontSize(10)
+      .text(`Cancelled: ${invoice.cancelReason}`, LEFT, doc.y + 20);
+  }
+  doc.font('Helvetica').fontSize(9).fillColor(GREY);
+  doc.text('Generated by computer; no signature is needed.', LEFT, doc.y + 24);
+  doc.end();
+  return done;
+}

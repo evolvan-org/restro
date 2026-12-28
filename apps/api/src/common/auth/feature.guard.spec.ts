@@ -94,6 +94,7 @@ describe('FeatureGuard', () => {
         pendingChangeAt: null,
         autoRenew: false,
         paymentRetrying: false,
+        paymentDueBy: null,
         lock: 'NONE',
         locksAt: null,
         fullLockAt: null,

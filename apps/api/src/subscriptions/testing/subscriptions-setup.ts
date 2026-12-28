@@ -1,6 +1,11 @@
+import type { ConfigService } from '@nestjs/config';
+import { termEnd } from '@rms/entitlements';
+
 import type { Actor } from '../../common/auth/authenticated-request';
 import type { EntitlementsRepository } from '../../entitlements/entitlements.repository';
 import { FakePlatformPaymentGateway } from '../fake-platform-payment.gateway';
+import type { InvoiceRecord, InvoicesRepository, NewInvoice } from '../invoices.repository';
+import { InvoicesService } from '../invoices.service';
 import { isApprovedMandate, isLiveMandate } from '../mandate-status';
 import type { MandateRecord, MandatesRepository } from '../mandates.repository';
 import { MandatesService } from '../mandates.service';
@@ -49,6 +54,7 @@ export function onGold(overrides: Partial<SubscriptionRecord> = {}): Subscriptio
     graceUntil: null,
     fullLockAt: null,
     planChosenAt: START,
+    billingDay: null,
     restaurant: { timezone: 'Asia/Kolkata', dayClosingCutoffMinute: 240 },
     pendingPackageId: null,
     pendingChangeAt: null,
@@ -88,6 +94,7 @@ export function setup(
     sub: initial as SubscriptionRecord,
     payments: [] as (PaymentRecord & { appliedAt: Date | null; mandateId?: string | null })[],
     mandates: [] as (MandateRecord & { createdAt: Date })[],
+    invoices: [] as InvoiceRecord[],
   };
   const update = (data: Partial<SubscriptionRecord> & { packageId?: string }): Promise<void> => {
     const { packageId, ...rest } = data;
@@ -100,6 +107,7 @@ export function setup(
     return Promise.resolve();
   };
   const payment = (id: string) => state.payments.find((row) => row.id === id) ?? null;
+  const claimed = new Set<string>();
   const repository = {
     transaction: (work: (tx: unknown) => unknown) => work({}),
     lockRestaurant: jest.fn(),
@@ -156,6 +164,12 @@ export function setup(
     clearPending: () => update({ pendingPackageId: null, pendingChangeAt: null }),
     findContact: () =>
       Promise.resolve({ id: 'r1', name: 'Spice Hub', timezone: 'Asia/Kolkata', users: [] }),
+    claimReminder: (_id: string, end: Date, days: number) => {
+      const key = `${end.getTime()}|${days}`;
+      const isNew = !claimed.has(key);
+      claimed.add(key);
+      return Promise.resolve(isNew);
+    },
     findDueChanges: () => Promise.resolve(['r1']),
     findWaitingPayment: (_tx: unknown, _id: string, packageId: string) =>
       Promise.resolve(
@@ -168,6 +182,56 @@ export function setup(
             row.package.id === packageId,
         ) ?? null,
       ),
+  };
+  const invoice = (id: string) => state.invoices.find((row) => row.id === id);
+  const openInvoice = () => state.invoices.find((row) => row.status === 'OPEN') ?? null;
+  const invoicesRepository = {
+    create: (_tx: unknown, financialYear: string, data: NewInvoice) => {
+      const count = state.invoices.length + 1;
+      const row = {
+        dueAt: null,
+        paidAt: null,
+        cancelledAt: null,
+        cancelReason: null,
+        status: 'OPEN',
+        payments: [],
+        ...data,
+        id: `invoice-${count}`,
+        number: `RST/${financialYear}/${String(count).padStart(6, '0')}`,
+      } as unknown as InvoiceRecord;
+      state.invoices.push(row);
+      return Promise.resolve(row);
+    },
+    findBuyer: () =>
+      Promise.resolve({ name: 'Spice Hub', address: 'Pune', gstNumber: '27AAAAA0000A1Z5' }),
+    findOpen: () => Promise.resolve(openInvoice()),
+    existsForPeriod: (_tx: unknown, _id: string, periodStart: Date) =>
+      Promise.resolve(
+        state.invoices.some(
+          (row) =>
+            row.status !== 'CANCELLED' &&
+            row.kind !== 'UPGRADE' &&
+            row.periodStart.getTime() === periodStart.getTime(),
+        ),
+      ),
+    list: () => Promise.resolve([...state.invoices].reverse()),
+    find: (_restaurantId: string, id: string) => Promise.resolve(invoice(id) ?? null),
+    markPaid: (_tx: unknown, id: string, paidAt: Date) =>
+      Promise.resolve(void Object.assign(invoice(id) ?? {}, { status: 'PAID', paidAt })),
+    cancel: (_tx: unknown, id: string, cancelReason: string, cancelledAt: Date) =>
+      Promise.resolve(
+        void Object.assign(invoice(id) ?? {}, { status: 'CANCELLED', cancelReason, cancelledAt }),
+      ),
+    findToBill: (now: Date) => {
+      const end = termEnd(state.sub);
+      return Promise.resolve(end && end <= now ? ['r1'] : []);
+    },
+    findAllOpen: () => {
+      const users = [{ id: 'owner', name: 'Asha', email: 'asha@example.test', phone: null }];
+      const restaurant = { id: 'r1', name: 'Spice Hub', timezone: 'Asia/Kolkata', users };
+      const open = openInvoice();
+      return Promise.resolve(open ? [{ ...open, restaurant }] : []);
+    },
   };
   const applyPackageSnapshot = jest.fn().mockResolvedValue(undefined);
   const mandate = (id: string) => state.mandates.find((row) => row.id === id) ?? null;
@@ -247,11 +311,18 @@ export function setup(
     gateway,
     trialPeriodMs,
   );
+  const invoices = new InvoicesService(
+    invoicesRepository as unknown as InvoicesRepository,
+    repository as unknown as SubscriptionsRepository,
+    { send: notify } as unknown as PlanMessagesService,
+    { get: () => undefined } as unknown as ConfigService,
+  );
   const service = new SubscriptionsService(
     repository as unknown as SubscriptionsRepository,
     entitlements,
     mandates,
     customers,
+    invoices,
     gateway,
     trialPeriodMs,
   );
@@ -282,6 +353,7 @@ export function setup(
   };
   return {
     service,
+    invoices,
     mandates,
     state,
     applyPackageSnapshot,

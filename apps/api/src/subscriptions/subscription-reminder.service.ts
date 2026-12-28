@@ -7,12 +7,16 @@ import {
 import { termEnd } from '@rms/entitlements';
 
 import { planAccess } from '../common/auth/plan-access';
+import { usesTestTerms } from '../common/billing/billing-terms';
 import { errorDiagnostics } from '../common/logging/error-diagnostics';
-import { planDate, PlanMessagesService } from './plan-messages.service';
+import { InvoicesService } from './invoices.service';
+import { lastDayOf, planDate, PlanMessagesService } from './plan-messages.service';
+import { reminderMilestone } from './reminder-milestone';
 import { type ExpiringRecord, SubscriptionsRepository } from './subscriptions.repository';
 import { SubscriptionsService } from './subscriptions.service';
 
 const RUN_INTERVAL_MS = 60 * 60_000;
+const TEST_RUN_INTERVAL_MS = 20_000;
 const DAY_MS = 24 * 60 * 60_000;
 const TERM_MILESTONES = [1, 3, 7] as const;
 const TRIAL_MILESTONES = [1, 3] as const;
@@ -20,20 +24,9 @@ const TRIAL_MILESTONES = [1, 3] as const;
 const ENDED = 0;
 const FULL_LOCK_NOTICE = -1;
 
-/** The closest milestone already reached. A missed earlier one is skipped, not sent late. */
-export function reminderMilestone(
-  endsAt: Date,
-  now: Date,
-  milestones: readonly number[],
-): number | null {
-  const daysLeft = (endsAt.getTime() - now.getTime()) / DAY_MS;
-  if (daysLeft <= 0) return null;
-  return [...milestones].sort((a, b) => a - b).find((days) => daysLeft <= days) ?? null;
-}
-
 /**
- * Hourly plan housekeeping: puts paid-for smaller plans in place once the old term ends, and
- * tells owners before a trial or term ends and once it has locked the restaurant. Locking itself
+ * Hourly plan housekeeping: puts paid-for smaller plans in place once the old term ends, sends
+ * invoices, and tells owners before a trial or year ends and once it has locked the restaurant. Locking itself
  * needs no job; it is read from dates.
  */
 @Injectable()
@@ -45,10 +38,14 @@ export class SubscriptionReminderService implements OnApplicationBootstrap, OnMo
     private readonly repository: SubscriptionsRepository,
     private readonly subscriptions: SubscriptionsService,
     private readonly messages: PlanMessagesService,
+    private readonly invoices: InvoicesService,
   ) {}
 
   onApplicationBootstrap(): void {
-    this.timer = setInterval(() => void this.run(), RUN_INTERVAL_MS);
+    this.timer = setInterval(
+      () => void this.run(),
+      usesTestTerms() ? TEST_RUN_INTERVAL_MS : RUN_INTERVAL_MS,
+    );
     this.timer.unref();
     void this.run();
   }
@@ -63,6 +60,11 @@ export class SubscriptionReminderService implements OnApplicationBootstrap, OnMo
       if (applied) this.logger.log(`Applied ${applied} paid plan change(s)`);
     } catch (error) {
       this.logger.error('Applying paid plan changes failed', errorDiagnostics(error));
+    }
+    try {
+      await this.invoices.run();
+    } catch (error) {
+      this.logger.error('Plan invoicing run failed', errorDiagnostics(error));
     }
     try {
       const sent = await this.sendDue();
@@ -117,13 +119,13 @@ export class SubscriptionReminderService implements OnApplicationBootstrap, OnMo
     // Claimed before sending: a reminder may be lost in a crash, but is never sent twice.
     if (!(await this.repository.claimReminder(restaurant.id, endsAt, milestone))) return false;
 
-    const endsOn = planDate(endsAt, restaurant.timezone);
+    const endsOn = planDate(lastDayOf(endsAt), restaurant.timezone);
     const plan = planName(record);
     await this.messages.send(
       restaurant,
       {
         title: `Your ${plan} ends on ${endsOn}`,
-        body: `${isTrial ? 'Add a payment' : 'Renew'} before then to keep using Restro.`,
+        body: `Your ${isTrial ? 'first' : 'next'} invoice comes after that, with 7 days to pay it.`,
         tag: 'subscription-expiring',
       },
       {
@@ -149,12 +151,12 @@ export class SubscriptionReminderService implements OnApplicationBootstrap, OnMo
       restaurant,
       {
         title: `Your ${plan} has ended`,
-        body: 'Restro is locked for everyone on your team. Your data is safe. Pay for a plan to unlock it.',
+        body: 'Its invoice was not paid, so Restro is locked for your whole team. Your data is safe. Pay to unlock it.',
         tag: 'subscription-ended',
       },
       {
         template: 'SUBSCRIPTION_ENDED',
-        variables: { plan, endedOn: planDate(endsAt, restaurant.timezone) },
+        variables: { plan, endedOn: planDate(lastDayOf(endsAt), restaurant.timezone) },
         key: `${endsAt.getTime()}`,
       },
     );

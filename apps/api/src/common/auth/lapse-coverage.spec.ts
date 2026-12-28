@@ -23,6 +23,7 @@ it('lets a lapsed restaurant use only sign-in, profile, plan and subscription ro
   expect(allowed).toEqual([
     'auth/auth.controller.ts',
     'entitlements/entitlements.controller.ts',
+    'subscriptions/invoices.controller.ts',
     'subscriptions/subscriptions.controller.ts',
     'users/profile/profile.controller.ts',
   ]);

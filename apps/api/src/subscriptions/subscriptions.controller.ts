@@ -5,6 +5,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  NotFoundException,
   Post,
   UseGuards,
 } from '@nestjs/common';
@@ -52,6 +53,7 @@ import {
   type SubscriptionResponse,
   subscriptionResponseSchema,
 } from '@rms/api-contract';
+import { AUTO_DEBIT_ENABLED } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 
 import { AllowDuringLapse } from '../common/auth/allow-during-lapse.decorator';
@@ -60,7 +62,10 @@ import type { Actor } from '../common/auth/authenticated-request';
 import { CurrentActor } from '../common/auth/current-actor.decorator';
 import { JwtAuthGuard } from '../common/auth/jwt-auth.guard';
 import { PermissionsGuard } from '../common/auth/permissions.guard';
-import { RequirePermissions } from '../common/auth/require-permissions.decorator';
+import {
+  RequireAnyPermission,
+  RequirePermissions,
+} from '../common/auth/require-permissions.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { apiError, zodOpenApiSchema } from '../common/swagger/zod-openapi';
 import { MandatesService } from './mandates.service';
@@ -150,7 +155,7 @@ export class SubscriptionsController {
   @ApiOperation({
     summary: 'Start a one-time plan payment',
     description:
-      'For annual plans and upgrades; monthly plans use `mandate`. Creates the payment order, or returns the open one for the same purchase. Requires `subscription:manage`.',
+      'For annual plans, upgrades, and starting again after a lock. An unpaid invoice is settled by it, or replaced when another plan is bought. Creates the payment order, or returns the open one for the same purchase. Requires `subscription:manage`.',
   })
   @ApiOkResponse({ description: 'Order', schema: zodOpenApiSchema(startCheckoutResponseSchema) })
   @ApiNotFoundResponse(apiError('Plan not found'))
@@ -165,7 +170,7 @@ export class SubscriptionsController {
 
   @Post('checkout/simulate')
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions(Permission.SUBSCRIPTION_MANAGE)
+  @RequireAnyPermission(Permission.SUBSCRIPTION_MANAGE, Permission.SUBSCRIPTION_PAY)
   @ApiOperation({
     summary: 'Test provider only: pay an order',
     description: 'Returns the body to send to `checkout/confirm`. 404 with a real provider.',
@@ -184,11 +189,11 @@ export class SubscriptionsController {
 
   @Post('checkout/confirm')
   @HttpCode(HttpStatus.OK)
-  @RequirePermissions(Permission.SUBSCRIPTION_MANAGE)
+  @RequireAnyPermission(Permission.SUBSCRIPTION_MANAGE, Permission.SUBSCRIPTION_PAY)
   @ApiOperation({
     summary: 'Confirm a plan payment',
     description:
-      'Verifies the payment signature and updates the plan. Safe to repeat. Requires `subscription:manage`.',
+      'Verifies the payment signature and updates the plan. Safe to repeat. Requires `subscription:manage` or `subscription:pay`.',
   })
   @ApiOkResponse({
     description: 'Updated plan',
@@ -208,18 +213,19 @@ export class SubscriptionsController {
   @HttpCode(HttpStatus.OK)
   @RequirePermissions(Permission.SUBSCRIPTION_MANAGE)
   @ApiOperation({
-    summary: 'Start auto-debit for a monthly plan',
+    summary: 'Start auto-debit for a monthly plan (turned off)',
     description:
       'Creates the approval the owner completes in Razorpay Checkout, or returns the open one. The first month is charged on approval, or when the running trial or paid term ends. Requires `subscription:manage`.',
   })
   @ApiOkResponse({ description: 'Approval', schema: zodOpenApiSchema(startMandateResponseSchema) })
-  @ApiNotFoundResponse(apiError('Plan not found'))
+  @ApiNotFoundResponse(apiError('Plan not found, or auto-debit is turned off'))
   @ApiConflictResponse(apiError("Already on, or this plan can't be bought this way right now"))
   @ApiServiceUnavailableResponse(apiError("Plan payments aren't available"))
   startMandate(
     @CurrentActor() actor: Actor,
     @Body(new ZodValidationPipe(startMandateRequestSchema)) body: StartMandateRequest,
   ): Promise<StartMandateResponse> {
+    if (!AUTO_DEBIT_ENABLED) throw new NotFoundException('Auto-debit is turned off');
     return this.mandates.start(actor, body);
   }
 
@@ -288,7 +294,7 @@ export class SubscriptionsController {
   @ApiOperation({
     summary: 'Schedule a smaller plan',
     description:
-      'For annual terms; monthly ones use `mandate`. Takes effect when the current term ends. Requires `subscription:manage`.',
+      'It is on the next invoice, when the current term ends. Requires `subscription:manage`.',
   })
   @ApiOkResponse({
     description: 'Updated plan',

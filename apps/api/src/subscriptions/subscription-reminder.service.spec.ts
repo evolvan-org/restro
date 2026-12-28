@@ -2,8 +2,10 @@ import type { ConfigService } from '@nestjs/config';
 
 import type { EmailService } from '../email/email.service';
 import type { NotificationsService } from '../notifications/notifications.service';
+import type { InvoicesService } from './invoices.service';
 import { PlanMessagesService } from './plan-messages.service';
-import { reminderMilestone, SubscriptionReminderService } from './subscription-reminder.service';
+import { reminderMilestone } from './reminder-milestone';
+import { SubscriptionReminderService } from './subscription-reminder.service';
 import type { ExpiringRecord, SubscriptionsRepository } from './subscriptions.repository';
 import type { SubscriptionsService } from './subscriptions.service';
 
@@ -53,6 +55,7 @@ function setup(
       email as unknown as EmailService,
       { getOrThrow: () => 'https://app.example.test' } as unknown as ConfigService,
     ),
+    {} as InvoicesService,
   );
   return { service, repository, email, notifications };
 }
@@ -124,12 +127,13 @@ describe('SubscriptionReminderService', () => {
   });
 
   it('says the restaurant is locked once, and only when it is', async () => {
+    // Ended on 1 Jan at 09:06 in Kolkata, so its invoice could be paid until the 8th.
     const lapsed = record({ currentPeriodEnd: inDays(-0.1) });
     const { service, email } = setup([], { ended: [lapsed] });
-    // Ended this morning: open until 04:00.
     await expect(service.sendDue(NOW)).resolves.toBe(0);
-    await expect(service.sendDue(inDays(1))).resolves.toBe(1);
-    await expect(service.sendDue(inDays(2))).resolves.toBe(0);
+    await expect(service.sendDue(inDays(7))).resolves.toBe(0);
+    await expect(service.sendDue(inDays(8))).resolves.toBe(1);
+    await expect(service.sendDue(inDays(9))).resolves.toBe(0);
     expect(email.send).toHaveBeenCalledWith(
       expect.objectContaining({
         template: 'SUBSCRIPTION_ENDED',

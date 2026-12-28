@@ -1,9 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
+import type { ConfigService } from '@nestjs/config';
+
 import type { Actor } from '../common/auth/authenticated-request';
 import { PrismaService } from '../common/database/prisma.service';
 import { EntitlementsRepository } from '../entitlements/entitlements.repository';
 import { FakePlatformPaymentGateway } from './fake-platform-payment.gateway';
+import { InvoicesRepository } from './invoices.repository';
+import { InvoicesService } from './invoices.service';
 import { MandatesRepository } from './mandates.repository';
 import { MandatesService } from './mandates.service';
 import type { PlanMessagesService } from './plan-messages.service';
@@ -30,7 +34,21 @@ describeWithPostgres('Subscriptions in PostgreSQL', () => {
     customers,
     gateway,
   );
-  const service = new SubscriptionsService(repository, entitlements, mandates, customers, gateway);
+  const invoicesRepository = new InvoicesRepository(prisma);
+  const invoices = new InvoicesService(
+    invoicesRepository,
+    repository,
+    { send: jest.fn() } as unknown as PlanMessagesService,
+    { get: () => undefined } as unknown as ConfigService,
+  );
+  const service = new SubscriptionsService(
+    repository,
+    entitlements,
+    mandates,
+    customers,
+    invoices,
+    gateway,
+  );
   const packages: Record<string, string> = {};
   let actor: Actor;
 
@@ -77,6 +95,11 @@ describeWithPostgres('Subscriptions in PostgreSQL', () => {
   afterEach(async () => {
     const where = { restaurantId: actor.restaurantId };
     await prisma.subscriptionPayment.deleteMany({ where });
+    // Invoices can't be deleted, so this skips the trigger for this one transaction.
+    await prisma.$transaction([
+      prisma.$executeRaw`SET LOCAL session_replication_role = replica`,
+      prisma.subscriptionInvoice.deleteMany({ where }),
+    ]);
     await prisma.restaurant.delete({ where: { id: actor.restaurantId } });
   });
 
@@ -160,7 +183,7 @@ describeWithPostgres('Subscriptions in PostgreSQL', () => {
     await prisma.restaurantSubscription.update({
       where: { restaurantId },
       data: {
-        currentPeriodEnd: new Date(now.getTime() - 3 * DAY_MS),
+        currentPeriodEnd: new Date(now.getTime() - 13 * DAY_MS),
         fullLockAt: new Date(now.getTime() + DAY_MS),
       },
     });
@@ -255,6 +278,92 @@ describeWithPostgres('Subscriptions in PostgreSQL', () => {
     expect(await service.get(actor.restaurantId)).toMatchObject({
       package: { key: 'gold' },
       pendingPackage: { key: 'silver' },
+    });
+  });
+
+  describe('invoices', () => {
+    const endTerm = async (daysAgo: number): Promise<void> => {
+      const { restaurantId } = actor;
+      await prisma.restaurant.update({
+        where: { id: restaurantId },
+        data: { onboardingCompletedAt: new Date(), gstNumber: '27AAAAA0000A1Z5' },
+      });
+      await prisma.restaurantSubscription.update({
+        where: { restaurantId },
+        data: { interval: 'MONTHLY', currentPeriodEnd: new Date(Date.now() - daysAgo * DAY_MS) },
+      });
+    };
+    const list = () => invoicesRepository.list(actor.restaurantId);
+
+    it('bills an ended term once, however many jobs run at the same moment', async () => {
+      await endTerm(1);
+      await Promise.all([invoices.run(), invoices.run(), invoices.run()]);
+      expect(await list()).toMatchObject([
+        { status: 'OPEN', kind: 'RENEWAL', packageName: 'Gold', buyerGstin: '27AAAAA0000A1Z5' },
+      ]);
+    });
+
+    it('is paid once, by whoever confirms first', async () => {
+      await endTerm(1);
+      await invoices.run();
+      const [open] = (await invoices.list(actor.restaurantId)).data;
+      expect(open).toMatchObject({ payable: true, status: 'OPEN' });
+      const target = await invoices.requirePayable(actor.restaurantId, open?.id ?? '');
+      const { paymentId } = await service.startCheckout(actor, target);
+      await repository.recordFailure(paymentId, 'Card declined');
+      expect((await invoices.list(actor.restaurantId)).data[0]?.failedPayments).toMatchObject([
+        { reason: 'Card declined' },
+      ]);
+      const { gatewayPaymentId } = await service.simulateCheckout(actor, { paymentId });
+      await Promise.all(
+        Array.from({ length: 4 }, () => service.capturePayment(paymentId, gatewayPaymentId)),
+      );
+      expect(await list()).toMatchObject([{ id: open?.id, status: 'PAID' }]);
+      expect(await service.get(actor.restaurantId)).toMatchObject({
+        state: 'ACTIVE',
+        paymentDueBy: null,
+        currentPeriodStart: open?.periodStart,
+        currentPeriodEnd: open?.periodEnd,
+      });
+      await invoices.run();
+      expect(await list()).toHaveLength(1);
+    });
+
+    it('can never be deleted, or found by another restaurant', async () => {
+      await endTerm(1);
+      await invoices.run();
+      const [invoice] = await list();
+      const where = { id: invoice?.id };
+      await expect(prisma.subscriptionInvoice.delete({ where })).rejects.toThrow(
+        'cannot be deleted',
+      );
+      expect(await invoicesRepository.find(randomUUID(), invoice?.id ?? '')).toBeNull();
+    });
+
+    it('numbers invoices without gaps when many come at once', async () => {
+      const issue = (hour: number) =>
+        repository.transaction((tx) =>
+          invoicesRepository.create(tx, '98-99', {
+            restaurantId: actor.restaurantId,
+            packageId: packages.gold as string,
+            packageName: 'Gold',
+            kind: 'UPGRADE',
+            interval: 'MONTHLY',
+            status: 'PAID',
+            pricePaise: 1,
+            amountPaise: 1,
+            gstPaise: 0,
+            totalPaise: 1,
+            periodStart: new Date(hour),
+            periodEnd: new Date(hour + 1),
+            issuedAt: new Date(),
+            buyerName: 'Buyer',
+            sellerName: 'Restro',
+          }),
+        );
+      const issued = await Promise.all(Array.from({ length: 5 }, (_, index) => issue(index)));
+      const numbers = issued.map((row) => Number(row.number.slice(-6))).sort((a, b) => a - b);
+      expect(numbers.map((n) => n - (numbers[0] as number))).toEqual([0, 1, 2, 3, 4]);
     });
   });
 

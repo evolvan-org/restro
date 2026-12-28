@@ -15,12 +15,14 @@ const SECRET = 'whsec';
 function controller(options: { subscriptions?: SubscriptionsService; order?: string } = {}) {
   const sync = jest.fn().mockResolvedValue(undefined);
   const capturePayment = jest.fn().mockResolvedValue(undefined);
+  const recordFailure = jest.fn().mockResolvedValue(undefined);
   const webhook = new PlatformWebhookController(
     new RazorpayPlatformPaymentGateway('rzp_test_x', 'secret', SECRET),
     options.subscriptions ?? ({ capturePayment } as unknown as SubscriptionsService),
     {
       findPaymentByOrder: (id: string) =>
         Promise.resolve(id === 'order_1' ? { id: options.order ?? 'payment-1' } : null),
+      recordFailure,
     } as unknown as SubscriptionsRepository,
     { sync } as unknown as MandatesService,
     {
@@ -34,7 +36,7 @@ function controller(options: { subscriptions?: SubscriptionsService; order?: str
       signature ?? hmacSha256Hex(rawBody, SECRET),
     );
   };
-  return { send, sync, capturePayment };
+  return { send, sync, capturePayment, recordFailure };
 }
 
 const subscriptionEvent = (event: string, id: string) => ({
@@ -43,7 +45,9 @@ const subscriptionEvent = (event: string, id: string) => ({
 });
 const paymentEvent = (event: string, orderId: string) => ({
   event,
-  payload: { payment: { entity: { id: 'pay_1', order_id: orderId } } },
+  payload: {
+    payment: { entity: { id: 'pay_1', order_id: orderId, error_description: 'Card declined' } },
+  },
 });
 
 it('rejects a bad signature', async () => {
@@ -61,8 +65,8 @@ it('syncs the mandate for every subscription event', async () => {
   expect(sync.mock.calls).toEqual([['mandate-1'], ['mandate-1']]);
 });
 
-it('captures paid orders, and only logs nothing for failed ones', async () => {
-  const { send, capturePayment } = controller();
+it('captures paid orders, and notes a failed attempt', async () => {
+  const { send, capturePayment, recordFailure } = controller();
   await send(paymentEvent('order.paid', 'order_1'));
   await send(paymentEvent('payment.captured', 'order_1'));
   await send(paymentEvent('payment.failed', 'order_1'));
@@ -70,6 +74,7 @@ it('captures paid orders, and only logs nothing for failed ones', async () => {
     ['payment-1', 'pay_1'],
     ['payment-1', 'pay_1'],
   ]);
+  expect(recordFailure.mock.calls).toEqual([['payment-1', 'Card declined']]);
 });
 
 it('accepts events that are not ours', async () => {

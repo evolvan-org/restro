@@ -32,10 +32,13 @@ import {
 
 import type { Actor } from '../common/auth/authenticated-request';
 import { toSubscriptionSummary } from '../common/auth/subscription-summary';
+import { dayOfMonth } from '../common/billing/billing-terms';
 import { errorDiagnostics } from '../common/logging/error-diagnostics';
 import { EntitlementsRepository } from '../entitlements/entitlements.repository';
 import { FakePlatformPaymentGateway } from './fake-platform-payment.gateway';
+import { InvoicesService, termEndFor } from './invoices.service';
 import { MandatesService } from './mandates.service';
+import { planDate } from './plan-messages.service';
 import {
   PLATFORM_PAYMENT_GATEWAY,
   type PlatformPaymentGateway,
@@ -50,11 +53,9 @@ import {
   type SubscriptionRecord,
   SubscriptionsRepository,
 } from './subscriptions.repository';
-/** An unpaid checkout is reused for this long; after that a fresh order is created. */ import {
-  DEFAULT_TRIAL_PERIOD_MS,
-  TRIAL_PERIOD_MS,
-} from './trial-period';
+import { DEFAULT_TRIAL_PERIOD_MS, TRIAL_PERIOD_MS, trialEnd } from './trial-period';
 
+/** An unpaid checkout is reused for this long; after that a fresh order is created. */
 const CHECKOUT_REUSE_MS = 30 * 60_000;
 
 @Injectable()
@@ -66,6 +67,7 @@ export class SubscriptionsService {
     private readonly entitlements: EntitlementsRepository,
     private readonly mandates: MandatesService,
     private readonly customers: SubscriptionCustomersService,
+    private readonly invoices: InvoicesService,
     @Inject(PLATFORM_PAYMENT_GATEWAY) private readonly gateway: PlatformPaymentGateway | null,
     @Inject(TRIAL_PERIOD_MS) private readonly trialPeriodMs: number = DEFAULT_TRIAL_PERIOD_MS,
   ) {}
@@ -109,10 +111,7 @@ export class SubscriptionsService {
     const gateway = requireGateway(this.gateway);
     const { restaurantId } = actor;
     await this.customers.ensure(restaurantId);
-    const { priced, subscription } = await this.priceOf(restaurantId, request);
-    if (priced.interval === 'MONTHLY' && priced.kind !== 'UPGRADE') {
-      throw new ConflictException('Monthly plans are paid by auto-debit. Approve it instead.');
-    }
+    const { priced, subscription, invoiceId } = await this.priceOf(restaurantId, request);
     const purchase = {
       restaurantId,
       packageId: request.packageId,
@@ -128,7 +127,9 @@ export class SubscriptionsService {
       new Date(Date.now() - CHECKOUT_REUSE_MS),
     );
     const payment =
-      open && isOrder(open) ? open : await this.createPayment(gateway, actor, purchase, priced);
+      open && isOrder(open)
+        ? open
+        : await this.createPayment(gateway, actor, { ...purchase, invoiceId }, priced);
 
     return {
       paymentId: payment.id,
@@ -194,14 +195,38 @@ export class SubscriptionsService {
       const payment = found;
 
       const sub = await loadSubscription(this.repository, restaurantId, tx);
-      const { outcome, update, snapshot, periodStart, periodEnd } = settle(sub, payment, now);
+      const due = await this.invoices.findDue(restaurantId, sub, now, tx);
+      const { outcome, update, snapshot, periodStart, periodEnd } = settle(sub, payment, now, {
+        dueFrom: due?.periodStart,
+        endOfTerm: termEndFor(sub),
+      });
+      const invoiceId =
+        outcome === 'outdated'
+          ? null
+          : await this.invoices.recordPayment(
+              tx,
+              restaurantId,
+              due,
+              { ...payment, periodStart, periodEnd },
+              now,
+            );
       await this.repository.updatePayment(tx, paymentId, {
         periodStart,
         periodEnd,
+        invoiceId,
         appliedAt: outcome === 'applied' ? now : null,
         refundDueAt: outcome === 'outdated' ? now : null,
       });
-      if (update) await this.repository.updateSubscription(tx, restaurantId, { ...update });
+      if (update) {
+        const { timezone } = sub.restaurant;
+        // Coming back after a lock starts a new month, and with it a new billing day.
+        const continues = runningTermEnd(sub, now) ?? runningTrialEnd(sub, now) ?? due;
+        const billingDay = continues ? sub.billingDay : null;
+        await this.repository.updateSubscription(tx, restaurantId, {
+          ...update,
+          billingDay: billingDay ?? dayOfMonth(periodStart, timezone),
+        });
+      }
       if (snapshot) {
         await this.entitlements.applyPackageSnapshot(tx, restaurantId, payment.package.id);
       }
@@ -241,10 +266,7 @@ export class SubscriptionsService {
       const target = await requirePackage(this.repository, packageId, sub, tx);
       const plan = {
         packageId: target.id,
-        ...(first && {
-          planChosenAt: now,
-          trialEndsAt: new Date(now.getTime() + this.trialPeriodMs),
-        }),
+        ...(first && (await this.newTrial(restaurantId, now))),
       };
       if (sub) await this.repository.updateSubscription(tx, restaurantId, plan);
       else {
@@ -257,6 +279,18 @@ export class SubscriptionsService {
     return this.get(restaurantId);
   }
 
+  private async newTrial(
+    restaurantId: string,
+    now: Date,
+  ): Promise<{ planChosenAt: Date; trialEndsAt: Date; billingDay: number }> {
+    const contact = await this.repository.findContact(restaurantId);
+    if (!contact) throw new NotFoundException('Restaurant not found');
+    const trialEndsAt = trialEnd(now, contact.timezone, this.trialPeriodMs);
+    const billingDay = dayOfMonth(trialEndsAt, contact.timezone);
+    return { planChosenAt: now, trialEndsAt, billingDay };
+  }
+
+  /** The smaller plan is on the next invoice. */
   async scheduleDowngrade(
     restaurantId: string,
     request: ScheduleDowngradeRequest,
@@ -268,9 +302,6 @@ export class SubscriptionsService {
       const changeAt = runningTermEnd(sub, new Date());
       if (!changeAt) {
         throw new ConflictException('No paid term is running, so you can choose any plan now.');
-      }
-      if (sub.interval === 'MONTHLY') {
-        throw new ConflictException('Approve auto-debit for the smaller plan to move to it.');
       }
       if (isPendingChangePaid(sub)) throw new ConflictException(REFUSAL_MESSAGES.CHANGE_PAID);
       if (target.id === sub.package.id || isUpgrade(sub.package, target)) {
@@ -347,7 +378,9 @@ export class SubscriptionsService {
   private async createPayment(
     gateway: PlatformPaymentGateway,
     actor: Actor,
-    purchase: Parameters<SubscriptionsRepository['findOpenPayment']>[0],
+    purchase: Parameters<SubscriptionsRepository['findOpenPayment']>[0] & {
+      invoiceId: string | null;
+    },
     priced: Quote,
   ): Promise<OrderRecord> {
     const id = randomUUID();
@@ -375,12 +408,25 @@ export class SubscriptionsService {
   private async priceOf(
     restaurantId: string,
     request: QuoteRequest,
-  ): Promise<{ priced: Quote; subscription: SubscriptionRecord }> {
+  ): Promise<{ priced: Quote; subscription: SubscriptionRecord; invoiceId: string | null }> {
     const subscription = await loadSubscription(this.repository, restaurantId);
     const target = await requirePackage(this.repository, request.packageId, subscription);
-    const result = quote({ subscription, target, interval: request.interval, now: new Date() });
+    const now = new Date();
+    const due = await this.invoices.findDue(restaurantId, subscription, now);
+    const { interval } = request;
+    const endOfTerm = termEndFor(subscription);
+    const result = quote({ subscription, target, interval, now, due, endOfTerm });
     if (!result.ok) throw new ConflictException(REFUSAL_MESSAGES[result.reason]);
-    return { priced: result.quote, subscription };
+    const priced = result.quote;
+    const runsUntil = runningTermEnd(subscription, now) ?? runningTrialEnd(subscription, now);
+    if (priced.interval === 'MONTHLY' && priced.kind !== 'UPGRADE' && runsUntil) {
+      const date = planDate(runsUntil, subscription.restaurant.timezone);
+      throw new ConflictException(
+        `There's nothing to pay yet. Your next invoice comes on ${date}.`,
+      );
+    }
+    const invoiced = due?.packageId === target.id && due.interval === interval;
+    return { priced, subscription, invoiceId: invoiced ? due.id : null };
   }
 
   private async requirePayment(restaurantId: string, id: string): Promise<OrderRecord> {

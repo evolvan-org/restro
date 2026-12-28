@@ -149,15 +149,15 @@ describe('during the free trial', () => {
     });
   });
 
-  it('locks at the end of the day once auto-debit is turned off', async () => {
+  it('is invoiced like any trial once auto-debit is turned off', async () => {
     const { mandates, service, state, approve } = setup(onTrial());
     await approve('silver');
     await mandates.turnOff('r1');
     expect(state.sub).toMatchObject({ status: 'TRIALING', trialEndsAt: END, graceUntil: null });
-    // The trial ends 05:30 in Kolkata, so that day still counts.
-    jest.setSystemTime(new Date('2027-01-08T22:00:00Z'));
+    // It ends on the 8th, so its invoice can be paid until the 15th.
+    jest.setSystemTime(new Date('2027-01-15T22:00:00Z'));
     expect((await service.get('r1')).state).toBe('TRIAL');
-    jest.setSystemTime(new Date('2027-01-08T22:30:00Z'));
+    jest.setSystemTime(new Date('2027-01-15T22:30:00Z'));
     expect((await service.get('r1')).lock).toBe('FULL');
   });
 });
@@ -197,21 +197,21 @@ describe('charges', () => {
     expect((await service.get('r1')).paymentRetrying).toBe(false);
   });
 
-  it('locks once Razorpay gives up, and tells the owner', async () => {
+  it('leaves the time to pay an invoice once Razorpay gives up, and tells the owner', async () => {
     const { service, approve, razorpay, notify } = setup(onEndedTrial());
     const id = await approve('gold');
     jest.setSystemTime(days(IN_A_MONTH, 3));
     await razorpay(id, 'halted');
-    // 15:30 in Kolkata: the restaurant can finish its day, up to 04:00.
+    // The month ended on 17 January: 7 days, up to 04:00 after the last one.
     expect(await service.get('r1')).toMatchObject({
       state: 'ACTIVE',
       autoRenew: false,
-      locksAt: '2027-01-20T22:30:00.000Z',
+      locksAt: '2027-01-24T22:30:00.000Z',
     });
     expect(notify).toHaveBeenCalledTimes(1);
-    jest.setSystemTime(new Date('2027-01-20T22:00:00Z'));
+    jest.setSystemTime(new Date('2027-01-24T22:00:00Z'));
     await razorpay(id, 'halted');
-    jest.setSystemTime(new Date('2027-01-20T22:30:00Z'));
+    jest.setSystemTime(new Date('2027-01-24T22:30:00Z'));
     expect(await service.get('r1')).toMatchObject({ state: 'LAPSED', lock: 'FULL' });
 
     // The owner starts over: the old one can never charge again.

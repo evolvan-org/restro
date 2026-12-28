@@ -22,6 +22,7 @@ const subscriptionSelect = {
   currentPeriodStart: true,
   pendingPackageId: true,
   planChosenAt: true,
+  billingDay: true,
   package: { select: packageSelect },
 } satisfies Prisma.RestaurantSubscriptionSelect;
 
@@ -51,7 +52,7 @@ const paymentSelect = {
   package: { select: { id: true, name: true, sortOrder: true } },
 } satisfies Prisma.SubscriptionPaymentSelect;
 
-const contactSelect = {
+export const contactSelect = {
   id: true,
   name: true,
   timezone: true,
@@ -81,7 +82,7 @@ export type ExpiringRecord = Prisma.RestaurantSubscriptionGetPayload<{
 const PAYMENT_HISTORY_LIMIT = 50;
 const RECONCILE_BATCH = 100;
 /** Restaurants still in setup hear nothing about their plan yet. */
-const SET_UP = { status: 'ACTIVE', onboardingCompletedAt: { not: null } } as const;
+export const SET_UP = { status: 'ACTIVE', onboardingCompletedAt: { not: null } } as const;
 
 @Injectable()
 export class SubscriptionsRepository {
@@ -180,6 +181,22 @@ export class SubscriptionsRepository {
     });
   }
 
+  /** The latest attempt that didn't go through. The order stays open for another one. */
+  async recordFailure(id: string, reason: string | null): Promise<void> {
+    await this.prisma.subscriptionPayment.updateMany({
+      where: { id, status: { not: 'CAPTURED' } },
+      data: { failedAt: new Date(), failureReason: reason?.slice(0, 500) ?? null },
+    });
+  }
+
+  /** For the reconciler, which sees the same failure on every run. */
+  async recordFirstFailure(id: string, reason: string | null): Promise<void> {
+    await this.prisma.subscriptionPayment.updateMany({
+      where: { id, status: { not: 'CAPTURED' }, failedAt: null },
+      data: { failedAt: new Date(), failureReason: reason?.slice(0, 500) ?? null },
+    });
+  }
+
   /** Leaves a payment that was captured in the meantime alone. */
   async markFailed(id: string): Promise<void> {
     await this.prisma.subscriptionPayment.updateMany({
@@ -193,7 +210,7 @@ export class SubscriptionsRepository {
     id: string,
     data: Pick<
       Prisma.SubscriptionPaymentUncheckedUpdateInput,
-      'periodStart' | 'periodEnd' | 'appliedAt' | 'refundDueAt'
+      'periodStart' | 'periodEnd' | 'appliedAt' | 'refundDueAt' | 'invoiceId'
     >,
   ): Promise<void> {
     await tx.subscriptionPayment.update({ where: { id }, data, select: { id: true } });
@@ -279,8 +296,8 @@ export class SubscriptionsRepository {
   }
 
   /**
-   * Trials and paid terms ending in the window. Complimentary plans have no end date, and
-   * auto-debit (`graceUntil`) renews by itself.
+   * Trials and paid years ending in the window. A monthly plan gets its invoice instead,
+   * complimentary plans have no end date, and auto-debit (`graceUntil`) renews by itself.
    */
   findExpiring(
     now: Date,
@@ -291,7 +308,11 @@ export class SubscriptionsRepository {
         restaurant: SET_UP,
         graceUntil: null,
         OR: [
-          { status: 'ACTIVE', currentPeriodEnd: { gt: now, lte: windows.termBefore } },
+          {
+            status: 'ACTIVE',
+            interval: 'ANNUAL',
+            currentPeriodEnd: { gt: now, lte: windows.termBefore },
+          },
           { status: 'TRIALING', trialEndsAt: { gt: now, lte: windows.trialBefore } },
         ],
       },

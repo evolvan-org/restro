@@ -8,6 +8,7 @@ import type {
 } from '@rms/api-contract';
 import { resolveFeatures, subscriptionState } from '@rms/entitlements';
 
+import { paymentDueAt } from '../../common/billing/billing-terms';
 import { type AdminAuditRecord, AdminAuditRepository } from '../audit/admin-audit.repository';
 import {
   type AdminRestaurantDetailRecord,
@@ -73,6 +74,7 @@ export class AdminRestaurantsService {
   }
 }
 
+/** The time to pay is counted in India's time here, to read no more of the restaurant than needed. */
 function toRow(record: AdminRestaurantRecord, now: Date): AdminRestaurantRow {
   const { subscription } = record;
   return {
@@ -86,7 +88,9 @@ function toRow(record: AdminRestaurantRecord, now: Date): AdminRestaurantRow {
       name: subscription.package.name,
     },
     status: subscription?.status ?? null,
-    state: subscription && subscriptionState(subscription, now),
+    state:
+      subscription &&
+      subscriptionState(subscription, now, undefined, (end) => paymentDueAt(end, 'Asia/Kolkata')),
     interval: subscription?.interval ?? null,
     trialEndsAt: subscription?.trialEndsAt?.toISOString() ?? null,
     currentPeriodEnd: subscription?.currentPeriodEnd?.toISOString() ?? null,

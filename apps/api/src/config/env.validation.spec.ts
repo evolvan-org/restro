@@ -33,6 +33,9 @@ describe('validateEnv (trial length)', () => {
     expect(validateEnv({ ...base, TRIAL_PERIOD: '2m' }).TRIAL_PERIOD).toBe('2m');
     expect(validateEnv({ ...base, TRIAL_PERIOD: '' }).TRIAL_PERIOD).toBeUndefined();
     expect(() => validateEnv({ ...base, TRIAL_PERIOD: '14' })).toThrow(/TRIAL_PERIOD/);
+    for (const key of ['BILLING_MONTH', 'INVOICE_DUE_PERIOD']) {
+      expect(() => validateEnv({ ...base, NODE_ENV: 'production', [key]: '1h' })).toThrow(key);
+    }
     expect(() => validateEnv({ ...base, NODE_ENV: 'production', TRIAL_PERIOD: '1h' })).toThrow(
       /testing only/,
     );

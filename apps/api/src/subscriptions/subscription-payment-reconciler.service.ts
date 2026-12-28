@@ -74,9 +74,10 @@ export class SubscriptionPaymentReconcilerService
         const result = await gateway.fetchOrderPayment(gatewayOrderId);
         if (result.status === 'paid') {
           await this.subscriptions.capturePayment(id, result.paymentId);
-        } else if (createdAt < giveUpBefore) {
-          await this.payments.markFailed(id);
+          return;
         }
+        if (result.status === 'failed') await this.payments.recordFirstFailure(id, result.reason);
+        if (createdAt < giveUpBefore) await this.payments.markFailed(id);
       });
     }
   }

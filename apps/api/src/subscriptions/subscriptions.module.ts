@@ -2,11 +2,15 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import { AuthorizationModule } from '../common/auth/authorization.module';
+import { configureTestTerms } from '../common/billing/billing-terms';
 import { DatabaseModule } from '../common/database/database.module';
 import { EmailModule } from '../email/email.module';
 import { EntitlementsModule } from '../entitlements/entitlements.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { FakePlatformPaymentGateway } from './fake-platform-payment.gateway';
+import { InvoicesController } from './invoices.controller';
+import { InvoicesRepository } from './invoices.repository';
+import { InvoicesService } from './invoices.service';
 import { MandatesRepository } from './mandates.repository';
 import { MandatesService } from './mandates.service';
 import { PlanMessagesService } from './plan-messages.service';
@@ -19,6 +23,7 @@ import { SubscriptionReminderService } from './subscription-reminder.service';
 import { SubscriptionsController } from './subscriptions.controller';
 import { SubscriptionsRepository } from './subscriptions.repository';
 import { SubscriptionsService } from './subscriptions.service';
+import { DEFAULT_TRIAL_PERIOD_MS, parseTrialPeriod, TRIAL_PERIOD_MS } from './trial-period';
 
 function createGateway(config: ConfigService): PlatformPaymentGateway | null {
   const keyId = config.get<string>('RAZORPAY_PLATFORM_KEY_ID');
@@ -31,12 +36,7 @@ function createGateway(config: ConfigService): PlatformPaymentGateway | null {
   return config.get<string>('NODE_ENV') === 'production' ? null : new FakePlatformPaymentGateway();
 }
 
-/** What a restaurant pays Restro: its plan, checkout, scheduled changes and reminders. */ import {
-  DEFAULT_TRIAL_PERIOD_MS,
-  parseTrialPeriod,
-  TRIAL_PERIOD_MS,
-} from './trial-period';
-
+/** What a restaurant pays Restro: its plan, invoices, checkout, changes and reminders. */
 @Module({
   imports: [
     DatabaseModule,
@@ -45,10 +45,12 @@ function createGateway(config: ConfigService): PlatformPaymentGateway | null {
     EmailModule,
     NotificationsModule,
   ],
-  controllers: [SubscriptionsController, PlatformWebhookController],
+  controllers: [SubscriptionsController, InvoicesController, PlatformWebhookController],
   providers: [
     SubscriptionsService,
     SubscriptionsRepository,
+    InvoicesService,
+    InvoicesRepository,
     MandatesService,
     MandatesRepository,
     PlanMessagesService,
@@ -69,4 +71,9 @@ function createGateway(config: ConfigService): PlatformPaymentGateway | null {
   ],
   exports: [SubscriptionsService],
 })
-export class SubscriptionsModule {}
+export class SubscriptionsModule {
+  constructor(config: ConfigService) {
+    const period = (key: string): number | null => parseTrialPeriod(config.get<string>(key) ?? '');
+    configureTestTerms({ monthMs: period('BILLING_MONTH'), dueMs: period('INVOICE_DUE_PERIOD') });
+  }
+}

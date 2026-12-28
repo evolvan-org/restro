@@ -23,6 +23,8 @@ export const EMAIL_TEMPLATE_IDS: Readonly<Record<EmailRequest['template'], numbe
   SUBSCRIPTION_ENDED: 9,
   SUBSCRIPTION_PAYMENT_FAILED: 10,
   SUBSCRIPTION_LOCK_NOTICE: 11,
+  SUBSCRIPTION_INVOICE_READY: null,
+  SUBSCRIPTION_INVOICE_DUE: null,
 };
 
 @Injectable()

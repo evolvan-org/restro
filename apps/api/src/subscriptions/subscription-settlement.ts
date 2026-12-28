@@ -5,6 +5,7 @@ import {
   type QuoteSubscription,
   runningTermEnd,
   runningTrialEnd,
+  type TermEnd,
   termEnd,
 } from '@rms/entitlements';
 
@@ -95,7 +96,13 @@ function isOutdated(sub: QuoteSubscription, payment: SettledPayment, now: Date):
  * it was opened, so one priced against a different subscription is refused, and a full term starts
  * from the dates at capture rather than the quoted ones.
  */
-export function settle(sub: QuoteSubscription, payment: SettledPayment, now: Date): Settlement {
+export function settle(
+  sub: QuoteSubscription,
+  payment: SettledPayment,
+  now: Date,
+  /** `dueFrom`: the start of the term an unpaid invoice is for, which this payment then covers. */
+  { dueFrom = null, endOfTerm = addTerm }: { dueFrom?: Date | null; endOfTerm?: TermEnd } = {},
+): Settlement {
   const packageChanged = sub.package.id !== payment.package.id;
   const bought = {
     packageId: payment.package.id,
@@ -115,8 +122,8 @@ export function settle(sub: QuoteSubscription, payment: SettledPayment, now: Dat
 
   const runningEnd = runningTermEnd(sub, now);
   const trialEnd = runningTrialEnd(sub, now);
-  const periodStart = runningEnd ?? trialEnd ?? now;
-  const periodEnd = addTerm(periodStart, payment.interval);
+  const periodStart = runningEnd ?? trialEnd ?? dueFrom ?? now;
+  const periodEnd = endOfTerm(periodStart, payment.interval);
   const period = { periodStart, periodEnd };
 
   if (runningEnd && packageChanged && !isUpgrade(sub.package, payment.package)) {

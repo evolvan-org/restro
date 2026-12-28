@@ -1,6 +1,7 @@
 import type { SubscriptionSummary } from '@rms/api-contract';
 import { termEnd } from '@rms/entitlements';
 
+import { paymentDueAt } from '../billing/billing-terms';
 import { planAccess, type PlanAccessRecord, planAccessSelect } from './plan-access';
 
 /** The subscription columns both the actor and the profile select. */
@@ -27,6 +28,7 @@ export function toSubscriptionSummary(
   const { state, lock, locksAt } = planAccess(sub, now);
   const autoRenew = sub.graceUntil !== null && sub.graceUntil > now && state !== 'LAPSED';
   const end = termEnd(sub);
+  const awaitsPayment = !autoRenew && end !== null && end <= now && state !== 'LAPSED';
   return {
     package: { id: sub.package.id, key: sub.package.key, name: sub.package.name },
     status: sub.status,
@@ -39,6 +41,7 @@ export function toSubscriptionSummary(
     pendingChangeAt: sub.pendingChangeAt?.toISOString() ?? null,
     autoRenew,
     paymentRetrying: autoRenew && end !== null && end <= now,
+    paymentDueBy: awaitsPayment ? paymentDueAt(end, sub.restaurant.timezone).toISOString() : null,
     lock,
     locksAt: autoRenew ? null : (locksAt?.toISOString() ?? null),
     fullLockAt: sub.fullLockAt && sub.fullLockAt > now ? sub.fullLockAt.toISOString() : null,
