@@ -1,4 +1,6 @@
-import type { DispatchCooking, DispatchOrder, KotDestination, KotItem } from '@rms/api-contract';
+import type { DispatchItem, DispatchOrder, KotDestination } from '@rms/api-contract';
+
+import { servingGroupName, usedServingGroups } from '@/lib/serving-groups';
 
 import type { Urgency } from '../StationDisplay/mapper';
 
@@ -22,14 +24,10 @@ export function filterBySections<T extends Pick<DispatchOrder, 'table'>>(
   return rows.filter(({ table }) => selectedIds.includes(table.section.id));
 }
 
-export function activeUnits(item: Pick<KotItem, 'quantity' | 'voidedQuantity'>): number {
-  return item.quantity - (item.voidedQuantity ?? 0);
-}
-
 /** The slip's dishes by station, kitchen first; a station with nothing on the slip is left out. */
 export function slipGroups(
   order: Pick<DispatchOrder, 'tickets'>,
-): { destination: KotDestination; items: KotItem[] }[] {
+): { destination: KotDestination; items: DispatchItem[] }[] {
   return (['KITCHEN', 'BAR'] as const).flatMap((destination) => {
     const items = order.tickets
       .filter((ticket) => ticket.destination === destination)
@@ -38,24 +36,17 @@ export function slipGroups(
   });
 }
 
-/** Nothing left to carry: every dish on the slip was voided after it was sent. */
-export function isFullyVoided(order: Pick<DispatchOrder, 'tickets'>): boolean {
-  return order.tickets.every(({ items }) => items.every((item) => activeUnits(item) <= 0));
+/** The serving groups on the slip: "1st", or "1st+2nd" when dishes of both are ready. */
+export function slipServingGroups(order: Pick<DispatchOrder, 'tickets'>): string {
+  return usedServingGroups(order.tickets.flatMap(({ items }) => items))
+    .map(servingGroupName)
+    .join('+');
 }
 
-/** "1 kitchen ticket, 2 bar tickets", or null when the whole order is on the slip. */
-export function stillCookingText(
-  orderId: string,
-  cooking: readonly DispatchCooking[],
-): string | null {
-  const parts = (['KITCHEN', 'BAR'] as const).flatMap((destination) => {
-    const count = cooking.filter(
-      (ticket) => ticket.orderId === orderId && ticket.destination === destination,
-    ).length;
-    const station = destination === 'KITCHEN' ? 'kitchen' : 'bar';
-    return count > 0 ? [`${count} ${station} ${count === 1 ? 'ticket' : 'tickets'}`] : [];
-  });
-  return parts.length > 0 ? parts.join(', ') : null;
+/** "3 more dishes still cooking", or null when nothing else has been started. */
+export function stillCookingText(cookingCount: number): string | null {
+  if (cookingCount === 0) return null;
+  return `${cookingCount} more ${cookingCount === 1 ? 'dish' : 'dishes'} still cooking`;
 }
 
 /** Table number, section line, button and paper edges. */
@@ -72,10 +63,8 @@ export function slipHeight(order: Pick<DispatchOrder, 'tickets'>): number {
       total +
       1 +
       items.reduce((sum, item) => {
-        const active = activeUnits(item) > 0 ? lines(item.name) : 0;
-        const voided = (item.voidedQuantity ?? 0) > 0 ? lines(`${item.name} (voided)`) : 0;
         const note = item.specialInstructions ? lines(item.specialInstructions) : 0;
-        return sum + active + voided + note + (item.coveredBy ?? []).length * 2;
+        return sum + lines(item.name) + note + (item.coveredBy ?? []).length * 2;
       }, 0),
     FIXED_LINES,
   );

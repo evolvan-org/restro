@@ -45,7 +45,7 @@ export function useDispatchBoard(enabled: boolean): UseQueryResult<DispatchBoard
   });
 }
 
-/** Sends one slip: every ticket on it is completed together, or none is. */
+/** Sends one slip: exactly the dishes it shows, or nothing if they changed. */
 export function useSendDispatch(): UseMutationResult<
   SendDispatchResponse,
   Error,
@@ -63,15 +63,18 @@ export function useSendDispatch(): UseMutationResult<
     onMutate: async () => {
       await queryClient.cancelQueries({ queryKey: BOARD_KEY });
     },
-    onSuccess: ({ kotIds }) => {
-      const sent = new Set(kotIds);
+    onSuccess: ({ items }) => {
+      const sent = new Set(items.map(({ kotItemId }) => kotItemId));
       queryClient.setQueryData<DispatchBoardResponse>(
         BOARD_KEY,
         (board) =>
           board && {
             ...board,
             ready: board.ready.flatMap((order) => {
-              const tickets = order.tickets.filter(({ id }) => !sent.has(id));
+              const tickets = order.tickets.flatMap((ticket) => {
+                const left = ticket.items.filter(({ kotItemId }) => !sent.has(kotItemId));
+                return left.length > 0 ? [{ ...ticket, items: left }] : [];
+              });
               return tickets.length > 0 ? [{ ...order, tickets }] : [];
             }),
           },

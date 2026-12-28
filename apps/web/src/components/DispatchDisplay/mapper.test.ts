@@ -1,10 +1,10 @@
-import type { DispatchOrder, KotItem } from '@rms/api-contract';
+import type { DispatchItem, DispatchOrder } from '@rms/api-contract';
 
 import {
   assignColumns,
   filterBySections,
-  isFullyVoided,
   slipHeight,
+  slipServingGroups,
   slipUrgency,
   stillCookingText,
 } from './mapper';
@@ -12,23 +12,24 @@ import {
 const NOW = Date.parse('2026-12-24T12:00:00.000Z');
 const ago = (seconds: number): string => new Date(NOW - seconds * 1000).toISOString();
 
-function dish(overrides: Partial<KotItem> = {}): KotItem {
+function dish(overrides: Partial<DispatchItem> = {}): DispatchItem {
   return {
-    id: 'item',
-    orderItemId: 'line',
-    menuItemId: 'menu',
+    kotItemId: 'item',
     name: 'Dal Makhani',
     quantity: 1,
+    totalQuantity: 1,
+    servingGroup: 1,
     specialInstructions: null,
-    status: 'READY',
-    voidedQuantity: 0,
-    voidReason: null,
     coveredBy: [],
     ...overrides,
   };
 }
 
-function order(orderId: string, items: KotItem[] = [dish()], sectionId = 'ground'): DispatchOrder {
+function order(
+  orderId: string,
+  items: DispatchItem[] = [dish()],
+  sectionId = 'ground',
+): DispatchOrder {
   return {
     orderId,
     table: {
@@ -38,6 +39,7 @@ function order(orderId: string, items: KotItem[] = [dish()], sectionId = 'ground
       section: { id: sectionId, name: sectionId },
     },
     captainName: null,
+    cookingCount: 0,
     readySince: ago(0),
     tickets: [{ id: `kot-${orderId}`, kotNumber: 'KOT-000001', destination: 'KITCHEN', items }],
   };
@@ -64,28 +66,18 @@ describe('filterBySections', () => {
   });
 });
 
-describe('isFullyVoided', () => {
-  it('is true only when no dish is left to carry', () => {
-    const voided = dish({ quantity: 2, voidedQuantity: 2 });
-    expect(isFullyVoided(order('1', [voided]))).toBe(true);
-    expect(isFullyVoided(order('1', [voided, dish()]))).toBe(false);
+describe('slipServingGroups', () => {
+  it('names each group on the slip once, in serving order', () => {
+    const items = [dish({ servingGroup: 2 }), dish(), dish({ servingGroup: 2 })];
+    expect(slipServingGroups(order('1', items))).toBe('1st+2nd');
   });
 });
 
 describe('stillCookingText', () => {
-  const cooking = (orderId: string, destination: 'KITCHEN' | 'BAR') => ({
-    kotId: `${orderId}-${destination}`,
-    orderId,
-    table: order(orderId).table,
-    destination,
-    status: 'PREPARING' as const,
-    sentAt: ago(60),
-  });
-
-  it('counts only the tickets of that order, by station', () => {
-    const rows = [cooking('1', 'BAR'), cooking('1', 'BAR'), cooking('1', 'KITCHEN')];
-    expect(stillCookingText('1', rows)).toBe('1 kitchen ticket, 2 bar tickets');
-    expect(stillCookingText('2', rows)).toBeNull();
+  it('counts the dishes still cooking', () => {
+    expect(stillCookingText(0)).toBeNull();
+    expect(stillCookingText(1)).toBe('1 more dish still cooking');
+    expect(stillCookingText(3)).toBe('3 more dishes still cooking');
   });
 });
 
