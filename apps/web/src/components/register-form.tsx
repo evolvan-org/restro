@@ -1,4 +1,5 @@
 import type { RegisterRequest } from '@rms/api-contract';
+import { TRIAL_DAYS } from '@rms/entitlements';
 import { cn } from 'cn';
 import Link from 'next/link';
 import type { UseFormRegister } from 'react-hook-form';
@@ -53,7 +54,7 @@ export function RegisterForm({
       <div className="space-y-2">
         <h1 className="text-[32px] font-semibold tracking-[-0.03em]">Create your account</h1>
         <p className="text-sm text-muted-foreground">
-          Tell us about you and your restaurant. Setup takes a few minutes.
+          Free for {TRIAL_DAYS} days, with no payment to start. Setup takes a few minutes.
         </p>
       </div>
       <div>
@@ -185,6 +186,15 @@ export function RegisterForm({
                 className="font-medium text-primary underline-offset-4 hover:underline"
               >
                 Sign in
+              </Link>
+            </FieldDescription>
+            <FieldDescription className="text-center">
+              Want to see it first?{' '}
+              <Link
+                href="/book-demo"
+                className="font-medium text-primary underline-offset-4 hover:underline"
+              >
+                Book a demo
               </Link>
             </FieldDescription>
           </FieldGroup>
