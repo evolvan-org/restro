@@ -121,13 +121,17 @@ export class NotificationsService {
               (user.id === captainId && roleCan(user.role, Permission.TABLE_BE_CAPTAIN))),
         )
         .map((user) => user.id);
+      const viaDispatch =
+        ticket.destination === 'KITCHEN'
+          ? ticket.restaurant.dispatchKitchenEnabled
+          : ticket.restaurant.dispatchBarEnabled;
       await this.deliver(
         restaurantId,
         recipients,
         {
           type: NotificationType.KOT_READY,
           title: 'Order ready',
-          body: `Ticket ${ticket.kotNumber} — Table ${ticketTableLabel(ticket)} is ready to serve`,
+          body: `Ticket ${ticket.kotNumber} — Table ${ticketTableLabel(ticket)} is ${viaDispatch ? 'ready at the dispatch table' : 'ready to serve'}`,
           entity: NotificationEntity.ORDER,
           entityId: ticket.orderId,
           tableId: ticket.order.tableId,

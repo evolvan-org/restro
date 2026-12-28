@@ -11,7 +11,7 @@ import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
 
 import { QrStatusPill, VegMark } from '@/components/QrStatus';
 import { formatRupees } from '@/lib/qr';
-import { ON_MY_WAY_TEXT } from '@/lib/qr-round-notice';
+import { ON_MY_WAY_TEXT, READY_TEXT } from '@/lib/qr-round-notice';
 
 import GuestFeedback from './GuestFeedback';
 import { type Brand, BrandHeader, DishTile, Stepper } from './parts';
@@ -377,7 +377,7 @@ const STRIP_TEXT: Record<QrGuestRound['status'], (captain: string) => string> = 
   escalated: (captain) => `Waiting for ${captain} to confirm`,
   approved: () => 'Sent to the kitchen',
   preparing: () => 'Being prepared',
-  ready: () => 'Your food is on its way',
+  ready: () => READY_TEXT,
   served: () => 'Served',
   rejected: (captain) => `${captain} couldn’t send this order`,
 };

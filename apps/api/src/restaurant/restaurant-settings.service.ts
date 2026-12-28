@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import {
   type DayClosingSettingsResponse,
   DEFAULT_PEG_PRESETS_ML,
+  type DispatchSettings,
   type FloorBoardSettingsResponse,
   type PegPresetsResponse,
   pegPresetsSchema,
@@ -17,6 +18,7 @@ import type { Prisma } from '@rms/db';
 import type { Actor } from '../common/auth/authenticated-request';
 import {
   type DayClosingSettingsRecord,
+  type DispatchSettingsRecord,
   type RestaurantSettingsRecord,
   RestaurantSettingsRepository,
 } from './restaurant-settings.repository';
@@ -118,6 +120,22 @@ export class RestaurantSettingsService {
     return toDayClosingResponse(settings);
   }
 
+  /** REST-180: which stations' ready tickets go through the Dispatch screen. */
+  async dispatch(actor: Actor): Promise<DispatchSettings> {
+    const settings = await this.repository.findDispatchSettings(actor.restaurantId);
+    if (!settings) throw new NotFoundException('Restaurant not found');
+    return toDispatchResponse(settings);
+  }
+
+  async updateDispatch(actor: Actor, input: DispatchSettings): Promise<DispatchSettings> {
+    const settings = await this.repository.updateDispatchSettings(actor.restaurantId, {
+      dispatchKitchenEnabled: input.kitchenEnabled,
+      dispatchBarEnabled: input.barEnabled,
+    });
+    if (!settings) throw new NotFoundException('Restaurant not found');
+    return toDispatchResponse(settings);
+  }
+
   async update(
     actor: Actor,
     input: UpdateRestaurantSettingsRequest,
@@ -139,6 +157,13 @@ function toDayClosingResponse(settings: DayClosingSettingsRecord): DayClosingSet
   return {
     cutoffMinute: settings.dayClosingCutoffMinute,
     cashVarianceAlert: settings.dayClosingVarianceAlert.toFixed(2),
+  };
+}
+
+function toDispatchResponse(settings: DispatchSettingsRecord): DispatchSettings {
+  return {
+    kitchenEnabled: settings.dispatchKitchenEnabled,
+    barEnabled: settings.dispatchBarEnabled,
   };
 }
 

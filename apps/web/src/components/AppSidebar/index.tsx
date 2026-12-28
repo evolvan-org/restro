@@ -7,6 +7,7 @@ import {
   ChevronsUpDown,
   ExternalLink,
   GlassWater,
+  HandPlatter,
   LifeBuoy,
   LogOut,
   PanelLeft,
@@ -34,7 +35,10 @@ import useFeatures from '@/hooks/auth/useFeatures';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { formatRoleLabel } from '@/lib/utils';
 import { useProfile } from '@/services/api/requests/profile';
-import { useRestaurantLogo } from '@/services/api/requests/restaurant-settings';
+import {
+  useDispatchSettings,
+  useRestaurantLogo,
+} from '@/services/api/requests/restaurant-settings';
 import { useLogout } from '@/store/hooks/auth';
 
 import { hubForPath, NAV_HUBS, visibleHubPages } from './navigation';
@@ -219,6 +223,7 @@ const STATION_LINKS = [
   { label: 'Kitchen display', href: '/kitchen', icon: ChefHat },
   { label: 'Bar display', href: '/bar', icon: GlassWater },
 ] as const;
+const DISPATCH_LINK = { label: 'Dispatch', href: '/dispatch', icon: HandPlatter } as const;
 
 /** Up to two initials from a person's name, for the avatar. */
 function initialsOf(name: string | undefined): string {
@@ -243,6 +248,13 @@ function SidebarFooter({
   const logout = useLogout();
   const { can } = usePermissions();
   const profile = useProfile().data;
+  const canDispatch = can(Permission.KOT_DISPATCH);
+  const dispatch = useDispatchSettings(canDispatch).data;
+  const stationLinks = [
+    ...(can(Permission.KOT_READ) ? STATION_LINKS : []),
+    // Only useful once a station sends its orders there (REST-180).
+    ...(canDispatch && (dispatch?.kitchenEnabled || dispatch?.barEnabled) ? [DISPATCH_LINK] : []),
+  ];
   const active = isActiveRoute(pathname, '/restaurant/settings');
   const t = useStaffLanguage();
   const support = process.env.NEXT_PUBLIC_SUPPORT_URL?.trim();
@@ -282,13 +294,13 @@ function SidebarFooter({
           )}
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-60 p-1.5">
-          {can(Permission.KOT_READ) && (
+          {stationLinks.length > 0 && (
             <>
               <DropdownMenuGroup>
                 <DropdownMenuLabel className="pt-2 text-[11px] font-semibold uppercase tracking-wider">
                   {t('Station displays')}
                 </DropdownMenuLabel>
-                {STATION_LINKS.map(({ label, href, icon: Icon }) => (
+                {stationLinks.map(({ label, href, icon: Icon }) => (
                   <DropdownMenuItem
                     key={href}
                     onClick={onNavigate}

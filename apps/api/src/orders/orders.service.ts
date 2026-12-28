@@ -13,6 +13,7 @@ import {
   type CaptainOrderListResponse,
   type CompleteOrderResponse,
   type CreateOrderRequest,
+  type DispatchBoardResponse,
   type FireOrderResponse,
   KOT_STATUS_TRANSITIONS,
   type KotBoardQuery,
@@ -27,6 +28,8 @@ import {
   preparationEventSchema,
   type PreparationHistoryQuery,
   type PreparationHistoryResponse,
+  type SendDispatchRequest,
+  type SendDispatchResponse,
   type UpdateKotStatusRequest,
   type UpdateKotStatusResponse,
 } from '@rms/api-contract';
@@ -45,6 +48,7 @@ import {
   lineName,
   sentQuantity,
   toCaptainOrderSummary,
+  toDispatchBoard,
   toKot,
   toKotQueueItem,
   toOrder,
@@ -52,6 +56,8 @@ import {
   toPreparation,
 } from './orders.mapper';
 import {
+  type DispatchSettingsRecord,
+  type KotQueueRecord,
   type KotRecord,
   type NewKotLine,
   type OrderRecord,
@@ -232,6 +238,14 @@ export class OrdersService {
             `A KOT cannot move from ${context.kot.status} to ${input.status}`,
           );
         }
+        if (
+          input.status === 'COMPLETED' &&
+          usesDispatch(await context.dispatchSettings(), context.kot.destination)
+        ) {
+          throw new ConflictException(
+            'This order goes through dispatch. Send it from the Dispatch screen.',
+          );
+        }
         const updated = await context.setStatus(input.status);
         // REST-102: the recipe stock of a ticket is used once the kitchen starts preparing it.
         if (context.kot.status === 'PENDING') {
@@ -259,6 +273,46 @@ export class OrdersService {
       });
     }
     return toKotQueueItem(record);
+  }
+
+  /** REST-180: every table's ready tickets, whoever its captain is. */
+  async dispatchBoard(actor: Actor): Promise<DispatchBoardResponse> {
+    return toDispatchBoard(await this.repository.findDispatchBoard(actor.restaurantId));
+  }
+
+  /** REST-180: "Send to table" completes every ticket on the slip, or none of them. */
+  async sendDispatch(actor: Actor, input: SendDispatchRequest): Promise<SendDispatchResponse> {
+    const sent = await this.repository.withLockedOrderKots(
+      actor.restaurantId,
+      input.orderId,
+      input.kotIds,
+      actor.userId,
+      async ({ tickets, dispatchSettings, complete }) => {
+        if (tickets.length < input.kotIds.length) throw new NotFoundException('Order not found');
+        if (tickets.some((ticket) => ticket.voidedAt || ticket.status !== 'READY')) {
+          throw new ConflictException(
+            'This order changed on another screen. Check it and try again.',
+          );
+        }
+        const settings = await dispatchSettings();
+        if (tickets.some((ticket) => !usesDispatch(settings, ticket.destination))) {
+          throw new ConflictException('Dispatch is off for this station.');
+        }
+        const completed: KotQueueRecord[] = [];
+        for (const ticket of tickets) completed.push(await complete(ticket));
+        return completed;
+      },
+    );
+    const rounds = new Map(sent.map((ticket) => [ticket.qrRoundId, ticket.qrRound]));
+    for (const [roundId, round] of rounds) {
+      if (!round) continue;
+      await this.qrRealtime.publish(actor.restaurantId, [round.sessionId], {
+        kind: 'round.kitchen',
+        tableId: round.tableId,
+        ...(roundId && { roundId }),
+      });
+    }
+    return { orderId: input.orderId, kotIds: sent.map((ticket) => ticket.id) };
   }
 
   async controlPreparation(
@@ -478,4 +532,11 @@ export class OrdersService {
     );
     return { kots: kots.map(toKot), order: toOrder(order) };
   }
+}
+
+function usesDispatch(
+  settings: DispatchSettingsRecord,
+  destination: KotQueueRecord['destination'],
+): boolean {
+  return destination === 'KITCHEN' ? settings.dispatchKitchenEnabled : settings.dispatchBarEnabled;
 }

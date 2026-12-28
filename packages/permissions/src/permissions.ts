@@ -80,6 +80,8 @@ export const Permission = {
   KOT_READ: 'kot:read',
   KOT_WRITE: 'kot:write',
   KOT_UPDATE_STATUS: 'kot:update-status',
+  /** Send ready orders from the dispatch table to the guest's table. */
+  KOT_DISPATCH: 'kot:dispatch',
 
   // Billing
   BILL_READ: 'bill:read',

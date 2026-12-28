@@ -26,6 +26,7 @@ import { BOARD_REFRESH_MS } from '@/lib/board-refresh';
 
 import { KotQueryKey } from '../types/KotQueryKey';
 import { OrderQueryKey } from '../types/OrderQueryKey';
+import { RestaurantQueryKey } from '../types/RestaurantQueryKey';
 import { inventoryKey } from './inventory';
 
 type TransitionVariables = { id: string; input: TransitionKotStatusRequest };
@@ -102,7 +103,7 @@ export function useTransitionKot(
         void queryClient.invalidateQueries({ queryKey: inventoryKey });
       }
     },
-    onError: (error, { id }, context) => {
+    onError: (error, { id, input }, context) => {
       // Restore only this ticket; another card may have advanced concurrently.
       const previous = context?.previous;
       if (previous) {
@@ -110,6 +111,10 @@ export function useTransitionKot(
           ...(tickets ?? []).filter((ticket) => ticket.id !== id),
           previous,
         ]);
+      }
+      if (input.status === 'COMPLETED') {
+        // Dispatch may have been turned on since this screen last checked (REST-180).
+        void queryClient.invalidateQueries({ queryKey: [RestaurantQueryKey.DispatchSettings] });
       }
       showApiError(error);
     },
