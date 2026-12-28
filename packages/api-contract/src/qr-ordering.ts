@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { billMoneySchema, paymentMethodSchema, settledPaymentMethodSchema } from './bills';
 import { API_ERROR_CODES, errorResponseSchema } from './common';
 import { kotDestinationSchema } from './orders';
-import { taxClassSchema } from './menu-categories';
+import { servingGroupSchema, taxClassSchema } from './menu-categories';
 import {
   e164PhoneSchema,
   optionalE164PhoneSchema,
@@ -288,6 +288,9 @@ export const qrGuestRoundSchema = z
     edits: z.array(qrEditChangeSchema),
     editNote: z.string().nullable(),
     itemCount: z.number().int().nonnegative(),
+    /** Dishes already at the table, of `dishCount` sent (units, less any voided; REST-182). */
+    servedCount: z.number().int().nonnegative(),
+    dishCount: z.number().int().nonnegative(),
     items: z.array(qrGuestRoundItemSchema),
     totals: moneyTotalsSchema,
   })
@@ -528,6 +531,8 @@ export const qrReviewItemSchema = z
     addedBy: z.string(),
     /** False when the menu item has since been marked sold out. */
     available: z.boolean(),
+    /** Served 1st, 2nd or 3rd: the category's usual group until approval (REST-182). */
+    servingGroup: servingGroupSchema,
   })
   .strict();
 export type QrReviewItem = z.infer<typeof qrReviewItemSchema>;
@@ -566,14 +571,17 @@ export const qrApproveRoundRequestSchema = z
         z
           .object({
             id: z.string().uuid(),
-            quantity: z.number().int().min(0).max(QR_MAX_LINE_QUANTITY),
+            quantity: z.number().int().min(0).max(QR_MAX_LINE_QUANTITY).optional(),
+            servingGroup: servingGroupSchema.optional(),
             outOfStock: z.boolean().default(false),
           })
           .strict(),
       )
       .max(QR_MAX_CART_LINES)
       .default([])
-      .describe('Only lines that changed; quantity 0 removes a line, outOfStock flags it.'),
+      .describe(
+        'Only lines that changed; omit quantity to keep it, 0 removes a line, outOfStock flags it.',
+      ),
     note: z.string().trim().max(255).optional(),
     /**
      * Answers QR_ROUND_TABLE_HAS_OTHER_PARTY. `same-party`: these QR guests are the party staff

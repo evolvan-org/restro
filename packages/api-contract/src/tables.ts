@@ -216,7 +216,7 @@ export const restaurantTableSchema = z
       .number()
       .int()
       .nonnegative()
-      .describe('READY tickets across current active orders'),
+      .describe('Tickets with something ready and not yet served, across current active orders'),
     mergeGroup: tableMergeGroupSchema.nullable(),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),

@@ -6,7 +6,7 @@ import {
   paginatedResponseSchema,
   paginationQuerySchema,
 } from './common';
-import { taxClassSchema } from './menu-categories';
+import { servingGroupSchema, taxClassSchema } from './menu-categories';
 import { orderSelectionSnapshotSchema } from './order-selections';
 import { kotStatusSchema, preparationSchema } from './preparation';
 import { dispatchSettingsSchema } from './restaurant-settings';
@@ -60,6 +60,8 @@ export const orderItemSchema = z
     kitchen: z
       .array(z.object({ status: kotStatusSchema, quantity: z.number().int().positive() }).strict())
       .default([]),
+    /** Served 1st, 2nd or 3rd (REST-182). */
+    servingGroup: servingGroupSchema,
     lineTotal: z
       .string()
       .describe('Billed units (active plus charged voids) times unit price, 2 fraction digits'),
@@ -112,6 +114,17 @@ export const orderSchema = z
     readyToServe: z
       .boolean()
       .describe('True when at least one KOT exists and all KOTs are COMPLETED; derived read only'),
+    /** Latest serving group the captain started (REST-182). */
+    servingGroup: servingGroupSchema,
+    /** The lowest group still waiting for the captain; null when none is. */
+    nextServingGroup: z
+      .object({
+        group: servingGroupSchema,
+        itemCount: z.number().int().positive().describe('Order lines waiting in this group'),
+        reminder: z.boolean().describe('Everything started has been served'),
+      })
+      .strict()
+      .nullable(),
     notes: z.string().nullable(),
     openedAt: z.string().datetime(),
     completedAt: z.string().datetime().nullable(),
@@ -232,6 +245,12 @@ export const kotItemSchema = z
     stockUsageIssue: z.string().nullable().optional(),
     /** Units voided after sending (REST-115): shown struck through with a VOIDED badge. */
     voidedQuantity: z.number().int().min(0).default(0),
+    /** Served 1st, 2nd or 3rd (REST-182). */
+    servingGroup: servingGroupSchema,
+    /** When the captain started this dish's group; null while it waits. */
+    calledAt: z.string().datetime().nullable(),
+    readyQuantity: z.number().int().min(0).describe('Units ticked off, including those served'),
+    servedQuantity: z.number().int().min(0).describe('Of the ready units, those sent to the table'),
     /** Reason of the latest void on this line, for the station screen. */
     voidReason: z.string().nullable().default(null),
     /**
@@ -324,13 +343,28 @@ export type KotQueueResponse = z.infer<typeof kotQueueResponseSchema>;
 
 const dispatchTableSchema = kotQueueItemSchema.shape.table;
 
-/** REST-180: one slip on the Dispatch screen, holding an order's ready tickets. */
+/** A dish on a slip: only the units that are ready and not yet sent (REST-182). */
+export const dispatchItemSchema = z
+  .object({
+    kotItemId: z.string().uuid(),
+    name: z.string(),
+    quantity: z.number().int().positive(),
+    totalQuantity: z.number().int().positive().describe('Units ordered, less any voided'),
+    servingGroup: servingGroupSchema,
+    specialInstructions: z.string().nullable(),
+    coveredBy: kotItemSchema.shape.coveredBy,
+  })
+  .strict();
+
+/** REST-180: one slip on the Dispatch screen, holding what is ready for an order. */
 export const dispatchOrderSchema = z
   .object({
     orderId: z.string().uuid(),
     table: dispatchTableSchema,
     captainName: z.string().nullable(),
-    /** When the longest-waiting ticket on this slip became ready. */
+    /** Started dishes of this table that aren't fully ready yet. */
+    cookingCount: z.number().int().nonnegative(),
+    /** When the longest-waiting dish on this slip became ready. */
     readySince: z.string().datetime(),
     tickets: z
       .array(
@@ -339,7 +373,7 @@ export const dispatchOrderSchema = z
             id: z.string().uuid(),
             kotNumber: z.string(),
             destination: kotDestinationSchema,
-            items: z.array(kotItemSchema),
+            items: z.array(dispatchItemSchema).min(1),
           })
           .strict(),
       )
@@ -347,7 +381,7 @@ export const dispatchOrderSchema = z
   })
   .strict();
 
-/** A ticket that will reach dispatch once its station marks it ready. */
+/** A ticket with started dishes that will reach dispatch once its station marks them ready. */
 export const dispatchCookingSchema = z
   .object({
     kotId: z.string().uuid(),
@@ -368,50 +402,115 @@ export const dispatchBoardResponseSchema = z
   })
   .strict();
 
-/** Completes every listed ticket of one order together, or none of them. */
+const uniqueBy =
+  <T>(key: (entry: T) => string) =>
+  (entries: T[]): boolean =>
+    new Set(entries.map(key)).size === entries.length;
+
+/** Sends exactly what the slip shows, or nothing when any of it changed. */
 export const sendDispatchRequestSchema = z
   .object({
     orderId: z.string().uuid(),
-    kotIds: z
-      .array(z.string().uuid())
+    items: z
+      .array(
+        z.object({ kotItemId: z.string().uuid(), quantity: z.number().int().positive() }).strict(),
+      )
       .min(1)
-      .max(50)
-      .refine((ids) => new Set(ids).size === ids.length, 'Tickets must not repeat'),
+      .max(500)
+      .refine(
+        uniqueBy(({ kotItemId }) => kotItemId),
+        'Dishes must not repeat',
+      ),
   })
   .strict();
 export const sendDispatchResponseSchema = sendDispatchRequestSchema;
 
 export type DispatchOrder = z.infer<typeof dispatchOrderSchema>;
+export type DispatchItem = z.infer<typeof dispatchItemSchema>;
 export type DispatchCooking = z.infer<typeof dispatchCookingSchema>;
 export type DispatchBoardResponse = z.infer<typeof dispatchBoardResponseSchema>;
 export type SendDispatchRequest = z.infer<typeof sendDispatchRequestSchema>;
 export type SendDispatchResponse = z.infer<typeof sendDispatchResponseSchema>;
 
-/** Ticket-level lifecycle: each status may only move to the next one (no skipping, no undo). */
-export const KOT_STATUS_TRANSITIONS: Record<KotStatus, readonly KotStatus[]> = {
-  PENDING: ['PREPARING'],
-  PREPARING: ['READY'],
-  READY: ['COMPLETED'],
-  COMPLETED: [],
-};
+/**
+ * Dish-level progress (REST-182). START begins called dishes; READY sets how many units are ready
+ * (lower to undo, never below what was served); SERVE completes ready units where dispatch is off.
+ */
+export const updateKotItemsRequestSchema = z.discriminatedUnion('action', [
+  z
+    .object({
+      action: z.literal('START'),
+      itemIds: z
+        .array(z.string().uuid())
+        .min(1)
+        .refine(
+          uniqueBy((id) => id),
+          'Dishes must not repeat',
+        ),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('READY'),
+      items: z
+        .array(
+          z
+            .object({
+              id: z.string().uuid(),
+              expectedReadyQuantity: z
+                .number()
+                .int()
+                .min(0)
+                .describe('Ready units the caller saw; stale writes return 409'),
+              readyQuantity: z.number().int().min(0),
+            })
+            .strict(),
+        )
+        .min(1)
+        .refine(
+          uniqueBy(({ id }) => id),
+          'Dishes must not repeat',
+        ),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('SERVE'),
+      items: z
+        .array(z.object({ id: z.string().uuid(), quantity: z.number().int().positive() }).strict())
+        .min(1)
+        .refine(
+          uniqueBy(({ id }) => id),
+          'Dishes must not repeat',
+        ),
+    })
+    .strict(),
+]);
+export type UpdateKotItemsRequest = z.infer<typeof updateKotItemsRequestSchema>;
 
-export const updateKotStatusRequestSchema = z
+/** Moves dishes between Serve 1st, 2nd and 3rd until the kitchen or bar starts them. */
+export const arrangeServingGroupsRequestSchema = z
   .object({
-    expectedStatus: kotStatusSchema.describe(
-      'Current status observed by the caller; stale writes return 409',
-    ),
-    status: z.enum(['PREPARING', 'READY', 'COMPLETED']),
+    items: z
+      .array(
+        z.object({ orderItemId: z.string().uuid(), servingGroup: servingGroupSchema }).strict(),
+      )
+      .min(1)
+      .refine(
+        uniqueBy(({ orderItemId }) => orderItemId),
+        'Dishes must not repeat',
+      ),
   })
   .strict();
+export type ArrangeServingGroupsRequest = z.infer<typeof arrangeServingGroupsRequestSchema>;
+
+/** `expectedGroup` is the group on the button, so two people tapping Start start only one. */
+export const startNextGroupRequestSchema = z.object({ expectedGroup: servingGroupSchema }).strict();
+export type StartNextGroupRequest = z.infer<typeof startNextGroupRequestSchema>;
 
 export const updateKotStatusResponseSchema = kotQueueItemSchema;
 
-export type UpdateKotStatusRequest = z.infer<typeof updateKotStatusRequestSchema>;
 export type UpdateKotStatusResponse = z.infer<typeof updateKotStatusResponseSchema>;
-
-// The board uses the same transition contract as the status API.
-export const transitionKotStatusRequestSchema = updateKotStatusRequestSchema;
-export type TransitionKotStatusRequest = UpdateKotStatusRequest;
 
 /**
  * Captain dashboard: orders on the tables the caller is the assigned captain of. `open` is every
