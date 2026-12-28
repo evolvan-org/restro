@@ -62,6 +62,8 @@ export const orderItemSchema = z
       .default([]),
     /** Served 1st, 2nd or 3rd (REST-182). */
     servingGroup: servingGroupSchema,
+    /** The menu category's usual group, for "Use menu order". */
+    menuServingGroup: servingGroupSchema,
     lineTotal: z
       .string()
       .describe('Billed units (active plus charged voids) times unit price, 2 fraction digits'),

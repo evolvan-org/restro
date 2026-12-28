@@ -131,7 +131,11 @@ const orderSelect = {
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       },
       menuItem: {
-        select: { name: true, itemType: true, category: { select: { taxClass: true } } },
+        select: {
+          name: true,
+          itemType: true,
+          category: { select: { taxClass: true, servingGroup: true } },
+        },
       },
       quantity: true,
       voidedQuantity: true,

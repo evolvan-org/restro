@@ -104,6 +104,7 @@ export function toOrder(record: OrderRecord): Order {
       }) => ({
         ...item,
         taxClass: taxClassSnapshot ?? menuItem.category.taxClass,
+        menuServingGroup: menuItem.category.servingGroup,
         kitchenWaste: voids.map((entry) => ({ voidId: entry.id, quantity: entry.quantity })),
         sentQuantity: sentQuantity(kotItems, item.sentQuantity),
         kitchen: kitchenStages(kotItems, selectionSnapshot),
