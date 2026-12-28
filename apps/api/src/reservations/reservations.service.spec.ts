@@ -1,5 +1,6 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 
+import type { BillApprovalService } from '../bills/bill-approval.service';
 import type { Actor } from '../common/auth/authenticated-request';
 import type { NotificationsService } from '../notifications/notifications.service';
 import type { PhoneVerificationService } from '../phone-verification/phone-verification.service';
@@ -52,6 +53,7 @@ function setup(result: Awaited<ReturnType<ReservationsRepository['markNoShow']>>
     repository as unknown as ReservationsRepository,
     {} as NotificationsService,
     {} as PhoneVerificationService,
+    {} as BillApprovalService,
   );
   return { service, repository };
 }

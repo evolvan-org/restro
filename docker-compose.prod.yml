@@ -62,6 +62,12 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    # The API gets every variable in the server's .env, so a new one needs no change here. List a
+    # variable below only to require it, give it a production default or fix its value: those win
+    # over .env. Optional because PR previews have no .env (docker-compose.preview.yml).
+    env_file:
+      - path: .env
+        required: false
     environment:
       NODE_ENV: production
       API_PORT: 3000
@@ -96,8 +102,17 @@ services:
       RAZORPAY_PLATFORM_KEY_ID: ${RAZORPAY_PLATFORM_KEY_ID:-}
       RAZORPAY_PLATFORM_KEY_SECRET: ${RAZORPAY_PLATFORM_KEY_SECRET:-}
       RAZORPAY_PLATFORM_WEBHOOK_SECRET: ${RAZORPAY_PLATFORM_WEBHOOK_SECRET:-}
-      # WhatsApp (REST-119): receipts and phone verification codes. With `fake`, nothing is sent and
-      # every phone verification accepts a fixed code, so set WA_PROVIDER=meta in production.
+      # SMS verification codes (REST-179). Defaults to twilio: with `fake`, every phone verification
+      # accepts 123456. While a TWILIO_* value is missing, codes report as unavailable.
+      SMS_PROVIDER: ${SMS_PROVIDER:-twilio}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_API_KEY_SID: ${TWILIO_API_KEY_SID:-}
+      TWILIO_API_KEY_SECRET: ${TWILIO_API_KEY_SECRET:-}
+      TWILIO_MESSAGING_SERVICE_SID: ${TWILIO_MESSAGING_SERVICE_SID:-}
+      # Fixed here so a copied .env can never switch phone codes off in production.
+      PHONE_VERIFICATION_DISABLED: 'false'
+      # WhatsApp (REST-119): receipts and guest messages. With `fake`, nothing is sent, so set
+      # WA_PROVIDER=meta in production.
       # Meta webhook callback URL: https://<domain>/api/webhooks/whatsapp
       WA_PROVIDER: ${WA_PROVIDER:-fake}
       WA_API_VERSION: ${WA_API_VERSION:-v21.0}

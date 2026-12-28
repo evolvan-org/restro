@@ -9,6 +9,7 @@ import {
   paginatedResponseSchema,
   paginationQuerySchema,
 } from './common';
+import { managerApprovalSchema } from './manager-approval';
 import { taxClassSchema } from './menu-categories';
 import { billWhatsAppChipSchema, whatsAppMessageSchema } from './whatsapp';
 
@@ -288,14 +289,6 @@ export const billListResponseSchema = paginatedResponseSchema(
     waChip: billWhatsAppChipSchema.optional(),
   }),
 );
-/** A manager's email + approval PIN, entered on the actor's screen (REST-133). */
-export const managerApprovalSchema = z
-  .object({
-    email: z.string().trim().toLowerCase().email('Enter a valid email'),
-    pin: z.string().regex(/^\d{4,6}$/, 'PIN is 4–6 digits'),
-  })
-  .strict();
-
 export const updateBillRequestSchema = z
   .object({
     discount: z
@@ -588,7 +581,6 @@ export type BillSectionTotals = z.infer<typeof billSectionTotalsSchema>;
 export type BillTableTotalsResponse = z.infer<typeof billTableTotalsResponseSchema>;
 export type BillListResponse = z.infer<typeof billListResponseSchema>;
 export type UpdateBillRequest = z.infer<typeof updateBillRequestSchema>;
-export type ManagerApproval = z.infer<typeof managerApprovalSchema>;
 export type UpdateServiceChargeRequest = z.infer<typeof updateServiceChargeRequestSchema>;
 export type CompBillLineRequest = z.infer<typeof compBillLineRequestSchema>;
 export type CancelBillRequest = z.infer<typeof cancelBillRequestSchema>;

@@ -431,12 +431,12 @@ export class QrOrdersController {
   @Post('settings/phone-otp/send')
   @HttpCode(200)
   @RequirePermissions(Permission.QR_SETTINGS_WRITE)
-  @ApiOperation({ summary: "Send a WhatsApp code to the restaurant's new guest-facing phone" })
+  @ApiOperation({ summary: "Send a code by SMS to the restaurant's new guest-facing phone" })
   @ApiBody({ schema: zodOpenApiSchema(sendPhoneOtpRequestSchema) })
   @ApiOkResponse({ schema: zodOpenApiSchema(sendPhoneOtpResponseSchema) })
   @ApiResponse({ status: 429, ...apiError('Resend cooldown or hourly limit reached') })
   @ApiServiceUnavailableResponse(
-    apiError('WhatsApp delivery is unavailable (code OTP_DELIVERY_UNAVAILABLE)'),
+    apiError('SMS delivery is unavailable (code OTP_DELIVERY_UNAVAILABLE)'),
   )
   sendSettingsPhoneOtp(
     @CurrentActor() actor: Actor,

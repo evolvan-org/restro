@@ -87,7 +87,7 @@ export class AuthService {
     };
   }
 
-  /** Sends a sign-up code to the owner's phone on WhatsApp. Limited per phone and per visitor. */
+  /** Texts a sign-up code to the owner's phone. Limited per phone and per visitor. */
   async sendSignupPhoneOtp(input: SendPhoneOtpRequest, ip: string): Promise<SendPhoneOtpResponse> {
     return this.phoneVerification.send(SIGNUP_OTP_SCOPE, input.phone, { ip });
   }

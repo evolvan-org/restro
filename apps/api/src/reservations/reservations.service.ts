@@ -11,6 +11,7 @@ import {
   type CancelReservationRequest,
   type CreateReservationRequest,
   EDITABLE_RESERVATION_STATUSES,
+  type PhoneOverride,
   type Reservation,
   type ReservationListQuery,
   type ReservationListResponse,
@@ -19,8 +20,10 @@ import {
   type UpdateReservationRequest,
 } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
+import { Permission } from '@rms/permissions';
 import { buildPageMeta } from '@rms/shared';
 
+import { BillApprovalService } from '../bills/bill-approval.service';
 import type { Actor } from '../common/auth/authenticated-request';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PhoneVerificationService } from '../phone-verification/phone-verification.service';
@@ -29,33 +32,53 @@ import { toReservation } from './reservations.mapper';
 import { ReservationsRepository, type ReservationTableContext } from './reservations.repository';
 import { assertTablesAvailable } from './table-allocation';
 
+/** How the guest's phone was cleared for one visit: a code proof, or someone's approval. */
+type PhoneCheck = { phoneVerifiedAt: Date | null; phoneApprovedByUserId: string | null };
+
 @Injectable()
 export class ReservationsService {
   constructor(
     private readonly repository: ReservationsRepository,
     private readonly notifications: NotificationsService,
     private readonly phoneVerification: PhoneVerificationService,
+    private readonly approval: BillApprovalService,
   ) {}
 
   /**
-   * REST-116: a new or unverified guest's phone needs a fresh WhatsApp code proof; a guest of this
-   * restaurant whose number is already verified skips it. Runs inside the intake transaction.
-   * Returns when the proof was verified, or null when none was needed.
+   * Who let this guest continue without a phone code (REST-179), or null when a code proof was sent
+   * or nobody asked to skip it. Call before the transaction, so PIN hashing never holds table locks.
    */
-  async guestPhoneProof(
+  async phoneOverrideApprover(
+    actor: Actor,
+    input: { phoneVerificationToken?: string; phoneOverride?: PhoneOverride },
+  ): Promise<string | null> {
+    if (input.phoneVerificationToken || !input.phoneOverride) return null;
+    return this.approval.approve(
+      actor,
+      input.phoneOverride.approval,
+      Permission.RESERVATION_APPROVE_UNVERIFIED,
+    );
+  }
+
+  /**
+   * Every walk-in, booking and phone change needs a fresh code proof or an approver, even for a
+   * guest verified before (REST-179). Spends the proof inside the caller's transaction.
+   */
+  async checkGuestPhone(
     context: ReservationTableContext,
     restaurantId: string,
-    phoneNumber: string,
+    phone: string,
     token: string | undefined,
-  ): Promise<Date | null> {
-    const existing = await context.findGuestByPhone(phoneNumber);
-    if (existing?.phoneVerifiedAt) return null;
-    return this.phoneVerification.consumeIn(
+    approvedBy: string | null,
+  ): Promise<PhoneCheck> {
+    if (approvedBy) return { phoneVerifiedAt: null, phoneApprovedByUserId: approvedBy };
+    const phoneVerifiedAt = await this.phoneVerification.consumeIn(
       context.tx,
       guestIntakeOtpScope(restaurantId),
-      phoneNumber,
+      phone,
       token,
     );
+    return { phoneVerifiedAt, phoneApprovedByUserId: null };
   }
 
   async assignTable(
@@ -114,6 +137,7 @@ export class ReservationsService {
   }
 
   async update(actor: Actor, id: string, input: UpdateReservationRequest): Promise<Reservation> {
+    const approvedBy = await this.phoneOverrideApprover(actor, input);
     try {
       const updated = await this.repository.withLockedReservation(
         actor.restaurantId,
@@ -152,23 +176,32 @@ export class ReservationsService {
 
           // A changed number must be verified again (REST-116); an unchanged one never asks.
           const newPhone = input.guest?.phoneNumber;
-          const phoneVerifiedAt =
+          const phoneCheck =
             newPhone !== undefined && isPhoneChange(reservation.guest.phoneNumber, newPhone)
-              ? await this.phoneVerification.consumeIn(
-                  context.tx,
-                  guestIntakeOtpScope(actor.restaurantId),
+              ? await this.checkGuestPhone(
+                  context,
+                  actor.restaurantId,
                   newPhone,
                   input.phoneVerificationToken,
+                  approvedBy,
                 )
-              : undefined;
+              : null;
 
           return context.update(
             {
               ...(input.reservationAt !== undefined && { reservationAt }),
               ...(input.partySize !== undefined && { partySize }),
               ...(input.notes !== undefined && { notes: input.notes || null }),
+              ...(phoneCheck && {
+                guestPhoneVerifiedAt: phoneCheck.phoneVerifiedAt,
+                guestPhoneApprovedByUserId: phoneCheck.phoneApprovedByUserId,
+              }),
             },
-            input.guest && { ...input.guest, ...(phoneVerifiedAt && { phoneVerifiedAt }) },
+            // Set even when null: a new number must never inherit the old number's verification.
+            input.guest && {
+              ...input.guest,
+              ...(phoneCheck && { phoneVerifiedAt: phoneCheck.phoneVerifiedAt }),
+            },
           );
         },
       );
@@ -247,6 +280,7 @@ export class ReservationsService {
   }
 
   async create(actor: Actor, input: CreateReservationRequest): Promise<Reservation> {
+    const approvedBy = await this.phoneOverrideApprover(actor, input);
     const reservation = await this.repository.createBooking(
       actor.restaurantId,
       actor.userId,
@@ -275,13 +309,14 @@ export class ReservationsService {
             reservationAt: new Date(input.reservationAt),
           }));
         }
-        const phoneVerifiedAt = await this.guestPhoneProof(
+        const phoneCheck = await this.checkGuestPhone(
           context,
           actor.restaurantId,
           input.phoneNumber,
           input.phoneVerificationToken,
+          approvedBy,
         );
-        return { captainUserId, phoneVerifiedAt };
+        return { captainUserId, ...phoneCheck };
       },
     );
 

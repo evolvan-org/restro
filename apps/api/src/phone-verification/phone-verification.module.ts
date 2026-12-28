@@ -1,27 +1,38 @@
 import { Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 
 import { DatabaseModule } from '../common/database/database.module';
 import { RateLimitModule } from '../common/rate-limit/rate-limit.module';
-import { WhatsAppModule } from '../whatsapp/whatsapp.module';
+import type { Env } from '../config/env.validation';
 import { PhoneVerificationController } from './phone-verification.controller';
 import { PhoneVerificationRepository } from './phone-verification.repository';
 import { PhoneVerificationService } from './phone-verification.service';
-import { OTP_SENDER } from './sender/otp-sender';
-import { WhatsAppOtpSender } from './sender/whatsapp-otp.sender';
+import { FakeOtpSender } from './sender/fake-otp.sender';
+import { OTP_SENDER, type OtpSender } from './sender/otp-sender';
+import { TwilioOtpSender } from './sender/twilio-otp.sender';
 
 /**
- * REST-116: one-time codes on WhatsApp that prove a phone number before a form saves it. Codes go
- * out through REST-119's WhatsApp module (`restro_verify_code`, Restro's platform number).
+ * REST-116: one-time codes that prove a phone number before a form saves it. Codes go out by SMS
+ * through Twilio (REST-179); `SMS_PROVIDER=fake` sends nothing.
  */
 @Module({
-  imports: [DatabaseModule, RateLimitModule, WhatsAppModule],
+  imports: [DatabaseModule, RateLimitModule],
   controllers: [PhoneVerificationController],
   providers: [
-    WhatsAppOtpSender,
-    { provide: OTP_SENDER, useExisting: WhatsAppOtpSender },
+    FakeOtpSender,
+    TwilioOtpSender,
+    {
+      provide: OTP_SENDER,
+      useFactory: (
+        config: ConfigService<Env, false>,
+        fake: FakeOtpSender,
+        twilio: TwilioOtpSender,
+      ): OtpSender => (config.get<string>('SMS_PROVIDER') === 'twilio' ? twilio : fake),
+      inject: [ConfigService, FakeOtpSender, TwilioOtpSender],
+    },
     PhoneVerificationRepository,
     PhoneVerificationService,
   ],
-  exports: [PhoneVerificationService],
+  exports: [PhoneVerificationService, OTP_SENDER],
 })
 export class PhoneVerificationModule {}

@@ -23,7 +23,8 @@ type ApprovalPinFormValues = z.infer<typeof approvalPinFormSchema>;
 
 /**
  * The PIN a manager types on a colleague's screen to approve a big discount or a comp (REST-133),
- * or a paid bill reprint (REST-134). Shown to holders of bill:approve-discount or bill:reprint.
+ * a paid bill reprint (REST-134) or a guest without a phone code (REST-179). Shown to holders of
+ * bill:approve-discount, bill:reprint or reservation:approve-unverified.
  */
 export default function ApprovalPin({ hasPin }: { hasPin: boolean }): ReactElement {
   const { mutateAsync: setApprovalPin, isPending } = useSetApprovalPin();

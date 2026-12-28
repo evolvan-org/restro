@@ -102,14 +102,41 @@ const envSchema = z.object({
   RAZORPAY_PLATFORM_KEY_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   RAZORPAY_PLATFORM_WEBHOOK_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
 
-  // ----- WhatsApp (REST-119) -----
-  /** `fake` logs sends without HTTP calls; `meta` uses Meta Cloud API. */
-  WA_PROVIDER: z.enum(['meta', 'fake']).default('fake'),
+  // ----- SMS verification codes (REST-179) -----
+  /** `fake` sends nothing and every code is 123456; `twilio` texts real codes. */
+  SMS_PROVIDER: z.enum(['twilio', 'fake']).default('fake'),
+  /** With `twilio` and any of these missing, the API boots but codes report as unavailable. */
+  TWILIO_ACCOUNT_SID: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .regex(/^AC[0-9a-fA-F]{32}$/, 'Enter a Twilio Account SID (AC...)')
+      .optional(),
+  ),
+  TWILIO_API_KEY_SID: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .regex(/^SK[0-9a-fA-F]{32}$/, 'Enter a Twilio API key SID (SK...)')
+      .optional(),
+  ),
+  TWILIO_API_KEY_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  TWILIO_MESSAGING_SERVICE_SID: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .regex(/^MG[0-9a-fA-F]{32}$/, 'Enter a Twilio Messaging Service SID (MG...)')
+      .optional(),
+  ),
   /**
    * Local/staging only: `true` skips every phone verification code (sign-up, guests, QR settings,
    * owner WhatsApp number). Phones are accepted as verified without a code. Never in production.
    */
   PHONE_VERIFICATION_DISABLED: z.enum(['true', 'false']).default('false'),
+
+  // ----- WhatsApp (REST-119) -----
+  /** `fake` logs sends without HTTP calls; `meta` uses Meta Cloud API. */
+  WA_PROVIDER: z.enum(['meta', 'fake']).default('fake'),
   WA_API_VERSION: z.string().min(1).default('v21.0'),
   /** Restro platform WABA phone-number ID – sends every WhatsApp message (system and guest). */
   WA_PLATFORM_PHONE_NUMBER_ID: z.preprocess(emptyToUndefined, z.string().min(1).optional()),

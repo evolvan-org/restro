@@ -64,10 +64,10 @@ export class OwnerWhatsAppController {
 
   @Post('code')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Send a one-time code to a number over WhatsApp' })
+  @ApiOperation({ summary: 'Send a one-time code to a number by SMS' })
   @ApiBody({ schema: zodOpenApiSchema(sendOwnerWhatsAppCodeRequestSchema) })
   @ApiOkResponse(okResponse)
-  @ApiBadRequestResponse(apiError('The number is invalid or WhatsApp refused it'))
+  @ApiBadRequestResponse(apiError('The number is invalid or cannot get texts'))
   @ApiTooManyRequestsResponse(apiError('A code was sent moments ago, or too many codes this hour'))
   sendCode(
     @CurrentUserId() userId: string,

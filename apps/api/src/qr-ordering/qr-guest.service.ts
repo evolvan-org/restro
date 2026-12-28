@@ -179,7 +179,7 @@ export class QrGuestService {
     };
   }
 
-  /** Sends (on WhatsApp) the code a guest must enter before joining (REST-116: required on every join). */
+  /** Sends (by SMS) the code a guest must enter before joining (REST-116: required on every join). */
   async sendJoinOtp(
     token: string,
     input: SendPhoneOtpRequest,

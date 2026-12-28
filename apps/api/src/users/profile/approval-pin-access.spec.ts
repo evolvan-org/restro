@@ -15,11 +15,14 @@ function access(permissions: string[]): Promise<boolean> {
 }
 
 describe('Setting an approval PIN', () => {
-  it.each(['bill:approve-discount', 'bill:reprint'])('is allowed with only %s', async (key) => {
-    await expect(access([key])).resolves.toBe(true);
-  });
+  it.each(['bill:approve-discount', 'bill:reprint', 'reservation:approve-unverified'])(
+    'is allowed with only %s',
+    async (key) => {
+      await expect(access([key])).resolves.toBe(true);
+    },
+  );
 
-  it('is refused without either permission', async () => {
+  it('is refused without any of them', async () => {
     await expect(access(['bill:read'])).rejects.toBeInstanceOf(ForbiddenException);
   });
 });

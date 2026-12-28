@@ -32,6 +32,7 @@ import { api } from '@/lib/api';
 import { getApiErrorCode } from '@/lib/api-error';
 
 import { ReservationQueryKey } from '../types/ReservationQueryKey';
+import { isApprovalError } from './bills';
 import { refreshTableStatusQueries } from './dashboard';
 
 type CancelReservationVariables = { id: string; input: CancelReservationRequest };
@@ -142,7 +143,9 @@ export function useUpdateReservation(): UseMutationResult<
         refreshTableStatusQueries(queryClient),
       ]);
     },
-    onError: showApiError,
+    onError: (error) => {
+      if (!isApprovalError(error)) showApiError(error);
+    },
   });
 }
 
@@ -237,7 +240,9 @@ export function useCreateReservation(): UseMutationResult<
         queryClient.invalidateQueries({ queryKey: [ReservationQueryKey.Reservations] }),
         refreshTableStatusQueries(queryClient),
       ]),
-    onError: showApiError,
+    onError: (error) => {
+      if (!isApprovalError(error)) showApiError(error);
+    },
   });
 }
 
@@ -257,6 +262,7 @@ export function useCreateWalkIn(): UseMutationResult<Reservation, Error, CreateW
     onError: (error) => {
       // The intake pane asks staff whether this is the party already ordering by QR.
       if (getApiErrorCode(error) === API_ERROR_CODES.TABLE_HAS_OPEN_QR_VISIT) return;
+      if (isApprovalError(error)) return;
       showApiError(error);
     },
   });

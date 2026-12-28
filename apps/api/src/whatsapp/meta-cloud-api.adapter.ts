@@ -204,24 +204,6 @@ export class MetaCloudApiAdapter implements WhatsAppAdapter {
         };
       }
 
-      case 'restro_verify_code': {
-        // Authentication templates take the code in the body and again for the copy-code button.
-        const { code } = request.variables;
-        return {
-          name: request.template,
-          language: { code: 'en' },
-          components: [
-            { type: 'body', parameters: [{ type: 'text', text: code }] },
-            {
-              type: 'button',
-              sub_type: 'url',
-              index: '0',
-              parameters: [{ type: 'text', text: code }],
-            },
-          ],
-        };
-      }
-
       case 'restro_day_closing_summary': {
         const v = request.variables;
         return {
@@ -261,7 +243,6 @@ export class MetaCloudApiAdapter implements WhatsAppAdapter {
    * pre-approved sample templates so sends work before our own templates are approved.
    *   - Welcome           → hello_world (no variables)
    *   - Bill paid         → order confirmation: {{1}} guest, {{2}} bill number, {{3}} date
-   *   - Verification code → order confirmation: {{2}} carries the code
    *   - Day closing       → order confirmation: restaurant, date, sales
    */
   private buildSampleTemplate(request: WaRequest): object {
@@ -269,15 +250,13 @@ export class MetaCloudApiAdapter implements WhatsAppAdapter {
       return { name: SAMPLE_TEMPLATE.HELLO_WORLD, language: { code: 'en_US' } };
     }
     const [name, reference, when] =
-      request.template === 'restro_verify_code'
-        ? ['there', request.variables.code, 'code valid for 10 minutes']
-        : request.template === 'restro_day_closing_summary'
-          ? [
-              request.variables.restaurantName,
-              request.variables.businessDate,
-              `sales ${request.variables.totalSales}`,
-            ]
-          : [request.variables.guestName, request.variables.billNumber, request.variables.dateTime];
+      request.template === 'restro_day_closing_summary'
+        ? [
+            request.variables.restaurantName,
+            request.variables.businessDate,
+            `sales ${request.variables.totalSales}`,
+          ]
+        : [request.variables.guestName, request.variables.billNumber, request.variables.dateTime];
     return {
       name: SAMPLE_TEMPLATE.ORDER_CONFIRMATION,
       language: { code: 'en_US' },

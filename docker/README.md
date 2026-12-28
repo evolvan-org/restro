@@ -123,6 +123,14 @@ A deploy runs `git fetch` + `git reset --hard <sha>` in `/opt/projects/restro`, 
 `docker compose up -d --build --wait`, which fails the job if any service is
 not healthy. Pending migrations apply on api startup.
 
+- **New or changed env variables:** edit `/opt/projects/restro/.env` before the release; a deploy
+  never touches it. The `api` container gets every variable in that file (`env_file` in
+  `docker-compose.prod.yml`). To apply an edit without a release, run `docker compose up -d`;
+  `docker compose restart` keeps the old values. Leave out variables you don't use: the API
+  rejects some empty values at boot. `NEXT_PUBLIC_*` values are built into the web app, so a new
+  one also needs a build arg in `docker-compose.prod.yml` and `docker/Dockerfile`.
+- **Never add `AUTHENTICATOR_ENCRYPTION_KEY` to a running server:** without it, authenticator
+  secrets are encrypted with `JWT_SECRET`, so adding it later breaks existing authenticator logins.
 - **Manual deploy / redeploy:** Actions → Deploy → _Run workflow_.
 - **Rollback:** revert the commit on `main` (a revert PR) so the next deploy
   ships the previous code. Migrations do not roll back on their own.
@@ -141,7 +149,7 @@ not healthy. Pending migrations apply on api startup.
 
 ### Public registration
 
-Anyone can sign up at `/auth/register`. A sign-up needs a phone number confirmed with a WhatsApp
+Anyone can sign up at `/auth/register`. A sign-up needs a phone number confirmed with an SMS
 code, and codes are limited per phone number and per visitor address.
 
 - Set `TRUST_PROXY=true` in `/opt/projects/restro/.env` so the API reads the client IP from

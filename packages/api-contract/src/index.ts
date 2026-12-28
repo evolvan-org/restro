@@ -26,6 +26,7 @@ export * from './menu-customizations';
 export * from './serving-types';
 export * from './orders';
 export * from './order-selections';
+export * from './manager-approval';
 export * from './bills';
 export * from './day-closing';
 export * from './bill-cancellation-reasons';
