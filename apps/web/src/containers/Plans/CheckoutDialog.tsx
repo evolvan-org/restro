@@ -1,6 +1,7 @@
 'use client';
 
 import type { BillingIntervalValue, PackageSummary, SubscriptionResponse } from '@rms/api-contract';
+import { AUTO_DEBIT_ENABLED } from '@rms/entitlements';
 import type { ReactElement, ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -19,6 +20,7 @@ import {
   hiddenModules,
   intervalLabel,
   planEndsAt,
+  renewalTarget,
 } from './plan-view';
 
 /** Title and explanation for what buying `target` does to the current plan. */
@@ -30,7 +32,11 @@ function describePurchase(
 ): { title: string; body: string } {
   const plan = `${target.name} · ${intervalLabel(interval)}`;
   const renews =
-    interval === 'MONTHLY' ? ' It renews every month by auto-debit until you turn it off.' : '';
+    interval !== 'MONTHLY'
+      ? ''
+      : AUTO_DEBIT_ENABLED
+        ? ' It renews every month by auto-debit until you turn it off.'
+        : ' After that, an invoice comes every month.';
   if (sub.state === 'TRIAL' && !sub.paymentRetrying) {
     return {
       title: `Start ${plan}`,
@@ -38,6 +44,15 @@ function describePurchase(
         interval === 'MONTHLY'
           ? `You keep your free days. The first month is charged when they end, on ${formatPlanDate(planEndsAt(sub) ?? '')}.${renews}`
           : `You pay today and keep your free days. Your year starts on ${formatPlanDate(planEndsAt(sub) ?? '')}.`,
+    };
+  }
+  if (sub.paymentDueBy) {
+    return {
+      title: `Pay for ${plan}`,
+      body:
+        target.id === renewalTarget(sub).id && interval === (sub.interval ?? 'MONTHLY')
+          ? 'This pays your open invoice.'
+          : `This replaces your open invoice, and ${target.name} starts straight away.`,
     };
   }
   if (sub.state === 'LAPSED') {

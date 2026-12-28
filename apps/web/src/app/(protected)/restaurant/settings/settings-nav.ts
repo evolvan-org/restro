@@ -46,7 +46,7 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
       {
         label: 'Plans and billing',
         segment: 'plans',
-        permission: Permission.SUBSCRIPTION_MANAGE,
+        permission: Permission.SUBSCRIPTION_READ,
       },
     ],
   },

@@ -7,15 +7,20 @@ import type { ReactElement } from 'react';
 
 import { PLANS_PATH } from '@/app/(protected)/restaurant/settings/settings-nav';
 import { Button } from '@/components/ui/button';
-import { formatPlanDate, hasBoughtPlan, planEndsAt } from '@/containers/Plans/plan-view';
+import {
+  formatLastDay,
+  formatPlanDate,
+  hasBoughtPlan,
+  planEndsAt,
+} from '@/containers/Plans/plan-view';
 import useFeatures from '@/hooks/auth/useFeatures';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { emitPaywall } from '@/lib/paywall-events';
 import { formatLockTime } from '@/lib/trial';
 
 /**
- * The states between a working plan and the lock screen: a late charge (for whoever manages the
- * plan), an ended plan that locks when the day closes, and read-only during the notice period.
+ * The states between a working plan and the lock screen: an unpaid invoice (for whoever can pay it,
+ * and for everyone once its last day is over), a late charge, and read-only in the notice period.
  */
 export default function LapseBanner(): ReactElement | null {
   const { subscription } = useFeatures();
@@ -41,8 +46,10 @@ export default function LapseBanner(): ReactElement | null {
   }
   if (!subscription) return null;
   const endedAt = planEndsAt(subscription);
-  const { state, locksAt, fullLockAt } = subscription;
-  if (state === 'ACTIVE' && endedAt && locksAt && new Date(endedAt) <= new Date()) {
+  const { state, locksAt, fullLockAt, paymentDueBy } = subscription;
+  const canPay = can(Permission.SUBSCRIPTION_PAY);
+  if (paymentDueBy) {
+    if (!canPay && new Date(paymentDueBy) > new Date()) return null;
     return (
       <aside
         role="status"
@@ -50,12 +57,14 @@ export default function LapseBanner(): ReactElement | null {
       >
         <TriangleAlert className="size-4 shrink-0" aria-hidden />
         <p className="flex-[1_1_240px]">
-          <span className="font-semibold">Your {subscription.package.name} plan has ended.</span>{' '}
-          Restro locks for everyone on {formatLockTime(locksAt)} unless it is renewed.
+          <span className="font-semibold">
+            Your Restro invoice is due by {formatLastDay(paymentDueBy)}.
+          </span>{' '}
+          {locksAt && `Unless it is paid, Restro locks for everyone on ${formatLockTime(locksAt)}.`}
         </p>
-        {can(Permission.SUBSCRIPTION_MANAGE) && (
+        {canPay && (
           <Link href={PLANS_PATH} className="font-semibold underline underline-offset-4">
-            Renew now
+            Pay invoice
           </Link>
         )}
       </aside>

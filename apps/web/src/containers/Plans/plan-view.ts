@@ -35,6 +35,11 @@ export function formatPlanDate(iso: string): string {
   });
 }
 
+/** The last day of something that ends at `iso`, which is often midnight: "24 Dec 2026". */
+export function formatLastDay(iso: string): string {
+  return formatPlanDate(new Date(new Date(iso).getTime() - 1).toISOString());
+}
+
 export function intervalLabel(interval: BillingIntervalValue): string {
   return interval === 'ANNUAL' ? 'annual' : 'monthly';
 }
@@ -66,8 +71,8 @@ export function planEndsAt(
 }
 
 /**
- * An ended plan keeps working until the business day closes, but there is nothing left to switch or
- * prorate: it can only be bought again.
+ * An ended plan keeps working while its invoice can be paid (`paymentDueBy`), but there is nothing
+ * left to switch or prorate: it can only be bought again.
  */
 export function withEndedState<T extends SubscriptionSummary>(sub: T, now: Date = new Date()): T {
   const endsAt = planEndsAt(sub);
@@ -83,8 +88,8 @@ export function renewalTarget(
 }
 
 export type PlanAction = {
-  /** `none` is a disabled button that explains the card's state. */
-  kind: 'checkout' | 'schedule' | 'none';
+  /** `try` switches a trial for free; `none` is a disabled button that explains the card's state. */
+  kind: 'checkout' | 'schedule' | 'try' | 'none';
   label: string;
   primary: boolean;
 };
@@ -115,21 +120,30 @@ export function planCardView(
   });
 
   if (sub.state === 'TRIAL') {
-    if (!isCurrent) return card('checkout', `Switch to ${pkg.name}`);
+    if (!isCurrent) {
+      const free = interval === 'MONTHLY' && !sub.autoRenew;
+      return card(free ? 'try' : 'checkout', `Switch to ${pkg.name}`);
+    }
     if (sub.paymentRetrying) {
       return card('checkout', `Pay for ${pkg.name} now`, { primary: true, badge: 'Payment due' });
     }
     if (!sub.autoRenew) {
-      return card('checkout', interval === 'ANNUAL' ? 'Pay for a year' : 'Add payment method', {
-        primary: true,
-        badge: 'On trial',
-      });
+      return interval === 'ANNUAL'
+        ? card('checkout', 'Pay for a year', { primary: true, badge: 'On trial' })
+        : card('none', `First invoice ${formatPlanDate(sub.trialEndsAt ?? '')}`, {
+            badge: 'On trial',
+          });
     }
     return interval === 'ANNUAL'
       ? card('checkout', 'Switch to annual billing', { badge: 'On trial' })
       : card('none', `First payment ${formatPlanDate(sub.trialEndsAt ?? '')}`, {
           badge: 'On trial',
         });
+  }
+
+  if (sub.paymentDueBy) {
+    if (pkg.id !== renewalTarget(sub).id) return card('checkout', `Switch to ${pkg.name}`);
+    return card('checkout', `Pay for ${pkg.name}`, { primary: true, badge: 'Payment due' });
   }
 
   if (sub.state === 'LAPSED') {
@@ -166,13 +180,13 @@ export function planCardView(
       : card('checkout', `Switch to ${pkg.name}`);
   }
   if (isCurrent && interval === 'MONTHLY') {
-    if (!sub.autoRenew) return card('checkout', 'Turn on auto-debit');
+    if (!sub.autoRenew) return card('none', `Next invoice ${formatPlanDate(endsAt)}`);
     return sub.pendingPackage
       ? card('checkout', `Keep ${pkg.name}`)
       : card('none', `Renews on ${formatPlanDate(endsAt)}`);
   }
   if (isCurrent) {
-    if (renewed) return card('none', `Paid until ${formatPlanDate(endsAt)}`);
+    if (renewed) return card('none', `Paid until ${formatLastDay(endsAt)}`);
     return card(
       'checkout',
       sub.interval === 'ANNUAL' ? `Renew ${pkg.name}` : 'Switch to annual billing',
@@ -181,11 +195,11 @@ export function planCardView(
   if (isHigher) return card('checkout', `Upgrade to ${pkg.name}`, { primary: true });
   if (isPending) {
     const date = formatPlanDate(sub.pendingChangeAt ?? endsAt);
-    const settled = renewed || (sub.autoRenew && interval === 'MONTHLY');
+    const settled = renewed || interval === 'MONTHLY';
     return settled ? card('none', `Starts ${date}`) : card('checkout', `Pay for ${pkg.name}`);
   }
-  // Moving down on monthly billing means approving the smaller amount now, for the next term.
-  const kind = interval === 'ANNUAL' && sub.interval === 'ANNUAL' ? 'schedule' : 'checkout';
+  // The smaller plan is on the next invoice; going from monthly to a year of it is paid now.
+  const kind = interval === 'ANNUAL' && sub.interval === 'MONTHLY' ? 'checkout' : 'schedule';
   return card(kind, `Downgrade to ${pkg.name}`);
 }
 

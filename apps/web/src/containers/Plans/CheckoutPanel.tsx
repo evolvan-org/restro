@@ -6,6 +6,7 @@ import type {
   SubscriptionResponse,
   SubscriptionSummary,
 } from '@rms/api-contract';
+import { AUTO_DEBIT_ENABLED } from '@rms/entitlements';
 import { cn } from 'cn';
 import { type ReactElement, type ReactNode, useState } from 'react';
 import { toast } from 'sonner';
@@ -13,24 +14,22 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { openRazorpayCheckout } from '@/lib/razorpay-checkout';
-import { useProfile } from '@/services/api/requests/profile';
 import {
-  useConfirmCheckout,
   useConfirmMandate,
   useQuote,
   useStartCheckout,
   useStartMandate,
   useTestMandate,
-  useTestPayment,
 } from '@/services/api/requests/subscription';
 
 import { formatPaise, formatPlanDate, intervalLabel, perInterval } from './plan-view';
+import { useCheckout } from './useCheckout';
 
 type Line = { label: string; value: string; strong?: boolean };
 
-/** Monthly plans are auto-debited; annual plans and upgrades are paid once. */
+/** When it is on, monthly plans are auto-debited; annual plans and upgrades are paid once. */
 function isAutoDebit(quote: QuoteResponse): boolean {
-  return quote.interval === 'MONTHLY' && quote.kind !== 'UPGRADE';
+  return AUTO_DEBIT_ENABLED && quote.interval === 'MONTHLY' && quote.kind !== 'UPGRADE';
 }
 
 function startsLater(quote: QuoteResponse): boolean {
@@ -54,7 +53,7 @@ function quoteLines(quote: QuoteResponse, planName: string): Line[] {
     autoDebit
       ? { label: 'Then every month', value: formatPaise(quote.totalPaise) }
       : {
-          label: `Then on ${formatPlanDate(quote.periodEnd)}`,
+          label: `Next invoice on ${formatPlanDate(quote.periodEnd)}`,
           value: `${formatPaise(quote.pricePaise)} ${perInterval(quote.interval)}`,
         },
   ];
@@ -121,13 +120,13 @@ export default function CheckoutPanel(props: PanelProps): ReactElement {
       key="pay"
       {...props}
       onPaid={(quote) =>
-        quote.kind === 'UPGRADE' && quote.interval === 'MONTHLY' ? setUpgraded(true) : onPaid()
+        AUTO_DEBIT_ENABLED && quote.kind === 'UPGRADE' && quote.interval === 'MONTHLY'
+          ? setUpgraded(true)
+          : onPaid()
       }
     />
   );
 }
-
-type TestCheckout = { amountPaise: number; pay: () => Promise<SubscriptionResponse> };
 
 function PayStep({
   target,
@@ -138,75 +137,22 @@ function PayStep({
 }: Omit<PanelProps, 'onPaid'> & { onPaid: (quote: QuoteResponse) => void }): ReactElement {
   const quoteQuery = useQuote({ packageId: target.id, interval });
   const startCheckout = useStartCheckout();
-  const confirmCheckout = useConfirmCheckout();
-  const testPayment = useTestPayment();
   const startMandate = useStartMandate();
   const confirmMandate = useConfirmMandate();
   const testMandate = useTestMandate();
-  const { data: profile } = useProfile();
-  // The same email and phone as the Razorpay customer made when the plan was picked.
-  const prefill = profile && {
-    name: profile.name,
-    email: profile.email,
-    ...(profile.phone && { contact: profile.phone }),
-  };
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [test, setTest] = useState<TestCheckout | null>(null);
   const quote = startCheckout.data?.quote ?? quoteQuery.data;
 
-  const run = async (
-    label: string,
-    fallback: string,
-    /** The updated plan, or null when nothing was paid. */
-    work: () => Promise<SubscriptionResponse | null>,
-  ): Promise<void> => {
-    setError(null);
-    setBusy(label);
-    try {
-      const subscription = await work();
-      if (!subscription || !quote) return;
+  const { busy, error, test, setBusy, setTest, prefill, run, stopped, payOrder } = useCheckout(
+    (subscription) => {
+      if (!quote) return;
       toast.success(successMessage(subscription, quote, target.name));
       onPaid(quote);
-    } catch (cause) {
-      setError(getApiErrorMessage(cause, fallback));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  /** Shows why checkout ended without a payment. */
-  const stopped = (outcome: { kind: 'failed'; reason: string | null } | { kind: 'cancelled' }) => {
-    if (outcome.kind === 'failed') {
-      setError(outcome.reason ?? "The payment didn't go through. Try again.");
-    }
-    return null;
-  };
+    },
+  );
 
   const payOnce = async (): Promise<SubscriptionResponse | null> => {
     const order = await startCheckout.mutateAsync({ packageId: target.id, interval });
-    const { paymentId, gatewayOrderId, amountPaise, currency, keyId } = order;
-    if (order.provider === 'fake') {
-      setTest({ amountPaise, pay: () => testPayment.mutateAsync({ paymentId }) });
-      return null;
-    }
-    const outcome = await openRazorpayCheckout({
-      key: keyId,
-      order_id: gatewayOrderId,
-      amount: amountPaise,
-      currency,
-      name: 'Restro',
-      description: `${target.name} · ${intervalLabel(order.quote.interval)}`,
-      prefill,
-    });
-    if (outcome.kind !== 'success') return stopped(outcome);
-    setBusy('Confirming…');
-    return confirmCheckout.mutateAsync({
-      paymentId,
-      gatewayOrderId,
-      gatewayPaymentId: outcome.payment.razorpay_payment_id,
-      signature: outcome.payment.razorpay_signature,
-    });
+    return payOrder(order, `${target.name} · ${intervalLabel(order.quote.interval)}`);
   };
 
   const approve = async (): Promise<SubscriptionResponse | null> => {

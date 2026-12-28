@@ -9,6 +9,7 @@ import { type ReactElement, useState } from 'react';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import CheckoutDialog from '@/containers/Plans/CheckoutDialog';
 import {
+  formatLastDay,
   formatPaise,
   formatPlanDate,
   hasBoughtPlan,
@@ -23,7 +24,7 @@ import Shell from '../Shell';
 import { Alert, btn } from '../ui/kit';
 import { useStepNavigation } from '../useStepNavigation';
 
-/** First step of setup: a plan to try for free, with or without a payment method. */
+/** First step of setup: a plan to try for free, or a year paid in advance. */
 export default function PlanStep(): ReactElement {
   const nav = useStepNavigation('plan');
   const packages = usePackages();
@@ -78,7 +79,7 @@ export default function PlanStep(): ReactElement {
           <b>You&apos;re on {sub.package.name}.</b>{' '}
           {sub.autoRenew
             ? `Your first payment is on ${formatPlanDate(firstCharge ?? '')}.`
-            : `It is paid until ${formatPlanDate(sub.currentPeriodEnd ?? '')}.`}{' '}
+            : `It is paid until ${formatLastDay(sub.currentPeriodEnd ?? '')}.`}{' '}
           You can change it any time in Settings → Plans and billing.
         </Alert>
       </Shell>
@@ -105,24 +106,26 @@ export default function PlanStep(): ReactElement {
       width="wide"
       footer={{
         onBack: nav.back,
-        secondary: (
-          <button
-            type="button"
-            className={btn()}
-            disabled={!selected || busy}
-            onClick={() => void start(nav.next)}
-          >
-            Skip payment for now
-          </button>
-        ),
+        ...(interval === 'ANNUAL' && {
+          secondary: (
+            <button
+              type="button"
+              className={btn()}
+              disabled={!selected || busy}
+              onClick={() => void start(() => setPaying(true))}
+            >
+              Pay for a year now
+            </button>
+          ),
+        }),
         primary: (
           <button
             type="button"
             className={cn(btn('primary'), 'max-sm:grow')}
             disabled={!selected || busy}
-            onClick={() => void start(() => setPaying(true))}
+            onClick={() => void start(nav.next)}
           >
-            {interval === 'ANNUAL' ? 'Pay for a year' : 'Add payment method'}
+            Start free trial
             <ArrowRight aria-hidden />
           </button>
         ),
@@ -159,12 +162,12 @@ export default function PlanStep(): ReactElement {
       )}
       <Alert>
         <p>
-          <b>With a payment method,</b> Restro keeps running when the {TRIAL_DAYS} days end. Monthly
-          plans are charged that day; a year is paid today and starts after the free days.
+          <b>Nothing to pay today.</b> Your first invoice comes the day after your {TRIAL_DAYS} free
+          days, then every month on that day. You have 7 days to pay each one.
         </p>
         <p>
-          <b>Without one,</b> Restro locks for your whole team when the trial ends, until you pay.
-          Your data is kept.
+          If an invoice isn&apos;t paid in time, Restro locks for your whole team until it is. Your
+          data is kept. You can also pay for a year in advance; it starts after the free days.
         </p>
       </Alert>
       {paying && sub && selected && (

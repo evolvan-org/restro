@@ -21,8 +21,9 @@ import {
 
 import CheckoutDialog from './CheckoutDialog';
 import DowngradeDialog from './DowngradeDialog';
-import PaymentHistory from './PaymentHistory';
+import Invoices from './Invoices';
 import {
+  formatLastDay,
   formatPaise,
   formatPlanDate,
   hasBoughtPlan,
@@ -34,10 +35,11 @@ import {
   planIncludes,
   withEndedState,
 } from './plan-view';
+import Refunds from './Refunds';
 
 type OpenDialog = { kind: 'checkout' | 'schedule'; target: PackageSummary };
 
-/** Plans and billing (design REST-164 §3.3): the current plan, all plans and past payments. */
+/** Plans and billing (design REST-164 §3.3): the current plan, all plans and invoices. */
 export default function Plans(): ReactElement {
   const packages = usePackages();
   const subscription = useSubscription();
@@ -51,7 +53,21 @@ export default function Plans(): ReactElement {
   const interval = chosenInterval ?? sub?.interval ?? 'MONTHLY';
   const current = plans?.find((pkg) => pkg.id === sub?.package.id);
   const tryPlan = useChooseTrialPlan();
+  const switchTrial = (target: PackageSummary): void =>
+    tryPlan.mutate(
+      { packageId: target.id },
+      {
+        onSuccess: (updated) => {
+          toast.success(`You're trying ${updated.package.name} now.`);
+          setDialog(null);
+        },
+      },
+    );
   const failed = packages.isError || subscription.isError;
+
+  const invoices = can(Permission.SUBSCRIPTION_READ) && <Invoices />;
+  // An unpaid invoice comes before the plans.
+  const invoicesFirst = sub?.state === 'LAPSED';
 
   return (
     <div className="@container flex w-full max-w-[1240px] flex-col gap-6 pb-6">
@@ -78,6 +94,7 @@ export default function Plans(): ReactElement {
       {sub?.pendingPackage && sub.state === 'ACTIVE' && (
         <ScheduledChange subscription={sub} canManage={canManage} />
       )}
+      {invoicesFirst && invoices}
 
       {plans && sub ? (
         <div className="grid grid-cols-1 gap-4 @lg:grid-cols-2 @5xl:grid-cols-4">
@@ -91,7 +108,10 @@ export default function Plans(): ReactElement {
               current={current ?? { sortOrder: 0 }}
               interval={interval}
               canManage={canManage}
-              onOpen={(kind) => setDialog({ kind, target: pkg })}
+              busy={tryPlan.isPending}
+              onAct={(kind) =>
+                kind === 'try' ? switchTrial(pkg) : setDialog({ kind, target: pkg })
+              }
             />
           ))}
         </div>
@@ -122,13 +142,14 @@ export default function Plans(): ReactElement {
 
       <p className="text-sm text-muted-foreground">
         {canManage || !sub ? '' : 'Only the account owner can change the plan. '}A free trial can
-        switch plans at any time; its end date stays the same. Monthly plans renew by auto-debit
-        until you turn it off. Annual plans are paid once a year. Upgrades start straight away; you
-        pay only the difference for the days left in this term. Downgrades take effect when the
-        current term ends. Moving to a smaller plan hides modules but never deletes their data.
+        switch plans at any time; its end date stays the same. The first invoice comes the day after
+        it, then every month (or year) on that day, with 7 days to pay. Upgrades start straight
+        away; you pay only the difference for the days left in this term. Downgrades start with the
+        next invoice. Moving to a smaller plan hides modules but never deletes their data.
       </p>
 
-      {canManage && <PaymentHistory />}
+      {!invoicesFirst && invoices}
+      {canManage && <Refunds />}
 
       {dialog && sub && dialog.kind === 'checkout' && (
         <CheckoutDialog
@@ -146,17 +167,7 @@ export default function Plans(): ReactElement {
                 variant="outline"
                 className="max-sm:h-11"
                 disabled={tryPlan.isPending}
-                onClick={() =>
-                  tryPlan.mutate(
-                    { packageId: dialog.target.id },
-                    {
-                      onSuccess: (updated) => {
-                        toast.success(`You're trying ${updated.package.name} now.`);
-                        setDialog(null);
-                      },
-                    },
-                  )
-                }
+                onClick={() => switchTrial(dialog.target)}
               >
                 Switch now, pay later
               </Button>
@@ -177,7 +188,7 @@ export default function Plans(): ReactElement {
 }
 
 const LOCK_NOTES = {
-  NONE: ' · locks when the day closes',
+  NONE: '',
   READ_ONLY: ' · read-only',
   FULL: ' · locked',
 } as const;
@@ -190,9 +201,11 @@ function CurrentPlan({
   canManage: boolean;
 }): ReactElement {
   const turnOff = useCancelMandate();
-  const lapsed = sub.state === 'LAPSED';
+  const due = sub.paymentDueBy;
+  const lapsed = sub.state === 'LAPSED' && !due;
   const bought = hasBoughtPlan(sub);
   const endsAt = planEndsAt(sub);
+  const daysLeft = endsAt ? trialDaysLeft(endsAt) : 0;
   const name = sub.complimentary
     ? `${sub.package.name} · complimentary`
     : bought && sub.interval
@@ -211,20 +224,22 @@ function CurrentPlan({
     : sub.autoRenew
       ? 'First payment on'
       : 'Trial ends';
-  const dateLabel = lapsed ? 'Ended' : bought ? paidLabel : trialLabel;
-  const date = endsAt
-    ? `${formatPlanDate(endsAt)}${
-        lapsed
-          ? LOCK_NOTES[sub.lock]
-          : bought || sub.autoRenew
-            ? ''
-            : ` · ${trialDaysLeft(endsAt)} days left`
-      }`
-    : 'No expiry';
+  const dateLabel = due ? 'Pay by' : lapsed ? 'Ended' : bought ? paidLabel : trialLabel;
+  const date = due
+    ? formatLastDay(due)
+    : endsAt
+      ? `${sub.autoRenew ? formatPlanDate(endsAt) : formatLastDay(endsAt)}${
+          lapsed
+            ? LOCK_NOTES[sub.lock]
+            : bought || sub.autoRenew
+              ? ''
+              : ` · ${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} left`
+        }`
+      : 'No expiry';
   const facts = [
     { label: 'Current plan', value: lapsed ? `${name} (expired)` : name, large: true },
     { label: bought ? 'Price (locked)' : 'Price', value: price },
-    { label: endsAt ? dateLabel : 'Ends', value: date, alert: lapsed },
+    { label: endsAt ? dateLabel : 'Ends', value: date, alert: lapsed || due !== null },
   ];
 
   return (
@@ -315,7 +330,8 @@ function PlanCard({
   current,
   interval,
   canManage,
-  onOpen,
+  busy,
+  onAct,
 }: {
   pkg: PackageSummary;
   plans: readonly PackageSummary[];
@@ -323,7 +339,8 @@ function PlanCard({
   current: { sortOrder: number };
   interval: BillingIntervalValue;
   canManage: boolean;
-  onOpen: (kind: OpenDialog['kind']) => void;
+  busy: boolean;
+  onAct: (kind: OpenDialog['kind'] | 'try') => void;
 }): ReactElement {
   const view = planCardView(subscription, current, pkg, interval);
   const { lead, items } = planIncludes(plans, pkg);
@@ -347,7 +364,9 @@ function PlanCard({
             className={cn(
               'rounded-full px-2.5 py-0.5 text-xs font-semibold',
               dark ? 'bg-amber-500 text-[#1c1410]' : 'bg-[#1c1410] text-[#fffbf5]',
-              subscription.state === 'LAPSED' && view.isCurrent && 'bg-red-100 text-red-800',
+              subscription.state === 'LAPSED' &&
+                view.badge !== 'Scheduled' &&
+                'bg-red-100 text-red-800',
             )}
           >
             {view.badge}
@@ -373,8 +392,8 @@ function PlanCard({
           size="lg"
           variant={view.primary ? 'default' : 'outline'}
           className={cn('w-full max-xl:h-11', !view.primary && dark && 'text-[#1c1410]')}
-          disabled={kind === 'none'}
-          onClick={() => kind !== 'none' && onOpen(kind)}
+          disabled={kind === 'none' || (kind === 'try' && busy)}
+          onClick={() => kind !== 'none' && onAct(kind)}
         >
           {view.label}
         </Button>

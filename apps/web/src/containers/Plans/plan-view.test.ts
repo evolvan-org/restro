@@ -59,6 +59,7 @@ const onGold: SubscriptionResponse = {
   pendingChangePaid: false,
   autoRenew: false,
   paymentRetrying: false,
+  paymentDueBy: null,
   planChosen: true,
   lock: 'NONE',
   locksAt: null,
@@ -92,10 +93,30 @@ describe('planCardView', () => {
       'trial',
       trial,
       [
+        'try: Switch to Silver',
+        'try: Switch to Gold',
+        'try: Switch to Platinum',
+        'none: First invoice 8 Jan 2027',
+      ],
+    ],
+    [
+      'trial whose first invoice is unpaid',
+      { ...trial, state: 'LAPSED', paymentDueBy: '2027-01-16T00:00:00.000Z' },
+      [
         'checkout: Switch to Silver',
         'checkout: Switch to Gold',
         'checkout: Switch to Platinum',
-        'checkout: Add payment method',
+        'checkout: Pay for Diamond',
+      ],
+    ],
+    [
+      'downgrade on an unpaid invoice',
+      { ...scheduled, state: 'LAPSED', paymentDueBy: '2027-01-16T00:00:00.000Z' },
+      [
+        'checkout: Pay for Silver',
+        'checkout: Switch to Gold',
+        'checkout: Switch to Platinum',
+        'checkout: Switch to Diamond',
       ],
     ],
     [
@@ -122,8 +143,8 @@ describe('planCardView', () => {
       'active',
       onGold,
       [
-        'checkout: Downgrade to Silver',
-        'checkout: Turn on auto-debit',
+        'schedule: Downgrade to Silver',
+        'none: Next invoice 8 Jan 2027',
         'checkout: Upgrade to Platinum',
         'checkout: Upgrade to Diamond',
       ],
@@ -132,7 +153,7 @@ describe('planCardView', () => {
       'auto-debit on',
       { ...onGold, autoRenew: true },
       [
-        'checkout: Downgrade to Silver',
+        'schedule: Downgrade to Silver',
         'none: Renews on 8 Jan 2027',
         'checkout: Upgrade to Platinum',
         'checkout: Upgrade to Diamond',
@@ -162,8 +183,8 @@ describe('planCardView', () => {
       'downgrade scheduled',
       scheduled,
       [
-        'checkout: Pay for Silver',
-        'checkout: Turn on auto-debit',
+        'none: Starts 8 Jan 2027',
+        'none: Next invoice 8 Jan 2027',
         'checkout: Upgrade to Platinum',
         'checkout: Upgrade to Diamond',
       ],

@@ -14,6 +14,9 @@ import {
   type StartMandateRequest,
   type StartMandateResponse,
   startMandateResponseSchema,
+  type SubscriptionInvoice,
+  type SubscriptionInvoiceListResponse,
+  subscriptionInvoiceListResponseSchema,
   type SubscriptionPaymentListResponse,
   subscriptionPaymentListResponseSchema,
   type SubscriptionResponse,
@@ -30,6 +33,7 @@ import axios from 'axios';
 
 import useShowApiError from '@/hooks/api/useShowApiError';
 import { api } from '@/lib/api';
+import { downloadBlob } from '@/lib/download-blob';
 import { useAccessToken } from '@/store/hooks/auth';
 
 import { ProfileQueryKey } from '../types/ProfileQueryKey';
@@ -66,6 +70,44 @@ export function useSubscriptionPayments(
       return subscriptionPaymentListResponseSchema.parse(response.data);
     },
     enabled,
+  });
+}
+
+export function useSubscriptionInvoices(): UseQueryResult<SubscriptionInvoiceListResponse> {
+  return useQuery({
+    queryKey: [SubscriptionQueryKey.Invoices],
+    queryFn: async (): Promise<SubscriptionInvoiceListResponse> => {
+      const response = await api.get(`${ENDPOINT}/invoices`, { errorDisplay: 'inline' });
+      return subscriptionInvoiceListResponseSchema.parse(response.data);
+    },
+  });
+}
+
+/** The dialog shows the failure itself. */
+export function usePayInvoice(): UseMutationResult<StartCheckoutResponse, Error, string> {
+  return useMutation({
+    mutationFn: async (id: string): Promise<StartCheckoutResponse> => {
+      const response = await api.post(`${ENDPOINT}/invoices/${id}/pay`, undefined, {
+        errorDisplay: 'inline',
+      });
+      return startCheckoutResponseSchema.parse(response.data);
+    },
+  });
+}
+
+export function useDownloadInvoice(): UseMutationResult<
+  void,
+  Error,
+  Pick<SubscriptionInvoice, 'id' | 'number'>
+> {
+  return useMutation<void, Error, Pick<SubscriptionInvoice, 'id' | 'number'>>({
+    mutationFn: async ({ id, number }): Promise<void> => {
+      const response = await api.get<Blob>(`${ENDPOINT}/invoices/${id}/pdf`, {
+        responseType: 'blob',
+      });
+      downloadBlob(response.data, `${number.replaceAll('/', '-')}.pdf`);
+    },
+    onError: useShowApiError("The invoice didn't download."),
   });
 }
 
@@ -107,6 +149,7 @@ function useApplySubscription(): (subscription: SubscriptionResponse) => Promise
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: [ProfileQueryKey.Profile] }),
       queryClient.invalidateQueries({ queryKey: [SubscriptionQueryKey.Payments] }),
+      queryClient.invalidateQueries({ queryKey: [SubscriptionQueryKey.Invoices] }),
     ]);
   };
 }

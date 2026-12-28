@@ -19,7 +19,7 @@ import {
 } from '@/components/ui/dialog';
 import CheckoutPanel from '@/containers/Plans/CheckoutPanel';
 import {
-  formatPlanDate,
+  formatLastDay,
   hasBoughtPlan,
   planEndsAt,
   renewalTarget,
@@ -59,6 +59,14 @@ export default function PaywallDialog(): ReactElement {
         </DialogHeader>
         {can(Permission.SUBSCRIPTION_MANAGE) ? (
           <OwnerActions subscription={subscription} onClose={close} />
+        ) : can(Permission.SUBSCRIPTION_READ) ? (
+          <Link
+            href={PLANS_PATH}
+            onClick={close}
+            className={cn(buttonVariants({ size: 'lg' }), 'max-sm:h-11')}
+          >
+            See invoices
+          </Link>
         ) : (
           <div className="flex flex-col gap-4">
             <p className="font-semibold">Ask your owner to renew.</p>
@@ -112,7 +120,7 @@ function endedMessage(subscription: SubscriptionSummary | undefined): string {
   const bought = hasBoughtPlan(subscription);
   const endedAt = planEndsAt(subscription);
   return [
-    `Your ${subscription.package.name} ${bought ? 'plan' : 'trial'} ended${endedAt ? ` on ${formatPlanDate(endedAt)}` : ''}.`,
+    `Your ${subscription.package.name} ${bought ? 'plan' : 'trial'} ended${endedAt ? ` on ${formatLastDay(endedAt)}` : ''}.`,
     `${bought ? 'Renew' : 'Pick a plan'} to start taking orders and printing bills again.`,
     saved,
   ].join(' ');

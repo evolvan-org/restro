@@ -13,11 +13,13 @@ type SubscriptionSubject = { subscription_id: string };
 type Subject = OrderSubject | SubscriptionSubject;
 type SuccessOf<S extends Subject> = S extends OrderSubject ? OrderSuccess : SubscriptionSuccess;
 
+export type CheckoutPrefill = { name?: string; email?: string; contact?: string };
+
 type CheckoutDetails = {
   key: string;
   name: string;
   description: string;
-  prefill?: { name?: string; email?: string; contact?: string };
+  prefill?: CheckoutPrefill;
   theme?: { color?: string };
 };
 

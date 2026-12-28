@@ -58,9 +58,8 @@ export default function DowngradeDialog({
         <DialogHeader>
           <DialogTitle className="pr-8 text-lg">Downgrade to {target.name}</DialogTitle>
           <DialogDescription>
-            Nothing changes until {date}. You keep {subscription.package.name} until then, and you
-            can cancel the change any time before you pay for it. Pay for {target.name} by {date} so
-            service isn&apos;t interrupted.
+            You keep {subscription.package.name} until then, and can cancel the change any time.
+            Your invoice on {date} will be for {target.name}, with 7 days to pay it.
           </DialogDescription>
         </DialogHeader>
         <PriceLines

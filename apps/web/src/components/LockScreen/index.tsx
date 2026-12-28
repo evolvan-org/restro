@@ -12,7 +12,7 @@ import { PLANS_PATH } from '@/app/(protected)/restaurant/settings/settings-nav';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { CONTACT_EMAIL } from '@/containers/Landing/content';
 import Plans from '@/containers/Plans';
-import { formatPlanDate, hasBoughtPlan, planEndsAt } from '@/containers/Plans/plan-view';
+import { formatLastDay, hasBoughtPlan, planEndsAt } from '@/containers/Plans/plan-view';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { useProfile } from '@/services/api/requests/profile';
 import { useLogout } from '@/store/hooks/auth';
@@ -21,7 +21,7 @@ const RECHECK_MS = 60_000;
 
 /**
  * Replaces the whole app once an ended plan has locked the restaurant: a dialog on every page, and
- * the billing page for whoever manages the plan. The API refuses everything else.
+ * the billing page for whoever may see invoices. The API refuses everything else.
  */
 export default function LockScreen({
   subscription,
@@ -32,7 +32,8 @@ export default function LockScreen({
   const router = useRouter();
   const logout = useLogout();
   const { refetch } = useProfile();
-  const canManage = usePermissions().can(Permission.SUBSCRIPTION_MANAGE);
+  const { can } = usePermissions();
+  const canOpenBilling = can(Permission.SUBSCRIPTION_MANAGE) || can(Permission.SUBSCRIPTION_READ);
 
   // Kitchen displays and staff phones come back by themselves once the owner has paid.
   useEffect(() => {
@@ -55,7 +56,7 @@ export default function LockScreen({
     </Button>
   );
 
-  if (canManage && pathname === PLANS_PATH) {
+  if (canOpenBilling && pathname === PLANS_PATH) {
     return (
       <div className="min-h-svh bg-background">
         <header className="flex items-center justify-between gap-3 border-b px-4 py-3 sm:px-6">
@@ -89,21 +90,21 @@ export default function LockScreen({
             {bought ? 'Your subscription has expired' : 'Your free trial has ended'}
           </h1>
           <p id="lock-text" className="text-muted-foreground">
-            {subscription.package.name} ended{endedAt && ` on ${formatPlanDate(endedAt)}`}. Your
-            data is safe, and everything comes back as soon as{' '}
-            {canManage ? 'you pay for a plan.' : 'your owner pays for a plan.'}
+            {subscription.package.name} ended{endedAt && ` on ${formatLastDay(endedAt)}`}, and its
+            invoice wasn&apos;t paid. Your data is safe, and everything comes back as soon as{' '}
+            {canOpenBilling ? 'it is paid.' : 'your owner pays it.'}
           </p>
         </div>
-        {!canManage && <p className="font-semibold">Ask your owner to renew.</p>}
+        {!canOpenBilling && <p className="font-semibold">Ask your owner to renew.</p>}
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           {logOut}
-          {canManage && (
+          {canOpenBilling && (
             <Link href={PLANS_PATH} className={cn(buttonVariants({ size: 'lg' }), 'max-sm:h-11')}>
               Go to billing
             </Link>
           )}
         </div>
-        {canManage && <Support />}
+        {canOpenBilling && <Support />}
       </div>
     </main>
   );
