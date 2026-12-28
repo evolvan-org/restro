@@ -368,6 +368,7 @@ model Restaurant {
   lastActiveAt          DateTime?               @map("last_active_at") @db.Timestamptz(6)
   subscription          RestaurantSubscription?
   subscriptionPayments  SubscriptionPayment[]
+  subscriptionInvoices  SubscriptionInvoice[]
   subscriptionMandates  SubscriptionMandate[]
   subscriptionReminders SubscriptionReminder[]
   entitlements          RestaurantEntitlement[]
@@ -3735,6 +3736,7 @@ model Package {
   pendingSubscriptions RestaurantSubscription[] @relation("PendingPackage")
   payments             SubscriptionPayment[]
   subscriptionMandates SubscriptionMandate[]
+  subscriptionInvoices SubscriptionInvoice[]
   razorpayPlans        RazorpayPlan[]
 
   @@map("packages")
@@ -3766,6 +3768,9 @@ model RestaurantSubscription {
   /// When the owner picked a plan in setup, which starts the trial. Null only for setups begun
   /// before the row was created at that point.
   planChosenAt       DateTime?          @map("plan_chosen_at") @db.Timestamptz(6)
+  /// Day of the month invoices come on (1-31); shorter months use their last day. Null until the
+  /// first term, and on rows from before it was recorded.
+  billingDay         Int?               @map("billing_day") @db.SmallInt
   /// An ended plan is only read-only before this date (notice for restaurants that signed up under
   /// the old rule). Null locks everything.
   fullLockAt         DateTime?          @map("full_lock_at") @db.Timestamptz(6)
@@ -3837,11 +3842,18 @@ model SubscriptionPayment {
   refundDueAt      DateTime?                 @map("refund_due_at") @db.Timestamptz(6)
   /// Set by the Restro team after sending the money back from the Razorpay dashboard.
   refundedAt       DateTime?                 @map("refunded_at") @db.Timestamptz(6)
+  /// The invoice this pays (or tries to).
+  invoiceId        String?                   @map("invoice_id") @db.Uuid
+  /// The latest failed attempt; the same order can still be paid afterwards.
+  failedAt         DateTime?                 @map("failed_at") @db.Timestamptz(6)
+  failureReason    String?                   @map("failure_reason") @db.VarChar(500)
 
+  invoice    SubscriptionInvoice? @relation(fields: [invoiceId], references: [id])
   restaurant Restaurant           @relation(fields: [restaurantId], references: [id])
   package    Package              @relation(fields: [packageId], references: [id])
   mandate    SubscriptionMandate? @relation(fields: [mandateId], references: [id])
 
+  @@index([invoiceId])
   @@index([restaurantId, createdAt])
   @@index([status, createdAt])
   @@index([packageId])
@@ -3864,6 +3876,70 @@ model RazorpayPlan {
 
   @@unique([packageId, keyId, totalPaise])
   @@map("razorpay_plans")
+}
+
+enum SubscriptionInvoiceStatus {
+  OPEN
+  PAID
+  CANCELLED
+}
+
+/// What a restaurant is billed for its plan. Never deleted: a trigger refuses it, and the partial
+/// unique indexes (one open per restaurant, one per period) are hand-written in the migration.
+model SubscriptionInvoice {
+  id            String                    @id @default(uuid()) @db.Uuid
+  restaurantId  String                    @map("restaurant_id") @db.Uuid
+  /// Consecutive within a financial year, e.g. `RST/26-27/000001`. GST allows 16 characters.
+  number        String                    @unique @db.VarChar(16)
+  packageId     String                    @map("package_id") @db.Uuid
+  /// As billed: renaming a package later doesn't change old invoices.
+  packageName   String                    @map("package_name") @db.VarChar(100)
+  kind          SubscriptionPaymentKind
+  interval      BillingInterval
+  status        SubscriptionInvoiceStatus @default(OPEN)
+  /// Ex-GST price of a full term.
+  pricePaise    Int                       @map("price_paise")
+  /// Ex-GST amount billed (the prorated difference for an upgrade).
+  amountPaise   Int                       @map("amount_paise")
+  gstPaise      Int                       @map("gst_paise")
+  totalPaise    Int                       @map("total_paise")
+  periodStart   DateTime                  @map("period_start") @db.Timestamptz(6)
+  periodEnd     DateTime                  @map("period_end") @db.Timestamptz(6)
+  issuedAt      DateTime                  @map("issued_at") @db.Timestamptz(6)
+  /// The last day to pay ends here. Null when it was paid as it was issued.
+  dueAt         DateTime?                 @map("due_at") @db.Timestamptz(6)
+  paidAt        DateTime?                 @map("paid_at") @db.Timestamptz(6)
+  cancelledAt   DateTime?                 @map("cancelled_at") @db.Timestamptz(6)
+  cancelReason  String?                   @map("cancel_reason") @db.VarChar(200)
+  /// Both parties as they were on the day of issue.
+  buyerName     String                    @map("buyer_name") @db.VarChar(255)
+  buyerAddress  String?                   @map("buyer_address") @db.VarChar(500)
+  buyerGstin    String?                   @map("buyer_gstin") @db.VarChar(50)
+  sellerName    String                    @map("seller_name") @db.VarChar(255)
+  sellerAddress String?                   @map("seller_address") @db.VarChar(500)
+  /// Null until Restro's GSTIN is configured; the PDF is then not a tax invoice.
+  sellerGstin   String?                   @map("seller_gstin") @db.VarChar(15)
+  sacCode       String?                   @map("sac_code") @db.VarChar(8)
+  createdAt     DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  restaurant Restaurant            @relation(fields: [restaurantId], references: [id])
+  package    Package               @relation(fields: [packageId], references: [id])
+  payments   SubscriptionPayment[]
+
+  @@index([restaurantId, issuedAt])
+  @@index([status])
+  @@index([packageId])
+  @@map("subscription_invoices")
+}
+
+/// The last invoice number used in each financial year ("26-27"). Locked while one is issued, so
+/// numbers have no gaps.
+model SubscriptionInvoiceCounter {
+  financialYear String @id @map("financial_year") @db.VarChar(5)
+  lastNumber    Int    @map("last_number")
+
+  @@map("subscription_invoice_counters")
 }
 
 enum SubscriptionMandateStatus {

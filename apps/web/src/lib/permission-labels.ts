@@ -159,10 +159,9 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
   {
     label: 'Plan & billing',
     items: [
-      {
-        permission: Permission.SUBSCRIPTION_MANAGE,
-        label: 'Pay for, renew or change the plan',
-      },
+      { permission: Permission.SUBSCRIPTION_READ, label: 'View Restro invoices' },
+      { permission: Permission.SUBSCRIPTION_PAY, label: 'Pay Restro invoices' },
+      { permission: Permission.SUBSCRIPTION_MANAGE, label: 'Choose and change the plan' },
     ],
   },
   {
