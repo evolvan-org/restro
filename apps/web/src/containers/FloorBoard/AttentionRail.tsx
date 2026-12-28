@@ -15,6 +15,7 @@ import {
 } from '@/components/FloorTile/attention';
 import { reservationTablesLabel } from '@/components/SidePanes/ReservationTableSidePane/mapper';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { tableOrderHref } from '@/lib/table-order';
 import { useTransitionTableStatus } from '@/services/api/requests/tables';
 import { useShowReservationNoShowModal } from '@/store/hooks/modal';
 import { useShowSidePane } from '@/store/hooks/sidepane';
@@ -28,6 +29,8 @@ type AttentionRailProps = {
   upNextTotal: number;
   nowMs: number;
   canViewOrder: boolean;
+  /** order:write: a card's link opens the order for the booking at once (REST-160). */
+  canStartOrder: boolean;
   canTransitionStatus: boolean;
   canEditReservation: boolean;
   canReadReservations: boolean;
@@ -66,6 +69,7 @@ function AttentionCard({
   entry,
   nowMs,
   canViewOrder,
+  canStartOrder,
   canTransitionStatus,
   canMarkNoShow,
   highlighted,
@@ -74,6 +78,7 @@ function AttentionCard({
   entry: AttentionEntry;
   nowMs: number;
   canViewOrder: boolean;
+  canStartOrder: boolean;
   canTransitionStatus: boolean;
   canMarkNoShow: boolean;
   highlighted: boolean;
@@ -120,16 +125,17 @@ function AttentionCard({
     reason = 'Past the turn target';
     // A seated table may have an order without a reservation (e.g. a QR visit).
     if ((table.openOrderId || reservation) && canViewOrder) {
+      const starts = !table.openOrderId && Boolean(reservation) && canStartOrder;
       action = (
         <Link
           href={
             table.openOrderId || !reservation
-              ? `/orders/tables/${table.id}`
-              : `/orders/tables/${table.id}?reservationId=${reservation.id}`
+              ? tableOrderHref(table.id)
+              : tableOrderHref(table.id, { reservationId: reservation.id, start: canStartOrder })
           }
           className={buttonVariants({ variant: 'outline', size: 'sm' })}
         >
-          View order
+          {starts ? 'Start order' : 'View order'}
         </Link>
       );
     }
@@ -164,10 +170,14 @@ function AttentionCard({
     if (canViewOrder) {
       action = (
         <Link
-          href={`/orders/tables/${table.id}?reservationId=${reservation.id}`}
+          href={
+            table.openOrderId
+              ? tableOrderHref(table.id)
+              : tableOrderHref(table.id, { reservationId: reservation.id, start: canStartOrder })
+          }
           className={buttonVariants({ variant: 'outline', size: 'sm' })}
         >
-          Start order
+          {!table.openOrderId && canStartOrder ? 'Start order' : 'View order'}
         </Link>
       );
     }
@@ -277,6 +287,7 @@ export default function AttentionRail(props: AttentionRailProps): ReactElement {
                 entry={entry}
                 nowMs={props.nowMs}
                 canViewOrder={props.canViewOrder}
+                canStartOrder={props.canStartOrder}
                 canTransitionStatus={props.canTransitionStatus}
                 canMarkNoShow={props.canEditReservation}
                 highlighted={props.highlightedId === entry.table.id}

@@ -7,7 +7,7 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import { type StockItem, stockItemListResponseSchema } from '@rms/api-contract';
+import { stockItemListResponseSchema, type StockItemListRow } from '@rms/api-contract';
 import { Feature } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 
@@ -35,7 +35,7 @@ export class StockItemsController {
   @RequirePermissions(Permission.STOCK_READ)
   @ApiOperation({ summary: 'List the active, seeded ingredient master for the recipe picker' })
   @ApiOkResponse({ schema: zodOpenApiSchema(stockItemListResponseSchema) })
-  list(@CurrentActor() actor: Actor): Promise<StockItem[]> {
+  list(@CurrentActor() actor: Actor): Promise<StockItemListRow[]> {
     return this.service.list(actor);
   }
 }

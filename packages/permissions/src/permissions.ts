@@ -80,6 +80,8 @@ export const Permission = {
   KOT_READ: 'kot:read',
   KOT_WRITE: 'kot:write',
   KOT_UPDATE_STATUS: 'kot:update-status',
+  /** Send ready orders from the dispatch table to the guest's table. */
+  KOT_DISPATCH: 'kot:dispatch',
 
   // Billing
   BILL_READ: 'bill:read',
@@ -90,6 +92,8 @@ export const Permission = {
   BILL_DISCOUNT: 'bill:discount',
   /** Approve discounts above the staff limit and complimentary items (REST-133). */
   BILL_APPROVE_DISCOUNT: 'bill:approve-discount',
+  /** Reprint a paid invoice (marked DUPLICATE); approve others' reprints (REST-134). */
+  BILL_REPRINT: 'bill:reprint',
 
   // Payments
   PAYMENT_READ: 'payment:read',

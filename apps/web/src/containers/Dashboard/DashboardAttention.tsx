@@ -46,6 +46,7 @@ export default function DashboardAttention(): ReactElement {
           )}
           permissions={{
             canViewOrder: can(Permission.ORDER_READ),
+            canStartOrder: can(Permission.ORDER_WRITE),
             canTransitionStatus: can(Permission.TABLE_UPDATE_STATUS),
             canReadReservations: can(Permission.RESERVATION_READ),
           }}

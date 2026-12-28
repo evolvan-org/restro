@@ -57,7 +57,7 @@ export const API_ERROR_CODES = {
   BUSINESS_DAY_CLOSED: 'BUSINESS_DAY_CLOSED',
   /** Needs a manager's approval; resend with approval {email,pin} (403). */
   APPROVAL_REQUIRED: 'APPROVAL_REQUIRED',
-  /** Approver email/PIN wrong, approver inactive or lacking bill:approve-discount, or approver = actor (403). */
+  /** Approver email/PIN wrong, approver inactive or lacking the permission, or approver = actor (403). */
   APPROVAL_INVALID: 'APPROVAL_INVALID',
   /** The module isn't in the restaurant's package (403). */
   FEATURE_NOT_IN_PLAN: 'FEATURE_NOT_IN_PLAN',

@@ -1,7 +1,11 @@
+import { updatePegPresetsRequestSchema } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 
 import type { Actor } from '../common/auth/authenticated-request';
-import type { RestaurantSettingsRepository } from './restaurant-settings.repository';
+import type {
+  DispatchSettingsRecord,
+  RestaurantSettingsRepository,
+} from './restaurant-settings.repository';
 import { RestaurantSettingsService } from './restaurant-settings.service';
 
 const actor = { restaurantId: 'r1', userId: 'u1' } as Actor;
@@ -23,6 +27,7 @@ const record = {
   turnTargetMinutes: 90,
   cleaningTargetMinutes: 10,
   arrivingSoonMinutes: 15,
+  pegPresets: null as Prisma.JsonValue,
 };
 
 const floorBoardRecord = {
@@ -44,6 +49,12 @@ function setup() {
     updateFloorBoardSettings: jest.fn((_id: string, settings: typeof floorBoardRecord) =>
       Promise.resolve(settings),
     ),
+    findPegPresets: jest
+      .fn<Promise<{ pegPresets: Prisma.JsonValue } | null>, [string]>()
+      .mockResolvedValue({ pegPresets: null }),
+    updatePegPresets: jest.fn((_id: string, pegPresets: number[]) =>
+      Promise.resolve({ pegPresets }),
+    ),
     findDayClosingSettings: jest.fn().mockResolvedValue(dayClosingRecord),
     updateDayClosingSettings: jest.fn(
       (
@@ -54,6 +65,13 @@ function setup() {
           dayClosingCutoffMinute: settings.dayClosingCutoffMinute,
           dayClosingVarianceAlert: new Prisma.Decimal(settings.dayClosingVarianceAlert),
         }),
+    ),
+    findDispatchSettings: jest
+      .fn<Promise<DispatchSettingsRecord | null>, [string]>()
+      .mockResolvedValue({ dispatchKitchenEnabled: true, dispatchBarEnabled: false }),
+    updateDispatchSettings: jest.fn(
+      (_id: string, settings: DispatchSettingsRecord): Promise<DispatchSettingsRecord | null> =>
+        Promise.resolve(settings),
     ),
     // Like the database: the stored row comes back, with the new grace when one was sent.
     update: jest.fn(
@@ -217,5 +235,91 @@ describe('RestaurantSettingsService day closing (REST-131)', () => {
     await expect(
       service.updateDayClosing(actor, { cutoffMinute: 0, cashVarianceAlert: '0.00' }),
     ).rejects.toThrow('Restaurant not found');
+  });
+});
+
+describe('RestaurantSettingsService order dispatch (REST-180)', () => {
+  it('returns the switch of each station', async () => {
+    const { service, repository } = setup();
+    await expect(service.dispatch(actor)).resolves.toEqual({
+      kitchenEnabled: true,
+      barEnabled: false,
+    });
+    expect(repository.findDispatchSettings).toHaveBeenCalledWith('r1');
+  });
+
+  it('saves both switches for the caller’s restaurant', async () => {
+    const { service, repository } = setup();
+    await expect(
+      service.updateDispatch(actor, { kitchenEnabled: false, barEnabled: true }),
+    ).resolves.toEqual({ kitchenEnabled: false, barEnabled: true });
+    expect(repository.updateDispatchSettings).toHaveBeenCalledWith('r1', {
+      dispatchKitchenEnabled: false,
+      dispatchBarEnabled: true,
+    });
+  });
+
+  it('reports a missing restaurant as not found', async () => {
+    const { service, repository } = setup();
+    repository.findDispatchSettings.mockResolvedValueOnce(null);
+    await expect(service.dispatch(actor)).rejects.toThrow('Restaurant not found');
+    repository.updateDispatchSettings.mockResolvedValueOnce(null);
+    await expect(
+      service.updateDispatch(actor, { kitchenEnabled: true, barEnabled: true }),
+    ).rejects.toThrow('Restaurant not found');
+  });
+});
+
+describe('RestaurantSettingsService peg presets (REST-158)', () => {
+  it('returns the 30/60/90 defaults when none are stored', async () => {
+    const { service } = setup();
+    await expect(service.pegPresets(actor)).resolves.toEqual({ pegPresets: [30, 60, 90] });
+    await expect(service.get(actor)).resolves.toMatchObject({ pegPresets: [30, 60, 90] });
+  });
+
+  it('returns the stored presets', async () => {
+    const { service, repository } = setup();
+    repository.findPegPresets.mockResolvedValueOnce({ pegPresets: [45, 90] });
+    await expect(service.pegPresets(actor)).resolves.toEqual({ pegPresets: [45, 90] });
+  });
+
+  it('falls back to the defaults when the stored value is not valid presets', async () => {
+    const { service, repository } = setup();
+    repository.findPegPresets.mockResolvedValueOnce({ pegPresets: { bad: true } });
+    await expect(service.pegPresets(actor)).resolves.toEqual({ pegPresets: [30, 60, 90] });
+  });
+
+  it('saves new presets for the caller’s restaurant', async () => {
+    const { service, repository } = setup();
+    await expect(service.updatePegPresets(actor, { pegPresets: [30, 45] })).resolves.toEqual({
+      pegPresets: [30, 45],
+    });
+    expect(repository.updatePegPresets).toHaveBeenCalledWith('r1', [30, 45]);
+  });
+
+  it('reports a missing restaurant as not found', async () => {
+    const { service, repository } = setup();
+    repository.findPegPresets.mockResolvedValueOnce(null);
+    await expect(service.pegPresets(actor)).rejects.toThrow('Restaurant not found');
+  });
+
+  it('rejects duplicate peg sizes', () => {
+    expect(updatePegPresetsRequestSchema.safeParse({ pegPresets: [30, 60, 30] }).success).toBe(
+      false,
+    );
+  });
+
+  it('rejects more than six peg sizes', () => {
+    const pegPresets = [10, 20, 30, 40, 50, 60, 70];
+    expect(updatePegPresetsRequestSchema.safeParse({ pegPresets }).success).toBe(false);
+    expect(
+      updatePegPresetsRequestSchema.safeParse({ pegPresets: pegPresets.slice(0, 6) }).success,
+    ).toBe(true);
+  });
+
+  it('rejects an empty list and sizes out of range', () => {
+    expect(updatePegPresetsRequestSchema.safeParse({ pegPresets: [] }).success).toBe(false);
+    expect(updatePegPresetsRequestSchema.safeParse({ pegPresets: [0] }).success).toBe(false);
+    expect(updatePegPresetsRequestSchema.safeParse({ pegPresets: [501] }).success).toBe(false);
   });
 });

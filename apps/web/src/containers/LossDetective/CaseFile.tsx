@@ -12,7 +12,6 @@ import { Permission } from '@rms/permissions';
 import { cn } from 'cn';
 import {
   AlertTriangle,
-  ArrowLeft,
   Copy,
   Download,
   Info,
@@ -24,6 +23,7 @@ import Link from 'next/link';
 import { type FormEvent, type ReactElement, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import { PageHeader } from '@/components/PageHeader';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -141,6 +141,10 @@ export default function CaseFile({ caseId }: { caseId: string }): ReactElement |
   if (caseQuery.isPending) {
     return (
       <div className="mx-auto w-full max-w-6xl px-4 py-10 text-center text-sm text-muted-foreground">
+        <PageHeader
+          title="Case file"
+          back={{ label: 'Back to Loss Detective', href: '/inventory/loss' }}
+        />
         Loading case file…
       </div>
     );
@@ -148,6 +152,10 @@ export default function CaseFile({ caseId }: { caseId: string }): ReactElement |
   if (caseQuery.isError || !caseQuery.data) {
     return (
       <div className="mx-auto w-full max-w-6xl px-4 py-10 text-center text-sm">
+        <PageHeader
+          title="Case file"
+          back={{ label: 'Back to Loss Detective', href: '/inventory/loss' }}
+        />
         <p className="text-destructive">
           {getApiErrorMessage(caseQuery.error, 'Could not load this case file.')}
         </p>
@@ -181,39 +189,45 @@ export default function CaseFile({ caseId }: { caseId: string }): ReactElement |
   };
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-3 pt-4 pb-12 sm:px-6">
-      {/* Top bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-muted-foreground">
+    <div className="mx-auto w-full max-w-6xl px-3 pb-12 sm:px-6">
+      <PageHeader
+        title={
           <Link
-            href={`/inventory/loss?analysis=${c.analysisId}`}
-            className="inline-flex items-center gap-1 hover:text-foreground"
+            href={`/inventory/loss/ingredients/${c.stockItem.id}?analysis=${c.analysisId}`}
+            className="hover:underline"
           >
-            <ArrowLeft className="size-4" aria-hidden />
-            Loss Detective
+            {c.stockItem.name}
           </Link>
-          <span aria-hidden>/</span>
+        }
+        back={{
+          label: 'Back to Loss Detective',
+          href: `/inventory/loss?analysis=${c.analysisId}`,
+        }}
+        meta={
           <span className="tabular-nums">
-            {c.countLabel} · {shortDate(c.window.start)} → {shortDate(c.window.end)}
+            {lossCaseLabel(c.number)} · {c.countLabel} · {shortDate(c.window.start)} →{' '}
+            {shortDate(c.window.end)}
           </span>
-        </div>
-        <div className="flex gap-2">
-          <Button type="button" size="sm" variant="outline" onClick={copyLink}>
-            <Copy className="size-3.5" aria-hidden />
-            <span className="max-sm:sr-only">Copy link</span>
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={!ready}
-            onClick={() => setExportModal(true)}
-          >
-            <Download className="size-3.5" aria-hidden />
-            <span className="max-sm:sr-only">Export PDF</span>
-          </Button>
-        </div>
-      </div>
+        }
+        actions={
+          <>
+            <Button type="button" size="sm" variant="outline" onClick={copyLink}>
+              <Copy className="size-3.5" aria-hidden />
+              <span className="max-lg:sr-only">Copy link</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={!ready}
+              onClick={() => setExportModal(true)}
+            >
+              <Download className="size-3.5" aria-hidden />
+              <span className="max-lg:sr-only">Export PDF</span>
+            </Button>
+          </>
+        }
+      />
 
       {/* Title + how bad */}
       <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 py-5">
@@ -237,14 +251,6 @@ export default function CaseFile({ caseId }: { caseId: string }): ReactElement |
               </Link>
             )}
           </div>
-          <h1 className="font-heading text-2xl font-bold tracking-tight sm:text-[28px]">
-            <Link
-              href={`/inventory/loss/ingredients/${c.stockItem.id}?analysis=${c.analysisId}`}
-              className="hover:underline"
-            >
-              {c.stockItem.name}
-            </Link>
-          </h1>
         </div>
         <dl className="grid grid-cols-3 gap-x-6 gap-y-1 tabular-nums sm:flex sm:gap-8">
           <div>
@@ -316,7 +322,7 @@ export default function CaseFile({ caseId }: { caseId: string }): ReactElement |
           </div>
         </div>
 
-        <aside className="order-2 lg:sticky lg:top-4 lg:col-start-2 lg:row-start-1">
+        <aside className="order-2 lg:sticky lg:top-[calc(3.5rem+1rem)] lg:col-start-2 lg:row-start-1">
           <CaseActionRail
             detail={c}
             canManage={canManage}

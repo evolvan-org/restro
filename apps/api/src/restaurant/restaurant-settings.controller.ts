@@ -13,8 +13,12 @@ import {
 import {
   type DayClosingSettingsResponse,
   dayClosingSettingsResponseSchema,
+  type DispatchSettings,
+  dispatchSettingsSchema,
   type FloorBoardSettingsResponse,
   floorBoardSettingsResponseSchema,
+  type PegPresetsResponse,
+  pegPresetsResponseSchema,
   type RestaurantLogoResponse,
   restaurantLogoResponseSchema,
   type RestaurantSettingsResponse,
@@ -23,6 +27,8 @@ import {
   updateDayClosingSettingsRequestSchema,
   type UpdateFloorBoardSettingsRequest,
   updateFloorBoardSettingsRequestSchema,
+  type UpdatePegPresetsRequest,
+  updatePegPresetsRequestSchema,
   type UpdateRestaurantSettingsRequest,
   updateRestaurantSettingsRequestSchema,
 } from '@rms/api-contract';
@@ -32,7 +38,10 @@ import type { Actor } from '../common/auth/authenticated-request';
 import { CurrentActor } from '../common/auth/current-actor.decorator';
 import { JwtAuthGuard } from '../common/auth/jwt-auth.guard';
 import { PermissionsGuard } from '../common/auth/permissions.guard';
-import { RequirePermissions } from '../common/auth/require-permissions.decorator';
+import {
+  RequireAnyPermission,
+  RequirePermissions,
+} from '../common/auth/require-permissions.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { apiError, zodOpenApiSchema } from '../common/swagger/zod-openapi';
 import { RestaurantSettingsService } from './restaurant-settings.service';
@@ -102,6 +111,44 @@ export class RestaurantSettingsController {
     return this.restaurantSettingsService.updateFloorBoard(actor, input);
   }
 
+  @Get('peg-presets')
+  @RequirePermissions(Permission.SETTINGS_READ)
+  @ApiOperation({
+    summary: 'View liquor peg presets',
+    description:
+      'Returns the peg sizes in ml offered when setting a liquor up by the peg and bottle (default 30/60/90). Requires `settings:read`.',
+  })
+  @ApiOkResponse({
+    description: 'The peg presets',
+    schema: zodOpenApiSchema(pegPresetsResponseSchema),
+  })
+  @ApiNotFoundResponse(apiError('The restaurant no longer exists'))
+  pegPresets(@CurrentActor() actor: Actor): Promise<PegPresetsResponse> {
+    return this.restaurantSettingsService.pegPresets(actor);
+  }
+
+  @Put('peg-presets')
+  @RequirePermissions(Permission.RESTAURANT_WRITE)
+  @ApiOperation({
+    summary: 'Update liquor peg presets',
+    description:
+      'Replaces the peg sizes (1-6 distinct values, 1-500 ml). Items already set up keep their portions. Requires `restaurant:write`.',
+  })
+  @ApiBody({ schema: zodOpenApiSchema(updatePegPresetsRequestSchema) })
+  @ApiOkResponse({
+    description: 'The updated peg presets',
+    schema: zodOpenApiSchema(pegPresetsResponseSchema),
+  })
+  @ApiBadRequestResponse(apiError('A peg size is duplicated, out of range or there are too many'))
+  @ApiNotFoundResponse(apiError('The restaurant no longer exists'))
+  updatePegPresets(
+    @CurrentActor() actor: Actor,
+    @Body(new ZodValidationPipe(updatePegPresetsRequestSchema))
+    input: UpdatePegPresetsRequest,
+  ): Promise<PegPresetsResponse> {
+    return this.restaurantSettingsService.updatePegPresets(actor, input);
+  }
+
   @Get('day-closing')
   @RequirePermissions(Permission.SETTINGS_READ)
   @ApiOperation({
@@ -138,6 +185,43 @@ export class RestaurantSettingsController {
     input: UpdateDayClosingSettingsRequest,
   ): Promise<DayClosingSettingsResponse> {
     return this.restaurantSettingsService.updateDayClosing(actor, input);
+  }
+
+  @Get('dispatch')
+  @RequireAnyPermission(Permission.KOT_READ, Permission.KOT_DISPATCH, Permission.SETTINGS_READ)
+  @ApiOperation({
+    summary: 'View order dispatch settings',
+    description:
+      'Returns whether ready kitchen and bar tickets go through the Dispatch screen. Requires any of `kot:read`, `kot:dispatch` or `settings:read`, because the station displays need it too.',
+  })
+  @ApiOkResponse({
+    description: 'The order dispatch settings',
+    schema: zodOpenApiSchema(dispatchSettingsSchema),
+  })
+  @ApiNotFoundResponse(apiError('The restaurant no longer exists'))
+  dispatch(@CurrentActor() actor: Actor): Promise<DispatchSettings> {
+    return this.restaurantSettingsService.dispatch(actor);
+  }
+
+  @Put('dispatch')
+  @RequirePermissions(Permission.RESTAURANT_WRITE)
+  @ApiOperation({
+    summary: 'Update order dispatch settings',
+    description:
+      'Turns dispatch on or off for the kitchen and the bar separately. Tickets already waiting can be completed by the station again once it is off. Requires `restaurant:write`.',
+  })
+  @ApiBody({ schema: zodOpenApiSchema(dispatchSettingsSchema) })
+  @ApiOkResponse({
+    description: 'The updated order dispatch settings',
+    schema: zodOpenApiSchema(dispatchSettingsSchema),
+  })
+  @ApiBadRequestResponse(apiError('A switch is missing or not true/false'))
+  @ApiNotFoundResponse(apiError('The restaurant no longer exists'))
+  updateDispatch(
+    @CurrentActor() actor: Actor,
+    @Body(new ZodValidationPipe(dispatchSettingsSchema)) input: DispatchSettings,
+  ): Promise<DispatchSettings> {
+    return this.restaurantSettingsService.updateDispatch(actor, input);
   }
 
   @Get()

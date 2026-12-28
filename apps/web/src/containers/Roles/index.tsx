@@ -12,6 +12,7 @@ import { MATRIX_KEYS } from '@/lib/permission-labels';
 import { formatRoleLabel } from '@/lib/utils';
 import { useRoles, useSaveRolePermissions } from '@/services/api/requests/roles';
 
+import { SettingsHeaderActions } from '../RestaurantSettings/SettingsHeader';
 import MobileRoles from './MobileRoles';
 import PermissionMatrix from './PermissionMatrix';
 import RoleDetailsPanel from './RoleDetailsPanel';
@@ -92,22 +93,18 @@ export default function Roles(): ReactElement | null {
   return (
     <section className="flex flex-col gap-5 pb-24">
       <div className="hidden flex-col gap-5 md:flex">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="text-2xl font-semibold tracking-tight text-foreground">
-              Roles &amp; permissions
-            </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {roles.length} roles · {MATRIX_KEYS.length} permissions · click a role name for
-              details, users and delete
-            </p>
-          </div>
-          {canWrite && (
-            <Button onClick={() => setNewRole({})}>
+        <p className="text-sm text-muted-foreground">
+          {roles.length} roles · {MATRIX_KEYS.length} permissions · click a role name for details,
+          users and delete
+        </p>
+        {canWrite && (
+          <SettingsHeaderActions>
+            {/* Desktop only: on phones MobileRoles has its own add flow. */}
+            <Button size="sm" className="max-md:hidden" onClick={() => setNewRole({})}>
               <Plus className="size-4" /> New role
             </Button>
-          )}
-        </div>
+          </SettingsHeaderActions>
+        )}
 
         {!canWrite && (
           <p className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm text-foreground">

@@ -1,10 +1,11 @@
 'use client';
 
 import { cn } from 'cn';
-import { Check, ChevronLeft, ImageUp, Search, Trash2 } from 'lucide-react';
+import { Check, ImageUp, Search, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { type ReactElement, useState } from 'react';
 
+import { PageHeader } from '@/components/PageHeader';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Input } from '@/components/ui/input';
@@ -79,31 +80,23 @@ export default function DesktopLog({ form }: { form: WasteLogForm }): ReactEleme
     : null;
 
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-5 px-4 py-6 sm:px-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <Link
-            href="/waste"
-            aria-label="Back to Waste"
-            className={buttonVariants({ variant: 'ghost', size: 'icon' })}
-          >
-            <ChevronLeft aria-hidden />
-          </Link>
-          <div>
-            <h1 className="font-heading text-2xl font-semibold tracking-tight">Log waste</h1>
+    <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6">
+      <PageHeader
+        title={
+          <>
+            Log waste{' '}
             <ContextualHelp topic="Waste quantity and reason">
               {
                 'Enter the quantity actually wasted and choose the reason so it appears in the right reporting category.'
               }
             </ContextualHelp>
-            <p className="text-sm text-muted-foreground">
-              Add the photo, pick what was wasted, then the quantity and reason.
-            </p>
-          </div>
-        </div>
-      </div>
+          </>
+        }
+        back={{ label: 'Back to Waste', href: '/waste' }}
+      />
 
-      <div className="grid gap-5 lg:h-[calc(100dvh-13rem)] lg:min-h-[560px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_minmax(0,1.1fr)]">
+      {/* Fills the screen under the app header (3.5rem) and the page's py-6 (3rem). */}
+      <div className="grid gap-5 lg:h-[calc(100dvh-6.5rem)] lg:min-h-[560px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_minmax(0,1.1fr)]">
         {/* 1. Photo */}
         <Panel step={1} title="Proof photo" done={Boolean(photo)}>
           <div

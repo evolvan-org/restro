@@ -2,11 +2,13 @@
 
 import { stockCountLabel, type StockCountSummary } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
-import { ArrowLeft, ClipboardCheck, EyeOff } from 'lucide-react';
+import { ClipboardCheck, EyeOff } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type ReactElement, useId, useState } from 'react';
 
+import { PageHeader } from '@/components/PageHeader';
+import { PAGE_ROOT } from '@/components/PageHeader/classes';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -28,20 +30,8 @@ export default function StockCounts(): ReactElement | null {
   const meta = counts.data?.meta;
 
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-5 px-4 py-6 sm:px-6">
-      <div className="space-y-1">
-        <Link
-          href="/inventory"
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="size-4" aria-hidden />
-          Inventory
-        </Link>
-        <h1 className="font-heading text-2xl font-semibold tracking-tight">Stock count</h1>
-        <p className="text-sm text-muted-foreground">
-          Count what is on the shelves, submit, then apply the counts to stock.
-        </p>
-      </div>
+    <div className={`${PAGE_ROOT} gap-5 pt-5`}>
+      <PageHeader title="Stock count" back={{ label: 'Back to inventory', href: '/inventory' }} />
 
       {/* Newest first, so the one open count is always on page 1. */}
       {counts.isSuccess && page === 1 && (open ? <OpenCount count={open} /> : <StartCount />)}

@@ -76,7 +76,6 @@ export function useMoveTable(): UseMutationResult<MoveTableResponse, Error, Move
           [ReservationQueryKey.Reservations],
           [OrderQueryKey.Current],
           [OrderQueryKey.Captain],
-          [OrderQueryKey.Reservations],
           [KotQueryKey.Queue],
           [QrQueryKey.Floor],
           [QrQueryKey.Queue],

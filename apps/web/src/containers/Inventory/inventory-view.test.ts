@@ -6,6 +6,7 @@ import {
   primaryAction,
   shortfall,
   stockBarPercent,
+  stockText,
   stockValue,
 } from './inventory-view';
 
@@ -106,5 +107,20 @@ describe('alertFor', () => {
   it('stays quiet for healthy and archived ingredients', () => {
     expect(alertFor(item())).toBeNull();
     expect(alertFor(item({ isActive: false, lowStock: true }))).toBeNull();
+  });
+});
+
+describe('stockText (REST-158)', () => {
+  it('shows a sized liquid in bottles + ml', () => {
+    const rum = { baseUnit: 'ML' as const, unitVolumeMl: '750' };
+    expect(stockText(item({ ...rum, currentStock: '2310' }))).toBe('3 bottles + 60 ml');
+    expect(stockText(item({ ...rum, currentStock: '-2310' }))).toBe('−(3 bottles + 60 ml)');
+  });
+
+  it('keeps the plain unit for unsized liquids and other units', () => {
+    expect(stockText(item({ baseUnit: 'ML', currentStock: '2310' }))).not.toMatch(/bottle/);
+    expect(
+      stockText(item({ baseUnit: 'UNIT', unitVolumeMl: '330', currentStock: '12' })),
+    ).not.toMatch(/bottle/);
   });
 });

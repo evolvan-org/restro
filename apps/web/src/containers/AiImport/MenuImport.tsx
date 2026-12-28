@@ -7,7 +7,7 @@ import {
   type ServingType,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
-import { ArrowLeft, CircleCheck } from 'lucide-react';
+import { CircleCheck } from 'lucide-react';
 import Link from 'next/link';
 import { type ReactElement, useEffect, useState } from 'react';
 
@@ -21,6 +21,8 @@ import { reviewMenuRows, syncScanItems } from '@/components/AiScan/menu/menu-sca
 import { MenuScanReview } from '@/components/AiScan/menu/MenuScanReview';
 import { MenuScanStreaming } from '@/components/AiScan/menu/MenuScanStreaming';
 import { ScanCapture } from '@/components/AiScan/ScanCapture';
+import { PageHeader } from '@/components/PageHeader';
+import { PAGE_ROOT } from '@/components/PageHeader/classes';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
@@ -161,27 +163,20 @@ export default function MenuImport(): ReactElement | null {
   const done = importMenu.data;
 
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6">
-      <div className="flex flex-col gap-2">
-        <Link
-          href="/menu/items"
-          className="inline-flex min-h-11 items-center gap-1 self-start text-sm font-medium hover:underline"
-        >
-          <ArrowLeft className="size-4" aria-hidden />
-          Menu items
-        </Link>
-        <div className="flex flex-wrap items-center gap-1">
-          <h1 className="text-3xl font-semibold tracking-tight">Import menu from photo</h1>
-          <ContextualHelp topic="Menu scan review">
-            {
-              'Review the detected dishes and correct or leave out rows before saving them to your menu.'
-            }
-          </ContextualHelp>
-        </div>
-        <p className="text-sm text-muted-foreground">
-          We read the menu and draft the items. You review them; nothing is added until you import.
-        </p>
-      </div>
+    <main className={`${PAGE_ROOT} gap-6 pt-6`}>
+      <PageHeader
+        title={
+          <>
+            Import menu from photo{' '}
+            <ContextualHelp topic="Menu scan review">
+              {
+                'Review the detected dishes and correct or leave out rows before saving them to your menu.'
+              }
+            </ContextualHelp>
+          </>
+        }
+        back={{ label: 'Back to menu items', href: '/menu/items' }}
+      />
 
       {done ? (
         <section

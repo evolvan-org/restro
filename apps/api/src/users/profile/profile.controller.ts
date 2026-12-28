@@ -40,7 +40,7 @@ import { CurrentActor } from '../../common/auth/current-actor.decorator';
 import { CurrentUserId } from '../../common/auth/current-user-id.decorator';
 import { JwtAuthGuard } from '../../common/auth/jwt-auth.guard';
 import { PermissionsGuard } from '../../common/auth/permissions.guard';
-import { RequirePermissions } from '../../common/auth/require-permissions.decorator';
+import { RequireAnyPermission } from '../../common/auth/require-permissions.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { apiError, zodOpenApiSchema } from '../../common/swagger/zod-openapi';
 import { ProfileService } from './profile.service';
@@ -113,9 +113,10 @@ export class ProfileController {
   @Put('approval-pin')
   @HttpCode(HttpStatus.OK)
   @UseGuards(PermissionsGuard)
-  @RequirePermissions(Permission.BILL_APPROVE_DISCOUNT)
+  @RequireAnyPermission(Permission.BILL_APPROVE_DISCOUNT, Permission.BILL_REPRINT)
   @ApiOperation({
-    summary: "Set or change the caller's manager approval PIN (needs bill:approve-discount)",
+    summary:
+      "Set or change the caller's manager approval PIN (needs bill:approve-discount or bill:reprint)",
   })
   @ApiBody({ schema: zodOpenApiSchema(setApprovalPinRequestSchema) })
   @ApiOkResponse({
@@ -123,7 +124,7 @@ export class ProfileController {
     schema: zodOpenApiSchema(changePasswordResponseSchema),
   })
   @ApiBadRequestResponse(apiError('The PIN is invalid or the current password is incorrect'))
-  @ApiForbiddenResponse(apiError('Missing bill:approve-discount'))
+  @ApiForbiddenResponse(apiError('Missing bill:approve-discount or bill:reprint'))
   @ApiUnauthorizedResponse(apiError('Authentication failed or the account is inactive'))
   setApprovalPin(
     @CurrentActor() actor: Actor,

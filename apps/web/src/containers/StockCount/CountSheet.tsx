@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  bottleVolumeLabel,
   stockCountLabel,
   type StockCountSheet,
   type StockCountSheetItem,
@@ -10,10 +11,11 @@ import {
 import { Permission } from '@rms/permissions';
 import { useIsMutating } from '@tanstack/react-query';
 import { cn } from 'cn';
-import { ArrowLeft, Check, EyeOff, Search, SearchCheck, X } from 'lucide-react';
+import { Check, EyeOff, Search, SearchCheck, X } from 'lucide-react';
 import Link from 'next/link';
 import { type KeyboardEvent, type ReactElement, type ReactNode, useState } from 'react';
 
+import { PageHeader } from '@/components/PageHeader';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
@@ -63,11 +65,23 @@ export default function CountSheet({ id }: { id: string }): ReactElement | null 
 
   if (!allowed) return null;
   if (sheet.isPending) {
-    return <p className="px-4 py-10 text-center text-sm text-muted-foreground">Loading…</p>;
+    return (
+      <>
+        <PageHeader
+          title="Stock count"
+          back={{ label: 'Back to stock counts', href: '/inventory/stock-count' }}
+        />
+        <p className="px-4 py-10 text-center text-sm text-muted-foreground">Loading…</p>
+      </>
+    );
   }
   if (sheet.isError) {
     return (
       <div className="px-4 py-10 text-center text-sm">
+        <PageHeader
+          title="Stock count"
+          back={{ label: 'Back to stock counts', href: '/inventory/stock-count' }}
+        />
         <p className="text-destructive">
           {getApiErrorMessage(sheet.error, 'Could not load the count.')}
         </p>
@@ -93,39 +107,35 @@ export default function CountSheet({ id }: { id: string }): ReactElement | null 
     .filter((area) => area.items.length);
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 pt-6 sm:px-6">
-      <header className="space-y-1">
-        <Link
-          href="/inventory/stock-count"
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="size-4" aria-hidden />
-          Stock counts
-        </Link>
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="font-heading text-2xl font-semibold tracking-tight tabular-nums">
-            {stockCountLabel(count.number)}
-          </h1>
-          <StatusBadge count={count} />
-          {open && count.blind && (
-            <Badge variant="secondary">
-              <EyeOff aria-hidden />
-              Blind
-            </Badge>
-          )}
-          {count.spot && <Badge variant="outline">Spot count</Badge>}
-        </div>
-        <p className="text-sm text-muted-foreground">
-          Started by {count.startedBy.name}, {when(count.startedAt)}
-          {count.note && ` · ${count.note}`}
-        </p>
-      </header>
+    <div className="mx-auto w-full max-w-4xl px-4 pt-4 sm:px-6">
+      <PageHeader
+        title={<span className="tabular-nums">{stockCountLabel(count.number)}</span>}
+        back={{ label: 'Back to stock counts', href: '/inventory/stock-count' }}
+        meta={
+          <>
+            Started by {count.startedBy.name}, {when(count.startedAt)}
+            {count.note && ` · ${count.note}`}
+          </>
+        }
+        actions={
+          <>
+            <StatusBadge count={count} />
+            {open && count.blind && (
+              <Badge variant="secondary">
+                <EyeOff aria-hidden />
+                Blind
+              </Badge>
+            )}
+            {count.spot && <Badge variant="outline">Spot count</Badge>}
+          </>
+        }
+      />
 
       <ClosedBanner count={count} />
       {count.status === 'SUBMITTED' && <VariancePreview countId={count.id} />}
 
       {open && (
-        <div className="sticky top-0 z-10 -mx-4 mt-4 space-y-3 border-b bg-background/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">
+        <div className="sticky top-14 z-10 -mx-4 mt-4 space-y-3 border-b bg-background/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">
           <Progress counted={count.countedItems} total={count.totalItems} />
           <div className="flex flex-wrap items-center gap-3">
             <div className="relative min-w-48 flex-1">
@@ -277,6 +287,11 @@ function FillExpected({ count }: { count: StockCountSheet }): ReactElement | nul
   );
 }
 
+/** A liquid stocked in ml with a bottle size (REST-158). */
+function isBottled(item: Pick<StockCountSheetItem, 'baseUnit' | 'unitVolumeMl'>): boolean {
+  return item.baseUnit === 'ML' && Boolean(item.unitVolumeMl && Number(item.unitVolumeMl) > 0);
+}
+
 /** Moves focus to the next count field, which saves this one on blur. */
 function focusNext(event: KeyboardEvent<HTMLInputElement>) {
   const fields = [...document.querySelectorAll<HTMLInputElement>('[data-count-field]')];
@@ -287,6 +302,9 @@ function focusNext(event: KeyboardEvent<HTMLInputElement>) {
 
 function CountRow({ countId, item }: { countId: string; item: StockCountSheetItem }): ReactElement {
   const units = unitsFor(item);
+  // REST-158: a liquid stocked in ml with a bottle size is counted in bottles first (ml and L
+  // still work). Only this sheet: waste logging keeps its own default.
+  const bottled = isBottled(item);
   const line = item.line;
   const saved = { value: line ? trim(line.enteredQuantity) : '', unit: line?.enteredUnit };
   // What the counter has typed but not saved yet; null shows the saved line.
@@ -295,7 +313,7 @@ function CountRow({ countId, item }: { countId: string; item: StockCountSheetIte
   const save = useSaveStockCountLine();
   const clear = useClearStockCountLine();
   const value = draft?.value ?? saved.value;
-  const unit: Unit = draft?.unit ?? saved.unit ?? units[0]?.value ?? 'UNIT';
+  const unit: Unit = draft?.unit ?? saved.unit ?? (bottled ? 'UNIT' : units[0]?.value) ?? 'UNIT';
   const hint = unitSizeHint(item);
 
   const commit = (next: { value: string; unit: Unit }) => {
@@ -334,7 +352,10 @@ function CountRow({ countId, item }: { countId: string; item: StockCountSheetIte
         <ItemName item={item} />
         {item.expectedQuantity !== null && (
           <p className="mt-1 text-sm text-muted-foreground">
-            Expected {baseQuantityLabel(item.expectedQuantity, item.baseUnit)}
+            Expected{' '}
+            {bottled && item.unitVolumeMl
+              ? bottleVolumeLabel(Number(item.expectedQuantity), Number(item.unitVolumeMl))
+              : baseQuantityLabel(item.expectedQuantity, item.baseUnit)}
           </p>
         )}
       </div>

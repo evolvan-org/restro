@@ -78,3 +78,24 @@ describe('dishRecipeLines (REST-151)', () => {
     expect(scaleNeed(need!, 3).quantity.toFixed()).toBe('100');
   });
 });
+
+describe('liquor sold by the peg and bottle (REST-158)', () => {
+  const whisky = { id: 'whisky', wasteBufferPct: D(0), baseUnit: 'ML' as const };
+  /** Base recipe: one 60 ml peg. */
+  const liquor: DishRecipe = { recipeItems: [line(whisky, '60', 'ML')], modifierRecipeItems: [] };
+  const deducted = (portionFactor: string, units: number): string => {
+    const [need] = dishRecipeLines(liquor, { variantId: 'v', portionFactor });
+    return need ? scaleNeed(need, units).quantity.toFixed() : '0';
+  };
+
+  it('deducts a full 750 ml bottle at factor 12.5, as consumeKot does', () => {
+    expect(deducted('12.5', 1)).toBe('750');
+    expect(deducted('12.5', 2)).toBe('1500');
+  });
+
+  it('deducts each peg at its factor', () => {
+    expect(deducted('0.5', 1)).toBe('30');
+    expect(deducted('1', 1)).toBe('60');
+    expect(deducted('1.5', 1)).toBe('90');
+  });
+});

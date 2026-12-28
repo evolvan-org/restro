@@ -1,9 +1,10 @@
-import type {
-  InventoryBatch,
-  InventoryItem,
-  InventoryItemStatusFilter,
-  InventoryListItem,
-  InventoryMovement,
+import {
+  bottleVolumeLabel,
+  type InventoryBatch,
+  type InventoryItem,
+  type InventoryItemStatusFilter,
+  type InventoryListItem,
+  type InventoryMovement,
 } from '@rms/api-contract';
 
 import { formatAmount } from '@/lib/format';
@@ -108,6 +109,19 @@ const unitShort = { G: 'g', ML: 'mL', UNIT: 'units' } as const;
 export function quantityText(quantity: string | number, unit: InventoryItem['baseUnit']): string {
   const text = typeof quantity === 'number' ? trimQuantity(quantity) : quantity;
   return unit ? `${text} ${unitShort[unit]}` : text;
+}
+
+/**
+ * On-hand stock as shown in lists: a liquid stocked in ml with a bottle size reads in bottles + ml
+ * ("3 bottles + 60 ml", REST-158); anything else as `quantityText`.
+ */
+export function stockText(
+  item: Pick<InventoryItem, 'currentStock' | 'baseUnit' | 'unitVolumeMl'>,
+): string {
+  if (item.baseUnit === 'ML' && item.unitVolumeMl && Number(item.unitVolumeMl) > 0) {
+    return bottleVolumeLabel(Number(item.currentStock), Number(item.unitVolumeMl));
+  }
+  return quantityText(item.currentStock, item.baseUnit);
 }
 
 export type ItemAlert = { tone: 'low' | 'expiring' | 'recount' | 'setup'; text: string };

@@ -1,9 +1,9 @@
 import type { ReceiptContacts } from './bills.repository';
-import { pickReceiptRecipient, qrSettlementRecipients } from './receipt-recipients';
+import { maskRecipient, pickReceiptRecipient, qrSettlementRecipients } from './receipt-recipients';
 
-const asha = { name: 'Asha', phone: '+919800000001' };
-const ravi = { name: 'Ravi', phone: '+919800000002' };
-const meera = { name: 'Meera', phone: '+919800000003' };
+const asha = { name: 'Asha', phone: '+919800000001', guestId: 'g-asha', email: null };
+const ravi = { name: 'Ravi', phone: '+919800000002', guestId: 'g-ravi', email: null };
+const meera = { name: 'Meera', phone: '+919800000003', guestId: 'g-meera', email: null };
 const none: ReceiptContacts = { reservationGuest: null, qrPayers: [], qrGuests: [] };
 
 describe('pickReceiptRecipient', () => {
@@ -45,5 +45,15 @@ describe('qrSettlementRecipients', () => {
       { ...asha, source: 'QR_GUEST' },
     ]);
     expect(qrSettlementRecipients(none)).toEqual([]);
+  });
+});
+
+describe('maskRecipient (REST-134)', () => {
+  it('keeps the first character and the domain of an email', () => {
+    expect(maskRecipient('asha@gmail.com')).toBe('a***@gmail.com');
+  });
+
+  it('keeps the country code and last four digits of a phone', () => {
+    expect(maskRecipient('+919800000001')).toBe('+91******0001');
   });
 });

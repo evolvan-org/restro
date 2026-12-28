@@ -16,7 +16,8 @@ type RouteRule = {
 /**
  * Permission (and package module) required to open each protected route — the single source of
  * truth for route-level access. The most specific (longest) matching `path` wins. Routes not listed
- * here (profile, change-password, onboarding, forbidden) are open to every signed-in user.
+ * here (onboarding, forbidden) and those with no permissions (Settings Profile and Security, Plans)
+ * are open to every signed-in user.
  * UI gating only; the API remains the source of enforcement.
  */
 export const ROUTE_RULES: readonly RouteRule[] = [
@@ -63,20 +64,17 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   },
   { path: '/kitchen', permissions: [Permission.KOT_READ] },
   { path: '/bar', permissions: [Permission.KOT_READ] },
+  { path: '/dispatch', permissions: [Permission.KOT_DISPATCH] },
   { path: '/staff', permissions: [Permission.USER_READ] },
   { path: '/tables', permissions: [Permission.SETTINGS_READ] },
   { path: '/dining-sections', permissions: [Permission.SETTINGS_READ] },
-  {
-    path: '/restaurant/settings',
-    permissions: [
-      Permission.SETTINGS_READ,
-      Permission.USER_READ,
-      Permission.ROLE_READ,
-      Permission.WASTE_SETTINGS,
-      Permission.LOSS_READ,
-    ],
-  },
+  // The Settings index, Profile and Security are open to everyone; each other tab has its own rule.
+  { path: '/restaurant/settings', permissions: [] },
   { path: '/restaurant/settings/general', permissions: [Permission.SETTINGS_READ] },
+  // Also covers the provider sub-pages (/payments/razorpay, ...).
+  { path: '/restaurant/settings/payments', permissions: [Permission.SETTINGS_READ] },
+  { path: '/restaurant/settings/day-closing', permissions: [Permission.SETTINGS_READ] },
+  { path: '/restaurant/settings/peg-sizes', permissions: [Permission.SETTINGS_READ] },
   {
     path: '/restaurant/settings/whatsapp',
     permissions: [Permission.SETTINGS_READ],
@@ -89,6 +87,7 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { path: '/restaurant/settings/dining-sections', permissions: [Permission.SETTINGS_READ] },
   { path: '/restaurant/settings/tables', permissions: [Permission.SETTINGS_READ] },
   { path: '/restaurant/settings/floor-board', permissions: [Permission.SETTINGS_READ] },
+  { path: '/restaurant/settings/dispatch', permissions: [Permission.SETTINGS_READ] },
   { path: '/restaurant/settings/menu-categories', permissions: [Permission.MENU_READ] },
   {
     path: '/restaurant/settings/printing',

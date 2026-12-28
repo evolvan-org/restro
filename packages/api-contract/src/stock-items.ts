@@ -17,8 +17,20 @@ export const stockItemSchema = z
   })
   .strict();
 
-export const stockItemListResponseSchema = z.array(stockItemSchema);
+/**
+ * A row of the recipe picker list (`GET /stock-items`): the entry plus its base unit and, for
+ * liquids, the ml in one bottle (REST-158, so the bottle-to-peg wizard can read it with stock:read).
+ */
+export const stockItemListRowSchema = stockItemSchema
+  .extend({
+    baseUnit: z.enum(['G', 'ML', 'UNIT']).nullable(),
+    unitVolumeMl: z.string().nullable(),
+  })
+  .strict();
+
+export const stockItemListResponseSchema = z.array(stockItemListRowSchema);
 
 export type Unit = z.infer<typeof unitSchema>;
 export type StockItem = z.infer<typeof stockItemSchema>;
+export type StockItemListRow = z.infer<typeof stockItemListRowSchema>;
 export type StockItemListResponse = z.infer<typeof stockItemListResponseSchema>;

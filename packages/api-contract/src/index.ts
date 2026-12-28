@@ -35,6 +35,7 @@ export * from './reports';
 export * from './onboarding';
 export * from './ai-scans';
 export * from './costing';
+export * from './liquor-pegs';
 export * from './ingredient-matching';
 export * from './margins';
 export * from './qr-ordering';

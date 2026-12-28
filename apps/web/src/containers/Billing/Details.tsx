@@ -13,11 +13,11 @@ import {
 import { Permission } from '@rms/permissions';
 import { formatRupees, formatTableLabel } from '@rms/shared';
 import {
-  ArrowLeft,
   Banknote,
   Check,
   FileText,
   ListOrdered,
+  Mail,
   QrCode,
   RefreshCw,
   RotateCcw,
@@ -32,6 +32,7 @@ import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 
 import ManagerApprovalDialog from '@/components/ManagerApprovalDialog';
+import { PageHeader, type PageHeaderBack } from '@/components/PageHeader';
 import { useStaffLanguage } from '@/components/StaffPreferences';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
@@ -91,6 +92,7 @@ import { withBillingReturnTo } from './navigation';
 import QueryState from './QueryState';
 import RazorpayCollect, { RazorpayPaidPanel } from './RazorpayCollect';
 import ReceiptRecipientField from './ReceiptRecipientField';
+import SendReceiptDialog from './SendReceiptDialog';
 import SplitBillDialog from './SplitBillDialog';
 
 const METHOD_NAMES: Record<string, string> = {
@@ -115,16 +117,19 @@ export default function BillDetails({
   return (
     <section className={`${styles.screen} ${styles.detailScreen}`}>
       <div className={styles.content}>
-        {backHref && (
-          <Link href={backHref} className={styles.backLink}>
-            <ArrowLeft className="size-4" aria-hidden />
-            {returnTo ? 'Back to table billing' : 'Back to order menu'}
-          </Link>
-        )}
+        {!data && <PageHeader title="Bill" />}
         <QueryState pending={bill.isPending} error={bill.error} retry={() => void bill.refetch()} />
         {data && (
           <BillContent
             bill={data}
+            back={
+              backHref
+                ? {
+                    label: returnTo ? 'Back to table billing' : 'Back to order menu',
+                    href: backHref,
+                  }
+                : undefined
+            }
             invoiceHref={withBillingReturnTo(`/billing/${data.id}/invoice`, returnTo)}
           />
         )}
@@ -147,7 +152,15 @@ function gstHalves(gstAmount: string): { cgst: string; sgst: string } {
   return { cgst: (cgst / 100).toFixed(2), sgst: ((paise - cgst) / 100).toFixed(2) };
 }
 
-function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string }): ReactElement {
+function BillContent({
+  bill,
+  back,
+  invoiceHref,
+}: {
+  bill: Bill;
+  back?: PageHeaderBack;
+  invoiceHref: string;
+}): ReactElement {
   const { can } = usePermissions();
   const t = useStaffLanguage();
   const canApprove = can(Permission.BILL_APPROVE_DISCOUNT);
@@ -169,6 +182,7 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
   const { mutateAsync: recordFailure, isPending: loggingFailure } = useRecordFailedPayment();
   const paymentsQuery = useBillPayments(bill.id, can(Permission.PAYMENT_READ));
   const [splitOpen, setSplitOpen] = useState(false);
+  const [sendReceiptOpen, setSendReceiptOpen] = useState(false);
   const [failureOpen, setFailureOpen] = useState(false);
   const [failureReason, setFailureReason] = useState('');
   const [failureError, setFailureError] = useState<string | null>(null);
@@ -448,22 +462,23 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
           onSubmit={(input) => void saveComp(compLine, input)}
         />
       )}
-      <header className={`${styles.toolbar} mt-3`}>
-        <div className="min-w-0">
-          <p className="mb-2 text-sm text-muted-foreground">
-            Table {formatTableLabel(bill.table.tableNumber, bill.table.mergedTableNumbers)}
-          </p>
-          <h1 className={styles.title}>{bill.billNumber}</h1>
-          <p className={styles.subtitle}>
+      <PageHeader
+        title={bill.billNumber}
+        back={back}
+        meta={
+          <>
+            Table {formatTableLabel(bill.table.tableNumber, bill.table.mergedTableNumbers)} ·{' '}
             <time dateTime={bill.generatedAt}>
               {new Date(bill.generatedAt).toLocaleString(undefined, { timeZone: bill.timezone })}
             </time>
-          </p>
-        </div>
-        <span className={styles.status} data-status={bill.status}>
-          {billStatusLabel(bill.status)}
-        </span>
-      </header>
+          </>
+        }
+        actions={
+          <span className={styles.status} data-status={bill.status}>
+            {billStatusLabel(bill.status)}
+          </span>
+        }
+      />
       <div className={styles.workspace}>
         <section className={`${styles.panel} ${styles.itemsPanel}`} aria-label="Bill items">
           <div className={styles.panelHeading}>
@@ -617,6 +632,16 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
               <Link href={invoiceHref} className={`${buttonVariants()} ${styles.summaryAction}`}>
                 <FileText aria-hidden /> View / print invoice
               </Link>
+            )}
+            {bill.status === 'PAID' && can(Permission.PAYMENT_WRITE) && (
+              <Button
+                type="button"
+                variant="outline"
+                className={styles.summaryAction}
+                onClick={() => setSendReceiptOpen(true)}
+              >
+                <Mail aria-hidden /> Send receipt
+              </Button>
             )}
           </section>
           {canSplit && (
@@ -1300,6 +1325,14 @@ function BillContent({ bill, invoiceHref }: { bill: Bill; invoiceHref: string })
         </aside>
       </div>
       {splitOpen && <SplitBillDialog bill={bill} onClose={() => setSplitOpen(false)} />}
+      {sendReceiptOpen && (
+        <SendReceiptDialog
+          billId={bill.id}
+          billNumber={bill.billNumber}
+          printCount={bill.printCount}
+          onClose={() => setSendReceiptOpen(false)}
+        />
+      )}
       {bill.status !== 'CANCELLED' && (
         <div className={styles.mobileBar}>
           <div>

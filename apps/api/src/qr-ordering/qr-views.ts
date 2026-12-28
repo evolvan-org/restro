@@ -119,6 +119,7 @@ export function guestRound(
       round.reassignedFromUserId && round.status === 'AWAITING_APPROVAL'
         ? (previousCaptainNames.get(round.reassignedFromUserId) ?? null)
         : null,
+    onMyWayAt: round.status === 'AWAITING_APPROVAL' ? iso(round.onMyWayAt) : null,
     submittedAt: round.submittedAt.toISOString(),
     approvedAt: iso(round.approvedAt),
     rejectedAt: iso(round.rejectedAt),

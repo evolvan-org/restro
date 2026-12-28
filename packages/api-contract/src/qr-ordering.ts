@@ -276,6 +276,8 @@ export const qrGuestRoundSchema = z
     captainName: z.string().nullable(),
     /** Set when the table was handed over while this round waited ("Priya is now…"). */
     previousCaptainName: z.string().nullable(),
+    /** Set while the round waits and staff tapped "I'm on my way". */
+    onMyWayAt: z.string().datetime().nullable(),
     submittedAt: z.string().datetime(),
     approvedAt: z.string().datetime().nullable(),
     rejectedAt: z.string().datetime().nullable(),

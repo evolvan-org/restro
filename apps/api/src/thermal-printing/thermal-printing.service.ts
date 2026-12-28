@@ -12,6 +12,7 @@ import {
   formatThermalReceipt,
   formatThermalTicket,
   type ItemVoid,
+  reprintBanner,
   sampleThermalReceipt,
   sampleThermalTicket,
   type ThermalConfiguration,
@@ -190,6 +191,20 @@ export class ThermalPrintingService {
     id: string,
     request: ThermalPrintRequest,
   ): Promise<{ message: string }> {
+    if (kind === 'receipt') {
+      // Claimed before delivery (REST-134): a failed print still counts, so a retry is a DUPLICATE.
+      const claim = await this.bills.recordPrint(actor, id, {
+        channel: 'THERMAL_DIRECT',
+        approval: request.approval,
+      });
+      const { job, settings } = await this.load(actor, kind, id);
+      return this.deliver(
+        actor.restaurantId,
+        { ...job, lines: [...reprintBanner(claim), ...job.lines] },
+        { ...request, copy: false },
+        settings,
+      );
+    }
     const { job, settings } = await this.load(actor, kind, id);
     if (kind !== 'ticket') return this.deliver(actor.restaurantId, job, request, settings);
     this.target(settings, request.transport);

@@ -21,6 +21,7 @@ import {
   useState,
 } from 'react';
 
+import { READY_TEXT, roundNotice, type RoundSnapshot } from '@/lib/qr-round-notice';
 import { type CheckoutOutcome, openRazorpayCheckout } from '@/lib/razorpay-checkout';
 
 import {
@@ -388,7 +389,7 @@ function OrderingApp({
   const [checkoutBusy, setCheckoutBusy] = useState(false);
 
   const onEvent = useCallback((event: QrChangedEvent) => {
-    if (event.kind === 'round.ready') setToast('Your food is on its way');
+    if (event.kind === 'round.ready') setToast(READY_TEXT);
   }, []);
   const realtimeState = useGuestRealtime({
     token,
@@ -399,16 +400,21 @@ function OrderingApp({
   });
   useEffect(() => setLive(realtimeState.live), [realtimeState.live]);
 
-  // "Your food is on its way": fire once when a round turns ready (live or after a resync).
-  const lastStatuses = useRef<Map<string, string> | null>(null);
+  // Fire once when a round turns ready or staff are on their way (live or after a resync).
+  const lastRounds = useRef<Map<string, RoundSnapshot> | null>(null);
   useEffect(() => {
     const rounds = session.data?.rounds;
     if (!rounds) return;
-    const previous = lastStatuses.current;
-    lastStatuses.current = new Map(rounds.map((round) => [round.id, round.status]));
-    if (!previous) return;
-    if (rounds.some((round) => round.status === 'ready' && previous.get(round.id) !== 'ready')) {
-      setToast('Your food is on its way');
+    const previous = lastRounds.current;
+    lastRounds.current = new Map(
+      rounds.map((round) => [
+        round.id,
+        { id: round.id, status: round.status, onMyWayAt: round.onMyWayAt },
+      ]),
+    );
+    const notice = roundNotice(previous, rounds);
+    if (notice) {
+      setToast(notice);
       try {
         navigator.vibrate?.([120, 60, 120]);
       } catch {

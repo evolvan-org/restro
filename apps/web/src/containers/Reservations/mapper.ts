@@ -1,5 +1,7 @@
 import type { Reservation, ReservationStatus, RestaurantTable } from '@rms/api-contract';
 
+import { tableOrderHref } from '@/lib/table-order';
+
 export type ReservationTab = 'upcoming' | 'seated' | 'done' | 'all';
 
 export const RESERVATION_TABS: { value: ReservationTab; label: string }[] = [
@@ -201,7 +203,7 @@ export function primaryAction(
       kind: 'seat',
       label: late ? 'Seat now' : 'Seat',
       // Opening the table's order seats the booking (orders service: seatAndOccupy).
-      href: `/orders/tables/${reservation.tableId}?reservationId=${reservation.id}`,
+      href: tableOrderHref(reservation.tableId, { reservationId: reservation.id, start: true }),
       urgent: late,
     };
   }

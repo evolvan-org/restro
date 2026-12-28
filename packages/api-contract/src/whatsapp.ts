@@ -108,6 +108,10 @@ export const billReceiptRecipientSchema = z
     guestName: z.string().nullable(),
     /** Where the number came from: the reservation/walk-in, or a guest who joined via QR. */
     source: receiptRecipientSourceSchema.nullable(),
+    /** The linked guest's email on file (REST-134), or null. */
+    email: z.string().nullable(),
+    /** The linked guest, when the bill has one; the send dialog can save the email to them. */
+    guestId: z.string().uuid().nullable(),
     /** The restaurant sends WhatsApp receipts (Settings → WhatsApp). */
     receiptsEnabled: z.boolean(),
     /** Restro's WhatsApp number is set up on this server. */

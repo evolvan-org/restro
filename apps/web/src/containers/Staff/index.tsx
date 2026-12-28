@@ -19,6 +19,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
+import { SettingsHeaderActions } from '@/containers/RestaurantSettings/SettingsHeader';
 import useShowApiError from '@/hooks/api/useShowApiError';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
@@ -109,54 +110,20 @@ export default function Staff({
 
   return (
     <Container className={embedded ? 'w-full' : 'mx-auto w-full max-w-6xl px-6 py-10 sm:py-14'}>
-      {embedded ? (
-        <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h2 className="text-xl font-bold tracking-tight">Team</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Create accounts for your team, assign roles, and control access.
-            </p>
-          </div>
-          {canWrite && (
-            <Button
-              type="button"
-              disabled={!profile?.emailVerifiedAt}
-              title={
-                profile?.emailVerifiedAt ? undefined : 'Verify your email before inviting staff'
-              }
-              onClick={() => showStaffForm()}
-            >
-              <Plus aria-hidden />
-              Add staff
-            </Button>
-          )}
-        </div>
-      ) : (
-        <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
-          <div className="max-w-2xl">
-            <p className="text-sm font-medium text-muted-foreground">Administration</p>
-            <h1 className="mt-1 text-3xl font-semibold tracking-tight">Staff accounts</h1>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {canWrite
-                ? 'Create accounts for your team, assign roles, and control who can log in.'
-                : 'Everyone with an account in your restaurant.'}
-            </p>
-          </div>
-          {canWrite && (
-            <Button
-              type="button"
-              disabled={!profile?.emailVerifiedAt}
-              title={
-                profile?.emailVerifiedAt ? undefined : 'Verify your email before inviting staff'
-              }
-              onClick={() => showStaffForm()}
-            >
-              <Plus aria-hidden />
-              Add staff
-            </Button>
-          )}
-        </div>
-      )}
+      <SettingsHeaderActions>
+        {canWrite && (
+          <Button
+            size="sm"
+            type="button"
+            disabled={!profile?.emailVerifiedAt}
+            title={profile?.emailVerifiedAt ? undefined : 'Verify your email before inviting staff'}
+            onClick={() => showStaffForm()}
+          >
+            <Plus aria-hidden />
+            Add staff
+          </Button>
+        )}
+      </SettingsHeaderActions>
 
       <form
         aria-label="Staff filters"

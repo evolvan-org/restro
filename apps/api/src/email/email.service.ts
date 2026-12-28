@@ -18,6 +18,7 @@ export const EMAIL_TEMPLATE_IDS: Readonly<Record<EmailRequest['template'], numbe
   STAFF_INVITE: 4,
   DEMO_REQUEST: 5,
   DEMO_REQUEST_CONFIRMATION: 6,
+  BILL_RECEIPT: 7,
   SUBSCRIPTION_EXPIRING: 8,
   SUBSCRIPTION_ENDED: 9,
   SUBSCRIPTION_PAYMENT_FAILED: 10,
@@ -51,6 +52,7 @@ export class EmailService implements OnModuleInit {
       templateKey: request.template,
       variables: request.variables,
       idempotencyKey: request.idempotencyKey,
+      attachments: 'attachments' in request ? request.attachments : undefined,
     });
   }
 }

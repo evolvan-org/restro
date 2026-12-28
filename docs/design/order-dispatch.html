@@ -1,0 +1,919 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Restro · Order dispatch mockup</title>
+    <style>
+      :root {
+        --bg: #fffbf5;
+        --card: #fff;
+        --ink: #1c1410;
+        --mute: #6f635b;
+        --line: #e6ddd3;
+        --soft: #f6efe6;
+        --act: #b45309;
+        --actfg: #fffbf5;
+        --ok: #e9e2d8;
+        --okfg: #1c1410;
+        --warn: #f59e0b;
+        --warnfg: #1c1410;
+        --late: #b91c1c;
+        --latefg: #fff;
+        --note: #fff1d0;
+        --notefg: #6b4200;
+      }
+      [data-theme='light'] {
+        --bg: #e4d8ca;
+      }
+      [data-theme='dark'] {
+        --bg: #1c1410;
+        --card: #211814;
+        --ink: #fffbf5;
+        --mute: #b9aca2;
+        --line: #3a2d26;
+        --soft: #2c211b;
+        --act: #f59e0b;
+        --actfg: #1c1410;
+        --ok: #3a2d26;
+        --okfg: #fffbf5;
+        --late: #dc2626;
+        --note: #3d2c10;
+        --notefg: #fcd58a;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          16px/1.45 Inter,
+          ui-sans-serif,
+          system-ui,
+          'Segoe UI',
+          sans-serif;
+        font-feature-settings: 'tnum' 1;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+      }
+      button:focus-visible {
+        outline: 3px solid #f59e0b;
+        outline-offset: 2px;
+      }
+      .demo {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        background: #1c1410;
+        color: #fffbf5;
+        padding: 8px 20px;
+        font-size: 14px;
+      }
+      .demo button {
+        background: none;
+        border: 1px solid #6f635b;
+        border-radius: 7px;
+        padding: 6px 12px;
+        color: #fffbf5;
+      }
+      .demo button[aria-pressed='true'] {
+        background: #fffbf5;
+        color: #1c1410;
+      }
+      header {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        background: var(--card);
+        border-bottom: 1px solid var(--line);
+        padding: 10px 20px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px 24px;
+        align-items: center;
+      }
+      h1 {
+        font-size: 27px;
+        line-height: 1.1;
+        margin: 0;
+        letter-spacing: -0.02em;
+      }
+      .sub {
+        color: var(--mute);
+        font-size: 14px;
+      }
+      .chips {
+        display: flex;
+        gap: 8px;
+        flex: 1 1 420px;
+        min-width: 0;
+        overflow-x: auto;
+        padding: 3px;
+      }
+      .chip {
+        flex: none;
+        min-height: 46px;
+        padding: 0 16px;
+        border-radius: 9px;
+        border: 1px solid var(--line);
+        background: none;
+        font-weight: 600;
+      }
+      .chip b {
+        margin-left: 8px;
+        font-weight: 700;
+        color: var(--mute);
+      }
+      .chip[aria-pressed='true'] {
+        background: var(--ink);
+        color: var(--bg);
+        border-color: var(--ink);
+      }
+      .chip[aria-pressed='true'] b {
+        color: inherit;
+      }
+      .tools {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        margin-left: auto;
+      }
+      .clock {
+        font-size: 25px;
+        font-weight: 700;
+      }
+      .tool {
+        min-height: 46px;
+        border: 1px solid var(--line);
+        background: none;
+        border-radius: 9px;
+        padding: 0 14px;
+        font-weight: 600;
+      }
+      .layout {
+        padding: 12px 20px 80px;
+      }
+      h2 {
+        font-size: 16px;
+        margin: 0;
+      }
+      h2 span {
+        color: var(--mute);
+        font-weight: 500;
+      }
+      .cooking {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        overflow-x: auto;
+        padding: 9px 20px;
+        background: var(--soft);
+        border-bottom: 1px solid var(--line);
+        font-size: 14px;
+        white-space: nowrap;
+      }
+      .cooking > b {
+        margin-right: 4px;
+      }
+      .cook {
+        flex: none;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        padding: 4px 10px;
+        color: var(--mute);
+      }
+      .cook b {
+        color: var(--ink);
+        font-size: 15px;
+        margin-right: 5px;
+      }
+      .rail {
+        height: 9px;
+        border-radius: 9px;
+        margin: 12px -6px 0;
+        background: linear-gradient(#8a7666, #3a2c23);
+        box-shadow: 0 4px 9px #0006;
+        position: relative;
+        z-index: 1;
+      }
+      #rows {
+        display: flex;
+        gap: 14px;
+        align-items: flex-start;
+        margin-top: -4px;
+      }
+      .col {
+        flex: 1 1 0;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .slip {
+        position: relative;
+        filter: drop-shadow(0 5px 7px #0005);
+        transition:
+          transform 0.35s ease-in,
+          opacity 0.35s;
+      }
+      .slip:before {
+        content: '';
+        position: absolute;
+        z-index: 2;
+        top: 0;
+        left: 50%;
+        margin-left: -6px;
+        width: 12px;
+        height: 17px;
+        border-radius: 0 0 4px 4px;
+        background: linear-gradient(#a08b7a, #4a3b31);
+      }
+      .paper {
+        --z: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50%/12px
+          100% repeat-x;
+        -webkit-mask: var(--z);
+        mask: var(--z);
+        clip-path: inset(0 0 1.5px 0);
+        background: #fffbf5;
+        color: #1c1410;
+        padding: 18px 13px 17px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace;
+        font-size: 14px;
+        line-height: 1.35;
+      }
+      .warn .paper {
+        background: #fff0cf;
+      }
+      .late .paper {
+        background: #ffe1d9;
+      }
+      .top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+      .num {
+        font-size: 29px;
+        line-height: 1.1;
+        font-weight: 800;
+        letter-spacing: -0.05em;
+      }
+      .wait {
+        font-size: 16px;
+        font-weight: 700;
+        padding: 2px 7px;
+        border: 1.5px solid #1c1410;
+        border-radius: 3px;
+      }
+      .warn .wait {
+        background: #f59e0b;
+        border-color: #f59e0b;
+      }
+      .late .wait {
+        background: #b91c1c;
+        border-color: #b91c1c;
+        color: #fff;
+      }
+      .where {
+        font-size: 12px;
+        color: #6b5f57;
+        margin-top: 2px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .grp,
+      .act {
+        border-top: 1.5px dashed #1c141066;
+        margin-top: 7px;
+        padding-top: 6px;
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .dish {
+        display: flex;
+        gap: 7px;
+        font-weight: 700;
+        padding: 1.5px 0;
+      }
+      .dish i {
+        font-style: normal;
+        flex: none;
+        min-width: 20px;
+      }
+      .note {
+        margin: 0 0 2px 27px;
+        font-size: 13px;
+        font-weight: 700;
+        color: #7a3500;
+      }
+      .note:before {
+        content: '** ';
+      }
+      .note:after {
+        content: ' **';
+      }
+      .void {
+        text-decoration: line-through;
+        color: #6b5f57;
+      }
+      .act {
+        padding-top: 9px;
+      }
+      .send {
+        width: 100%;
+        min-height: 44px;
+        border: 0;
+        border-radius: 6px;
+        background: var(--act);
+        color: var(--actfg);
+        font-size: 16px;
+        font-weight: 700;
+      }
+      .slip .send {
+        background: #b45309;
+        color: #fffbf5;
+        font-family: Inter, ui-sans-serif, system-ui, 'Segoe UI', sans-serif;
+        font-size: 15px;
+      }
+      .more {
+        font-size: 12px;
+        color: #4b3f37;
+        margin-bottom: 7px;
+      }
+      .slip.sent:after {
+        content: 'SENT';
+        position: absolute;
+        z-index: 3;
+        left: 50%;
+        top: 45%;
+        transform: translate(-50%, -50%) rotate(-12deg);
+        border: 3px solid #15803d;
+        border-radius: 6px;
+        color: #15803d;
+        background: #fffbf5e6;
+        padding: 2px 12px;
+        font:
+          700 23px ui-monospace,
+          Menlo,
+          Consolas,
+          monospace;
+        letter-spacing: 0.18em;
+      }
+      .slip.gone {
+        transform: translateY(-24px);
+        opacity: 0;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .slip {
+          transition: none;
+        }
+      }
+      .kt .dish {
+        display: flex;
+        gap: 10px;
+        font-weight: 600;
+      }
+      .empty {
+        padding: 90px 20px;
+        text-align: center;
+        color: var(--mute);
+        font-size: 18px;
+      }
+      .empty b {
+        display: block;
+        font-size: 28px;
+        color: var(--ink);
+      }
+      .toast {
+        position: fixed;
+        left: 50%;
+        bottom: 24px;
+        transform: translateX(-50%);
+        background: var(--ink);
+        color: var(--bg);
+        padding: 13px 20px;
+        border-radius: 10px;
+        font-weight: 600;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      [data-theme='app'] {
+        --bg: #fffbf5;
+        --card: #fff;
+        --ink: #1c1410;
+        --mute: #6f635b;
+        --line: #e6ddd3;
+        --act: #b45309;
+        --actfg: #fffbf5;
+        background: var(--bg);
+        color: var(--ink);
+        min-height: 94vh;
+      }
+      .page {
+        max-width: 860px;
+        margin: 0 auto;
+        padding: 36px 24px;
+      }
+      .panel {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 6px 22px;
+        margin: 20px 0;
+      }
+      .set {
+        display: flex;
+        gap: 20px;
+        justify-content: space-between;
+        align-items: center;
+        padding: 18px 0;
+        border-top: 1px solid var(--line);
+      }
+      .set:first-child {
+        border: 0;
+      }
+      .set p {
+        margin: 2px 0 0;
+        color: var(--mute);
+        font-size: 15px;
+      }
+      .sw {
+        flex: none;
+        width: 44px;
+        height: 26px;
+        border-radius: 13px;
+        border: 0;
+        background: #a89a8d;
+        position: relative;
+      }
+      .sw:after {
+        content: '';
+        position: absolute;
+        top: 3px;
+        left: 3px;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        background: #fff;
+      }
+      .sw[aria-checked='true'] {
+        background: #b45309;
+      }
+      .sw[aria-checked='true']:after {
+        left: 21px;
+      }
+      .kds {
+        background: #0b0d10;
+        color: #f3f4f6;
+        min-height: 92vh;
+        padding: 28px 24px;
+      }
+      .kds p {
+        color: #a1a8b3;
+        max-width: 640px;
+      }
+      .kg {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(280px, 340px));
+        gap: 18px;
+        margin-top: 20px;
+      }
+      .kc h3 {
+        margin: 0 0 10px;
+        font-size: 16px;
+      }
+      .kt {
+        background: #16191e;
+        border: 1px solid #2b3038;
+        border-top: 6px solid #34d399;
+        border-radius: 16px;
+        padding: 16px;
+      }
+      .kt .num {
+        font-size: 44px;
+      }
+      .kt .dish {
+        font-size: 19px;
+      }
+      .kt .dish {
+        margin: 8px 0;
+      }
+      .kb {
+        width: 100%;
+        min-height: 56px;
+        border: 0;
+        border-radius: 12px;
+        background: #34d399;
+        color: #04150d;
+        font-weight: 700;
+        font-size: 18px;
+        margin-top: 12px;
+      }
+      .kw {
+        min-height: 56px;
+        display: grid;
+        place-items: center;
+        border: 1px dashed #4b5563;
+        border-radius: 12px;
+        color: #d1d5db;
+        font-weight: 600;
+        margin-top: 12px;
+      }
+      @media (max-width: 720px) {
+        header {
+          padding: 10px 12px;
+          position: static;
+        }
+        .clock {
+          display: none;
+        }
+        .chips {
+          flex-basis: 100%;
+          order: 3;
+        }
+        .cooking {
+          padding: 8px 12px;
+        }
+        .layout {
+          padding: 10px 10px 80px;
+        }
+        #rows,
+        .col {
+          gap: 9px;
+        }
+        .paper {
+          padding: 17px 10px 16px;
+          font-size: 13.5px;
+        }
+        .num {
+          font-size: 26px;
+        }
+        .wait {
+          font-size: 14px;
+          padding: 2px 5px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="demo">
+      <span>Mockup, sample data:</span
+      ><button data-view="dispatch" aria-pressed="true">Dispatch screen</button
+      ><button data-view="kitchen" aria-pressed="false">Kitchen ticket</button
+      ><button data-view="settings" aria-pressed="false">Settings</button>
+    </div>
+
+    <div id="dispatch">
+      <header>
+        <div>
+          <h1>Dispatch</h1>
+          <div class="sub">Live, updated just now</div>
+        </div>
+        <div class="chips" role="group" aria-label="Filter by dining section" id="chips"></div>
+        <div class="tools">
+          <span class="clock">8:42 PM</span><button class="tool" id="theme">Light</button
+          ><button class="tool" id="full">Full screen</button>
+        </div>
+      </header>
+      <div class="cooking" id="cook"></div>
+      <div class="layout">
+        <h2 id="readyh"></h2>
+        <div class="rail" aria-hidden="true"></div>
+        <div id="rows"></div>
+      </div>
+      <div class="toast" role="status" hidden></div>
+    </div>
+
+    <div id="kitchen" hidden>
+      <div class="kds">
+        <h1>Kitchen ticket, once marked ready</h1>
+        <p>
+          With dispatch on, the kitchen can no longer complete a ticket. Ready tickets also leave
+          the All view, so cooks see only what they still have to make.
+        </p>
+        <div class="kg">
+          <div class="kc">
+            <h3>Dispatch off (today)</h3>
+            <div class="kt">
+              <div class="num">12</div>
+              Rooftop
+              <div class="dish"><i>2×</i>Paneer Tikka</div>
+              <button class="kb">Complete</button>
+            </div>
+          </div>
+          <div class="kc">
+            <h3>Dispatch on</h3>
+            <div class="kt">
+              <div class="num">12</div>
+              Rooftop
+              <div class="dish"><i>2×</i>Paneer Tikka</div>
+              <div class="kw">Waiting for dispatch</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="settings" data-theme="app" hidden>
+      <div class="page">
+        <h1>Order dispatch</h1>
+        <p class="sub">Check ready orders at a dispatch table before they go to guests.</p>
+        <div class="panel">
+          <div class="set">
+            <div>
+              <b>Kitchen orders</b>
+              <p>Food goes to the Dispatch screen when the kitchen marks it ready.</p>
+            </div>
+            <button
+              class="sw"
+              role="switch"
+              aria-checked="true"
+              aria-label="Kitchen orders go through dispatch"
+            ></button>
+          </div>
+          <div class="set">
+            <div>
+              <b>Bar orders</b>
+              <p>
+                When off, the bar sends drinks straight to the table and completes its own tickets.
+              </p>
+            </div>
+            <button
+              class="sw"
+              role="switch"
+              aria-checked="true"
+              aria-label="Bar orders go through dispatch"
+            ></button>
+          </div>
+        </div>
+        <p class="sub">Managers and captains can send orders. Change this in Team &amp; roles.</p>
+        <button class="send" style="width: auto; padding: 0 24px">Save changes</button>
+      </div>
+    </div>
+
+    <script>
+      const S = ['Ground floor', 'Rooftop', 'Garden'];
+      let R = [
+        {
+          t: '12',
+          s: 1,
+          c: 'Arjun',
+          w: 437,
+          f: [
+            [2, 'Paneer Tikka', 'No onion'],
+            [1, 'Dal Makhani'],
+            [4, 'Butter Naan'],
+          ],
+          b: [[2, 'Fresh Lime Soda']],
+        },
+        {
+          t: '9',
+          s: 0,
+          c: 'Priya',
+          w: 371,
+          f: [
+            [2, 'Fish Curry'],
+            [2, 'Steamed Rice'],
+          ],
+          b: [],
+        },
+        {
+          t: '4',
+          s: 0,
+          c: 'Priya',
+          w: 252,
+          f: [
+            [1, 'Chicken Biryani'],
+            [1, 'Mutton Rogan Josh', 'Extra spicy'],
+          ],
+          b: [],
+          m: '1 bar ticket',
+        },
+        { t: '31', s: 2, c: 'Kabir', w: 214, f: [], b: [[4, 'Draught Beer']] },
+        {
+          t: '2',
+          s: 0,
+          c: 'Neha',
+          w: 190,
+          f: [
+            [1, 'Tomato Soup'],
+            [1, 'Garlic Bread'],
+          ],
+          b: [],
+        },
+        {
+          t: '21+22',
+          s: 2,
+          c: 'Kabir',
+          w: 128,
+          f: [
+            [3, 'Veg Manchurian'],
+            [2, 'Hakka Noodles'],
+            [1, 'Spring Rolls', null, 1],
+            [2, 'Chilli Paneer'],
+          ],
+          b: [
+            [3, 'Virgin Mojito'],
+            [2, 'Masala Cola'],
+          ],
+        },
+        {
+          t: '16',
+          s: 1,
+          c: 'Arjun',
+          w: 115,
+          f: [
+            [1, 'Tandoori Chicken', 'Cut small'],
+            [3, 'Roti'],
+          ],
+          b: [],
+        },
+        { t: '5', s: 0, c: 'Priya', w: 96, f: [[2, 'Pav Bhaji']], b: [[2, 'Masala Chai']] },
+        {
+          t: '28',
+          s: 2,
+          c: 'Meera',
+          w: 83,
+          f: [
+            [1, 'Kadhai Paneer'],
+            [1, 'Jeera Rice'],
+            [2, 'Tandoori Roti'],
+          ],
+          b: [],
+        },
+        {
+          t: '11',
+          s: 1,
+          c: 'Arjun',
+          w: 64,
+          f: [[1, 'Caesar Salad', 'No egg']],
+          b: [[1, 'Iced Tea']],
+        },
+        {
+          t: '7',
+          s: 0,
+          c: 'Priya',
+          w: 41,
+          f: [],
+          b: [
+            [2, 'Cold Coffee'],
+            [1, 'Mango Lassi'],
+          ],
+          m: '1 kitchen ticket',
+        },
+        { t: '33', s: 2, c: 'Meera', w: 30, f: [[2, 'Chole Bhature']], b: [] },
+        { t: '15', s: 1, c: null, w: 12, f: [[2, 'Masala Dosa']], b: [] },
+        {
+          t: '8',
+          s: 0,
+          c: 'Neha',
+          w: 5,
+          f: [
+            [1, 'Gulab Jamun'],
+            [2, 'Kulfi'],
+          ],
+          b: [],
+        },
+      ];
+      const C = [
+        ['7', 0, 'Kitchen', '9 min'],
+        ['18', 1, 'Kitchen', '6 min'],
+        ['4', 0, 'Bar', '3 min'],
+        ['14', 1, 'Bar', '2 min'],
+        ['24', 2, 'Kitchen', 'not started'],
+      ];
+      const pick = new Set(),
+        $ = (q) => document.querySelector(q),
+        T = (w) => `${Math.floor(w / 60)}:${String(w % 60).padStart(2, '0')}`,
+        level = (r) => (r.w >= 360 ? 'late' : r.w >= 180 ? 'warn' : ''),
+        inn = (s) => !pick.size || pick.has(s);
+      const L = (a) =>
+        a
+          .map(
+            ([q, n, note, v]) =>
+              `<li><div class="dish ${v ? 'void' : ''}"><i>${q}×</i><span>${n}${v ? ' (voided)' : ''}</span></div>${note ? `<div class="note">${note}</div>` : ''}</li>`,
+          )
+          .join('');
+      const group = (a) => (a.length ? `<ul class="grp">${L(a)}</ul>` : '');
+      const card = (r) =>
+        `<article class="slip ${level(r)} ${r.sent ? 'sent' : ''}" aria-label="Table ${r.t}"><div class="paper"><div class="top"><div class="num">${r.t}</div><div class="wait" title="Time since ready" data-w="${r.t}">${T(r.w)}</div></div><div class="where">${S[r.s]}${r.c ? ' · ' + r.c : ''}</div>${group(r.f)}${group(r.b)}<div class="act">${r.m ? `<div class="more">${r.m} still cooking</div>` : ''}<button class="send" data-t="${r.t}" aria-label="Send to table ${r.t}">Send to table</button></div></div></article>`;
+      function draw() {
+        const v = R.filter((r) => inn(r.s)).sort((a, b) => b.w - a.w);
+        $('#chips').innerHTML =
+          `<button class="chip" data-s="-1" aria-pressed="${!pick.size}">All sections<b>${R.length}</b></button>` +
+          S.map(
+            (n, i) =>
+              `<button class="chip" data-s="${i}" aria-pressed="${pick.has(i)}">${n}<b>${R.filter((r) => r.s == i).length}</b></button>`,
+          ).join('');
+        $('#readyh').innerHTML =
+          `Ready to go <span>${v.length} ${v.length == 1 ? 'table' : 'tables'}, longest wait first</span>`;
+        const box = $('#rows');
+        if (!v.length)
+          box.innerHTML =
+            '<div class="empty" style="flex:1"><b>Nothing waiting</b>Orders appear here when the kitchen or bar marks them ready.</div>';
+        else {
+          const n = Math.max(
+            1,
+            Math.floor((box.clientWidth + 12) / (innerWidth <= 720 ? 168 : 232)),
+          );
+          box.innerHTML = '<div class="col"></div>'.repeat(n);
+          const cols = [...box.children];
+          v.forEach((r) => {
+            const h = cols.map((c) =>
+              c.lastElementChild ? c.lastElementChild.getBoundingClientRect().bottom : 0,
+            );
+            cols[h.indexOf(Math.min(...h))].insertAdjacentHTML('beforeend', card(r));
+          });
+        }
+        const k = C.filter((c) => inn(c[1]));
+        $('#cook').innerHTML =
+          '<b>Still cooking</b>' +
+          (k.map((c) => `<span class="cook"><b>${c[0]}</b>${c[2]}, ${c[3]}</span>`).join('') ||
+            '<span class="sub">Nothing in these sections</span>');
+      }
+      addEventListener('resize', () => draw());
+      setInterval(() => {
+        let changed = false;
+        R.forEach((r) => {
+          const a = level(r);
+          r.w++;
+          if (a != level(r)) changed = true;
+          const e = document.querySelector(`[data-w="${r.t}"]`);
+          if (e) e.textContent = T(r.w);
+        });
+        if (changed) draw();
+      }, 1000);
+      let tm;
+      document.addEventListener('click', (e) => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        if (b.dataset.view) {
+          ['dispatch', 'kitchen', 'settings'].forEach(
+            (i) => ($('#' + i).hidden = i != b.dataset.view),
+          );
+          document
+            .querySelectorAll('[data-view]')
+            .forEach((x) => x.setAttribute('aria-pressed', x == b));
+        }
+        if (b.dataset.s) {
+          const s = +b.dataset.s;
+          if (s < 0) pick.clear();
+          else if (pick.has(s)) pick.delete(s);
+          else pick.add(s);
+          draw();
+          $(`[data-s="${s}"]`).focus();
+        }
+        if (b.dataset.t) {
+          const id = b.dataset.t,
+            slip = b.closest('.slip');
+          R.find((r) => r.t == id).sent = true;
+          b.disabled = true;
+          slip.classList.add('sent');
+          setTimeout(() => b.isConnected && slip.classList.add('gone'), 550);
+          setTimeout(() => {
+            R = R.filter((r) => r.t != id);
+            draw();
+          }, 900);
+          const x = $('.toast');
+          x.textContent = `Table ${id} sent`;
+          x.hidden = false;
+          clearTimeout(tm);
+          tm = setTimeout(() => (x.hidden = true), 2500);
+        }
+        if (b.classList.contains('sw'))
+          b.setAttribute('aria-checked', b.getAttribute('aria-checked') != 'true');
+        if (b.id == 'theme') {
+          const on = document.documentElement.dataset.theme != 'dark';
+          document.documentElement.dataset.theme = on ? 'dark' : 'light';
+          b.textContent = on ? 'Light' : 'Dark';
+        }
+        if (b.id == 'full') {
+          if (document.fullscreenElement) document.exitFullscreen();
+          else document.documentElement.requestFullscreen();
+        }
+      });
+      draw();
+      const h = new URLSearchParams(location.search);
+      if (h.get('light')) $('#theme').click();
+      if (h.get('view')) $(`[data-view=${h.get('view')}]`).click();
+      if (h.get('sent')) {
+        R.find((r) => r.t == '4').sent = true;
+        draw();
+      }
+      if (h.get('s')) $(`[data-s="${h.get('s')}"]`).click();
+    </script>
+  </body>
+</html>

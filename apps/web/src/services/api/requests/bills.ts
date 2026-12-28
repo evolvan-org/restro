@@ -10,6 +10,8 @@ import {
   billListResponseSchema,
   type BillPayments,
   billPaymentsResponseSchema,
+  type BillPrint,
+  billPrintSchema,
   type BillRazorpayState,
   billRazorpayStateSchema,
   billSchema,
@@ -29,6 +31,8 @@ import {
   generateBillRequestSchema,
   type RazorpayLink,
   razorpayLinkSchema,
+  type RecordBillPrintRequest,
+  recordBillPrintRequestSchema,
   type RecordFailedPaymentRequest,
   recordFailedPaymentRequestSchema,
   type RecordFailedPaymentResponse,
@@ -37,6 +41,10 @@ import {
   recordPaymentRequestSchema,
   type RecordPaymentResponse,
   recordPaymentResponseSchema,
+  type SendBillReceiptRequest,
+  sendBillReceiptRequestSchema,
+  type SendBillReceiptResponse,
+  sendBillReceiptResponseSchema,
   type SplitBillRequest,
   splitBillRequestSchema,
   type SplitBillResponse,
@@ -55,6 +63,7 @@ import {
   type UseQueryResult,
 } from '@tanstack/react-query';
 import axios from 'axios';
+import { toast } from 'sonner';
 
 import useShowApiError from '@/hooks/api/useShowApiError';
 import { api } from '@/lib/api';
@@ -251,6 +260,60 @@ export function isApprovalError(error: unknown): boolean {
   return code === API_ERROR_CODES.APPROVAL_REQUIRED || code === API_ERROR_CODES.APPROVAL_INVALID;
 }
 
+/**
+ * Records a print before the browser prints it (REST-134). A paid reprint answers
+ * APPROVAL_REQUIRED unless the user holds bill:reprint; the approval dialog handles that.
+ */
+export function useRecordBillPrint(): UseMutationResult<
+  BillPrint,
+  Error,
+  { id: string; input: RecordBillPrintRequest }
+> {
+  const queryClient = useQueryClient();
+  const showApiError = useShowApiError('Unable to print the bill.');
+  return useMutation({
+    mutationFn: async ({ id, input }) => {
+      const response = await api.post(
+        `/bills/${id}/prints`,
+        recordBillPrintRequestSchema.parse(input),
+      );
+      return billPrintSchema.parse(response.data);
+    },
+    onError: (error) => {
+      if (isApprovalError(error)) return;
+      showApiError(error);
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: [BILL_QUERY_KEY] });
+    },
+  });
+}
+
+/** Emails or re-WhatsApps a paid bill's receipt (REST-134). */
+export function useSendBillReceipt(): UseMutationResult<
+  SendBillReceiptResponse,
+  Error,
+  { id: string; input: SendBillReceiptRequest }
+> {
+  const queryClient = useQueryClient();
+  const showApiError = useShowApiError('Unable to send the receipt.');
+  return useMutation({
+    mutationFn: async ({ id, input }) => {
+      const response = await api.post(
+        `/bills/${id}/receipts`,
+        sendBillReceiptRequestSchema.parse(input),
+      );
+      return sendBillReceiptResponseSchema.parse(response.data);
+    },
+    onError: (error: Error) => showApiError(error),
+    onSuccess: async (result) => {
+      if (result.status === 'SENT') toast.success('Receipt sent');
+      else toast.error('WhatsApp did not accept the receipt. Try again.');
+      await queryClient.invalidateQueries({ queryKey: [BILL_QUERY_KEY] });
+    },
+  });
+}
+
 /** Removes (guest declined, reason required) or restores the optional service charge. */
 export function useUpdateServiceCharge(): UseMutationResult<
   Bill,
@@ -317,7 +380,6 @@ export function useRecordPayment(): UseMutationResult<
         queryClient.invalidateQueries({ queryKey: [BILL_QUERY_KEY] }),
         queryClient.invalidateQueries({ queryKey: [TableQueryKey.Tables] }),
         queryClient.invalidateQueries({ queryKey: [OrderQueryKey.Current] }),
-        queryClient.invalidateQueries({ queryKey: [OrderQueryKey.Reservations] }),
         queryClient.invalidateQueries({ queryKey: [ReservationQueryKey.Reservations] }),
         queryClient.invalidateQueries({ queryKey: [TODAY_SUMMARY_QUERY_KEY] }),
       ]);

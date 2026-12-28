@@ -1,14 +1,19 @@
 import {
   type DayClosingSettingsResponse,
   dayClosingSettingsResponseSchema,
+  type DispatchSettings,
+  dispatchSettingsSchema,
   type FloorBoardSettingsResponse,
   floorBoardSettingsResponseSchema,
+  type PegPresetsResponse,
+  pegPresetsResponseSchema,
   type RestaurantLogoResponse,
   restaurantLogoResponseSchema,
   type RestaurantSettingsResponse,
   restaurantSettingsResponseSchema,
   type UpdateDayClosingSettingsRequest,
   type UpdateFloorBoardSettingsRequest,
+  type UpdatePegPresetsRequest,
   type UpdateRestaurantSettingsRequest,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
@@ -28,6 +33,7 @@ import usePermissions from '@/hooks/auth/usePermissions';
 import { api } from '@/lib/api';
 import { useAccessToken } from '@/store/hooks/auth';
 
+import { KotQueryKey } from '../types/KotQueryKey';
 import { RestaurantQueryKey } from '../types/RestaurantQueryKey';
 import { BILL_QUERY_KEY } from './bills';
 
@@ -133,6 +139,45 @@ export function useUpdateFloorBoardSettings(): UseMutationResult<
   });
 }
 
+/** REST-158: the liquor peg sizes the bottle-to-peg wizard offers (`settings:read`). */
+export function usePegPresets(enabled = true): UseQueryResult<PegPresetsResponse> {
+  const accessToken = useAccessToken();
+
+  return useQuery({
+    queryKey: [RestaurantQueryKey.PegPresets],
+    queryFn: async ({ signal }): Promise<PegPresetsResponse> => {
+      const response = await api.get('/restaurant/settings/peg-presets', { signal });
+      return pegPresetsResponseSchema.parse(response.data);
+    },
+    enabled: enabled && Boolean(accessToken),
+  });
+}
+
+export function useUpdatePegPresets(): UseMutationResult<
+  PegPresetsResponse,
+  Error,
+  UpdatePegPresetsRequest
+> {
+  const queryClient = useQueryClient();
+  const showApiError = useShowApiError('Unable to save peg sizes.');
+
+  return useMutation<PegPresetsResponse, Error, UpdatePegPresetsRequest>({
+    mutationFn: async (input): Promise<PegPresetsResponse> => {
+      const response = await api.put('/restaurant/settings/peg-presets', input);
+      return pegPresetsResponseSchema.parse(response.data);
+    },
+    onError: showApiError,
+    onSuccess: (saved) => {
+      queryClient.setQueryData([RestaurantQueryKey.PegPresets], saved);
+      queryClient.setQueryData<RestaurantSettingsResponse>(
+        [RestaurantQueryKey.Settings],
+        (current) => (current ? { ...current, ...saved } : current),
+      );
+      toast.success('Peg sizes saved.');
+    },
+  });
+}
+
 /** REST-131: the business-day cutoff and cash-variance alert level. */
 export function useDayClosingSettings(): UseQueryResult<DayClosingSettingsResponse> {
   const accessToken = useAccessToken();
@@ -164,6 +209,54 @@ export function useUpdateDayClosingSettings(): UseMutationResult<
     onSuccess: (saved) => {
       queryClient.setQueryData([RestaurantQueryKey.DayClosingSettings], saved);
       toast.success('Day closing settings saved.');
+    },
+  });
+}
+
+/** How often open screens notice that dispatch was turned on or off elsewhere. */
+const DISPATCH_SETTINGS_REFRESH_MS = 60_000;
+
+/**
+ * REST-180: which stations' ready tickets go through the Dispatch screen. The station displays pass
+ * their board's refresh time, so the Complete button never lags behind the tickets.
+ */
+export function useDispatchSettings(
+  enabled = true,
+  refreshMs = DISPATCH_SETTINGS_REFRESH_MS,
+): UseQueryResult<DispatchSettings> {
+  const accessToken = useAccessToken();
+
+  return useQuery({
+    queryKey: [RestaurantQueryKey.DispatchSettings],
+    queryFn: async ({ signal }): Promise<DispatchSettings> => {
+      const response = await api.get('/restaurant/settings/dispatch', { signal });
+      return dispatchSettingsSchema.parse(response.data);
+    },
+    enabled: enabled && Boolean(accessToken),
+    refetchInterval: refreshMs,
+    // Background tabs don't poll: check at once on return, e.g. after changing it in another tab.
+    refetchOnWindowFocus: 'always',
+  });
+}
+
+export function useUpdateDispatchSettings(): UseMutationResult<
+  DispatchSettings,
+  Error,
+  DispatchSettings
+> {
+  const queryClient = useQueryClient();
+  const showApiError = useShowApiError('Unable to save order dispatch settings.');
+
+  return useMutation<DispatchSettings, Error, DispatchSettings>({
+    mutationFn: async (input): Promise<DispatchSettings> => {
+      const response = await api.put('/restaurant/settings/dispatch', input);
+      return dispatchSettingsSchema.parse(response.data);
+    },
+    onError: showApiError,
+    onSuccess: (saved) => {
+      queryClient.setQueryData([RestaurantQueryKey.DispatchSettings], saved);
+      void queryClient.invalidateQueries({ queryKey: [KotQueryKey.Queue] });
+      toast.success('Order dispatch settings saved.');
     },
   });
 }
