@@ -77,6 +77,8 @@ export class InvoicesService {
 
   async list(restaurantId: string): Promise<SubscriptionInvoiceListResponse> {
     const now = new Date();
+    // The page already says a payment is due, so its invoice can't wait for the hourly job.
+    if (!(await this.invoices.findOpen(restaurantId))) await this.billEnded(now, restaurantId);
     const [rows, sub] = await Promise.all([
       this.invoices.list(restaurantId),
       this.subscriptions.findByRestaurant(restaurantId),
@@ -157,12 +159,18 @@ export class InvoicesService {
   async run(now = new Date()): Promise<void> {
     const open = await this.invoices.findAllOpen();
     await this.each(open, ({ restaurantId }) => this.retire(restaurantId, now));
-    const since = new Date(now.getTime() - BILLABLE_FOR_DAYS * DAY_MS);
-    const ended = (await this.invoices.findToBill(now, since)).map((restaurantId) => ({
-      restaurantId,
-    }));
-    await this.each(ended, ({ restaurantId }) => this.bill(restaurantId, now));
+    await this.billEnded(now);
     await this.each(await this.invoices.findAllOpen(), (invoice) => this.remind(invoice, now));
+  }
+
+  /** Every restaurant whose trial or term has ended, or only the given one. */
+  private async billEnded(now: Date, only?: string): Promise<void> {
+    const since = new Date(now.getTime() - BILLABLE_FOR_DAYS * DAY_MS);
+    const ended = await this.invoices.findToBill(now, since, only);
+    await this.each(
+      ended.map((restaurantId) => ({ restaurantId })),
+      ({ restaurantId }) => this.bill(restaurantId, now),
+    );
   }
 
   /** One restaurant's failure must not hold back the others; the next run tries again. */

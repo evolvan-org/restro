@@ -143,12 +143,13 @@ export class InvoicesRepository {
 
   /**
    * Not tenant-scoped: restaurants whose trial or term ended since `endedAfter`. The caller checks
-   * each one again under its lock.
+   * each one again under its lock. `restaurantId` narrows it to one of them.
    */
-  async findToBill(now: Date, endedAfter: Date): Promise<string[]> {
+  async findToBill(now: Date, endedAfter: Date, restaurantId?: string): Promise<string[]> {
     const ended = { gt: endedAfter, lte: now };
     const rows = await this.prisma.restaurantSubscription.findMany({
       where: {
+        restaurantId,
         restaurant: SET_UP,
         OR: [
           { status: 'TRIALING', trialEndsAt: ended },

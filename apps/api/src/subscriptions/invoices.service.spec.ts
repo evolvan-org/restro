@@ -68,6 +68,19 @@ describe('the first invoice', () => {
     });
   });
 
+  it('is there as soon as the page is opened, before the job runs', async () => {
+    const { invoices, notify } = await signUp();
+    expect((await invoices.list('r1')).data).toHaveLength(0);
+    travel('2026-12-25T00:01:00');
+    const [first] = (await invoices.list('r1')).data;
+    expect(first).toMatchObject({ status: 'OPEN', payable: true });
+    expect((await invoices.list('r1')).data).toHaveLength(1);
+    // The job doesn't bill it again, and still announces it.
+    await invoices.run();
+    expect((await invoices.list('r1')).data).toHaveLength(1);
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
   it('reminds 3 days and 1 day before it is due', async () => {
     const { invoices, notify } = await invoiced();
     for (const [time, sent] of [

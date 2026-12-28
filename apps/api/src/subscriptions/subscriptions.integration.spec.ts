@@ -303,6 +303,18 @@ describeWithPostgres('Subscriptions in PostgreSQL', () => {
       ]);
     });
 
+    it('bills only the restaurant whose page is opened, once', async () => {
+      await endTerm(1);
+      const now = new Date();
+      const since = new Date(now.getTime() - 9 * DAY_MS);
+      expect(await invoicesRepository.findToBill(now, since, actor.restaurantId)).toEqual([
+        actor.restaurantId,
+      ]);
+      expect(await invoicesRepository.findToBill(now, since, randomUUID())).toEqual([]);
+      await Promise.all(Array.from({ length: 3 }, () => invoices.list(actor.restaurantId)));
+      expect(await list()).toHaveLength(1);
+    });
+
     it('is paid once, by whoever confirms first', async () => {
       await endTerm(1);
       await invoices.run();
