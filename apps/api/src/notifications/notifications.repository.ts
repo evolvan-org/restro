@@ -31,6 +31,7 @@ const ticketSelect = {
   kotNumber: true,
   destination: true,
   orderId: true,
+  createdByUserId: true,
   restaurant: { select: { dispatchKitchenEnabled: true, dispatchBarEnabled: true } },
   order: {
     select: {

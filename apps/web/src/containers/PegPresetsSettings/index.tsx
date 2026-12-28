@@ -85,13 +85,6 @@ export default function PegPresetsSettings(): ReactElement {
 
   return (
     <div className="w-full">
-      <div className="mb-6">
-        <h2 className="text-xl font-bold tracking-tight">Peg sizes</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          The pegs offered when you set a liquor up by the peg and bottle.
-        </p>
-      </div>
-
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">

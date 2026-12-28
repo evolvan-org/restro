@@ -187,6 +187,10 @@ export default function GuestIntakeSidePane({
   useEffect(() => {
     clearErrors(['tableId', 'reservationAt']);
   }, [mode, clearErrors]);
+  // Submit sets a manual "verify the phone" error; drop it once the phone is verified.
+  useEffect(() => {
+    if (otp.token || existingGuest?.phoneVerified) clearErrors('phoneNumber');
+  }, [otp.token, existingGuest?.phoneVerified, clearErrors]);
   const setSelection = (next: TableSelection): void => {
     setOpenVisitWalkIn(null);
     form.setValue('tableId', next.tableId, { shouldDirty: true });

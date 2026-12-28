@@ -19,6 +19,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
+import { SettingsHeaderActions } from '@/containers/RestaurantSettings/SettingsHeader';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useDebouncedValue from '@/hooks/useDebouncedValue';
@@ -78,40 +79,14 @@ export default function Tables({
 
   return (
     <Container className={embedded ? 'w-full' : 'mx-auto w-full max-w-6xl px-6 py-10 sm:py-14'}>
-      {embedded ? (
-        <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h2 className="text-xl font-bold tracking-tight">Tables</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Table numbers, capacity and the section each one sits in.
-            </p>
-          </div>
-          {canWrite && (
-            <Button type="button" onClick={() => showTableForm()}>
-              <Plus aria-hidden />
-              Add table
-            </Button>
-          )}
-        </div>
-      ) : (
-        <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
-          <div className="max-w-2xl">
-            <p className="text-sm font-medium text-muted-foreground">Restaurant setup</p>
-            <h1 className="mt-1 text-3xl font-semibold tracking-tight">Tables</h1>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {canWrite
-                ? 'Configure the physical tables used by reservations, ordering and billing.'
-                : 'The configured tables for your restaurant.'}
-            </p>
-          </div>
-          {canWrite && (
-            <Button type="button" onClick={() => showTableForm()}>
-              <Plus aria-hidden />
-              Add table
-            </Button>
-          )}
-        </div>
-      )}
+      <SettingsHeaderActions>
+        {canWrite && (
+          <Button type="button" size="sm" onClick={() => showTableForm()}>
+            <Plus aria-hidden />
+            Add table
+          </Button>
+        )}
+      </SettingsHeaderActions>
 
       {options.data?.sections && options.data.sections.length > 0 && (
         <div className="mb-4 flex flex-wrap gap-2">

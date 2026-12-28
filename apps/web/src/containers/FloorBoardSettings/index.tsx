@@ -154,13 +154,6 @@ export default function FloorBoardSettings(): ReactElement {
 
   return (
     <div className="w-full">
-      <div className="mb-6">
-        <h2 className="text-xl font-bold tracking-tight">Floor board</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Set when the live floor board flags a table for attention.
-        </p>
-      </div>
-
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">

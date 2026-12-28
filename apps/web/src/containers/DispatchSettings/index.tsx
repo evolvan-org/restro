@@ -77,12 +77,10 @@ export default function DispatchSettings(): ReactElement {
 
   return (
     <div className="w-full">
-      <div className="mb-6">
-        <h2 className="text-xl font-bold tracking-tight">Order dispatch</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Check ready orders at a dispatch table before they go to guests.
-        </p>
-      </div>
+      {/* The settings header names the page. */}
+      <p className="mb-6 text-sm text-muted-foreground">
+        Check ready orders at a dispatch table before they go to guests.
+      </p>
 
       <Card>
         <CardHeader>

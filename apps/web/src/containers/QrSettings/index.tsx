@@ -97,6 +97,11 @@ export default function QrSettings(): ReactElement {
     setBrand(settings.data.brandColor ?? '');
   }, [settings.data]);
 
+  // Save sets a "verify the new phone" message; drop it once the phone is verified.
+  useEffect(() => {
+    if (otp.token) setErrors([]);
+  }, [otp.token]);
+
   const dirty =
     settings.data &&
     (enabled !== settings.data.enabled ||
@@ -128,8 +133,7 @@ export default function QrSettings(): ReactElement {
   }
 
   return (
-    <div className="mx-auto w-full max-w-[960px] px-4 py-6 md:px-7">
-      <h1 className="mb-4 text-xl font-bold">QR ordering</h1>
+    <div className="w-full max-w-[960px]">
       {settings.data && !canWrite && (
         <p
           className="mb-4 rounded-[9px] bg-muted px-3.5 py-2.5 text-sm text-muted-foreground"
@@ -201,7 +205,10 @@ export default function QrSettings(): ReactElement {
               id="qr-guest-phone"
               value={phone}
               disabled={!canWrite}
-              onChange={setPhone}
+              onChange={(value) => {
+                setPhone(value);
+                setErrors([]);
+              }}
               placeholder="98765 43210"
               inputClassName="h-11 rounded-[7px] bg-background"
               countryClassName="h-11 rounded-[7px]"
