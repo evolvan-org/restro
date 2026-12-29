@@ -37,13 +37,10 @@ export const BAR_STATION: StationConfig = {
 
 export type ActiveKotStatus = Extract<KotStatus, 'PENDING' | 'PREPARING' | 'READY'>;
 
-export const LANES: Record<
-  ActiveKotStatus,
-  { label: string; action: string; next: Exclude<KotStatus, 'PENDING'>; swatch: string }
-> = {
-  PENDING: { label: 'New', action: 'Start preparing', next: 'PREPARING', swatch: 'var(--pending)' },
-  PREPARING: { label: 'Preparing', action: 'Mark ready', next: 'READY', swatch: 'var(--prep)' },
-  READY: { label: 'Ready', action: 'Complete', next: 'COMPLETED', swatch: 'var(--ready)' },
+export const LANES: Record<ActiveKotStatus, { label: string }> = {
+  PENDING: { label: 'New' },
+  PREPARING: { label: 'Preparing' },
+  READY: { label: 'Ready' },
 };
 
 export const FILTERS: readonly { key: 'ALL' | ActiveKotStatus; label: string; swatch: string }[] = [

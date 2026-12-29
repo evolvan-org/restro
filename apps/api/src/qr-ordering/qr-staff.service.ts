@@ -183,7 +183,11 @@ export class QrStaffService {
     const edits = new Map(
       input.items.map((item) => [
         item.id,
-        { quantity: item.quantity, outOfStock: item.outOfStock },
+        {
+          quantity: item.quantity,
+          outOfStock: item.outOfStock,
+          servingGroup: item.servingGroup,
+        },
       ]),
     );
     let outcome: { kotIds: string[]; sessionId: string; tableId: string };
@@ -764,6 +768,7 @@ export class QrStaffService {
         status: item.status,
         addedBy: item.addedBy.displayName,
         available: item.menuItem.isAvailable,
+        servingGroup: item.orderItem?.servingGroup ?? item.menuItem.category.servingGroup,
       })),
       totals: toTotalsDto(computeTotals({ lines: totalsLines, rates: restaurant.rates })),
       submittedAt: round.submittedAt.toISOString(),

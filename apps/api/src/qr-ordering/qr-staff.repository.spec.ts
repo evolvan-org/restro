@@ -1,7 +1,11 @@
 import { Prisma } from '@rms/db';
 
 import type { PrismaService } from '../common/database/prisma.service';
-import { type QrPartyResolution, QrStaffRepository } from './qr-staff.repository';
+import {
+  type ApproveEdits,
+  type QrPartyResolution,
+  QrStaffRepository,
+} from './qr-staff.repository';
 
 jest.mock('../common/database/kot-tickets', () => ({
   createKotTickets: jest.fn().mockResolvedValue([{ id: 'kot-1' }]),
@@ -48,7 +52,7 @@ function fakeTx(options: Options) {
             id: 'starter',
             name: 'Paneer Tikka',
             itemType: 'FOOD',
-            category: { taxClass: 'GST' },
+            category: { taxClass: 'GST', servingGroup: 2 },
             recipeRequired: false,
             recipeItems: [],
           },
@@ -119,7 +123,11 @@ function fakeTx(options: Options) {
   return { tx, sql };
 }
 
-async function approve(tx: unknown, partyResolution?: QrPartyResolution) {
+async function approve(
+  tx: unknown,
+  partyResolution?: QrPartyResolution,
+  edits: ApproveEdits = new Map(),
+) {
   const repository = new QrStaffRepository({
     $transaction: (run: (tx: unknown) => unknown) => run(tx),
   } as PrismaService);
@@ -140,7 +148,7 @@ async function approve(tx: unknown, partyResolution?: QrPartyResolution) {
         tableId: T7,
         seatedIds,
         approverUserId: 'captain',
-        edits: new Map(),
+        edits,
         note: null,
         now: new Date('2026-12-04T19:00:00Z'),
         ...(partyResolution && { partyResolution }),
@@ -268,6 +276,29 @@ describe('QrStaffRepository.approveRound · whose visit is it', () => {
     await expect(approve(tx, { kind: 'move', tableId: T12 })).resolves.toEqual({
       kind: 'move-session-has-order',
     });
+  });
+});
+
+describe('QrStaffRepository.approveRound · serving groups (REST-182)', () => {
+  const orderLine = (data: Record<string, unknown>) =>
+    expect.objectContaining({ data: expect.objectContaining(data) });
+
+  it('uses the category’s usual group unless the captain chose one', async () => {
+    const usual = fakeTx({ seated: [] });
+    await approve(usual.tx);
+    expect(usual.tx.orderItem.create).toHaveBeenCalledWith(orderLine({ servingGroup: 2 }));
+
+    const chosen = fakeTx({ seated: [] });
+    await approve(
+      chosen.tx,
+      undefined,
+      new Map([['line-1', { outOfStock: false, servingGroup: 3 }]]),
+    );
+    expect(chosen.tx.orderItem.create).toHaveBeenCalledWith(
+      orderLine({ servingGroup: 3, quantity: 2 }),
+    );
+    // Only the group changed, so the guest isn't told their order was edited.
+    expect(chosen.tx.qrRound.update).toHaveBeenCalledWith(orderLine({ editLog: Prisma.JsonNull }));
   });
 });
 

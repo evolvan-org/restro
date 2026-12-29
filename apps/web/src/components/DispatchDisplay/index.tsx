@@ -17,7 +17,7 @@ import { useDispatchBoard, useSendDispatch } from '@/services/api/requests/dispa
 import { useFullscreen, useNow, useStationTheme } from '../StationDisplay/hooks';
 import { formatClock } from '../StationDisplay/mapper';
 import { useColumnCount, useSectionFilter, useSlipColumns } from './hooks';
-import { filterBySections, isFullyVoided, slipUrgency, stillCookingText } from './mapper';
+import { filterBySections, slipUrgency } from './mapper';
 import TicketSlip, { type SlipPhase } from './TicketSlip';
 
 /** The stamp stays readable for about half a second, then the slip slides off the rail. */
@@ -90,14 +90,19 @@ export default function DispatchDisplay(): ReactElement | null {
         });
       setPhase('sending');
       try {
-        await sendDispatch({ orderId, kotIds: order.tickets.map(({ id }) => id) });
+        await sendDispatch({
+          orderId,
+          items: order.tickets.flatMap(({ items }) =>
+            items.map(({ kotItemId, quantity }) => ({ kotItemId, quantity })),
+          ),
+        });
       } catch {
         // The request hook shows the error and refreshes the board.
         setPhase(null);
         return;
       }
       const table = formatTableLabel(order.table.tableNumber, order.table.mergedTableNumbers);
-      toast.success(`Table ${table} ${isFullyVoided(order) ? 'cleared' : 'sent'}`);
+      toast.success(`Table ${table} sent`);
       setPhase('sent');
       await wait(STAMP_MS);
       setPhase('leaving');
@@ -233,7 +238,7 @@ export default function DispatchDisplay(): ReactElement | null {
                 <b>Nothing waiting</b>
                 {elsewhere
                   ? `${tables(hidden)} waiting in other sections.`
-                  : 'Orders appear here when the kitchen or bar marks them ready.'}
+                  : 'Dishes appear here when the kitchen or bar ticks them off.'}
               </div>
             ) : (
               <>
@@ -246,7 +251,6 @@ export default function DispatchDisplay(): ReactElement | null {
                           key={order.orderId}
                           order={order}
                           urgency={slipUrgency(order.readySince, now)}
-                          stillCooking={stillCookingText(order.orderId, cooking)}
                           phase={handled.get(order.orderId)?.phase}
                           disabled={offline}
                           onSend={send}

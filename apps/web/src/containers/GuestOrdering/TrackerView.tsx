@@ -63,6 +63,8 @@ function stepsFor(round: QrGuestRound): Step[] {
   const edited = round.edits.length > 0;
   const reassigned = round.previousCaptainName !== null && stage === 0;
   const onMyWay = stage === 0 && round.onMyWayAt !== null;
+  const servedText =
+    round.servedCount > 0 ? `${round.servedCount} of ${round.dishCount} dishes served` : null;
   const confirmedIn = durationText(round.submittedAt, round.approvedAt);
   return [
     {
@@ -105,7 +107,7 @@ function stepsFor(round: QrGuestRound): Step[] {
       title: 'Being prepared',
       sub:
         stage === 2
-          ? 'The kitchen has your food'
+          ? (servedText ?? 'The kitchen has your food')
           : stage > 2
             ? durationText(round.approvedAt, round.readyAt)
             : '',

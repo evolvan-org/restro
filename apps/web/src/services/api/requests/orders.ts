@@ -2,6 +2,8 @@ import {
   type AddOrderItemRequest,
   addOrderItemRequestSchema,
   API_ERROR_CODES,
+  type ArrangeServingGroupsRequest,
+  arrangeServingGroupsRequestSchema,
   type CaptainOrderListResponse,
   captainOrderListResponseSchema,
   type CaptainOrderView,
@@ -24,6 +26,7 @@ import {
   orderSchema,
   type RestaurantTable,
   restaurantTableSchema,
+  startNextGroupRequestSchema,
   type UpdateOrderItemInstructionsRequest,
   updateOrderItemInstructionsRequestSchema,
   type UpdateOrderItemQuantityRequest,
@@ -83,6 +86,8 @@ export function useCurrentOrder(tableId: string, enabled: boolean): UseQueryResu
     enabled,
     retry: false,
     staleTime: 0,
+    // While a group waits, the captain is watching for the last dish to be served (REST-182).
+    refetchInterval: ({ state }) => (state.data?.nextServingGroup ? BOARD_REFRESH_MS : false),
   });
 
   return query;
@@ -156,6 +161,59 @@ export function useFireOrder(): UseMutationResult<FireOrderResponse, Error, stri
       await queryClient.invalidateQueries({ queryKey: [OrderQueryKey.Current] });
     },
   });
+}
+
+function useServingGroupMutation<T extends { orderId: string }>(
+  request: (input: T) => Promise<{ data: unknown }>,
+  errorMessage: string,
+): UseMutationResult<Order, Error, T> {
+  const queryClient = useQueryClient();
+  const showApiError = useShowApiError(errorMessage);
+  return useMutation<Order, Error, T>({
+    mutationFn: async (input) => orderSchema.parse((await request(input)).data),
+    onSuccess: async (order) => {
+      const queryKey = [OrderQueryKey.Current, order.tableId];
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData(queryKey, order);
+    },
+    onError: async (error) => {
+      showApiError(error);
+      // The kitchen may have started the dish, or someone else the group.
+      await queryClient.invalidateQueries({ queryKey: [OrderQueryKey.Current] });
+    },
+  });
+}
+
+/** Moves dishes between Serve 1st, 2nd and 3rd until they are started (REST-182). */
+export function useArrangeServingGroups(): UseMutationResult<
+  Order,
+  Error,
+  ArrangeServingGroupsRequest & { orderId: string }
+> {
+  return useServingGroupMutation(
+    ({ orderId, items }) =>
+      api.put(
+        `/orders/${orderId}/serving-groups`,
+        arrangeServingGroupsRequestSchema.parse({ items }),
+      ),
+    'Unable to move the dish.',
+  );
+}
+
+/** Starts the group on the button; a second tap or another captain's is refused (REST-182). */
+export function useStartNextGroup(): UseMutationResult<
+  Order,
+  Error,
+  { orderId: string; expectedGroup: number }
+> {
+  return useServingGroupMutation(
+    ({ orderId, expectedGroup }) =>
+      api.post(
+        `/orders/${orderId}/serving-groups/next`,
+        startNextGroupRequestSchema.parse({ expectedGroup }),
+      ),
+    'Unable to start the next dishes.',
+  );
 }
 
 export function useAddOrderItem(): UseMutationResult<

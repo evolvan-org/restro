@@ -27,6 +27,8 @@ export const notificationTypeSchema = z.enum([
   'payment.received',
   /** The plan or trial ends soon (REST-171); `entityId` is the restaurant. */
   'subscription.expiring',
+  /** Everything started is served and another group waits (REST-182); `entityId` is the order. */
+  'order.next-group',
 ]);
 /** Low-key notification types: shown in the bell, but no chime or vibration. */
 export const SILENT_NOTIFICATION_TYPES = ['qr.no-captain'] as const;

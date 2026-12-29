@@ -34,6 +34,7 @@ export class MenuCategoriesService {
       categoryType: input.categoryType,
       // Liquor is outside GST and carries state VAT; bar-routed soft drinks can be switched back.
       taxClass: input.taxClass ?? (input.categoryType === 'BAR' ? 'LIQUOR_VAT' : 'GST'),
+      servingGroup: input.servingGroup ?? 1,
       sortOrder,
     });
     return toMenuCategory(created);

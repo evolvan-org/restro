@@ -44,8 +44,8 @@ import {
   sendDispatchRequestSchema,
   type SendDispatchResponse,
   sendDispatchResponseSchema,
-  type UpdateKotStatusRequest,
-  updateKotStatusRequestSchema,
+  type UpdateKotItemsRequest,
+  updateKotItemsRequestSchema,
   type UpdateKotStatusResponse,
   updateKotStatusResponseSchema,
 } from '@rms/api-contract';
@@ -133,14 +133,14 @@ export class KotsController {
   @Header('Cache-Control', 'no-store')
   @RequirePermissions(Permission.KOT_DISPATCH)
   @ApiOperation({
-    summary: "Send an order's ready tickets to the table",
-    description: 'Completes every listed ticket together. If any of them changed, none is sent.',
+    summary: "Send an order's ready dishes to the table",
+    description: 'Sends exactly the listed quantities. If any of them changed, nothing is sent.',
   })
   @ApiBody({ schema: zodOpenApiSchema(sendDispatchRequestSchema) })
   @ApiOkResponse({ schema: zodOpenApiSchema(sendDispatchResponseSchema) })
-  @ApiBadRequestResponse(apiError('Invalid order or ticket ids'))
-  @ApiNotFoundResponse(apiError('Order or ticket not found in the caller restaurant'))
-  @ApiConflictResponse(apiError('A ticket changed, or dispatch is off for its station'))
+  @ApiBadRequestResponse(apiError('Invalid order or dishes'))
+  @ApiNotFoundResponse(apiError('Order or dish not found in the caller restaurant'))
+  @ApiConflictResponse(apiError('A dish changed, or dispatch is off for its station'))
   sendDispatch(
     @CurrentActor() actor: Actor,
     @Body(new ZodValidationPipe(sendDispatchRequestSchema)) input: SendDispatchRequest,
@@ -166,22 +166,26 @@ export class KotsController {
     return this.service.kotQueue(actor, query);
   }
 
-  @Patch(':id/status')
+  @Patch(':id/items')
   @Header('Cache-Control', 'no-store')
   @RequirePermissions(Permission.KOT_UPDATE_STATUS)
   @ApiOperation({
-    summary: 'Advance a KOT to its next status and set all of its items to match',
+    summary: 'Start dishes, tick them ready (or undo), or complete them',
+    description:
+      'The ticket status follows from its dishes. Dishes in a group the captain has not started are refused, and SERVE is refused where the station uses dispatch.',
   })
-  @ApiBody({ schema: zodOpenApiSchema(updateKotStatusRequestSchema) })
+  @ApiBody({ schema: zodOpenApiSchema(updateKotItemsRequestSchema) })
   @ApiOkResponse({ schema: zodOpenApiSchema(updateKotStatusResponseSchema) })
-  @ApiBadRequestResponse(apiError('Invalid id or status'))
+  @ApiBadRequestResponse(apiError('Invalid id, action or quantities'))
   @ApiNotFoundResponse(apiError('KOT not found in the caller restaurant'))
-  @ApiConflictResponse(apiError('Stale expected status or invalid KOT transition'))
-  updateStatus(
+  @ApiConflictResponse(
+    apiError('A dish changed, is waiting for the captain, or cannot take this step'),
+  )
+  updateItems(
     @CurrentActor() actor: Actor,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body(new ZodValidationPipe(updateKotStatusRequestSchema)) input: UpdateKotStatusRequest,
+    @Body(new ZodValidationPipe(updateKotItemsRequestSchema)) input: UpdateKotItemsRequest,
   ): Promise<UpdateKotStatusResponse> {
-    return this.service.updateKotStatus(actor, id, input);
+    return this.service.updateKotItems(actor, id, input);
   }
 }

@@ -303,9 +303,11 @@
   flex: none;
   min-width: 20px;
 }
-.dsp-void {
-  color: #6b5f57;
-  text-decoration: line-through;
+/* "of 6" when only part of a dish is on the slip. */
+.dsp-of {
+  color: #4b3f37;
+  font-size: 13px;
+  font-weight: 600;
 }
 .dsp-note,
 .dsp-cover {

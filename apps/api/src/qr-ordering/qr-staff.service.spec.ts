@@ -132,13 +132,21 @@ describe('QrStaffService.approve', () => {
       ownerCaptainUserId: 'arjun',
     });
     await service
-      .approve(manager, 'round-1', { items: [{ id: 'i1', quantity: 1, outOfStock: false }] })
+      .approve(manager, 'round-1', {
+        items: [
+          { id: 'i1', quantity: 1, outOfStock: false },
+          { id: 'i2', servingGroup: 3, outOfStock: false },
+        ],
+      })
       .catch(() => undefined); // detail re-read is not mocked
     expect(approveRound).toHaveBeenCalledWith(
       {},
       expect.objectContaining({
         approverUserId: 'meera',
-        edits: new Map([['i1', { quantity: 1, outOfStock: false }]]),
+        edits: new Map([
+          ['i1', { quantity: 1, outOfStock: false }],
+          ['i2', { servingGroup: 3, outOfStock: false }],
+        ]),
       }),
     );
     expect(notifications.ticketSent).toHaveBeenCalledWith('r1', ['k1', 'k2']);

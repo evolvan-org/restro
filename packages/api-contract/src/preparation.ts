@@ -48,6 +48,12 @@ export const preparationEventSchema = z
       'PRIORITY',
       'TARGET',
       'STATUS',
+      // Dish-level progress and serving groups (REST-182).
+      'ITEM_START',
+      'ITEM_READY',
+      'ITEM_UNDO',
+      'ITEM_SERVED',
+      'GROUP_START',
     ]),
     status: kotStatusSchema,
     state: preparationSchema,

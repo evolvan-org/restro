@@ -1,12 +1,12 @@
 'use client';
 
-import type { DispatchOrder, KotItem } from '@rms/api-contract';
+import type { DispatchItem, DispatchOrder } from '@rms/api-contract';
 import { formatTableLabel } from '@rms/shared';
 import { memo, type ReactElement } from 'react';
 
 import { useNow } from '../StationDisplay/hooks';
 import { formatClock, formatElapsed, type Urgency } from '../StationDisplay/mapper';
-import { activeUnits, isFullyVoided, slipGroups } from './mapper';
+import { slipGroups, slipServingGroups, stillCookingText } from './mapper';
 
 /** `sending`: waiting for the API. `sent`: stamped. `leaving`: moving off the rail. */
 export type SlipPhase = 'sending' | 'sent' | 'leaving';
@@ -22,23 +22,18 @@ function WaitTimer({ readySince }: { readySince: string }): ReactElement {
   );
 }
 
-function Dish({ item }: { item: KotItem }): ReactElement {
-  const active = activeUnits(item);
-  const voided = item.voidedQuantity ?? 0;
+function Dish({ item }: { item: DispatchItem }): ReactElement {
   return (
     <li>
-      {active > 0 && (
-        <div className="dsp-dish">
-          <span className="dsp-qty">{active}×</span>
-          <span>{item.name}</span>
-        </div>
-      )}
-      {voided > 0 && (
-        <div className="dsp-dish dsp-void">
-          <span className="dsp-qty">{voided}×</span>
-          <span>{item.name} (voided)</span>
-        </div>
-      )}
+      <div className="dsp-dish">
+        <span className="dsp-qty">{item.quantity}×</span>
+        <span>
+          {item.name}
+          {item.quantity < item.totalQuantity && (
+            <span className="dsp-of"> (of {item.totalQuantity})</span>
+          )}
+        </span>
+      </div>
       {item.specialInstructions && <div className="dsp-note">** {item.specialInstructions} **</div>}
       {(item.coveredBy ?? []).map((cover, index) => (
         <div key={`${cover.tableNumber}-${index}`} className="dsp-cover">
@@ -49,26 +44,26 @@ function Dish({ item }: { item: KotItem }): ReactElement {
   );
 }
 
-/** One order's ready tickets, printed as a slip hanging from the rail. */
+/** One order's ready dishes, printed as a slip hanging from the rail. */
 function TicketSlip({
   order,
   urgency,
-  stillCooking,
   phase,
   disabled,
   onSend,
 }: {
   order: DispatchOrder;
   urgency: Urgency;
-  stillCooking: string | null;
   phase: SlipPhase | undefined;
   disabled: boolean;
   onSend: (order: DispatchOrder) => void;
 }): ReactElement {
   const table = formatTableLabel(order.table.tableNumber, order.table.mergedTableNumbers);
-  const cleared = isFullyVoided(order);
+  const stillCooking = stillCookingText(order.cookingCount);
   const stamped = phase === 'sent' || phase === 'leaving';
-  const place = [order.table.section.name, order.captainName].filter(Boolean).join(' · ');
+  const place = [slipServingGroups(order), order.table.section.name, order.captainName]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <article
@@ -90,26 +85,26 @@ function TicketSlip({
             aria-label={destination === 'KITCHEN' ? 'Kitchen' : 'Bar'}
           >
             {items.map((item) => (
-              <Dish key={item.id} item={item} />
+              <Dish key={item.kotItemId} item={item} />
             ))}
           </ul>
         ))}
         <div className="dsp-action">
-          {stillCooking && <div className="dsp-more">{stillCooking} still cooking</div>}
+          {stillCooking && <div className="dsp-more">{stillCooking}</div>}
           <button
             type="button"
             className="dsp-send"
             disabled={disabled || phase !== undefined}
             onClick={() => onSend(order)}
-            aria-label={cleared ? `Clear table ${table}` : `Send to table ${table}`}
+            aria-label={`Send to table ${table}`}
           >
-            {phase === 'sending' ? 'Sending…' : cleared ? 'Clear' : 'Send to table'}
+            {phase === 'sending' ? 'Sending…' : 'Send to table'}
           </button>
         </div>
       </div>
       {stamped && (
         <div className="dsp-stamp" aria-hidden>
-          {cleared ? 'CLEARED' : 'SENT'}
+          SENT
         </div>
       )}
     </article>
