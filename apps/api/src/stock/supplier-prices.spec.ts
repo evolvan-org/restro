@@ -89,6 +89,13 @@ describe('set price input', () => {
     expect(parse([valid, valid]).success).toBe(false);
   });
 
+  it('accepts its own output, so a blank GSTIN can be sent by the web app', () => {
+    const supplier = { name: 'Sharma Dairy', contactName: '', email: '', phone: '', address: '' };
+    const parsed = createInventorySupplierSchema.parse({ ...supplier, gstin: '' });
+    expect(parsed.gstin).toBeNull();
+    expect(createInventorySupplierSchema.parse(parsed)).toEqual(parsed);
+  });
+
   it('keeps supplier terms and prices optional', () => {
     const supplier = { name: 'Sharma Dairy', contactName: '', email: '', phone: '', address: '' };
     expect(createInventorySupplierSchema.safeParse(supplier).success).toBe(true);

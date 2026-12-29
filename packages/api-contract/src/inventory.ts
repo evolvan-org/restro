@@ -319,7 +319,9 @@ const gstinInput = z
     (value) => !value || SUPPLIER_GSTIN_PATTERN.test(value),
     'Enter a valid 15-character GSTIN',
   )
-  .transform((value) => value || null);
+  .transform((value) => value || null)
+  // The web app sends the parsed value, so a blank GSTIN reaches the API as null.
+  .nullable();
 export const createInventorySupplierSchema = z
   .object({
     ...supplierFields,
