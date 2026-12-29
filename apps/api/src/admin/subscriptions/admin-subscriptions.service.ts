@@ -113,6 +113,8 @@ export class AdminSubscriptionsService {
     // It would keep charging for, and renewing, the package the restaurant is moved off.
     await this.repository.cancelMandates(tx, restaurantId);
     const now = new Date();
+    // A restaurant still in setup has nothing left to pick, and can't finish until this is set.
+    const planChosenAt = current?.planChosenAt ?? now;
     const entry = {
       adminId: admin.id,
       restaurantId,
@@ -133,6 +135,7 @@ export class AdminSubscriptionsService {
         pendingPackageId: packageId,
         pendingChangeAt: changeAt,
         graceUntil: null,
+        planChosenAt,
       });
       await this.audit.append(tx, {
         ...entry,
@@ -163,6 +166,7 @@ export class AdminSubscriptionsService {
       graceUntil: null,
       pendingPackageId: null,
       pendingChangeAt: null,
+      planChosenAt,
     });
     await this.entitlements.applyPackageSnapshot(tx, restaurantId, packageId);
     await this.audit.append(tx, {

@@ -37,8 +37,8 @@ export default function PlanStep(): ReactElement {
   const plans = packages.data?.data ?? [];
   const selectedId = picked ?? (sub?.planChosen ? sub.package.id : null);
   const selected = plans.find((pkg) => pkg.id === selectedId);
-  // Auto-debit approved or a year paid: there is nothing left to choose here.
-  const settled = sub && (sub.autoRenew || hasBoughtPlan(sub));
+  // Auto-debit approved, a year paid or a plan given by Restro: there is nothing left to choose here.
+  const settled = sub && (sub.autoRenew || sub.complimentary || hasBoughtPlan(sub));
   const busy = choose.isPending || nav.busy;
 
   /** The first choice starts the trial; picking the same plan again changes nothing. */
@@ -79,7 +79,9 @@ export default function PlanStep(): ReactElement {
           <b>You&apos;re on {sub.package.name}.</b>{' '}
           {sub.autoRenew
             ? `Your first payment is on ${formatPlanDate(firstCharge ?? '')}.`
-            : `It is paid until ${formatLastDay(sub.currentPeriodEnd ?? '')}.`}{' '}
+            : sub.currentPeriodEnd
+              ? `It is paid until ${formatLastDay(sub.currentPeriodEnd)}.`
+              : 'There is nothing to pay.'}{' '}
           You can change it any time in Settings → Plans and billing.
         </Alert>
       </Shell>

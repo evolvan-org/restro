@@ -13,6 +13,7 @@ const planSelect = {
       trialEndsAt: true,
       currentPeriodEnd: true,
       graceUntil: true,
+      planChosenAt: true,
       pendingChangeAt: true,
       package: { select: { key: true, name: true, isAllAccess: true } },
       pendingPackage: { select: { key: true, name: true } },

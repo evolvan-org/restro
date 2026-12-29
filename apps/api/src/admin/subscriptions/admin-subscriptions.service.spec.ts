@@ -18,6 +18,7 @@ const GOLD = {
   annualPricePaise: 1_499_000,
 };
 const FUTURE = new Date('2099-01-01T00:00:00Z');
+const CHOSEN = new Date('2026-12-01T00:00:00Z');
 const reason = 'Demo for chain owner';
 
 const trial = {
@@ -27,6 +28,7 @@ const trial = {
   trialEndsAt: FUTURE,
   currentPeriodEnd: null,
   graceUntil: null as Date | null,
+  planChosenAt: CHOSEN as Date | null,
   pendingChangeAt: null,
   package: { key: 'diamond', name: 'Diamond', isAllAccess: true },
   pendingPackage: null as { key: string; name: string } | null,
@@ -132,10 +134,28 @@ describe('changing the package', () => {
       pendingPackageId: 'gold-id',
       pendingChangeAt: FUTURE,
       graceUntil: null,
+      planChosenAt: CHOSEN,
     });
     expect(tx.restaurantSubscription.upsert).not.toHaveBeenCalled();
     expect(tx.restaurantEntitlement.deleteMany).not.toHaveBeenCalled();
     expect(audited()[0].after).toMatchObject({ effective: 'TERM_END', interval: 'ANNUAL' });
+  });
+
+  it.each([
+    ['no plan yet', null],
+    ['a trial it never picked', { ...trial, planChosenAt: null }],
+  ])('counts as the plan choice for a restaurant in setup with %s', async (_name, subscription) => {
+    const { service, tx } = setup({ subscription, entitlements: [] });
+    await service.changeSubscription(admin, 'r1', change);
+    const { create, update } = tx.restaurantSubscription.upsert.mock.calls[0][0];
+    expect(create.planChosenAt).toEqual(expect.any(Date));
+    expect(update.planChosenAt).toEqual(expect.any(Date));
+  });
+
+  it('keeps the date the restaurant picked its plan', async () => {
+    const { service, tx } = setup({ subscription: trial, entitlements: [] });
+    await service.changeSubscription(admin, 'r1', change);
+    expect(tx.restaurantSubscription.upsert.mock.calls[0][0].update.planChosenAt).toBe(CHOSEN);
   });
 
   it('refuses term end without an end date, a past end date and unknown ids', async () => {
