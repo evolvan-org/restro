@@ -140,6 +140,8 @@ export const inventoryItemSummarySchema = z.object({
     NEEDS_SETUP: count,
   }),
   openPurchaseOrders: count,
+  /** Deliveries whose price is waiting for a review. */
+  openPriceChanges: count,
 });
 
 export const INVENTORY_CSV_MAX_BYTES = 256 * 1024;
@@ -205,56 +207,6 @@ export const inventoryMovementSchema = z.object({
 });
 export const inventoryMovementsSchema = paginatedResponseSchema(inventoryMovementSchema);
 
-const supplierFields = {
-  name: z.string().trim().min(1, 'Enter a supplier name').max(150),
-  contactName: z.string().trim().max(150),
-  email: z.union([z.string().trim().max(255).email(), z.literal('')]),
-  phone: z.string().trim().max(30),
-  address: z.string().trim().max(500),
-};
-/** Canonical GSTIN: 2-digit state code, PAN, entity number, `Z`, checksum. */
-export const SUPPLIER_GSTIN_PATTERN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
-const gstinInput = z
-  .string()
-  .trim()
-  .toUpperCase()
-  .refine(
-    (value) => !value || SUPPLIER_GSTIN_PATTERN.test(value),
-    'Enter a valid 15-character GSTIN',
-  )
-  .transform((value) => value || null);
-export const createInventorySupplierSchema = z
-  .object({ ...supplierFields, gstin: gstinInput.optional() })
-  .strict();
-export const updateInventorySupplierSchema = z
-  .object({
-    ...supplierFields,
-    gstin: gstinInput.optional(),
-    isActive: z.boolean(),
-  })
-  .strict();
-export const inventorySupplierSchema = z.object({
-  id,
-  ...supplierFields,
-  gstin: z.string().nullable(),
-  isActive: z.boolean(),
-});
-export const inventoryOptionsSchema = z.object({
-  items: z.array(
-    z.object({
-      id,
-      name: z.string(),
-      baseUnit: inventoryBaseUnitSchema,
-      opened: z.boolean(),
-    }),
-  ),
-  suppliers: z.array(z.object({ id, name: z.string() })),
-});
-export const inventorySupplierQuerySchema = inventoryListQuerySchema.extend({
-  status: z.enum(['ACTIVE', 'ARCHIVED']).default('ACTIVE'),
-});
-export const inventorySuppliersSchema = paginatedResponseSchema(inventorySupplierSchema);
-
 export const inventoryPackageUnits = ['PACK', 'BOX', 'BAG'] as const;
 export const inventorySupplyUnitSchema = z.enum([...unitSchema.options, ...inventoryPackageUnits], {
   errorMap: () => ({ message: 'Select a supplier unit' }),
@@ -280,6 +232,144 @@ const inventoryPackageSizeSchema = z
   })
   .strict();
 
+function checkPackageSize(
+  line: {
+    unit?: z.infer<typeof inventorySupplyUnitSchema>;
+    packageSize?: z.infer<typeof inventoryPackageSizeSchema>;
+  },
+  context: z.RefinementCtx,
+): void {
+  const packaged = isInventoryPackageUnit(line.unit);
+  if (packaged === Boolean(line.packageSize)) return;
+  context.addIssue({
+    code: 'custom',
+    path: ['packageSize'],
+    message: packaged
+      ? 'Enter the quantity and unit in one package'
+      : 'Choose a package unit to set package contents',
+  });
+}
+
+/** Most set prices saved at once; also the most rows a rate card may have. */
+export const SUPPLIER_PRICES_MAX = 200;
+export const supplierSetPriceInputSchema = z
+  .object({
+    stockItemId: id,
+    unitCost: cost.refine((value) => Number(value) > 0, 'Enter a price greater than zero'),
+    unit: inventorySupplyUnitSchema,
+    packageSize: inventoryPackageSizeSchema.optional(),
+  })
+  .strict()
+  .superRefine(checkPackageSize);
+const setPriceListSchema = z
+  .array(supplierSetPriceInputSchema)
+  .max(SUPPLIER_PRICES_MAX, `Save at most ${SUPPLIER_PRICES_MAX} prices at once`)
+  .superRefine((prices, context) => {
+    const seen = new Set<string>();
+    prices.forEach(({ stockItemId }, index) => {
+      if (seen.has(stockItemId)) {
+        context.addIssue({
+          code: 'custom',
+          path: [index, 'stockItemId'],
+          message: 'Each ingredient can have one set price',
+        });
+      }
+      seen.add(stockItemId);
+    });
+  });
+export const setSupplierPricesSchema = z
+  .object({
+    source: z.enum(['MANUAL', 'RATE_CARD']),
+    prices: setPriceListSchema.refine((prices) => prices.length > 0, 'Add at least one price'),
+  })
+  .strict();
+
+const supplierFields = {
+  name: z.string().trim().min(1, 'Enter a supplier name').max(150),
+  contactName: z.string().trim().max(150),
+  email: z.union([z.string().trim().max(255).email(), z.literal('')]),
+  phone: z.string().trim().max(30),
+  address: z.string().trim().max(500),
+};
+/** Reference-only payment and order terms; omitted keeps the stored value. */
+const supplierTermsFields = {
+  creditDays: z
+    .number({ invalid_type_error: 'Enter whole days' })
+    .int('Enter whole days')
+    .min(0, 'Enter 0 to 365 days')
+    .max(365, 'Enter 0 to 365 days')
+    .nullable()
+    .optional(),
+  deliveryDays: z.string().trim().max(100).optional(),
+  minimumOrder: z
+    .string()
+    .regex(/^\d{1,10}(?:\.\d{1,2})?$/, 'Enter an amount with up to 2 decimals')
+    .nullable()
+    .optional(),
+  /** Bank account or UPI ID, as free text. */
+  paymentDetails: z.string().trim().max(500).optional(),
+};
+/** Canonical GSTIN: 2-digit state code, PAN, entity number, `Z`, checksum. */
+export const SUPPLIER_GSTIN_PATTERN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+const gstinInput = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .refine(
+    (value) => !value || SUPPLIER_GSTIN_PATTERN.test(value),
+    'Enter a valid 15-character GSTIN',
+  )
+  .transform((value) => value || null);
+export const createInventorySupplierSchema = z
+  .object({
+    ...supplierFields,
+    ...supplierTermsFields,
+    gstin: gstinInput.optional(),
+    /** The price list, saved with the supplier or not at all. */
+    prices: setPriceListSchema.optional(),
+  })
+  .strict();
+export const updateInventorySupplierSchema = z
+  .object({
+    ...supplierFields,
+    ...supplierTermsFields,
+    gstin: gstinInput.optional(),
+    isActive: z.boolean(),
+  })
+  .strict();
+export const inventorySupplierSchema = z.object({
+  id,
+  ...supplierFields,
+  gstin: z.string().nullable(),
+  creditDays: z.number().int().nullable(),
+  deliveryDays: z.string(),
+  minimumOrder: decimal.nullable(),
+  paymentDetails: z.string(),
+  isActive: z.boolean(),
+});
+/** A row of the supplier list. */
+export const inventorySupplierListItemSchema = inventorySupplierSchema.extend({
+  /** Active ingredients with a set price from this supplier. */
+  priceCount: count,
+  /** Deliveries from this supplier waiting for a price review. */
+  openPriceChanges: count,
+});
+export const inventoryOptionsSchema = z.object({
+  items: z.array(
+    z.object({
+      id,
+      name: z.string(),
+      baseUnit: inventoryBaseUnitSchema,
+      opened: z.boolean(),
+    }),
+  ),
+  suppliers: z.array(z.object({ id, name: z.string() })),
+});
+export const inventorySupplierQuerySchema = inventoryListQuerySchema.extend({
+  status: z.enum(['ACTIVE', 'ARCHIVED']).default('ACTIVE'),
+});
+export const inventorySuppliersSchema = paginatedResponseSchema(inventorySupplierListItemSchema);
+
 export const inventoryPurchaseStatusSchema = z.enum([
   'DRAFT',
   'SENT',
@@ -298,18 +388,6 @@ const supplyLineSchema = z
     packageSize: inventoryPackageSizeSchema.optional(),
   })
   .strict();
-
-function checkPackageSize(line: z.infer<typeof supplyLineSchema>, context: z.RefinementCtx): void {
-  const packaged = isInventoryPackageUnit(line.unit);
-  if (packaged === Boolean(line.packageSize)) return;
-  context.addIssue({
-    code: 'custom',
-    path: ['packageSize'],
-    message: packaged
-      ? 'Enter the quantity and unit in one package'
-      : 'Choose a package unit to set package contents',
-  });
-}
 
 export const supplierPriceQuerySchema = z.object({
   supplierId: id,
@@ -357,6 +435,90 @@ export const updateInventoryPurchaseStatusSchema = z
   })
   .strict();
 const supplierIdentity = z.object({ id, name: z.string() });
+
+/** A price as the supplier sells it, before GST: ₹2,750 per bag of 25 kg. */
+export const supplyPriceSchema = z.object({
+  unitCost: decimal,
+  unit: inventorySupplyUnitSchema,
+  packageSize: inventoryPackageSizeSchema.nullable(),
+});
+/** Paid minus set, in the set price's unit; null when they match or there is no set price. */
+export const priceDifferenceSchema = z.object({ change: decimal, changePercent: z.number() });
+export const supplierPriceListSchema = z.array(
+  z.object({
+    stockItem: stockIdentity,
+    setPrice: supplyPriceSchema.extend({ setAt: timestamp, setBy: z.string() }).nullable(),
+    lastPaid: supplyPriceSchema.extend({ receivedAt: timestamp }).nullable(),
+    difference: priceDifferenceSchema.nullable(),
+  }),
+);
+export const setSupplierPricesResultSchema = z.object({ saved: count, unchanged: count });
+
+export const priceChangeQuerySchema = paginationQuerySchema.extend({
+  status: z.enum(['OPEN', 'ALL']).default('OPEN'),
+});
+/** A delivery billed at a different price from the set price, or with no set price. */
+export const priceChangeSchema = z.object({
+  receiptLineId: id,
+  receiptNumber: z.number().int().positive(),
+  stockItem: stockIdentity,
+  supplier: supplierIdentity,
+  receivedAt: timestamp,
+  /** Today's set price while open; the one at delivery once reviewed. */
+  setPrice: supplyPriceSchema.nullable(),
+  paid: supplyPriceSchema,
+  difference: priceDifferenceSchema.nullable(),
+  review: z.enum(['OPEN', 'ACCEPTED', 'KEPT']),
+  reviewedBy: z.string().nullable(),
+  reviewedAt: timestamp.nullable(),
+});
+export const priceChangesSchema = paginatedResponseSchema(priceChangeSchema);
+export const reviewPriceChangeSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('ACCEPT') }).strict(),
+  z.object({ action: z.literal('KEEP') }).strict(),
+  z
+    .object({
+      action: z.literal('SET'),
+      price: supplierSetPriceInputSchema
+        .innerType()
+        .omit({ stockItemId: true })
+        .superRefine(checkPackageSize),
+    })
+    .strict(),
+]);
+/** The last 12 months of one ingredient, newest first, per supplier. */
+export const itemPriceHistorySchema = z.object({
+  suppliers: z.array(
+    z.object({
+      supplier: supplierIdentity,
+      setPrice: supplyPriceSchema.nullable(),
+      lastPaid: supplyPriceSchema.nullable(),
+      difference: priceDifferenceSchema.nullable(),
+      deliveries: z.array(
+        z.object({
+          receiptLineId: id,
+          receivedAt: timestamp,
+          paid: supplyPriceSchema,
+          /** The set price when the delivery was received. */
+          setPrice: supplyPriceSchema.nullable(),
+          difference: priceDifferenceSchema.nullable(),
+          actorName: z.string(),
+        }),
+      ),
+      changes: z.array(
+        z.object({
+          id,
+          at: timestamp,
+          price: supplyPriceSchema,
+          previous: supplyPriceSchema.nullable(),
+          source: z.enum(['MANUAL', 'ACCEPTED', 'RATE_CARD']),
+          actorName: z.string(),
+        }),
+      ),
+    }),
+  ),
+});
+
 export const inventoryPurchaseSchema = z.object({
   id,
   number: z.number().int().positive(),
@@ -512,6 +674,17 @@ export type InventoryItem = z.infer<typeof inventoryItemSchema>;
 export type InventoryBatch = z.infer<typeof inventoryBatchSchema>;
 export type InventoryMovement = z.infer<typeof inventoryMovementSchema>;
 export type InventorySupplier = z.infer<typeof inventorySupplierSchema>;
+export type InventorySupplierListItem = z.infer<typeof inventorySupplierListItemSchema>;
+export type SupplierSetPriceInput = z.infer<typeof supplierSetPriceInputSchema>;
+export type SetSupplierPrices = z.infer<typeof setSupplierPricesSchema>;
+export type SetSupplierPricesResult = z.infer<typeof setSupplierPricesResultSchema>;
+export type SupplyPrice = z.infer<typeof supplyPriceSchema>;
+export type PriceDifference = z.infer<typeof priceDifferenceSchema>;
+export type SupplierPriceList = z.infer<typeof supplierPriceListSchema>;
+export type PriceChangeQuery = z.infer<typeof priceChangeQuerySchema>;
+export type PriceChange = z.infer<typeof priceChangeSchema>;
+export type ReviewPriceChange = z.infer<typeof reviewPriceChangeSchema>;
+export type ItemPriceHistory = z.infer<typeof itemPriceHistorySchema>;
 export type InventoryPurchase = z.infer<typeof inventoryPurchaseSchema>;
 export type InventoryReceipt = z.infer<typeof inventoryReceiptSchema>;
 export type InventoryCsvItem = z.infer<typeof inventoryCsvItemSchema>;
