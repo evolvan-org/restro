@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import type { PublicPackagesResponse } from '@rms/api-contract';
-import { type Feature, resolveFeatures, subscriptionState } from '@rms/entitlements';
+import { type Feature, resolveFeatures } from '@rms/entitlements';
 
 import { featureNotInPlan } from '../common/auth/feature.guard';
 import { subscriptionRequired } from '../common/auth/jwt-auth.guard';
+import { planAccess } from '../common/auth/plan-access';
 import {
   EntitlementsRepository,
   type PackageRecord,
@@ -32,10 +33,10 @@ export class EntitlementsService {
     return { data: packages.map(toPackageSummary) };
   }
 
-  /** False once the trial or term has ended. Like `JwtAuthGuard`, no subscription isn't a lapse. */
+  /** False once an ended trial or term has locked the restaurant. Like `JwtAuthGuard`, no subscription isn't a lapse. */
   async isActive(restaurantId: string): Promise<boolean> {
     const terms = await this.repository.findSubscriptionTerms(restaurantId);
-    return !terms || subscriptionState(terms, new Date()) !== 'LAPSED';
+    return !terms || planAccess(terms, new Date()).lock === 'NONE';
   }
 
   /** Throws the same 402 `SUBSCRIPTION_REQUIRED` as `JwtAuthGuard`; `message` suits the reader. */

@@ -24,6 +24,22 @@ Unset defaults to `docker-compose.yml`. Production also requires
 from `JWT_SECRET`) and `RATE_LIMIT_HASH_SECRET`, and
 `NEXT_PUBLIC_API_URL` set to the browser-facing API URL before building.
 
+### Restro's Razorpay account (plan payments)
+
+Restaurants pay Restro for their plan through Restro's own account. With
+`RAZORPAY_PROVIDER=razorpay`, production doesn't start without
+`RAZORPAY_PLATFORM_KEY_ID`, `RAZORPAY_PLATFORM_KEY_SECRET` and
+`RAZORPAY_PLATFORM_WEBHOOK_SECRET`.
+
+1. In Razorpay, enable Subscriptions and automatic capture, and ask support to
+   enable recurring cards and UPI AutoPay.
+2. Add the webhook `https://<api-host>/webhooks/restro-billing`, separately in
+   Test and Live mode, with the same secret as the variable above. Subscribe to
+   `order.paid`, `payment.captured`, `payment.failed`,
+   `subscription.authenticated`, `subscription.activated`,
+   `subscription.charged`, `subscription.pending`, `subscription.halted`,
+   `subscription.cancelled` and `subscription.completed`.
+
 ### Restaurant Razorpay accounts
 
 Set `RAZORPAY_ENCRYPTION_KEY` on the API to a stable value generated with
@@ -131,64 +147,20 @@ not healthy. Pending migrations apply on api startup.
 - **Security:** only `deploy.yml` may use `runs-on: [self-hosted, vps-prod]`.
   Never target this runner from a `pull_request` workflow.
 
-### Restricting registration
+### Public registration
 
-Sign-up is closed by default. The app enforces it (REST-129), in every environment:
+Anyone can sign up at `/auth/register`. A sign-up needs a phone number confirmed with an SMS
+code, and codes are limited per phone number and per visitor address.
 
-- `REGISTRATION_ACCESS_KEY` (16+ characters): the internal team opens `/auth/register?key=…`. The
-  key is sent with the sign-up request and checked by the API. Unset = sign-up is closed.
-- `REGISTER_IP_WHITELIST` (optional): comma-separated IPs or CIDR ranges, for example
-  `203.0.113.7,198.51.100.0/24`. When set, the visitor must also come from a listed address.
-
-Anyone who fails a check is sent to `/book-demo` (page) or gets a 404 (API). Set both in the
-environment's env file; production and previews need `TRUST_PROXY=true` for the IP check to see
-real visitor addresses.
-
-The host nginx rules below are an optional extra layer for production. The nginx config is not in
-this repo, so apply this on the VPS if you want it:
-
-```nginx
-# http {} context, e.g. /etc/nginx/conf.d/restro-register-allowlist.conf
-geo $restro_register_allowed {
-    default          0;
-    203.0.113.10     1;   # office
-    198.51.100.0/24  1;   # VPN range
-}
-
-# Inside the site's server {} block. Regex locations win over plain prefix locations,
-# and they also match Next.js client navigations (`/auth/register?_rsc=...`).
-location ~ ^/auth/register/?$ {
-    if ($restro_register_allowed = 0) { return 302 /book-demo; }
-    proxy_pass http://127.0.0.1:3001;          # same upstream as `location /`
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-}
-location ~ ^/api/auth/register/?$ {
-    if ($restro_register_allowed = 0) { return 404; }
-    rewrite ^/api/(.*)$ /$1 break;             # strip /api like the existing /api/ block
-    proxy_pass http://127.0.0.1:8000;          # same upstream as `location /api/`
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-}
-```
-
-- Copy the upstreams and headers from the site's existing `location /` and `location /api/`
-  blocks. If those use `^~`, they beat regex locations: use `location = /auth/register` and
-  `location = /api/auth/register` (plus the trailing-slash variants) instead.
-- **Behind Cloudflare's proxy,** `$remote_addr` is a Cloudflare IP. Add
-  `set_real_ip_from <Cloudflare ranges>;` and `real_ip_header CF-Connecting-IP;` first, or the
-  allow-list (and the API's per-IP rate limits) see the wrong address.
 - Set `TRUST_PROXY=true` in `/opt/projects/restro/.env` so the API reads the client IP from
-  `X-Forwarded-For`. Without it every visitor shares one rate-limit bucket, including the
-  5/hour limit on `POST /demo-requests`.
-- `/book-demo` and `POST /api/demo-requests` stay public.
-- Check with `sudo nginx -t && sudo systemctl reload nginx`, then from a non-listed IP:
-  `curl -sI https://<host>/auth/register` (expect `302` to `/book-demo`) and
-  `curl -s -o /dev/null -w '%{http_code}' -X POST https://<host>/api/auth/register` (expect `404`).
+  `X-Forwarded-For`. Without it every visitor shares one rate-limit bucket, for sign-up codes and
+  for the 5/hour limit on `POST /demo-requests`, so a few visitors could block everyone else.
+- If the host nginx still has the old allow-list for `/auth/register` and `/api/auth/register`
+  (`$restro_register_allowed`), remove it. Then check from any address:
+  `curl -s -o /dev/null -w '%{http_code}' https://<host>/auth/register` (expect `200`).
+- **Behind Cloudflare's proxy,** `$remote_addr` is a Cloudflare IP. Add
+  `set_real_ip_from <Cloudflare ranges>;` and `real_ip_header CF-Connecting-IP;`, or the per-IP
+  limits see the wrong address.
 
 ## PR previews
 

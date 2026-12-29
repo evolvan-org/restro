@@ -104,7 +104,7 @@ export class RazorpayHttpGateway implements RazorpayGateway {
     return { status: 'pending' };
   }
 
-  private async request<T = unknown>(
+  protected async request<T = unknown>(
     method: 'GET' | 'POST',
     path: string,
     body?: unknown,

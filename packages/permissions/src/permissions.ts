@@ -131,7 +131,11 @@ export const Permission = {
   LOSS_MANAGE: 'loss:manage',
 
   // Subscription
-  /** Pay for, renew or change the restaurant's plan (Account Owner by default). */
+  /** See the invoices Restro sends the restaurant. */
+  SUBSCRIPTION_READ: 'subscription:read',
+  /** Pay those invoices. */
+  SUBSCRIPTION_PAY: 'subscription:pay',
+  /** Choose or change the restaurant's plan (Account Owner by default). */
   SUBSCRIPTION_MANAGE: 'subscription:manage',
 
   // AI assistant (Chotu)

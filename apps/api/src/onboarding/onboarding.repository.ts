@@ -12,6 +12,7 @@ const stateSelect = {
   defaultGstRate: true,
   maxDiscountPercent: true,
   onboardingCompletedAt: true,
+  subscription: { select: { planChosenAt: true } },
   onboardingDraft: {
     select: { currentStep: true, skippedSteps: true, data: true, version: true, updatedAt: true },
   },

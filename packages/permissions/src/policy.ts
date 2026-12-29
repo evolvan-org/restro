@@ -7,7 +7,7 @@ import { Role } from './roles';
  *
  * OWNER holds every permission except `table:be-captain`; MANAGER also lacks `user:delete`,
  * `onboarding:manage` (guided setup belongs to the owner alone), `waste:settings` and
- * `subscription:manage` (paying for the plan).
+ * `subscription:manage` (choosing the plan; managers can still see and pay its invoices).
  * `be-captain` is an eligibility marker held only by CAPTAIN, so the staff escalation check
  * ignores it (see `ELIGIBILITY_ONLY_PERMISSIONS`) and a manager can still assign the CAPTAIN role.
  *

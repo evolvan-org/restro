@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@rms/db';
 
+import { planAccessSelect } from '../common/auth/plan-access';
 import { PrismaService } from '../common/database/prisma.service';
 
 const restaurantFeaturesSelect = {
@@ -12,11 +13,7 @@ export type RestaurantFeaturesRecord = Prisma.RestaurantGetPayload<{
   select: typeof restaurantFeaturesSelect;
 }>;
 
-const subscriptionTermsSelect = {
-  status: true,
-  trialEndsAt: true,
-  currentPeriodEnd: true,
-} satisfies Prisma.RestaurantSubscriptionSelect;
+const subscriptionTermsSelect = planAccessSelect satisfies Prisma.RestaurantSubscriptionSelect;
 
 export type SubscriptionTermsRecord = Prisma.RestaurantSubscriptionGetPayload<{
   select: typeof subscriptionTermsSelect;

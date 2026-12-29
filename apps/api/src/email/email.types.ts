@@ -54,6 +54,59 @@ export type SubscriptionExpiringVariables = {
   plansUrl: string;
 };
 
+export type SubscriptionEndedVariables = {
+  name: string;
+  restaurantName: string;
+  plan: string;
+  endedOn: string;
+  plansUrl: string;
+};
+
+export type SubscriptionPaymentFailedVariables = {
+  name: string;
+  restaurantName: string;
+  plan: string;
+  /** "₹942.82". */
+  amount: string;
+  /** What happens now, as full sentences. */
+  nextStep: string;
+  plansUrl: string;
+};
+
+export type SubscriptionLockNoticeVariables = {
+  name: string;
+  restaurantName: string;
+  plan: string;
+  locksOn: string;
+  plansUrl: string;
+};
+
+export type SubscriptionInvoiceVariables = {
+  name: string;
+  restaurantName: string;
+  invoiceNumber: string;
+  plan: string;
+  /** Including GST, e.g. "₹4,718.82". */
+  amount: string;
+  /** The last day to pay. */
+  dueOn: string;
+  plansUrl: string;
+};
+
+export type SubscriptionPaymentReceivedVariables = {
+  name: string;
+  restaurantName: string;
+  invoiceNumber: string;
+  plan: string;
+  /** Including GST, e.g. "₹4,718.82". */
+  amount: string;
+  paidOn: string;
+  /** First and last day the payment covers. */
+  coversFrom: string;
+  coversTo: string;
+  plansUrl: string;
+};
+
 export type EmailRequest =
   | {
       to: { email: string; name: string };
@@ -77,6 +130,36 @@ export type EmailRequest =
       to: { email: string; name: string };
       template: 'SUBSCRIPTION_EXPIRING';
       variables: SubscriptionExpiringVariables;
+      idempotencyKey: string;
+    }
+  | {
+      to: { email: string; name: string };
+      template: 'SUBSCRIPTION_ENDED';
+      variables: SubscriptionEndedVariables;
+      idempotencyKey: string;
+    }
+  | {
+      to: { email: string; name: string };
+      template: 'SUBSCRIPTION_PAYMENT_FAILED';
+      variables: SubscriptionPaymentFailedVariables;
+      idempotencyKey: string;
+    }
+  | {
+      to: { email: string; name: string };
+      template: 'SUBSCRIPTION_LOCK_NOTICE';
+      variables: SubscriptionLockNoticeVariables;
+      idempotencyKey: string;
+    }
+  | {
+      to: { email: string; name: string };
+      template: 'SUBSCRIPTION_INVOICE_READY' | 'SUBSCRIPTION_INVOICE_DUE';
+      variables: SubscriptionInvoiceVariables;
+      idempotencyKey: string;
+    }
+  | {
+      to: { email: string; name: string };
+      template: 'SUBSCRIPTION_PAYMENT_RECEIVED';
+      variables: SubscriptionPaymentReceivedVariables;
       idempotencyKey: string;
     }
   | {

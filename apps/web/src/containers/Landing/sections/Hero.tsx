@@ -1,5 +1,6 @@
 'use client';
 
+import { TRIAL_DAYS } from '@rms/entitlements';
 import { animate, useReducedMotion } from 'motion/react';
 import * as m from 'motion/react-m';
 import Link from 'next/link';
@@ -8,10 +9,10 @@ import { useEffect, useState } from 'react';
 import {
   ASK_TILES,
   BOOK_DEMO_HREF,
+  FREE_TRIAL_HREF,
   LEGEND,
   MARQUEE,
   ROTATING_PHRASES,
-  SIGN_IN_HREF,
 } from '../content';
 import HeroStage from '../HeroStage';
 import Icon from '../Icon';
@@ -195,24 +196,27 @@ export function Hero() {
 
         <div className="flex items-center gap-2.5 sm:gap-3">
           <Link
-            href={BOOK_DEMO_HREF}
+            href={FREE_TRIAL_HREF}
             className={cx(
               btn('primary', 'lg'),
               'min-w-0 flex-1 sm:flex-none max-[380px]:px-3 max-[380px]:text-sm',
             )}
           >
-            Book a demo <ArrowIcon />
+            Start free trial <ArrowIcon />
           </Link>
           <Link
             className={cx(
               btn('outlineClear', 'lg'),
               'flex-none max-[380px]:px-3 max-[380px]:text-sm',
             )}
-            href={SIGN_IN_HREF}
+            href={BOOK_DEMO_HREF}
           >
-            Sign in
+            Book a demo
           </Link>
         </div>
+        <p className="-mt-3 text-sm text-rs-mfg">
+          Free for {TRIAL_DAYS} days. No payment needed to start.
+        </p>
       </div>
 
       <div className="absolute right-6 top-24 flex items-center gap-2 text-xs text-rs-mfg max-[900px]:hidden">

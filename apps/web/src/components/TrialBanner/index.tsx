@@ -16,19 +16,25 @@ export default function TrialBanner(): ReactElement | null {
 
   const days = trialDaysLeft(subscription.trialEndsAt);
   const plan = subscription.package.name;
+  // An unpaid first invoice or a late first charge has its own banner.
+  if (subscription.paymentRetrying || subscription.paymentDueBy) return null;
+  const { autoRenew } = subscription;
 
   return (
     <aside className="flex flex-wrap items-center gap-3 border-b border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 sm:px-6">
       <Sparkles className="size-4" aria-hidden />
       <p className="flex-1">
         <span className="font-semibold">
-          {plan} trial: {days} {days === 1 ? 'day' : 'days'} left.
+          {days > 0
+            ? `${plan} trial: ${days} ${days === 1 ? 'day' : 'days'} left.`
+            : `Your ${plan} trial has ended.`}
         </span>{' '}
-        Everything is unlocked until {formatTrialEnd(subscription.trialEndsAt)}. Pick a plan before
-        then so service isn&apos;t interrupted.
+        {autoRenew
+          ? `Your first payment is on ${formatTrialEnd(subscription.trialEndsAt)}.`
+          : `Your first invoice comes on ${formatTrialEnd(subscription.trialEndsAt)}, with 7 days to pay it.`}
       </p>
       <Link href={PLANS_PATH} className={buttonVariants({ size: 'sm', variant: 'outline' })}>
-        See plans
+        See plan
       </Link>
     </aside>
   );

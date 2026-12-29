@@ -52,6 +52,7 @@ export const adminAuditActionSchema = z.enum([
   'TRIAL_EXTENDED',
   'ENTITLEMENT_GRANTED',
   'ENTITLEMENT_REVOKED',
+  'PAYMENT_REFUNDED',
 ]);
 
 export const adminAuditEntrySchema = z
@@ -263,10 +264,33 @@ export const adminEntitlementChangeSchema = z
   .object({ featureKey: featureKeySchema, enabled: z.boolean(), reason: reasonSchema })
   .strict();
 
+// ----- Refunds -----
+
+/** A plan payment that bought nothing, waiting for the Restro team to send the money back. */
+export const adminRefundSchema = z
+  .object({
+    id: z.string().uuid(),
+    restaurantId: z.string().uuid(),
+    restaurantName: z.string(),
+    packageName: z.string(),
+    totalPaise: z.number().int().min(0),
+    /** Razorpay's ID, to find the payment in its dashboard. */
+    gatewayPaymentId: z.string().nullable(),
+    paidAt: z.string().datetime(),
+    refundDueAt: z.string().datetime(),
+  })
+  .strict();
+
+export const adminRefundListResponseSchema = z
+  .object({ data: z.array(adminRefundSchema) })
+  .strict();
+
 export type PlatformAdminRoleValue = z.infer<typeof platformAdminRoleSchema>;
 export type AdminLoginRequest = z.infer<typeof adminLoginRequestSchema>;
 export type AdminProfile = z.infer<typeof adminProfileSchema>;
 export type AdminLoginResponse = z.infer<typeof adminLoginResponseSchema>;
+export type AdminRefund = z.infer<typeof adminRefundSchema>;
+export type AdminRefundListResponse = z.infer<typeof adminRefundListResponseSchema>;
 export type AdminAuditActionValue = z.infer<typeof adminAuditActionSchema>;
 export type AdminAuditEntry = z.infer<typeof adminAuditEntrySchema>;
 export type AdminRestaurantStateFilter = z.infer<typeof adminRestaurantStateFilterSchema>;

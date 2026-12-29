@@ -317,7 +317,7 @@ export function FooterBar({
 
 /**
  * The frame around every step (design: top bar, horizontal stepper, the step's content, footer bar).
- * Below 1024px the stepper collapses to "Step n of 7" with a sheet listing every step.
+ * Below 1024px the stepper collapses to "Step n of 8" with a sheet listing every step.
  */
 export default function Shell({
   step,

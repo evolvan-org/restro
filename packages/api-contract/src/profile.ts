@@ -30,7 +30,8 @@ export const profileResponseSchema = z
     tourCompletedAt: z.string().datetime().nullable(),
     /** Feature modules the restaurant's subscription entitles it to (REST-165). */
     features: z.array(featureKeySchema),
-    subscription: subscriptionSummarySchema,
+    /** Null until the owner picks a plan in setup. */
+    subscription: subscriptionSummarySchema.nullable(),
   })
   .strict();
 

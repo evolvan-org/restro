@@ -8,18 +8,18 @@ Where this doc and the HTML disagree, the **Decisions** below win, then the HTML
 
 ## 0. Decisions that shape the design (agreed 2026-12-17)
 
-| Topic                | Decision                                                                                                                                                                      |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Locked modules       | **Hidden completely** from the restaurant sidebar and settings nav. No lock badges. The "isn't in your plan" page exists only for direct URL or bookmark hits.                |
-| Core modules         | **Always on** in every package. Shown locked and checked in the package editor. Only the 15 add-on modules are switchable. The module counter counts core (Silver = 7 of 22). |
-| Package creation     | The admin can create packages ("New package" button, blank editor, Active toggle).                                                                                            |
-| Extra list fields    | Restaurants list shows a **Complimentary** status, a **Last active** column and a **Reminder sent** label.                                                                    |
-| Existing restaurants | Backfilled to Diamond as **Complimentary** (no expiry). The drawer's audit trail shows "System backfilled to Diamond (complimentary)".                                        |
-| Grandfathering       | Package edits apply to **new subscribers only**. Every editor says so. Restaurants keep the modules and price they bought.                                                    |
-| Billing              | Per restaurant, ex-GST, plus 18% GST. Monthly and annual (annual = 10 × monthly). Paid with Razorpay.                                                                         |
-| Trial                | 14-day Diamond trial for new signups.                                                                                                                                         |
-| Lapse                | No grace. The restaurant goes **read-only** with a paywall at once. Data is never deleted.                                                                                    |
-| Plan change          | Upgrade now (pay the prorated difference). Downgrade at term end; hidden modules keep their data.                                                                             |
+| Topic                | Decision                                                                                                                                                                          |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Locked modules       | **Hidden completely** from the restaurant sidebar and settings nav. No lock badges. The "isn't in your plan" page exists only for direct URL or bookmark hits.                    |
+| Core modules         | **Always on** in every package. Shown locked and checked in the package editor. Only the 15 add-on modules are switchable. The module counter counts core (Silver = 7 of 22).     |
+| Package creation     | The admin can create packages ("New package" button, blank editor, Active toggle).                                                                                                |
+| Extra list fields    | Restaurants list shows a **Complimentary** status, a **Last active** column and a **Reminder sent** label.                                                                        |
+| Existing restaurants | Backfilled to Diamond as **Complimentary** (no expiry). The drawer's audit trail shows "System backfilled to Diamond (complimentary)".                                            |
+| Grandfathering       | Package edits apply to **new subscribers only**. Every editor says so. Restaurants keep the modules and price they bought.                                                        |
+| Billing              | Per restaurant, ex-GST, plus 18% GST. Monthly and annual (annual = 10 × monthly). Paid with Razorpay.                                                                             |
+| Trial                | 14 days of the plan picked in the first setup step, with or without a payment method (REST-172).                                                                                  |
+| Lapse                | The restaurant is **locked completely**, reads included, when the business day in which the plan ended closes. Auto-debit retries keep it open. Data is never deleted (REST-172). |
+| Plan change          | Upgrade now (pay the prorated difference). Downgrade at term end; hidden modules keep their data.                                                                                 |
 
 ## 1. Theme and tokens
 
@@ -125,9 +125,13 @@ Only reached by a direct URL or bookmark. Centred card with a lock icon, the tit
 
 ### 3.5 Trial banner
 
+> Changed in REST-172: the trial has the picked plan's modules, and the banner gives the lock time or the first payment date.
+
 Shown on every page during the trial: "Diamond trial: 9 days left. Everything is unlocked until 26 Dec 2026. Pick a plan before then so service isn't interrupted." Plus a "Trial · 9 days" pill by the restaurant name.
 
 ### 3.6 Read-only lapse
+
+> Changed in REST-172: an ended plan shows a lock dialog on every page, and only billing, login and support stay usable. The read-only state below remains for the 7-day notice given to restaurants that signed up before the change.
 
 A "Read-only" pill and banner: "Read-only since 11 Dec. New orders, bills and edits are paused. No data has been deleted." A paywall dialog "Restro is read-only": "Your Gold plan ended on 11 Dec 2026. Renew to start taking orders and printing bills again. Everything you saved is still here." Shows the plan price, GST (18%), **Pay today**, and buttons **Renew Gold with Razorpay** and **Compare plans**. Staff who aren't the owner see "Ask your owner to renew" instead of the pay button.
 

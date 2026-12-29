@@ -1,7 +1,14 @@
 import type { PackageSummary, SubscriptionResponse } from '@rms/api-contract';
 import { Feature } from '@rms/entitlements';
 
-import { formatPaise, hiddenModules, planCardView, planIncludes, renewalTarget } from './plan-view';
+import {
+  formatPaise,
+  hiddenModules,
+  planCardView,
+  planIncludes,
+  renewalTarget,
+  withEndedState,
+} from './plan-view';
 
 const NOW = new Date('2026-12-17T10:00:00Z');
 const END = '2027-01-08T00:00:00.000Z';
@@ -50,6 +57,13 @@ const onGold: SubscriptionResponse = {
   pendingPackage: null,
   pendingChangeAt: null,
   pendingChangePaid: false,
+  autoRenew: false,
+  paymentRetrying: false,
+  paymentDueBy: null,
+  planChosen: true,
+  lock: 'NONE',
+  locksAt: null,
+  fullLockAt: null,
   pricePaise: 149_900,
 };
 const trial: SubscriptionResponse = {
@@ -79,10 +93,50 @@ describe('planCardView', () => {
       'trial',
       trial,
       [
-        'checkout: Choose Silver',
-        'checkout: Choose Gold',
-        'checkout: Choose Platinum',
-        'checkout: Keep Diamond',
+        'try: Switch to Silver',
+        'try: Switch to Gold',
+        'try: Switch to Platinum',
+        'none: First invoice 8 Jan 2027',
+      ],
+    ],
+    [
+      'trial whose first invoice is unpaid',
+      { ...trial, state: 'LAPSED', paymentDueBy: '2027-01-16T00:00:00.000Z' },
+      [
+        'checkout: Switch to Silver',
+        'checkout: Switch to Gold',
+        'checkout: Switch to Platinum',
+        'checkout: Pay for Diamond',
+      ],
+    ],
+    [
+      'downgrade on an unpaid invoice',
+      { ...scheduled, state: 'LAPSED', paymentDueBy: '2027-01-16T00:00:00.000Z' },
+      [
+        'checkout: Pay for Silver',
+        'checkout: Switch to Gold',
+        'checkout: Switch to Platinum',
+        'checkout: Switch to Diamond',
+      ],
+    ],
+    [
+      'trial with auto-debit on',
+      { ...trial, autoRenew: true },
+      [
+        'checkout: Switch to Silver',
+        'checkout: Switch to Gold',
+        'checkout: Switch to Platinum',
+        'none: First payment 8 Jan 2027',
+      ],
+    ],
+    [
+      'trial whose first charge is late',
+      { ...trial, autoRenew: true, paymentRetrying: true },
+      [
+        'checkout: Switch to Silver',
+        'checkout: Switch to Gold',
+        'checkout: Switch to Platinum',
+        'checkout: Pay for Diamond now',
       ],
     ],
     [
@@ -90,27 +144,47 @@ describe('planCardView', () => {
       onGold,
       [
         'schedule: Downgrade to Silver',
-        'checkout: Renew Gold',
+        'none: Next invoice 8 Jan 2027',
         'checkout: Upgrade to Platinum',
         'checkout: Upgrade to Diamond',
       ],
     ],
     [
-      'already renewed',
-      { ...onGold, currentPeriodStart: END, currentPeriodEnd: '2027-02-08T00:00:00.000Z' },
+      'auto-debit on',
+      { ...onGold, autoRenew: true },
       [
         'schedule: Downgrade to Silver',
-        'none: Paid until 8 Feb 2027',
+        'none: Renews on 8 Jan 2027',
         'checkout: Upgrade to Platinum',
         'checkout: Upgrade to Diamond',
+      ],
+    ],
+    [
+      'auto-debit approved for a smaller plan',
+      { ...scheduled, autoRenew: true },
+      [
+        'none: Starts 8 Jan 2027',
+        'checkout: Keep Gold',
+        'checkout: Upgrade to Platinum',
+        'checkout: Upgrade to Diamond',
+      ],
+    ],
+    [
+      'renewal being retried',
+      { ...onGold, autoRenew: true, paymentRetrying: true },
+      [
+        'checkout: Switch to Silver',
+        'checkout: Pay for Gold now',
+        'checkout: Switch to Platinum',
+        'checkout: Switch to Diamond',
       ],
     ],
     [
       'downgrade scheduled',
       scheduled,
       [
-        'checkout: Pay for Silver',
-        'checkout: Renew Gold',
+        'none: Starts 8 Jan 2027',
+        'none: Next invoice 8 Jan 2027',
         'checkout: Upgrade to Platinum',
         'checkout: Upgrade to Diamond',
       ],
@@ -165,8 +239,21 @@ describe('planCardView', () => {
     expect(actions(sub)).toEqual(expected);
   });
 
-  it('offers the other billing interval as a renewal', () => {
-    expect(actions(onGold, 'ANNUAL')[1]).toBe('checkout: Renew as annual');
+  it('offers annual billing on a monthly plan', () => {
+    expect(actions(onGold, 'ANNUAL').slice(0, 2)).toEqual([
+      'checkout: Downgrade to Silver',
+      'checkout: Switch to annual billing',
+    ]);
+  });
+
+  it('schedules a downgrade between annual terms', () => {
+    const annual = { ...onGold, interval: 'ANNUAL' as const };
+    const next = { currentPeriodStart: END, currentPeriodEnd: '2028-01-08T00:00:00.000Z' };
+    expect(actions(annual, 'ANNUAL').slice(0, 2)).toEqual([
+      'schedule: Downgrade to Silver',
+      'checkout: Renew Gold',
+    ]);
+    expect(actions({ ...annual, ...next }, 'ANNUAL')[1]).toBe('none: Paid until 8 Jan 2028');
   });
 });
 
@@ -193,4 +280,14 @@ it('renews the scheduled plan after a lapse', () => {
 it('shows paise only when there are any', () => {
   expect(formatPaise(149_900)).toBe('₹1,499');
   expect(formatPaise(70_968)).toBe('₹709.68');
+});
+
+describe('withEndedState', () => {
+  const ended = { ...trial, trialEndsAt: '2026-12-17T09:00:00.000Z' };
+
+  it('treats an ended plan as lapsed before the lock, unless a charge is still being tried', () => {
+    expect(withEndedState(trial, NOW).state).toBe('TRIAL');
+    expect(withEndedState(ended, NOW).state).toBe('LAPSED');
+    expect(withEndedState({ ...ended, paymentRetrying: true }, NOW).state).toBe('TRIAL');
+  });
 });

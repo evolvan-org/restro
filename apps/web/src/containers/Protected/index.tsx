@@ -10,6 +10,7 @@ import ChotuProvider from '@/components/Chotu/ChotuProvider';
 import EmailVerificationBanner from '@/components/EmailVerificationBanner';
 import FeatureHints from '@/components/FeatureHints';
 import LapseBanner from '@/components/LapseBanner';
+import LockScreen from '@/components/LockScreen';
 import MobileBottomNavigation from '@/components/MobileBottomNavigation';
 import navigationStyles from '@/components/MobileBottomNavigation/navigation.module.css';
 import OnboardingChecklist from '@/components/OnboardingChecklist';
@@ -95,6 +96,12 @@ export default function ProtectedLayout({
 
   if (!accessToken) {
     return null;
+  }
+
+  // Ended plan: nothing of the app is rendered, so no page can ask the API for data it refuses.
+  const plan = profile.data?.subscription;
+  if (plan?.lock === 'FULL' && profile.data?.onboarding === 'COMPLETED' && !setupRedirect) {
+    return pathname === '/change-password' ? <>{children}</> : <LockScreen subscription={plan} />;
   }
 
   if (variant === 'bare') {

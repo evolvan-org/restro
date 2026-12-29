@@ -25,6 +25,9 @@ function record(overrides: Partial<ProfileRecord> = {}): ProfileRecord {
         interval: 'MONTHLY',
         trialEndsAt: null,
         currentPeriodEnd: new Date('2099-01-01T00:00:00.000Z'),
+        graceUntil: null,
+        fullLockAt: null,
+        restaurant: { timezone: 'Asia/Kolkata', dayClosingCutoffMinute: 240 },
         pendingChangeAt: null,
         package: { id: GOLD_ID, key: 'gold', name: 'Gold', isAllAccess: false },
         pendingPackage: null,
@@ -60,6 +63,20 @@ describe('ProfileService.getProfile', () => {
         currentPeriodEnd: '2099-01-01T00:00:00.000Z',
       },
     });
+  });
+
+  it('has no plan until one is picked in setup', async () => {
+    const restaurant = { ...record().restaurant, subscription: null, entitlements: [] };
+    const { service } = setup(
+      record({ restaurant: { ...restaurant, onboardingCompletedAt: null } }),
+      record({ restaurant: { ...restaurant, onboardingCompletedAt: new Date() } }),
+    );
+    await expect(service.getProfile('u1')).resolves.toMatchObject({
+      onboarding: 'PENDING',
+      features: [],
+      subscription: null,
+    });
+    await expect(service.getProfile('u1')).rejects.toThrow('has no subscription');
   });
 
   it('gives an all-access package every catalog feature', async () => {

@@ -23,6 +23,7 @@ import { TopBar } from './Shell';
 import { stepMeta, stepPath } from './steps';
 import { Alert, btn, Card, ProgressBar } from './ui/kit';
 import { clearLocalDraft } from './useOnboardingDraft';
+import usePlanHasInventory from './usePlanHasInventory';
 
 const STAGE_DWELL_MS = 650;
 const FAST_DWELL_MS = 140;
@@ -53,8 +54,13 @@ export default function Finishing(): ReactElement {
   const [failure, setFailure] = useState<Failure | null>(null);
   const started = useRef(false);
 
-  const { data, skippedSteps } = draft;
-  const skipped = useMemo(() => new Set(skippedSteps), [skippedSteps]);
+  const hasInventory = usePlanHasInventory() !== false;
+  const { data } = draft;
+  // Entered before switching to a plan without inventory: it would be created out of sight.
+  const skipped = useMemo(
+    () => new Set([...draft.skippedSteps, ...(hasInventory ? [] : (['inventory'] as const))]),
+    [draft.skippedSteps, hasInventory],
+  );
   const { stages, skippedRows } = useMemo(() => {
     const sections = data.floor?.sections ?? [];
     const tables = sections.reduce((n, s) => n + s.tables.length, 0);
@@ -126,7 +132,7 @@ export default function Finishing(): ReactElement {
     setSucceeded(false);
     setShown(0);
     const request: CompleteOnboardingRequest = {
-      skippedSteps: draft.skippedSteps,
+      skippedSteps: [...skipped],
       data: draft.data,
     };
     complete.mutate(request, {
@@ -147,7 +153,7 @@ export default function Finishing(): ReactElement {
         });
       },
     });
-  }, [complete, draft.data, draft.skippedSteps, router, server.restaurantId, setResult]);
+  }, [complete, draft.data, skipped, router, server.restaurantId, setResult]);
 
   useEffect(() => {
     if (started.current) return;

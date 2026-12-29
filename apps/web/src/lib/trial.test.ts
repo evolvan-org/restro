@@ -8,6 +8,10 @@ describe('trialDaysLeft', () => {
     expect(trialDaysLeft('2026-12-17T11:00:00.000Z', now)).toBe(1);
   });
 
+  it('starts at 14, although signup day is free too', () => {
+    expect(trialDaysLeft('2026-12-31T18:30:00.000Z', now)).toBe(14);
+  });
+
   it('never goes below zero', () => {
     expect(trialDaysLeft('2026-12-16T10:00:00.000Z', now)).toBe(0);
   });

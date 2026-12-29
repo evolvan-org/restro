@@ -6,6 +6,7 @@ import { useCallback, useState } from 'react';
 
 import { useOnboarding } from './OnboardingProvider';
 import { nextStep, previousStep, stepPath } from './steps';
+import usePlanHasInventory from './usePlanHasInventory';
 
 /**
  * Back / Skip / Continue for one step. Continue and Skip save before moving on; an "Edit" link from
@@ -19,10 +20,15 @@ export function useStepNavigation(step: OnboardingStep): {
 } {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { advance } = useOnboarding();
+  const { advance, draft } = useOnboarding();
+  const noInventory = usePlanHasInventory() === false;
   const [busy, setBusy] = useState(false);
   const returnToReview = searchParams.get('from') === 'review' && step !== 'review';
-  const target = returnToReview ? 'review' : nextStep(step);
+  // The photo shortcut on Welcome leaves Details and Floor for later.
+  const toMenu = step === 'plan' && draft.data.deferred?.includes('details');
+  const following = toMenu ? 'menu' : nextStep(step);
+  const passInventory = following === 'inventory' && noInventory;
+  const target = returnToReview ? 'review' : passInventory ? 'team' : following;
 
   const go = useCallback(
     async (skip: boolean) => {
@@ -30,17 +36,19 @@ export function useStepNavigation(step: OnboardingStep): {
       try {
         // A failed save is kept locally and retried; it never traps the owner on this step.
         await advance(step, target, skip);
+        if (passInventory) await advance('inventory', target, true);
         router.push(stepPath(target));
       } finally {
         setBusy(false);
       }
     },
-    [advance, router, step, target],
+    [advance, passInventory, router, step, target],
   );
 
   return {
     back: () => {
-      const previous = previousStep(step);
+      const before = previousStep(step);
+      const previous = before === 'inventory' && noInventory ? 'recipes' : before;
       router.push(previous ? stepPath(previous) : '/onboarding');
     },
     skip: () => go(true),

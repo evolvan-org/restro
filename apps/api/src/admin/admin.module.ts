@@ -12,6 +12,9 @@ import { AdminRoleGuard } from './auth/admin-role.guard';
 import { AdminPackagesController } from './packages/admin-packages.controller';
 import { AdminPackagesRepository } from './packages/admin-packages.repository';
 import { AdminPackagesService } from './packages/admin-packages.service';
+import { AdminRefundsController } from './refunds/admin-refunds.controller';
+import { AdminRefundsRepository } from './refunds/admin-refunds.repository';
+import { AdminRefundsService } from './refunds/admin-refunds.service';
 import { AdminRestaurantsController } from './restaurants/admin-restaurants.controller';
 import { AdminRestaurantsRepository } from './restaurants/admin-restaurants.repository';
 import { AdminRestaurantsService } from './restaurants/admin-restaurants.service';
@@ -29,6 +32,7 @@ import { AdminSubscriptionsService } from './subscriptions/admin-subscriptions.s
     AdminAuthController,
     AdminRestaurantsController,
     AdminPackagesController,
+    AdminRefundsController,
     AdminSubscriptionsController,
   ],
   providers: [
@@ -39,6 +43,8 @@ import { AdminSubscriptionsService } from './subscriptions/admin-subscriptions.s
     AdminRoleGuard,
     AdminPackagesRepository,
     AdminPackagesService,
+    AdminRefundsRepository,
+    AdminRefundsService,
     AdminRestaurantsRepository,
     AdminRestaurantsService,
     AdminSubscriptionsRepository,

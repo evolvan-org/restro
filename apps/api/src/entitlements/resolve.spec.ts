@@ -20,14 +20,25 @@ describe('resolveFeatures', () => {
 });
 
 describe('subscriptionState', () => {
-  const base = { trialEndsAt: null, currentPeriodEnd: null };
+  const base = { trialEndsAt: null, currentPeriodEnd: null, graceUntil: null };
 
   it.each([
     ['trial still running', { status: 'TRIALING', trialEndsAt: FUTURE }, 'TRIAL'],
     ['trial ended', { status: 'TRIALING', trialEndsAt: PAST }, 'LAPSED'],
+    [
+      'trial waiting for its first charge',
+      { status: 'TRIALING', trialEndsAt: PAST, graceUntil: FUTURE },
+      'TRIAL',
+    ],
     ['trial with no end date', { status: 'TRIALING' }, 'LAPSED'],
     ['paid term running', { status: 'ACTIVE', currentPeriodEnd: FUTURE }, 'ACTIVE'],
     ['paid term ended', { status: 'ACTIVE', currentPeriodEnd: PAST }, 'LAPSED'],
+    [
+      'renewal charge late, in grace',
+      { status: 'ACTIVE', currentPeriodEnd: PAST, graceUntil: FUTURE },
+      'ACTIVE',
+    ],
+    ['grace over', { status: 'ACTIVE', currentPeriodEnd: PAST, graceUntil: PAST }, 'LAPSED'],
     ['complimentary never lapses', { status: 'COMPLIMENTARY', currentPeriodEnd: PAST }, 'ACTIVE'],
     ['expired', { status: 'EXPIRED', currentPeriodEnd: FUTURE }, 'LAPSED'],
     ['canceled', { status: 'CANCELED' }, 'LAPSED'],

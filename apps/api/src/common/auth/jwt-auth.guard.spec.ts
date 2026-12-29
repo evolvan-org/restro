@@ -66,7 +66,7 @@ describe('JwtAuthGuard restaurant activity', () => {
   });
 });
 
-describe('JwtAuthGuard read-only lock', () => {
+describe('JwtAuthGuard plan lock', () => {
   const PAST = new Date('2026-01-01T00:00:00Z');
   const FUTURE = new Date('2099-01-01T00:00:00Z');
 
@@ -76,7 +76,13 @@ describe('JwtAuthGuard read-only lock', () => {
 
   async function call(
     method: string,
-    terms: { status: string; trialEndsAt?: Date; currentPeriodEnd?: Date },
+    terms: {
+      status: string;
+      trialEndsAt?: Date;
+      currentPeriodEnd?: Date;
+      graceUntil?: Date;
+      fullLockAt?: Date;
+    },
     { controller = Regular, setUp = true }: { controller?: object; setUp?: boolean } = {},
   ): Promise<unknown> {
     const record = actor(new Date());
@@ -87,6 +93,9 @@ describe('JwtAuthGuard read-only lock', () => {
         interval: null,
         trialEndsAt: null,
         currentPeriodEnd: null,
+        graceUntil: null,
+        fullLockAt: null,
+        restaurant: { timezone: 'Asia/Kolkata', dayClosingCutoffMinute: 240 },
         pendingChangeAt: null,
         pendingPackage: null,
         package: { id: 'p', key: 'gold', name: 'Gold', isAllAccess: false },
@@ -114,11 +123,19 @@ describe('JwtAuthGuard read-only lock', () => {
 
   const lapsed = { status: 'ACTIVE', currentPeriodEnd: PAST };
 
-  it.each(['POST', 'PUT', 'PATCH', 'DELETE'])('answers a lapsed %s with 402', async (method) => {
-    const error = (await call(method, lapsed)) as HttpException;
+  it.each(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])(
+    'answers a lapsed %s with 402',
+    async (method) => {
+      const error = (await call(method, lapsed)) as HttpException;
+      expect(error).toBeInstanceOf(HttpException);
+      expect(error.getStatus()).toBe(402);
+      expect(error.getResponse()).toMatchObject({ code: API_ERROR_CODES.SUBSCRIPTION_REQUIRED });
+    },
+  );
+
+  it('still refuses changes in the notice period', async () => {
+    const error = await call('POST', { ...lapsed, fullLockAt: FUTURE });
     expect(error).toBeInstanceOf(HttpException);
-    expect(error.getStatus()).toBe(402);
-    expect(error.getResponse()).toMatchObject({ code: API_ERROR_CODES.SUBSCRIPTION_REQUIRED });
   });
 
   it('locks an ended trial too', async () => {
@@ -127,11 +144,13 @@ describe('JwtAuthGuard read-only lock', () => {
   });
 
   it.each([
-    ['a lapsed read', 'GET', lapsed, {}],
+    ['a read in the notice period', 'GET', { ...lapsed, fullLockAt: FUTURE }, {}],
+    ['a lapsed read on an allowed route', 'GET', lapsed, { controller: Allowed }],
     ['a lapsed write on an allowed route', 'POST', lapsed, { controller: Allowed }],
     ['a lapsed write while setup is unfinished', 'POST', lapsed, { setUp: false }],
     ['a trial write', 'POST', { status: 'TRIALING', trialEndsAt: FUTURE }, {}],
     ['a paid write', 'POST', { status: 'ACTIVE', currentPeriodEnd: FUTURE }, {}],
+    ['a write while auto-debit retries', 'POST', { ...lapsed, graceUntil: FUTURE }, {}],
     ['a complimentary write', 'POST', { status: 'COMPLIMENTARY' }, {}],
   ])('allows %s', async (_name, method, terms, options) => {
     await expect(call(method, terms, options)).resolves.toBe(true);

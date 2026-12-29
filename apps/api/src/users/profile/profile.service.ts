@@ -95,8 +95,8 @@ export class ProfileService {
   private toProfileResponse(profile: ProfileRecord | null): ProfileResponse {
     this.assertActive(profile);
     const { subscription, entitlements } = profile.restaurant;
-    // Every restaurant gets one at signup or from the REST-165 backfill; a gap is a data bug.
-    if (!subscription) {
+    // Setup can't be finished without picking a plan, so a gap after that is a data bug.
+    if (!subscription && profile.restaurant.onboardingCompletedAt) {
       throw new InternalServerErrorException(
         `Restaurant ${profile.restaurantId} has no subscription`,
       );
@@ -114,11 +114,13 @@ export class ProfileService {
       mustChangePassword: profile.mustChangePassword,
       hasApprovalPin: profile.approvalPinHash !== null,
       tourCompletedAt: profile.tourCompletedAt?.toISOString() ?? null,
-      features: resolveFeatures({
-        isAllAccess: subscription.package.isAllAccess,
-        keys: entitlements.map((entitlement) => entitlement.featureKey),
-      }),
-      subscription: toSubscriptionSummary(subscription, new Date()),
+      features: subscription
+        ? resolveFeatures({
+            isAllAccess: subscription.package.isAllAccess,
+            keys: entitlements.map((entitlement) => entitlement.featureKey),
+          })
+        : [],
+      subscription: subscription && toSubscriptionSummary(subscription, new Date()),
     });
   }
 

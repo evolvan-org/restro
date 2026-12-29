@@ -27,6 +27,7 @@ import { userEmailSchema, userNameSchema } from './user-fields';
 // ---------------------------------------------------------------------------------------------
 
 export const ONBOARDING_STEPS = [
+  'plan',
   'details',
   'floor',
   'menu',
@@ -38,7 +39,7 @@ export const ONBOARDING_STEPS = [
 export const onboardingStepSchema = z.enum(ONBOARDING_STEPS);
 export type OnboardingStep = z.infer<typeof onboardingStepSchema>;
 
-/** Every step but review can be skipped; a skipped step's data is ignored at finish. */
+/** Every step but plan and review can be skipped; a skipped step's data is ignored at finish. */
 export const SKIPPABLE_ONBOARDING_STEPS = [
   'details',
   'floor',
@@ -88,6 +89,7 @@ export const ONBOARDING_STEP_CODES: Record<OnboardingStep, number> = {
   team: 5,
   review: 6,
   recipes: 7,
+  plan: 8,
 };
 
 export const ONBOARDING_RECIPE_MAX_LINES = 50;

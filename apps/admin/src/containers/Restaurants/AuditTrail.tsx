@@ -1,5 +1,6 @@
 import type { AdminAuditEntry } from '@rms/api-contract';
 import { FEATURE_META, isFeature } from '@rms/entitlements';
+import { formatRupees, paiseToRupees } from '@rms/shared';
 import type { ReactElement } from 'react';
 
 import { formatDate, formatTime } from '@/lib/dates';
@@ -53,6 +54,10 @@ function describe(entry: AdminAuditEntry): string {
       return 'created a package';
     case 'PACKAGE_UPDATED':
       return 'edited a package';
+    case 'PAYMENT_REFUNDED': {
+      const plan = text(after, 'packageName') ?? 'plan';
+      return `marked a ${plan} payment of ${formatRupees(paiseToRupees(Number(after?.totalPaise)))} as refunded`;
+    }
   }
 }
 

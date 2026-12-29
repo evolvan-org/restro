@@ -7,7 +7,6 @@ import {
   VOID_REASONS,
   WASTE_REASONS,
 } from '@rms/db';
-import { TRIAL_DAYS } from '@rms/entitlements';
 import { ALL_ROLES, Role, ROLE_DESCRIPTIONS, ROLE_PERMISSIONS } from '@rms/permissions';
 
 import { PrismaService } from '../common/database/prisma.service';
@@ -55,8 +54,8 @@ export class ProvisioningRepository {
    * Provisions a restaurant, seeds the system roles (with their permissions)
    * from `@rms/permissions`, the system table statuses and cancellation reasons
    * the floor and billing code depend on, an empty onboarding draft, and creates
-   * the signing-up user with the OWNER role, plus a 14-day Diamond trial — all in a single transaction so a
-   * failure part-way leaves nothing behind (AC4).
+   * the signing-up user with the OWNER role — all in a single transaction so a failure part-way
+   * leaves nothing behind (AC4). There is no subscription until the owner picks a plan in setup.
    */
   provisionOwner(input: ProvisionOwnerInput): Promise<ProvisionOwnerResult> {
     return this.prisma.$transaction(async (tx) => {
@@ -64,20 +63,6 @@ export class ProvisioningRepository {
       const restaurant = await tx.restaurant.create({
         data: { name: input.restaurantName },
         select: { id: true },
-      });
-
-      // New signups start on a Diamond trial, created atomically with the restaurant.
-      const diamond = await tx.package.findUniqueOrThrow({
-        where: { key: 'diamond' },
-        select: { id: true },
-      });
-      await tx.restaurantSubscription.create({
-        data: {
-          restaurantId: restaurant.id,
-          packageId: diamond.id,
-          status: 'TRIALING',
-          trialEndsAt: new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000),
-        },
       });
 
       let ownerRoleId: string | undefined;

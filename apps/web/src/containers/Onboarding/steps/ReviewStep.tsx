@@ -23,6 +23,7 @@ import { recipeMenuRows } from '../recipe-ingredients';
 import Shell from '../Shell';
 import { stepPath } from '../steps';
 import { Alert, btn, Card, Chip } from '../ui/kit';
+import usePlanHasInventory from '../usePlanHasInventory';
 import { useStepNavigation } from '../useStepNavigation';
 
 type SectionState = 'ready' | 'todo' | 'skipped';
@@ -96,6 +97,7 @@ export default function ReviewStep(): ReactElement {
   const nav = useStepNavigation('review');
   const [finishing, setFinishing] = useState(false);
   const { data } = draft;
+  const hasInventory = usePlanHasInventory() !== false;
 
   const skipped = (step: OnboardingStep): boolean => stepStatus(draft, step) === 'skipped';
   const deferred = (step: OnboardingStep): boolean =>
@@ -122,7 +124,7 @@ export default function ReviewStep(): ReactElement {
   );
   const drafts = dishes.filter((dish) => dish.status === 'draft').length;
 
-  const inventoryRows = skipped('inventory') ? [] : (data.inventory?.rows ?? []);
+  const inventoryRows = skipped('inventory') || !hasInventory ? [] : (data.inventory?.rows ?? []);
   const withStock = inventoryRows.filter((row) => row.openingQuantity.trim());
   const stockValue = withStock.reduce(
     (sum, row) =>
@@ -283,31 +285,33 @@ export default function ReviewStep(): ReactElement {
             </p>
           )}
         </SectionCard>
-        <SectionCard
-          step="inventory"
-          title="Inventory"
-          state={state('inventory', inventoryRows.length > 0)}
-        >
-          {inventoryRows.length ? (
-            <>
-              <Kv label="Ingredients" value={inventoryRows.length} />
-              <Kv label="With opening stock" value={withStock.length} />
-              <Kv label="Opening stock value" value={formatInr(stockValue)} />
-              {invoices > 0 && (
-                <div>
-                  <PriceSourceChip
-                    source="invoice"
-                    label={`${fromInvoice} costs from ${invoices} invoice${invoices === 1 ? '' : 's'}`}
-                  />
-                </div>
-              )}
-            </>
-          ) : (
-            <p className="text-[13.5px] text-muted-foreground">
-              No ingredients yet. Add them from Inventory after setup.
-            </p>
-          )}
-        </SectionCard>
+        {hasInventory && (
+          <SectionCard
+            step="inventory"
+            title="Inventory"
+            state={state('inventory', inventoryRows.length > 0)}
+          >
+            {inventoryRows.length ? (
+              <>
+                <Kv label="Ingredients" value={inventoryRows.length} />
+                <Kv label="With opening stock" value={withStock.length} />
+                <Kv label="Opening stock value" value={formatInr(stockValue)} />
+                {invoices > 0 && (
+                  <div>
+                    <PriceSourceChip
+                      source="invoice"
+                      label={`${fromInvoice} costs from ${invoices} invoice${invoices === 1 ? '' : 's'}`}
+                    />
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="text-[13.5px] text-muted-foreground">
+                No ingredients yet. Add them from Inventory after setup.
+              </p>
+            )}
+          </SectionCard>
+        )}
         <SectionCard step="team" title="Team" state={state('team', members.length > 0)}>
           {members.length ? (
             <>

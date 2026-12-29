@@ -26,6 +26,7 @@ export const adminRestaurantSelect = {
       interval: true,
       trialEndsAt: true,
       currentPeriodEnd: true,
+      graceUntil: true,
       package: { select: { id: true, key: true, name: true } },
     },
   },
@@ -59,27 +60,51 @@ export interface AdminRestaurantFilter {
   packageKey?: string;
 }
 
-/** `subscriptionState` from `@rms/entitlements` as a filter; complimentary is its own state here. */
+/** The 7 days to pay, plus the day the invoice comes. */
+const PAYMENT_WINDOW_MS = 8 * 24 * 60 * 60_000;
+
+/**
+ * `subscriptionState` from `@rms/entitlements` as a filter; complimentary is its own state here.
+ * Counts the time to pay an invoice from the moment the term ended, so it can be hours off.
+ */
 export function subscriptionStateWhere(
   state: AdminRestaurantStateFilter,
   now: Date,
 ): Prisma.RestaurantSubscriptionWhereInput {
+  const endedBy = new Date(now.getTime() - PAYMENT_WINDOW_MS);
   switch (state) {
     case 'COMPLIMENTARY':
       return { status: 'COMPLIMENTARY' };
     case 'TRIAL':
-      return { status: 'TRIALING', trialEndsAt: { gt: now } };
+      return {
+        status: 'TRIALING',
+        OR: [{ trialEndsAt: { gt: endedBy } }, { graceUntil: { gt: now } }],
+      };
     case 'ACTIVE':
       return {
         status: 'ACTIVE',
-        OR: [{ currentPeriodEnd: null }, { currentPeriodEnd: { gt: now } }],
+        OR: [
+          { currentPeriodEnd: null },
+          { currentPeriodEnd: { gt: endedBy } },
+          { graceUntil: { gt: now } },
+        ],
       };
     case 'LAPSED':
       return {
         OR: [
           { status: { in: ['EXPIRED', 'CANCELED'] } },
-          { status: 'TRIALING', OR: [{ trialEndsAt: null }, { trialEndsAt: { lte: now } }] },
-          { status: 'ACTIVE', currentPeriodEnd: { lte: now } },
+          {
+            status: 'TRIALING',
+            AND: [
+              { OR: [{ trialEndsAt: null }, { trialEndsAt: { lte: endedBy } }] },
+              { OR: [{ graceUntil: null }, { graceUntil: { lte: now } }] },
+            ],
+          },
+          {
+            status: 'ACTIVE',
+            currentPeriodEnd: { lte: endedBy },
+            OR: [{ graceUntil: null }, { graceUntil: { lte: now } }],
+          },
         ],
       };
   }

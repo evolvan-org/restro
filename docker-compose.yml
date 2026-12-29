@@ -55,8 +55,6 @@ services:
       EMAIL_FROM_ADDRESS: ${EMAIL_FROM_ADDRESS:-sabarjits@evolvan.com}
       EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-Restaurant Management System}
       DEMO_REQUEST_NOTIFY_EMAIL: ${DEMO_REQUEST_NOTIFY_EMAIL:-}
-      REGISTRATION_ACCESS_KEY: ${REGISTRATION_ACCESS_KEY:-}
-      REGISTER_IP_WHITELIST: ${REGISTER_IP_WHITELIST:-}
       APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:3001}
       TRUST_PROXY: ${TRUST_PROXY:-false}
       PUSHER_APP_ID: ${PUSHER_APP_ID}
@@ -67,6 +65,10 @@ services:
       # RAZORPAY_ENCRYPTION_KEY.
       RAZORPAY_PROVIDER: ${RAZORPAY_PROVIDER:-fake}
       RAZORPAY_ENCRYPTION_KEY: ${RAZORPAY_ENCRYPTION_KEY:-}
+      # Restro's own Razorpay account for plan payments (REST-172).
+      RAZORPAY_PLATFORM_KEY_ID: ${RAZORPAY_PLATFORM_KEY_ID:-}
+      RAZORPAY_PLATFORM_KEY_SECRET: ${RAZORPAY_PLATFORM_KEY_SECRET:-}
+      RAZORPAY_PLATFORM_WEBHOOK_SECRET: ${RAZORPAY_PLATFORM_WEBHOOK_SECRET:-}
       # AI scans (REST-89). Photos live on the ai-uploads volume until the scan is used.
       AI_PROVIDER: ${AI_PROVIDER:-fake}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
@@ -124,8 +126,6 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: production
-      REGISTRATION_ACCESS_KEY: ${REGISTRATION_ACCESS_KEY:-}
-      REGISTER_IP_WHITELIST: ${REGISTER_IP_WHITELIST:-}
       WEB_PORT: 3001
     ports:
       - '3001:3001'

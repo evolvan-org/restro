@@ -5,7 +5,7 @@ import * as m from 'motion/react-m';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
-import { BOOK_DEMO_HREF, NAV_LINKS, SIGN_IN_HREF } from './content';
+import { BOOK_DEMO_HREF, FREE_TRIAL_HREF, NAV_LINKS, SIGN_IN_HREF } from './content';
 import Icon from './Icon';
 import { btn, cx, WRAP } from './ui';
 
@@ -68,11 +68,14 @@ export default function SiteHeader() {
         ))}
       </nav>
       <div className="flex gap-2">
-        <Link className={cx(btn('outlineClear'), 'max-[820px]:hidden')} href={SIGN_IN_HREF}>
+        <Link className={btn('outlineClear')} href={SIGN_IN_HREF}>
           Sign in
         </Link>
-        <Link href={BOOK_DEMO_HREF} className={btn('primary')}>
+        <Link className={cx(btn('outlineClear'), 'max-[1000px]:hidden')} href={BOOK_DEMO_HREF}>
           Book a demo
+        </Link>
+        <Link href={FREE_TRIAL_HREF} className={btn('primary')}>
+          Free trial
         </Link>
       </div>
       <AnimatePresence>

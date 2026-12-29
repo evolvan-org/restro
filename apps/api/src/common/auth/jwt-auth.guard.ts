@@ -10,8 +10,8 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
-import { API_ERROR_CODES } from '@rms/api-contract';
-import { resolveFeatures, type SubscriptionState } from '@rms/entitlements';
+import { type AccessLock, API_ERROR_CODES } from '@rms/api-contract';
+import { ALL_FEATURES, resolveFeatures } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
@@ -64,10 +64,9 @@ export class JwtAuthGuard implements CanActivate {
     this.assertSetUp(context, user);
     const { subscription, entitlements } = user.restaurant;
     const summary = subscription ? toSubscriptionSummary(subscription, new Date()) : null;
-    // An unfinished setup can only reach setup routes, and has to finish before it can pay.
-    if (user.restaurant.onboardingCompletedAt !== null) {
-      this.assertSubscriptionActive(context, request.method, summary?.state);
-    }
+    const setupPending = user.restaurant.onboardingCompletedAt === null;
+    // An unfinished setup can only reach setup routes, and has to be able to finish.
+    if (!setupPending) this.assertUnlocked(context, request.method, summary?.lock);
     this.recordPresence(claims.userId, user.lastSeenAt);
     this.recordRestaurantActivity(user.restaurantId, user.restaurant.lastActiveAt);
 
@@ -80,13 +79,17 @@ export class JwtAuthGuard implements CanActivate {
       isOwner: user.role.isOwner,
       permissions: effectivePermissions(user.role),
       emailVerifiedAt: user.emailVerifiedAt,
-      // A lapsed subscription keeps its features here; the read-only lock is enforced separately.
-      features: subscription
-        ? resolveFeatures({
-            isAllAccess: subscription.package.isAllAccess,
-            keys: entitlements.map((entitlement) => entitlement.featureKey),
-          })
-        : [],
+      // A lapsed subscription keeps its features here; the lock is enforced separately. Setup may
+      // use every helper (e.g. scanning the menu) whatever plan was picked: it only reaches setup
+      // routes.
+      features: setupPending
+        ? [...ALL_FEATURES]
+        : subscription
+          ? resolveFeatures({
+              isAllAccess: subscription.package.isAllAccess,
+              keys: entitlements.map((entitlement) => entitlement.featureKey),
+            })
+          : [],
       subscription: summary,
     };
     return true;
@@ -123,13 +126,13 @@ export class JwtAuthGuard implements CanActivate {
         });
   }
 
-  /** A lapsed plan makes the restaurant read-only at once: reads work, writes answer 402. */
-  private assertSubscriptionActive(
+  /** An ended plan answers 402 to everything, or only to changes during the notice period. */
+  private assertUnlocked(
     context: ExecutionContext,
     method: string,
-    state: SubscriptionState | undefined,
+    lock: AccessLock = 'NONE',
   ): void {
-    if (state !== 'LAPSED' || READ_METHODS.has(method)) return;
+    if (lock === 'NONE' || (lock === 'READ_ONLY' && READ_METHODS.has(method))) return;
     const allowed = this.reflector.getAllAndOverride<boolean | undefined>(ALLOW_DURING_LAPSE_KEY, [
       context.getHandler(),
       context.getClass(),

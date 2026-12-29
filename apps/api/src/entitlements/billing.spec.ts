@@ -33,6 +33,7 @@ function gold(overrides: Partial<QuoteSubscription> = {}): QuoteSubscription {
     trialEndsAt: null,
     currentPeriodStart: START,
     currentPeriodEnd: END,
+    graceUntil: null,
     pendingPackageId: null,
     pendingChangeAt: null,
     ...overrides,
@@ -148,6 +149,19 @@ describe('quote', () => {
     });
   });
 
+  it('starts a purchase during the trial when the free days end', () => {
+    const trial = gold({
+      status: 'TRIALING',
+      package: DIAMOND,
+      pricePaise: null,
+      currentPeriodEnd: null,
+      trialEndsAt: END,
+    });
+    expect(ask(trial, SILVER)).toMatchObject({
+      quote: { kind: 'NEW', amountPaise: SILVER.monthlyPricePaise, periodStart: END },
+    });
+  });
+
   it('starts a lapsed renewal now, still at the locked price', () => {
     expect(ask(gold({ currentPeriodEnd: PAST, pricePaise: 99_900 }), GOLD)).toMatchObject({
       quote: { kind: 'RENEWAL', amountPaise: 99_900, periodStart: NOW },
@@ -156,13 +170,13 @@ describe('quote', () => {
 
   it.each([
     [
-      'a running trial',
-      gold({ status: 'TRIALING', package: DIAMOND, pricePaise: null, trialEndsAt: END }),
+      'an ended trial',
+      gold({ status: 'TRIALING', package: DIAMOND, pricePaise: null, trialEndsAt: PAST }),
       SILVER,
     ],
     [
       'keeping the trial package',
-      gold({ status: 'TRIALING', package: DIAMOND, pricePaise: null, trialEndsAt: END }),
+      gold({ status: 'TRIALING', package: DIAMOND, pricePaise: null, trialEndsAt: PAST }),
       DIAMOND,
     ],
     ['a lapsed plan, smaller package', gold({ currentPeriodEnd: PAST }), SILVER],
@@ -190,12 +204,25 @@ describe('quote', () => {
     });
   });
 
-  it.each([
-    ['DOWNGRADE', gold(), SILVER],
+  it('sells any monthly plan from the end of what is paid for', () => {
+    expect(ask(gold(), SILVER)).toMatchObject({ quote: { kind: 'RENEWAL', periodStart: END } });
+    const nextEnd = addTerm(END, 'MONTHLY');
+    const renewed = gold({ currentPeriodStart: END, currentPeriodEnd: nextEnd });
+    expect(ask(renewed, GOLD)).toMatchObject({ quote: { periodStart: nextEnd } });
+  });
+
+  it('lets a plan in grace be bought again from today', () => {
+    const late = gold({ currentPeriodEnd: PAST, graceUntil: END });
+    expect(ask(late, GOLD)).toMatchObject({ quote: { kind: 'RENEWAL', periodStart: NOW } });
+  });
+
+  it.each<[string, QuoteSubscription, QuotePackage, 'MONTHLY' | 'ANNUAL']>([
+    ['DOWNGRADE', gold({ interval: 'ANNUAL' }), SILVER, 'ANNUAL'],
     [
       'ALREADY_RENEWED',
       gold({ currentPeriodStart: END, currentPeriodEnd: addTerm(END, 'MONTHLY') }),
       GOLD,
+      'ANNUAL',
     ],
     [
       'CHANGE_PAID',
@@ -205,11 +232,17 @@ describe('quote', () => {
         currentPeriodEnd: addTerm(END, 'MONTHLY'),
       }),
       PLATINUM,
+      'MONTHLY',
     ],
-    ['ALREADY_INCLUDED', gold({ status: 'COMPLIMENTARY', currentPeriodEnd: null }), GOLD],
-    ['NOTHING_TO_PAY', gold({ pricePaise: 300_000 }), PLATINUM],
-  ])('refuses: %s', (reason, subscription, target) => {
-    expect(ask(subscription, target)).toEqual({ ok: false, reason });
+    [
+      'ALREADY_INCLUDED',
+      gold({ status: 'COMPLIMENTARY', currentPeriodEnd: null }),
+      GOLD,
+      'MONTHLY',
+    ],
+    ['NOTHING_TO_PAY', gold({ pricePaise: 300_000 }), PLATINUM, 'MONTHLY'],
+  ])('refuses: %s', (reason, subscription, target, interval) => {
+    expect(ask(subscription, target, interval)).toEqual({ ok: false, reason });
   });
 });
 

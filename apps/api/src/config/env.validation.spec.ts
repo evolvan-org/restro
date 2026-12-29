@@ -28,6 +28,32 @@ describe('validateEnv (Master Admin)', () => {
   });
 });
 
+describe('validateEnv (trial length)', () => {
+  it('takes a short trial for testing, but never in production', () => {
+    expect(validateEnv({ ...base, TRIAL_PERIOD: '2m' }).TRIAL_PERIOD).toBe('2m');
+    expect(validateEnv({ ...base, TRIAL_PERIOD: '' }).TRIAL_PERIOD).toBeUndefined();
+    expect(() => validateEnv({ ...base, TRIAL_PERIOD: '14' })).toThrow(/TRIAL_PERIOD/);
+    for (const key of ['BILLING_MONTH', 'INVOICE_DUE_PERIOD']) {
+      expect(() => validateEnv({ ...base, NODE_ENV: 'production', [key]: '1h' })).toThrow(key);
+    }
+    expect(() => validateEnv({ ...base, NODE_ENV: 'production', TRIAL_PERIOD: '1h' })).toThrow(
+      /testing only/,
+    );
+  });
+
+  it('takes short periods in a PR preview, which runs in production mode', () => {
+    const preview = {
+      ...base,
+      NODE_ENV: 'production',
+      TRIAL_PERIOD: '5m',
+      BILLING_MONTH: '10m',
+      INVOICE_DUE_PERIOD: '5m',
+    };
+    expect(validateEnv({ ...preview, ALLOW_TEST_PERIODS: 'true' }).BILLING_MONTH).toBe('10m');
+    expect(() => validateEnv({ ...preview, ALLOW_TEST_PERIODS: 'false' })).toThrow(/testing only/);
+  });
+});
+
 describe('validateEnv (SMS codes)', () => {
   it('defaults to the fake provider', () => {
     expect(validateEnv(base).SMS_PROVIDER).toBe('fake');
@@ -58,6 +84,19 @@ describe('validateEnv (SMS codes)', () => {
 describe('validateEnv (Razorpay)', () => {
   it('defaults to the fake provider with no secrets', () => {
     expect(validateEnv(base).RAZORPAY_PROVIDER).toBe('fake');
+  });
+
+  it('needs all three platform credentials in production, unless payments are fake', () => {
+    const production = { ...base, NODE_ENV: 'production', RAZORPAY_PROVIDER: 'razorpay' };
+    const keys = { RAZORPAY_PLATFORM_KEY_ID: 'rzp_live_x', RAZORPAY_PLATFORM_KEY_SECRET: 's' };
+    expect(() => validateEnv(production)).toThrow(/RAZORPAY_PLATFORM_KEY_ID/);
+    expect(() =>
+      validateEnv({ ...production, ...keys, RAZORPAY_PLATFORM_WEBHOOK_SECRET: '' }),
+    ).toThrow(/RAZORPAY_PLATFORM_WEBHOOK_SECRET/);
+    expect(() =>
+      validateEnv({ ...production, ...keys, RAZORPAY_PLATFORM_WEBHOOK_SECRET: 'w' }),
+    ).not.toThrow();
+    expect(() => validateEnv({ ...production, RAZORPAY_PROVIDER: 'fake' })).not.toThrow();
   });
 
   it('allows configured restaurants without platform Razorpay credentials', () => {

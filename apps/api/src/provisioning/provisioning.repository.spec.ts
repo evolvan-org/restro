@@ -74,34 +74,19 @@ describe('ProvisioningRepository.provisionOwner', () => {
     expect(ownerCreate(calls)).toMatchObject({ waOptIn: false });
   });
 
-  it('starts a 14-day Diamond trial in the same transaction', async () => {
+  it('leaves the plan for the owner to pick in setup', async () => {
     const { prisma, calls } = fakeTransaction();
-    const now = new Date('2026-12-21T06:00:00Z');
-    jest.useFakeTimers({ now });
-    try {
-      await new ProvisioningRepository(prisma).provisionOwner({
-        restaurantName: 'Spice Garden',
-        owner: {
-          name: 'Asha',
-          email: 'asha@example.com',
-          phone: '+919876543210',
-          passwordHash: 'hash',
-          waOptIn: false,
-        },
-        verifyPhone: () => Promise.resolve(now),
-      });
-    } finally {
-      jest.useRealTimers();
-    }
-
-    const lookup = calls.find((c) => c.model === 'package' && c.method === 'findUniqueOrThrow');
-    expect(lookup?.args).toMatchObject({ where: { key: 'diamond' } });
-    const sub = calls.find((c) => c.model === 'restaurantSubscription' && c.method === 'create');
-    expect((sub?.args as { data: unknown }).data).toEqual({
-      restaurantId: 'restaurant-id',
-      packageId: 'package-id',
-      status: 'TRIALING',
-      trialEndsAt: new Date('2027-01-04T06:00:00Z'),
+    await new ProvisioningRepository(prisma).provisionOwner({
+      restaurantName: 'Spice Garden',
+      owner: {
+        name: 'Asha',
+        email: 'asha@example.com',
+        phone: '+919876543210',
+        passwordHash: 'hash',
+        waOptIn: false,
+      },
+      verifyPhone: () => Promise.resolve(new Date()),
     });
+    expect(calls.filter((c) => c.model === 'restaurantSubscription')).toEqual([]);
   });
 });

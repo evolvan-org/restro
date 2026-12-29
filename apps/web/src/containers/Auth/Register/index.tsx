@@ -23,14 +23,9 @@ const registerFormSchema = registerRequestSchema
     path: ['confirmPassword'],
   });
 
-export type RegisterProps = {
-  /** Sign-up access key from the page URL (`?key=`); sent with the request. */
-  accessKey?: string;
-};
-
-export default function Register({ accessKey }: RegisterProps): ReactElement {
+export default function Register(): ReactElement {
   const router = useRouter();
-  const registerUser = useRegister(accessKey);
+  const registerUser = useRegister();
   const form = useForm<RegisterFormValues>({
     resolver: zodResolver(registerFormSchema),
     defaultValues: {
@@ -45,13 +40,7 @@ export default function Register({ accessKey }: RegisterProps): ReactElement {
   });
   const phone = useWatch({ control: form.control, name: 'phone' });
   const waOptIn = useWatch({ control: form.control, name: 'waOptIn' });
-  const otpApi = useMemo(
-    () =>
-      phoneOtpApi(SIGNUP_PHONE_OTP_PATH, {
-        headers: accessKey ? { 'x-registration-key': accessKey } : undefined,
-      }),
-    [accessKey],
-  );
+  const otpApi = useMemo(() => phoneOtpApi(SIGNUP_PHONE_OTP_PATH), []);
   const otp = usePhoneOtp(phone, otpApi);
   const { clearErrors } = form;
   useEffect(() => {

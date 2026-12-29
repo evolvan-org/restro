@@ -25,6 +25,6 @@ export default function useFeatures(): Features {
     has: (feature) => included?.includes(feature) ?? false,
     hasAny: (features) => features.some((f) => included?.includes(f) ?? false),
     isLoading: isPending,
-    subscription: profile?.subscription,
+    subscription: profile?.subscription ?? undefined,
   };
 }

@@ -8,6 +8,8 @@ import {
 } from '@nestjs/swagger';
 import { type PublicPackagesResponse, publicPackagesResponseSchema } from '@rms/api-contract';
 
+import { AllowDuringLapse } from '../common/auth/allow-during-lapse.decorator';
+import { AllowDuringSetup } from '../common/auth/allow-during-setup.decorator';
 import { JwtAuthGuard } from '../common/auth/jwt-auth.guard';
 import { apiError, zodOpenApiSchema } from '../common/swagger/zod-openapi';
 import { EntitlementsService } from './entitlements.service';
@@ -15,6 +17,8 @@ import { EntitlementsService } from './entitlements.service';
 @ApiTags('packages')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
+@AllowDuringSetup()
+@AllowDuringLapse()
 @ApiUnauthorizedResponse(apiError('Authentication failed or the account is inactive'))
 @Controller('packages')
 export class EntitlementsController {
