@@ -5,6 +5,13 @@ export function activeUnits(item: Pick<KotItem, 'quantity' | 'voidedQuantity'>):
   return item.quantity - (item.voidedQuantity ?? 0);
 }
 
+/** Units still at the station: not voided and not sent to the table (REST-182). */
+export function unsentUnits(
+  item: Pick<KotItem, 'quantity' | 'voidedQuantity' | 'servedQuantity'>,
+): number {
+  return activeUnits(item) - item.servedQuantity;
+}
+
 function itemStatus(item: KotItem): KotStatus {
   if (item.status === 'PENDING') return 'PENDING';
   const active = activeUnits(item);

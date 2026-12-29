@@ -24,7 +24,7 @@ import ThermalPrint from '@/components/ThermalPrint';
 import SendToWasteDialog from '@/components/VoidDialogs/SendToWasteDialog';
 import useFeatures from '@/hooks/auth/useFeatures';
 import usePermissions from '@/hooks/auth/usePermissions';
-import { activeUnits } from '@/lib/kot-items';
+import { activeUnits, unsentUnits } from '@/lib/kot-items';
 import { servingGroupName } from '@/lib/serving-groups';
 import { useUpdateKotItems } from '@/services/api/requests/kots';
 import { KotQueryKey } from '@/services/api/types/KotQueryKey';
@@ -306,7 +306,7 @@ function TicketCard({
                               </span>
                             </>
                           )}
-                          {canWaste && item.status !== 'PENDING' && (
+                          {canWaste && item.status !== 'PENDING' && unsentUnits(item) > 0 && (
                             <button
                               type="button"
                               onClick={() => setWastingId(item.id)}
@@ -486,7 +486,7 @@ function TicketCard({
           kotItemId={wasting.id}
           itemName={wasting.name}
           tableLabel={tableNumber}
-          max={activeUnits(wasting)}
+          max={unsentUnits(wasting)}
           onClose={() => setWastingId(null)}
         />
       )}

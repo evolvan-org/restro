@@ -665,6 +665,26 @@ describe('VoidsService.wasteItem', () => {
     expect((notifications.deliver as jest.Mock).mock.calls[0]?.[1]).toEqual(['u-captain']);
   });
 
+  it('wastes only units still at the station, not ones already served (REST-182)', async () => {
+    const partServed = () => {
+      const order = orderRecord();
+      Object.assign(order.items[0]!.kotItems[0]!, { readyQuantity: 1, servedQuantity: 1 });
+      return order;
+    };
+    const waste = (quantity: number) =>
+      ({ source: 'STATION', kotItemId: 'ki1', quantity, wasteReasonId: WASTE_REASON }) as const;
+
+    const one = setup(partServed());
+    await one.service.wasteItem(cook, 'o1', 'oi1', waste(1), undefined).catch(() => undefined);
+    expect(one.context.addKotItemVoided.mock.calls).toEqual([['ki1', 1, 'PREPARING']]);
+
+    const tooMany = setup(partServed());
+    await expect(tooMany.service.wasteItem(cook, 'o1', 'oi1', waste(3), undefined)).rejects.toThrow(
+      'Only 2 of this item are still at the station.',
+    );
+    expect(tooMany.context.addKotItemVoided).not.toHaveBeenCalled();
+  });
+
   it('keeps a dish on the bill when the guest still pays, and tells no one', async () => {
     const { service, context, notifications } = setup(orderRecord({ bills: [openBill] }));
     await service

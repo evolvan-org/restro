@@ -404,7 +404,7 @@ export class VoidsService {
         const reason = await context.wasteReason(input.wasteReasonId);
         if (!reason) throw new BadRequestException('Pick a waste reason');
 
-        const parts = this.startedParts(item.kotItems, input.quantity, input.kotItemId);
+        const parts = this.startedParts(item.kotItems, input.quantity, input.kotItemId, station);
         const restricted = await context.restrictedUntil(actor.userId);
         if (restricted && !station) {
           throw new ForbiddenException(
@@ -600,12 +600,14 @@ export class VoidsService {
 
   /**
    * Started ticket lines to waste, latest stage first (a dropped plate is usually ready); one named
-   * line when `kotItemId` is given (the display).
+   * line when `kotItemId` is given (the display). A display can only waste what is still at the
+   * station, never units already sent to the table (REST-182).
    */
   private startedParts(
     kotItems: VoidOrderRecord['items'][number]['kotItems'],
     quantity: number,
     kotItemId: string | undefined,
+    station: boolean,
   ): {
     kotItemId: string;
     kotId: string;
@@ -616,7 +618,7 @@ export class VoidsService {
     const started = kotItems
       .filter((kotItem) => !kotItemId || kotItem.id === kotItemId)
       .flatMap((kotItem) => unitsByStage(kotItem).map((stage) => ({ kotItem, ...stage })))
-      .filter(({ status }) => status !== 'PENDING')
+      .filter(({ status }) => status !== 'PENDING' && !(station && status === 'COMPLETED'))
       .sort(
         (a, b) =>
           rank[a.status] - rank[b.status] ||
@@ -637,7 +639,9 @@ export class VoidsService {
     }
     if (quantity > available) {
       throw new BadRequestException(
-        `Only ${available} of this item ${available === 1 ? 'has' : 'have'} been started. Void the rest instead.`,
+        station
+          ? `Only ${available} of this item ${available === 1 ? 'is' : 'are'} still at the station.`
+          : `Only ${available} of this item ${available === 1 ? 'has' : 'have'} been started. Void the rest instead.`,
       );
     }
     const parts = [];
