@@ -126,6 +126,7 @@ enum NotificationType {
   DAY_CLOSED            @map("day-closing.closed")
   PAYMENT_RECEIVED      @map("payment.received")
   SUBSCRIPTION_EXPIRING @map("subscription.expiring")
+  ORDER_NEXT_GROUP      @map("order.next-group")
 }
 
 enum NotificationEntity {
@@ -1004,6 +1005,8 @@ model MenuCategory {
   categoryType ServingType @map("category_type")
   /// Decides tax, not routing: bar-routed mocktails still take GST.
   taxClass     TaxClass    @default(GST) @map("tax_class")
+  /// When dishes of this category are usually served: 1st, 2nd or 3rd (REST-182).
+  servingGroup Int         @default(1) @map("serving_group")
   sortOrder    Int         @default(0) @map("sort_order")
   isActive     Boolean     @default(true) @map("is_active")
   createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -1467,6 +1470,8 @@ model Order {
   voidReason      String?     @map("void_reason") @db.VarChar(255)
   /// Covers (REST-94): defaults to the reservation's party size; drives bill-per-cover checks.
   guestCount      Int?        @map("guest_count")
+  /// Latest serving group the captain started (REST-182).
+  servingGroup    Int         @default(1) @map("serving_group")
   createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -1515,6 +1520,8 @@ model OrderItem {
   recipeSnapshot      Json?           @map("recipe_snapshot")
   configurationKey    String?         @map("configuration_key") @db.VarChar(64)
   sentQuantity        Int?            @map("sent_quantity")
+  /// Served 1st, 2nd or 3rd (REST-182); prefilled from the menu category.
+  servingGroup        Int             @default(1) @map("serving_group")
   /// Units voided (REST-115). Active quantity = quantity − voided_quantity; 0 active → CANCELLED.
   voidedQuantity      Int             @default(0) @map("voided_quantity")
   /// Of the voided units, those the guest still pays for (REST-151). Billed quantity =
@@ -1576,7 +1583,8 @@ model Kot {
   isPriority        Boolean            @default(false) @map("is_priority")
   targetSeconds     Int?               @map("target_seconds")
   preparationEvents PreparationEvent[]
-  /// When the station marked the ticket ready; drives the wait time on the Dispatch screen.
+  /// Earliest time of anything ready but not yet sent, null when nothing is waiting; drives the wait
+  /// time on the Dispatch screen.
   readyAt           DateTime?          @map("ready_at") @db.Timestamptz(6)
   completedAt       DateTime?          @map("completed_at") @db.Timestamptz(6)
   /// Set when every unit of a still-pending ticket was voided (REST-115): it leaves the station queue.
@@ -1615,6 +1623,15 @@ model KotItem {
   stockDeductedAt      DateTime? @map("stock_deducted_at") @db.Timestamptz(6)
   /// Units of this line voided after it was sent (REST-115); the kitchen shows them struck through.
   voidedQuantity       Int       @default(0) @map("voided_quantity")
+  servingGroup         Int       @default(1) @map("serving_group")
+  /// Units ticked off by the station (REST-182). served <= ready <= quantity - voided.
+  readyQuantity        Int       @default(0) @map("ready_quantity")
+  /// Of the ready units, those already sent to the table.
+  servedQuantity       Int       @default(0) @map("served_quantity")
+  /// When the captain started this line's group; null while it waits. Drives the station timer.
+  calledAt             DateTime? @map("called_at") @db.Timestamptz(6)
+  /// When the oldest units still waiting to be sent became ready; null when none are.
+  readyAt              DateTime? @map("ready_at") @db.Timestamptz(6)
   createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 

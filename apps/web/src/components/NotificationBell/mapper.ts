@@ -23,6 +23,7 @@ const CATEGORIES: Record<Notification['type'], string> = {
   'day-closing.closed': 'Day closed',
   'payment.received': 'Payment received',
   'subscription.expiring': 'Plan ending',
+  'order.next-group': 'Start next',
 };
 
 /**

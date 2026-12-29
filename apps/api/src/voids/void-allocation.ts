@@ -1,5 +1,7 @@
 import type { KotStatus } from '@rms/db';
 
+import { unitsByStage } from '../orders/kot-progress';
+
 /** Kitchen stages, earliest first: units are taken from the earliest stage. */
 const STAGE_RANK: Record<KotStatus, number> = { PENDING: 0, PREPARING: 1, READY: 2, COMPLETED: 3 };
 
@@ -20,6 +22,8 @@ export type AllocationKotItem = {
   status: KotStatus;
   quantity: number;
   voidedQuantity: number;
+  readyQuantity: number;
+  servedQuantity: number;
   componentMenuItemId: string | null;
   createdAt: Date;
 };
@@ -59,9 +63,29 @@ export class VoidAllocationError extends Error {
   }
 }
 
+/** Takes `quantity` units from ticket lines in the order given, one part per line and stage. */
+function takeUnits(
+  units: readonly { item: AllocationKotItem; status: KotStatus; quantity: number }[],
+  quantity: number,
+): { parts: AllocationPart[]; short: number } {
+  const parts: AllocationPart[] = [];
+  let need = quantity;
+  for (const { item, status, quantity: available } of units) {
+    if (need === 0) break;
+    const take = Math.min(need, available);
+    parts.push({ kotItemId: item.id, kotId: item.kotId, status, quantity: take });
+    need -= take;
+  }
+  return { parts, short: need };
+}
+
+const startedOf = (parts: readonly AllocationPart[]): number =>
+  parts.reduce((sum, part) => sum + (part.status === 'PENDING' ? 0 : part.quantity), 0);
+
 /**
  * Picks which units a void takes (REST-115 Flow B): unsent units first, then units on pending
- * tickets, then started ones (earliest stage, then oldest ticket). A combo voids its components in
+ * tickets, then started ones (earliest stage, then oldest ticket). A line can be partly ready or
+ * served (REST-182), so each part carries the stage of the units it takes. A combo voids its components in
  * step, each at its own per-unit quantity. Pure: no I/O, no clock.
  */
 export function allocateVoid(
@@ -81,15 +105,17 @@ export function allocateVoid(
     const units = request.quantity ?? available;
     if (units <= 0 || available <= 0) throw new VoidAllocationError('NOTHING_TO_VOID');
     if (units > available) throw new VoidAllocationError('TOO_MANY');
+    const { parts } = takeUnits(
+      unitsByStage(target).map((stage) => ({ item: target, ...stage })),
+      units,
+    );
     return {
       units,
       unsentUnits: 0,
       sentUnits: units,
-      parts: [
-        { kotItemId: target.id, kotId: target.kotId, status: target.status, quantity: units },
-      ],
-      touchesStartedTicket: target.status !== 'PENDING',
-      startedUnits: target.status !== 'PENDING' ? units : 0,
+      parts,
+      touchesStartedTicket: startedOf(parts) > 0,
+      startedUnits: startedOf(parts),
     };
   }
 
@@ -112,23 +138,18 @@ export function allocateVoid(
       const perUnit = isCombo
         ? (line.components.find((component) => component.menuItemId === key)?.quantity ?? 1)
         : 1;
-      let need = sentUnits * perUnit;
-      let started = 0;
-      const ordered = [...items].sort(
-        (a, b) =>
-          STAGE_RANK[a.status] - STAGE_RANK[b.status] ||
-          a.createdAt.getTime() - b.createdAt.getTime() ||
-          a.id.localeCompare(b.id),
-      );
-      for (const item of ordered) {
-        if (need === 0) break;
-        const take = Math.min(need, item.quantity - item.voidedQuantity);
-        if (take <= 0) continue;
-        parts.push({ kotItemId: item.id, kotId: item.kotId, status: item.status, quantity: take });
-        if (item.status !== 'PENDING') started += take;
-        need -= take;
-      }
-      if (need > 0) throw new VoidAllocationError('INCONSISTENT');
+      const ordered = items
+        .flatMap((item) => unitsByStage(item).map((stage) => ({ item, ...stage })))
+        .sort(
+          (a, b) =>
+            STAGE_RANK[a.status] - STAGE_RANK[b.status] ||
+            a.item.createdAt.getTime() - b.item.createdAt.getTime() ||
+            a.item.id.localeCompare(b.item.id),
+        );
+      const taken = takeUnits(ordered, sentUnits * perUnit);
+      if (taken.short > 0) throw new VoidAllocationError('INCONSISTENT');
+      parts.push(...taken.parts);
+      const started = startedOf(taken.parts);
       startedUnits = Math.max(startedUnits, Math.ceil(started / perUnit));
     }
   }

@@ -30,6 +30,7 @@ import { toast } from 'sonner';
 import { PageHeader } from '@/components/PageHeader';
 import { STICKY_RAIL_MD } from '@/components/PageHeader/classes';
 import { DestinationTag, QrStatusPill, QrTimer, VegMark } from '@/components/QrStatus';
+import { ServingGroupPicker } from '@/components/ServingGroups';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
@@ -109,6 +110,8 @@ export default function QrRoundReview({ roundId }: { roundId: string }): ReactEl
 function ReviewBody({ detail, now }: { detail: QrRoundDetail; now: number }): ReactElement {
   const router = useRouter();
   const [edits, setEdits] = useState<Record<string, Edit>>({});
+  // Kept apart from `edits`: moving a dish isn't a change the guest is told about (REST-182).
+  const [groups, setGroups] = useState<Record<string, number>>({});
   const [rejectOpen, setRejectOpen] = useState(false);
   // Set when staff seated another party at this table after these guests started ordering.
   const [partyConflict, setPartyConflict] = useState<QrRoundOtherPartyError | null>(null);
@@ -128,7 +131,14 @@ function ReviewBody({ detail, now }: { detail: QrRoundDetail; now: number }): Re
     const edit = edits[item.id];
     const quantity = edit ? (edit.outOfStock ? 0 : edit.quantity) : item.quantity;
     const outOfStock = edit?.outOfStock ?? item.status === 'OUT_OF_STOCK';
-    return { ...item, quantity, outOfStock, removed: quantity === 0 && !outOfStock };
+    const servingGroup = groups[item.id] ?? item.servingGroup;
+    return {
+      ...item,
+      quantity,
+      outOfStock,
+      servingGroup,
+      removed: quantity === 0 && !outOfStock,
+    };
   });
   const kitchen = lines.filter((line) => line.destination === 'KITCHEN' && line.quantity > 0);
   const bar = lines.filter((line) => line.destination === 'BAR' && line.quantity > 0);
@@ -174,7 +184,13 @@ function ReviewBody({ detail, now }: { detail: QrRoundDetail; now: number }): Re
   ): Promise<void> {
     try {
       await approve.mutateAsync({
-        items: Object.entries(edits).map(([id, edit]) => ({ id, ...edit })),
+        items: detail.items
+          .filter(({ id }) => edits[id] || groups[id])
+          .map(({ id }) => ({
+            id,
+            ...(edits[id] ?? { outOfStock: false }),
+            ...(groups[id] && { servingGroup: groups[id] }),
+          })),
         ...(partyResolution && { partyResolution }),
       });
       setPartyConflict(null);
@@ -332,6 +348,19 @@ function ReviewBody({ detail, now }: { detail: QrRoundDetail; now: number }): Re
                     )}
                   </div>
                 </div>
+                {actionable && line.quantity > 0 && (
+                  <div className="mt-2 ml-[26px] flex items-center gap-3 text-[13px] text-muted-foreground">
+                    Serve
+                    <ServingGroupPicker
+                      name={line.name}
+                      value={line.servingGroup}
+                      disabled={busy}
+                      onChange={(group) =>
+                        setGroups((current) => ({ ...current, [line.id]: group }))
+                      }
+                    />
+                  </div>
+                )}
                 {line.outOfStock ? (
                   <div
                     className="mt-2 flex items-center gap-2 rounded-[7px] px-2.5 py-2 text-[13px] font-semibold"

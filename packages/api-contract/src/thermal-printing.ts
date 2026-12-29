@@ -103,9 +103,17 @@ type StationTicket = {
     quantity: number;
     name: string;
     specialInstructions: string | null;
+    servingGroup?: number;
   }[];
   qr?: { approvedBy: string } | null;
 };
+
+const GROUP_LABELS: Record<number, string> = { 1: '1ST', 2: '2ND', 3: '3RD' };
+
+/** "2ND" on station paper (REST-182). */
+export function servingGroupLabel(group: number): string {
+  return GROUP_LABELS[group] ?? String(group);
+}
 
 export function formatThermalTicket(
   ticket: StationTicket,
@@ -114,10 +122,21 @@ export function formatThermalTicket(
   const table =
     'Table ' + formatTableLabel(ticket.table.tableNumber, ticket.table.mergedTableNumbers);
   const header = ticket.kotNumber + ' / ' + table;
-  const items = ticket.items.flatMap(({ quantity, name, specialInstructions }) => [
-    quantity + ' x ' + name,
-    ...(specialInstructions ? ['  ' + specialInstructions] : []),
-  ]);
+  const itemLines = (dishes: StationTicket['items']): string[] =>
+    dishes.flatMap(({ quantity, name, specialInstructions }) => [
+      quantity + ' x ' + name,
+      ...(specialInstructions ? ['  ' + specialInstructions] : []),
+    ]);
+  const groupOf = (item: StationTicket['items'][number]): number => item.servingGroup ?? 1;
+  const groups = [...new Set(ticket.items.map(groupOf))].sort((a, b) => a - b);
+  // One group needs no headings (REST-182).
+  const items =
+    groups.length > 1
+      ? groups.flatMap((group) => [
+          '-- SERVE ' + servingGroupLabel(group) + ' --',
+          ...itemLines(ticket.items.filter((item) => groupOf(item) === group)),
+        ])
+      : itemLines(ticket.items);
   const title = ticket.destination + ' TICKET';
   if (layout === 'COMPACT') return { title, lines: [header, ...items] };
   if (layout === 'DETAILED') {

@@ -16,6 +16,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/c
 import { Input } from '@/components/ui/input';
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { TomSelect } from '@/components/ui/tom-select';
+import { SERVING_GROUPS, servingGroupName } from '@/lib/serving-groups';
 import {
   useCreateMenuCategory,
   useUpdateMenuCategory,
@@ -67,9 +68,10 @@ export default function MenuCategoryFormSidePane({
           name: category.name,
           categoryType: category.categoryType,
           taxClass: category.taxClass,
+          servingGroup: category.servingGroup,
           sortOrder: category.sortOrder,
         }
-      : { name: '', categoryType: 'FOOD', taxClass: 'GST' },
+      : { name: '', categoryType: 'FOOD', taxClass: 'GST', servingGroup: 1 },
   });
   const categoryType = form.watch('categoryType');
 
@@ -175,6 +177,31 @@ export default function MenuCategoryFormSidePane({
             </TomSelect>
             <FieldDescription>Rates are set in Settings → Tax &amp; discounts.</FieldDescription>
             <FieldError>{errors.taxClass?.message}</FieldError>
+          </Field>
+
+          <Field data-invalid={Boolean(errors.servingGroup)}>
+            <FieldLabel
+              htmlFor="category-serving-group"
+              help={{
+                topic: 'Usually served',
+                text: 'When a table orders everything at once, dishes in this category start in this group.',
+              }}
+            >
+              Usually served
+            </FieldLabel>
+            <TomSelect
+              id="category-serving-group"
+              aria-invalid={Boolean(errors.servingGroup)}
+              {...form.register('servingGroup', { setValueAs: Number })}
+            >
+              {SERVING_GROUPS.map((group) => (
+                <option key={group} value={group}>
+                  {servingGroupName(group)}
+                </option>
+              ))}
+            </TomSelect>
+            <FieldDescription>Captains can change this for each order.</FieldDescription>
+            <FieldError>{errors.servingGroup?.message}</FieldError>
           </Field>
 
           <Field data-invalid={Boolean(errors.sortOrder)}>

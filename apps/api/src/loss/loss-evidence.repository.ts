@@ -149,6 +149,7 @@ export class LossEvidenceRepository {
       select: {
         id: true,
         quantity: true,
+        stockDeductedAt: true,
         componentMenuItem: { select: { name: true } },
         kot: {
           select: {
@@ -221,7 +222,9 @@ export class LossEvidenceRepository {
           usage: usage.perUnit.mul(units).toDecimalPlaces(3, Decimal.ROUND_HALF_UP),
           value: line.orderItem.unitPrice.mul(units),
           voidedAt: entry.voidedAt,
-          cookingStartedAt: line.kot.preparationEvents[0]?.createdAt ?? line.kot.acceptedAt,
+          // Stock is deducted the moment a dish is started (REST-182).
+          cookingStartedAt:
+            line.stockDeductedAt ?? line.kot.preparationEvents[0]?.createdAt ?? line.kot.acceptedAt,
           reasonName: entry.reasonName,
           innocent: entry.reason?.usuallyInnocent ?? false,
           voidedBy: entry.voidedBy,

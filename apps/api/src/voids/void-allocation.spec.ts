@@ -14,6 +14,9 @@ function kotItem(
     status,
     quantity,
     voidedQuantity: 0,
+    // A line at READY or COMPLETED has all its units there unless a test says otherwise.
+    readyQuantity: status === 'READY' || status === 'COMPLETED' ? quantity : 0,
+    servedQuantity: status === 'COMPLETED' ? quantity : 0,
     componentMenuItemId: null,
     createdAt: at(0),
     ...extra,
@@ -61,6 +64,28 @@ describe('allocateVoid', () => {
     expect(allocation.parts).toEqual([
       { kotItemId: 'a', kotId: 'kot-a', status: 'PREPARING', quantity: 2 },
     ]);
+  });
+
+  it('splits a partly ready line, cooking units before ready and served ones (REST-182)', () => {
+    const naan = kotItem('naan', 'PREPARING', 6, { readyQuantity: 4, servedQuantity: 3 });
+    const line = { ...plain, quantity: 6, voidedQuantity: 0, sentQuantity: 6 };
+    const parts = [
+      { kotItemId: 'naan', kotId: 'kot-naan', status: 'PREPARING', quantity: 2 },
+      { kotItemId: 'naan', kotId: 'kot-naan', status: 'READY', quantity: 1 },
+      { kotItemId: 'naan', kotId: 'kot-naan', status: 'COMPLETED', quantity: 1 },
+    ];
+    expect(allocateVoid(line, [naan], { quantity: 4 })).toMatchObject({ parts, startedUnits: 4 });
+    expect(allocateVoid(line, [naan], { quantity: 4, kotItemId: 'naan' }).parts).toEqual(parts);
+  });
+
+  it('takes a waiting dish without touching the started one on the same ticket', () => {
+    const allocation = allocateVoid(
+      { ...plain, quantity: 2, voidedQuantity: 0, sentQuantity: 2 },
+      [kotItem('started', 'PREPARING', 1), kotItem('waiting', 'PENDING', 1)],
+      { quantity: 1 },
+    );
+    expect(allocation.parts.map(({ kotItemId }) => kotItemId)).toEqual(['waiting']);
+    expect(allocation.touchesStartedTicket).toBe(false);
   });
 
   it('voids from one KOT line when asked', () => {

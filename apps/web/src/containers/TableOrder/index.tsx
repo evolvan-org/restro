@@ -33,6 +33,7 @@ import OrderingMenu from '@/components/OrderingMenu';
 import OrderItemEditors, { type OrderItemEditorsHandle } from '@/components/OrderItemEditors';
 import { PageHeader } from '@/components/PageHeader';
 import SendOrderDialog from '@/components/SendOrderDialog';
+import { ServingGroupPicker } from '@/components/ServingGroups';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Sheet, SheetClose, SheetPortal, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
@@ -44,6 +45,7 @@ import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useMobileLayout from '@/hooks/useMobileLayout';
 import { getApiErrorBody, getApiErrorMessage } from '@/lib/api-error';
+import { servingGroupName, usedServingGroups } from '@/lib/serving-groups';
 import { tableOrderHref } from '@/lib/table-order';
 import { cn } from '@/lib/utils';
 import {
@@ -57,11 +59,13 @@ import {
 import { useGenerateBill, useOrderBill } from '@/services/api/requests/bills';
 import {
   useAddOrderItem,
+  useArrangeServingGroups,
   useCurrentOrder,
   useFireOrder,
   useOpenOrder,
   useOrderingTable,
   useRemoveOrderItem,
+  useStartNextGroup,
   useUpdateOrderItemInstructions,
   useUpdateOrderItemQuantity,
 } from '@/services/api/requests/orders';
@@ -126,6 +130,8 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
   const { mutateAsync: updateOrderItemInstructions, ...updateInstructions } =
     useUpdateOrderItemInstructions();
   const { mutateAsync: sendOrder, ...fireOrder } = useFireOrder();
+  const { mutateAsync: arrangeGroups, isPending: isArranging } = useArrangeServingGroups();
+  const { mutateAsync: startNextGroup, isPending: isStartingGroup } = useStartNextGroup();
   const [isSendDialogOpen, setIsSendDialogOpen] = useState(false);
   const [voidingItemId, setVoidingItemId] = useState<string | null>(null);
   const [wastingItemId, setWastingItemId] = useState<string | null>(null);
@@ -137,6 +143,8 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
     updateQuantity.isPending ||
     updateInstructions.isPending ||
     fireOrder.isPending ||
+    isArranging ||
+    isStartingGroup ||
     isGeneratingBill;
   const canUpdate = can(Permission.ORDER_UPDATE);
   const canWrite = can(Permission.ORDER_WRITE);
@@ -290,20 +298,47 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
   const unsentItems = activeItems
     .filter((item) => item.quantity > item.sentQuantity)
     .map((item) => ({ ...item, quantity: item.quantity - item.sentQuantity }));
+  // REST-182: dishes by serving group; an order served in one go keeps the plain list.
+  const servingGroups = usedServingGroups(activeItems);
+  const nextGroup = order?.nextServingGroup ?? null;
+  const sentStages = activeItems.flatMap((item) => item.kitchen ?? []);
+  const startedGroup =
+    order && sentStages.some(({ status }) => status !== 'COMPLETED') ? order.servingGroup : null;
+
+  function groupState(group: number): string {
+    const items = activeItems.filter((item) => item.servingGroup === group);
+    const stages = items.flatMap((item) => item.kitchen ?? []);
+    if (stages.length === 0) return 'Not sent';
+    if (group > (order?.servingGroup ?? 1) && stages.every(({ status }) => status === 'PENDING')) {
+      return 'Not started';
+    }
+    const unsent = items.some((item) => item.quantity > item.sentQuantity);
+    return !unsent && stages.every(({ status }) => status === 'COMPLETED')
+      ? 'Served'
+      : 'In progress';
+  }
+
+  async function handleStartGroup(): Promise<void> {
+    if (!order || !nextGroup) return;
+    try {
+      await startNextGroup({ orderId: order.id, expectedGroup: nextGroup.group });
+      toast.success(`${servingGroupName(nextGroup.group)} started`);
+    } catch {
+      // The request hook reports the error and refreshes the order.
+    }
+  }
+
   const cancelledItems = order?.items.filter((item) => item.status === 'CANCELLED') ?? [];
   // REST-115: captains void unsent / pending units; started ones need order:void-sent.
   const canVoidSent = can(Permission.ORDER_VOID_SENT);
   const canVoidItems =
     Boolean(order && ['OPEN', 'SUBMITTED'].includes(order.status)) &&
     (can(Permission.ORDER_VOID) || canVoidSent);
-  const orderStarted = activeItems.some((item) =>
-    (item.kitchen ?? []).some((stage) => stage.status !== 'PENDING'),
-  );
   const canChangeTable = can(Permission.RESERVATION_MOVE_TABLE);
   const canVoidOrder =
     can(Permission.ORDER_VOID) &&
     Boolean(order && ['OPEN', 'SUBMITTED'].includes(order.status)) &&
-    !orderStarted;
+    !order?.kitchenStarted;
   const voidingItem = activeItems.find((item) => item.id === voidingItemId) ?? null;
   // REST-151: anyone who logs waste can send a started dish to waste, with a photo as the proof.
   const orderOpen = Boolean(order && ['OPEN', 'SUBMITTED'].includes(order.status));
@@ -588,232 +623,281 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
                         </p>
                       </div>
                     )}
-                    <ul className="space-y-4">
-                      {activeItems.map((item) => (
-                        <li
-                          key={item.id}
-                          className="flex flex-col gap-1.5 border-b py-3.5 text-sm first:pt-0 last:border-0"
-                        >
-                          <div className="flex items-start justify-between gap-3 text-[15px] font-semibold">
-                            <p className="min-w-0 break-words">{item.name}</p>
-                            <span className="shrink-0 tabular-nums">{item.lineTotal}</span>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
-                            <span className="tabular-nums">
-                              {activeUnits(item) + (item.chargedVoidQuantity ?? 0)} ×{' '}
-                              {item.unitPrice}
+                    {nextGroup?.reminder && (
+                      <p
+                        role="status"
+                        className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-sm font-medium text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+                      >
+                        {servingGroupName(order.servingGroup)} is served. Start{' '}
+                        {servingGroupName(nextGroup.group)} when the guests are ready.
+                      </p>
+                    )}
+                    {servingGroups.map((group) => (
+                      <section
+                        key={group}
+                        aria-label={`Serve ${servingGroupName(group)}`}
+                        className="mb-4"
+                      >
+                        {servingGroups.length > 1 && (
+                          <div className="mb-3 flex items-center justify-between gap-3 rounded-lg bg-muted px-3 py-2 text-sm">
+                            <h3 className="font-semibold">Serve {servingGroupName(group)}</h3>
+                            <span className="text-xs font-medium text-muted-foreground">
+                              {groupState(group)}
                             </span>
-                            {lineStages(item).map((stage) => (
-                              <span
-                                key={stage.tone}
-                                className={cn(
-                                  'inline-flex items-center gap-1.5 font-medium',
-                                  STAGE_TEXT[stage.tone],
-                                )}
-                              >
-                                <span
-                                  className={cn('size-[7px] rounded-full', STAGE_DOT[stage.tone])}
-                                  aria-hidden
-                                />
-                                {stage.text}
-                              </span>
-                            ))}
                           </div>
-                          {voidSummary(item) && (
-                            <p className="text-[13px] text-red-700 dark:text-red-400">
-                              {voidSummary(item)}
-                            </p>
-                          )}
-                          {(!canEdit || item.quantity === item.sentQuantity) &&
-                            item.specialInstructions && (
-                              <p className="rounded-md bg-muted px-2 py-1.5 text-[13px] break-words">
-                                Note: {item.specialInstructions}
-                              </p>
-                            )}
-                          {item.stockUsageIssues?.map((issue) => (
-                            <p key={issue} className="break-words text-destructive">
-                              Stock usage skipped. {issue}
-                            </p>
-                          ))}
-                          {item.kitchenWaste?.map((wasted) => (
-                            <div
-                              key={wasted.voidId}
-                              role="status"
-                              className="flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
-                            >
-                              <p className="text-[13px]">
-                                <span className="font-semibold">
-                                  {wasted.quantity} wasted by the kitchen.
-                                </span>{' '}
-                                Still on the bill until you choose.
-                              </p>
-                              {orderOpen && (
-                                <span className="flex gap-2">
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    disabled={settleKitchenWaste.isPending}
-                                    onClick={() =>
-                                      settleKitchenWaste.mutate({
-                                        orderId: order.id,
-                                        voidId: wasted.voidId,
-                                        decision: 'REMAKE',
-                                      })
-                                    }
+                        )}
+                        <ul className="space-y-4">
+                          {activeItems
+                            .filter((item) => item.servingGroup === group)
+                            .map((item) => (
+                              <li
+                                key={item.id}
+                                className="flex flex-col gap-1.5 border-b py-3.5 text-sm first:pt-0 last:border-0"
+                              >
+                                <div className="flex items-start justify-between gap-3 text-[15px] font-semibold">
+                                  <p className="min-w-0 break-words">{item.name}</p>
+                                  <span className="shrink-0 tabular-nums">{item.lineTotal}</span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
+                                  <span className="tabular-nums">
+                                    {activeUnits(item) + (item.chargedVoidQuantity ?? 0)} ×{' '}
+                                    {item.unitPrice}
+                                  </span>
+                                  {lineStages(item).map((stage) => (
+                                    <span
+                                      key={stage.tone}
+                                      className={cn(
+                                        'inline-flex items-center gap-1.5 font-medium',
+                                        STAGE_TEXT[stage.tone],
+                                      )}
+                                    >
+                                      <span
+                                        className={cn(
+                                          'size-[7px] rounded-full',
+                                          STAGE_DOT[stage.tone],
+                                        )}
+                                        aria-hidden
+                                      />
+                                      {stage.text}
+                                    </span>
+                                  ))}
+                                </div>
+                                {voidSummary(item) && (
+                                  <p className="text-[13px] text-red-700 dark:text-red-400">
+                                    {voidSummary(item)}
+                                  </p>
+                                )}
+                                {(!canEdit || item.quantity === item.sentQuantity) &&
+                                  item.specialInstructions && (
+                                    <p className="rounded-md bg-muted px-2 py-1.5 text-[13px] break-words">
+                                      Note: {item.specialInstructions}
+                                    </p>
+                                  )}
+                                {item.stockUsageIssues?.map((issue) => (
+                                  <p key={issue} className="break-words text-destructive">
+                                    Stock usage skipped. {issue}
+                                  </p>
+                                ))}
+                                {item.kitchenWaste?.map((wasted) => (
+                                  <div
+                                    key={wasted.voidId}
+                                    role="status"
+                                    className="flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
                                   >
-                                    Remake
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    disabled={settleKitchenWaste.isPending}
-                                    onClick={() =>
-                                      settleKitchenWaste.mutate({
-                                        orderId: order.id,
-                                        voidId: wasted.voidId,
-                                        decision: 'TAKE_OFF_BILL',
-                                      })
-                                    }
-                                  >
-                                    Take off bill
-                                  </Button>
-                                </span>
-                              )}
-                            </div>
-                          ))}
-                          {/* Only unsent units are edited; lines with voids change only through Void. */}
-                          {canEdit &&
-                            item.quantity > item.sentQuantity &&
-                            (item.voidedQuantity ?? 0) === 0 && (
-                              <OrderItemEditors
-                                ref={(editor) => {
-                                  if (editor) itemEditors.current.set(item.id, editor);
-                                  else itemEditors.current.delete(item.id);
-                                }}
-                                item={item}
-                                onDraftChange={handleDraftChange}
-                                disabled={isMutating || isSendDialogOpen}
-                                onQuantity={async (input) => {
-                                  await updateOrderItemQuantity({
-                                    orderId: order.id,
-                                    itemId: item.id,
-                                    input,
-                                  });
-                                }}
-                                onInstructions={async (input) => {
-                                  await updateOrderItemInstructions({
-                                    orderId: order.id,
-                                    itemId: item.id,
-                                    input,
-                                  });
-                                }}
-                              />
-                            )}
-                          {(() => {
-                            const showAddMore =
-                              canEdit &&
-                              item.sentQuantity > 0 &&
-                              item.quantity === item.sentQuantity &&
-                              (item.voidedQuantity ?? 0) === 0;
-                            const showWaste =
-                              canWasteItems &&
-                              startedUnits(item) > 0 &&
-                              !item.selections?.components.length;
-                            const showVoid =
-                              canVoidItems && item.sentQuantity > 0 && activeUnits(item) > 0;
-                            const showRemove = canEdit && item.sentQuantity === 0;
-                            if (!showAddMore && !showWaste && !showVoid && !showRemove) return null;
-                            const voidBlocked = !canVoidSent && unstartedUnits(item) === 0;
-                            return (
-                              <div className="flex flex-wrap items-center justify-end gap-1.5">
-                                {showAddMore && (
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    className="mr-auto -ml-2"
-                                    disabled={isMutating}
-                                    aria-label={`Add one more ${item.name}`}
-                                    onClick={async () => {
-                                      try {
+                                    <p className="text-[13px]">
+                                      <span className="font-semibold">
+                                        {wasted.quantity} wasted by the kitchen.
+                                      </span>{' '}
+                                      Still on the bill until you choose.
+                                    </p>
+                                    {orderOpen && (
+                                      <span className="flex gap-2">
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          disabled={settleKitchenWaste.isPending}
+                                          onClick={() =>
+                                            settleKitchenWaste.mutate({
+                                              orderId: order.id,
+                                              voidId: wasted.voidId,
+                                              decision: 'REMAKE',
+                                            })
+                                          }
+                                        >
+                                          Remake
+                                        </Button>
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          variant="outline"
+                                          disabled={settleKitchenWaste.isPending}
+                                          onClick={() =>
+                                            settleKitchenWaste.mutate({
+                                              orderId: order.id,
+                                              voidId: wasted.voidId,
+                                              decision: 'TAKE_OFF_BILL',
+                                            })
+                                          }
+                                        >
+                                          Take off bill
+                                        </Button>
+                                      </span>
+                                    )}
+                                  </div>
+                                ))}
+                                {/* Only unsent units are edited; lines with voids change only through Void. */}
+                                {canEdit &&
+                                  item.quantity > item.sentQuantity &&
+                                  (item.voidedQuantity ?? 0) === 0 && (
+                                    <OrderItemEditors
+                                      ref={(editor) => {
+                                        if (editor) itemEditors.current.set(item.id, editor);
+                                        else itemEditors.current.delete(item.id);
+                                      }}
+                                      item={item}
+                                      onDraftChange={handleDraftChange}
+                                      disabled={isMutating || isSendDialogOpen}
+                                      onQuantity={async (input) => {
                                         await updateOrderItemQuantity({
                                           orderId: order.id,
                                           itemId: item.id,
-                                          input: { quantity: item.quantity + 1 },
+                                          input,
                                         });
-                                      } catch {
-                                        // The request hook reports the error.
-                                      }
-                                    }}
-                                  >
-                                    <Plus className="size-4" aria-hidden />
-                                    Add more
-                                  </Button>
-                                )}
-                                {showRemove && (
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    className="text-muted-foreground"
-                                    disabled={isMutating}
-                                    aria-label={`Remove ${item.name} from order`}
-                                    onClick={async () => {
-                                      try {
-                                        await removeOrderItem({
+                                      }}
+                                      onInstructions={async (input) => {
+                                        await updateOrderItemInstructions({
                                           orderId: order.id,
                                           itemId: item.id,
+                                          input,
                                         });
-                                      } catch {
-                                        // The request hook reports the error and leaves the line available.
-                                      }
-                                    }}
-                                  >
-                                    {removeItem.isPending &&
-                                    removeItem.variables?.itemId === item.id
-                                      ? 'Removing...'
-                                      : 'Remove'}
-                                  </Button>
+                                      }}
+                                    />
+                                  )}
+                                {/* Dishes not sent yet are arranged while sending the order. */}
+                                {canEdit && item.sentQuantity > 0 && unstartedUnits(item) > 0 && (
+                                  <div className="flex items-center justify-between gap-3 text-[13px] text-muted-foreground">
+                                    <span>Serve</span>
+                                    <ServingGroupPicker
+                                      name={item.name}
+                                      value={item.servingGroup}
+                                      disabled={isMutating}
+                                      onChange={(servingGroup) => {
+                                        // The request hook reports a failed move.
+                                        void arrangeGroups({
+                                          orderId: order.id,
+                                          items: [{ orderItemId: item.id, servingGroup }],
+                                        }).catch(() => undefined);
+                                      }}
+                                    />
+                                  </div>
                                 )}
-                                {showWaste && (
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    disabled={isMutating}
-                                    aria-label={`Send ${item.name} to waste`}
-                                    onClick={() => setWastingItemId(item.id)}
-                                  >
-                                    <Flame className="size-4" aria-hidden />
-                                    Waste
-                                  </Button>
-                                )}
-                                {showVoid && (
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    className="border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800 dark:border-red-900 dark:text-red-400"
-                                    disabled={isMutating || voidBlocked}
-                                    title={
-                                      voidBlocked
-                                        ? 'The kitchen has started this. Ask a manager to void it.'
-                                        : undefined
-                                    }
-                                    aria-label={`Void ${item.name}`}
-                                    onClick={() => setVoidingItemId(item.id)}
-                                  >
-                                    <Trash2 className="size-4" aria-hidden />
-                                    Void
-                                  </Button>
-                                )}
-                              </div>
-                            );
-                          })()}
-                        </li>
-                      ))}
-                    </ul>
+                                {(() => {
+                                  const showAddMore =
+                                    canEdit &&
+                                    item.sentQuantity > 0 &&
+                                    item.quantity === item.sentQuantity &&
+                                    (item.voidedQuantity ?? 0) === 0;
+                                  const showWaste =
+                                    canWasteItems &&
+                                    startedUnits(item) > 0 &&
+                                    !item.selections?.components.length;
+                                  const showVoid =
+                                    canVoidItems && item.sentQuantity > 0 && activeUnits(item) > 0;
+                                  const showRemove = canEdit && item.sentQuantity === 0;
+                                  if (!showAddMore && !showWaste && !showVoid && !showRemove)
+                                    return null;
+                                  const voidBlocked = !canVoidSent && unstartedUnits(item) === 0;
+                                  return (
+                                    <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                      {showAddMore && (
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="sm"
+                                          className="mr-auto -ml-2"
+                                          disabled={isMutating}
+                                          aria-label={`Add one more ${item.name}`}
+                                          onClick={async () => {
+                                            try {
+                                              await updateOrderItemQuantity({
+                                                orderId: order.id,
+                                                itemId: item.id,
+                                                input: { quantity: item.quantity + 1 },
+                                              });
+                                            } catch {
+                                              // The request hook reports the error.
+                                            }
+                                          }}
+                                        >
+                                          <Plus className="size-4" aria-hidden />
+                                          Add more
+                                        </Button>
+                                      )}
+                                      {showRemove && (
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="sm"
+                                          className="text-muted-foreground"
+                                          disabled={isMutating}
+                                          aria-label={`Remove ${item.name} from order`}
+                                          onClick={async () => {
+                                            try {
+                                              await removeOrderItem({
+                                                orderId: order.id,
+                                                itemId: item.id,
+                                              });
+                                            } catch {
+                                              // The request hook reports the error and leaves the line available.
+                                            }
+                                          }}
+                                        >
+                                          {removeItem.isPending &&
+                                          removeItem.variables?.itemId === item.id
+                                            ? 'Removing...'
+                                            : 'Remove'}
+                                        </Button>
+                                      )}
+                                      {showWaste && (
+                                        <Button
+                                          type="button"
+                                          variant="outline"
+                                          size="sm"
+                                          disabled={isMutating}
+                                          aria-label={`Send ${item.name} to waste`}
+                                          onClick={() => setWastingItemId(item.id)}
+                                        >
+                                          <Flame className="size-4" aria-hidden />
+                                          Waste
+                                        </Button>
+                                      )}
+                                      {showVoid && (
+                                        <Button
+                                          type="button"
+                                          variant="outline"
+                                          size="sm"
+                                          className="border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800 dark:border-red-900 dark:text-red-400"
+                                          disabled={isMutating || voidBlocked}
+                                          title={
+                                            voidBlocked
+                                              ? 'The kitchen has started this. Ask a manager to void it.'
+                                              : undefined
+                                          }
+                                          aria-label={`Void ${item.name}`}
+                                          onClick={() => setVoidingItemId(item.id)}
+                                        >
+                                          <Trash2 className="size-4" aria-hidden />
+                                          Void
+                                        </Button>
+                                      )}
+                                    </div>
+                                  );
+                                })()}
+                              </li>
+                            ))}
+                        </ul>
+                      </section>
+                    ))}
                     {cancelledItems.length > 0 && (
                       <details className="border-t pt-3 text-sm text-muted-foreground">
                         <summary className="cursor-pointer">
@@ -889,6 +973,19 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
                       <span className="text-muted-foreground">Total</span>
                       <span className="font-semibold tabular-nums">{order.total}</span>
                     </div>
+                    {canEdit && nextGroup && (
+                      <Button
+                        type="button"
+                        variant={nextGroup.reminder ? 'default' : 'outline'}
+                        className="h-11 w-full rounded-2xl"
+                        disabled={isMutating || isSendDialogOpen}
+                        onClick={() => void handleStartGroup()}
+                      >
+                        {isStartingGroup
+                          ? 'Starting…'
+                          : `Start ${servingGroupName(nextGroup.group)}`}
+                      </Button>
+                    )}
                     {canEdit && (
                       <Button
                         type="button"
@@ -981,6 +1078,8 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
             items={unsentItems}
             result={fireOrder.data}
             isPending={isMutating}
+            startedGroup={startedGroup}
+            onArrange={(items) => arrangeGroups({ orderId: order.id, items })}
             onConfirm={() => sendOrder(order.id)}
             onClose={() => {
               setIsSendDialogOpen(false);

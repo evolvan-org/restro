@@ -9,6 +9,7 @@ const menuCategorySelect = {
   name: true,
   categoryType: true,
   taxClass: true,
+  servingGroup: true,
   sortOrder: true,
   isActive: true,
   createdAt: true,
@@ -23,6 +24,7 @@ export type MenuCategoryChanges = {
   name?: string;
   categoryType?: CategoryType;
   taxClass?: TaxClass;
+  servingGroup?: number;
   sortOrder?: number;
   isActive?: boolean;
 };
@@ -31,6 +33,7 @@ export type NewMenuCategory = {
   name: string;
   categoryType: CategoryType;
   taxClass: TaxClass;
+  servingGroup: number;
   sortOrder: number;
 };
 

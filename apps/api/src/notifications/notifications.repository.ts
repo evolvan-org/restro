@@ -121,4 +121,21 @@ export class NotificationsRepository {
       select: ticketSelect,
     });
   }
+
+  /** The table an order is on, with its captain, for the "start the next group" reminder. */
+  findOrderTable(restaurantId: string, orderId: string) {
+    return this.prisma.order.findFirst({
+      where: { id: orderId, restaurantId },
+      select: {
+        tableId: true,
+        table: {
+          select: {
+            tableNumber: true,
+            captainUserId: true,
+            mergedTables: { select: { tableNumber: true }, orderBy: { tableNumber: 'asc' } },
+          },
+        },
+      },
+    });
+  }
 }

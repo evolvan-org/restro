@@ -1,8 +1,9 @@
 'use client';
 
 import type { FireOrderResponse, OrderItem } from '@rms/api-contract';
-import type { ReactElement } from 'react';
+import { type ReactElement, useState } from 'react';
 
+import ServingGroups from '@/components/ServingGroups';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
@@ -19,20 +20,43 @@ type Props = {
   items: OrderItem[];
   result?: FireOrderResponse;
   isPending: boolean;
+  /** Latest group already started while earlier dishes are unserved; null when nothing is. */
+  startedGroup: number | null;
+  onArrange: (items: { orderItemId: string; servingGroup: number }[]) => Promise<unknown>;
   onConfirm: () => Promise<FireOrderResponse>;
   onClose: () => void;
 };
+
+/** Where the dish is made; a combo can be both. */
+function stationsOf(item: OrderItem): string {
+  const types = item.selections?.components.length
+    ? item.selections.components.map((component) => component.itemType)
+    : [item.itemType];
+  return [...new Set(types.map((type) => (type === 'FOOD' ? 'Kitchen' : 'Bar')))].join(', ');
+}
 
 export default function SendOrderDialog({
   items,
   result,
   isPending,
+  startedGroup,
+  onArrange,
   onConfirm,
   onClose,
 }: Props): ReactElement {
+  // Only the captain's changes; every other dish keeps the group it came with.
+  const [groups, setGroups] = useState<ReadonlyMap<string, number>>(new Map());
+  const groupOf = (item: OrderItem): number => groups.get(item.id) ?? item.servingGroup;
+
   async function submit(): Promise<void> {
     if (isPending) return;
     try {
+      const moved = items.filter((item) => groupOf(item) !== item.servingGroup);
+      if (moved.length > 0) {
+        await onArrange(
+          moved.map((item) => ({ orderItemId: item.id, servingGroup: groupOf(item) })),
+        );
+      }
       await onConfirm();
     } catch {
       // The mutation hook reports the error; keep the dialog open for retry.
@@ -46,7 +70,10 @@ export default function SendOrderDialog({
         if (!open && !isPending) onClose();
       }}
     >
-      <DialogContent showCloseButton={!isPending}>
+      <DialogContent
+        showCloseButton={!isPending}
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+      >
         <DialogHeader>
           <DialogTitle>{result ? 'Order sent' : 'Send order?'}</DialogTitle>
           <ContextualHelp topic="Sending an order">
@@ -85,34 +112,31 @@ export default function SendOrderDialog({
             ))}
           </div>
         ) : (
-          <ul className="max-h-64 space-y-2 overflow-y-auto text-sm">
-            {items.map((item) => (
-              <li key={item.id} className="flex items-start justify-between gap-3">
-                <span>
+          <ServingGroups
+            startedGroup={startedGroup}
+            disabled={isPending}
+            onChange={(changes) =>
+              setGroups((current) => {
+                const next = new Map(current);
+                for (const { id, servingGroup } of changes) next.set(id, servingGroup);
+                return next;
+              })
+            }
+            items={items.map((item) => ({
+              id: item.id,
+              name: item.name,
+              servingGroup: groupOf(item),
+              menuServingGroup: item.menuServingGroup,
+              content: (
+                <>
                   {item.quantity} × {item.name}
-                  {item.specialInstructions && (
-                    <span className="block break-words text-muted-foreground">
-                      {item.specialInstructions}
-                    </span>
-                  )}
-                </span>
-                <span className="flex flex-wrap justify-end gap-1">
-                  {[
-                    ...new Set(
-                      (item.selections?.components.length
-                        ? item.selections.components.map((component) => component.itemType)
-                        : [item.itemType]
-                      ).map((type) => (type === 'FOOD' ? 'KITCHEN' : 'BAR')),
-                    ),
-                  ].map((destination) => (
-                    <Badge key={destination} variant="outline">
-                      {destination}
-                    </Badge>
-                  ))}
-                </span>
-              </li>
-            ))}
-          </ul>
+                  <span className="block text-xs text-muted-foreground">
+                    {[stationsOf(item), item.specialInstructions].filter(Boolean).join(' · ')}
+                  </span>
+                </>
+              ),
+            }))}
+          />
         )}
 
         <DialogFooter>

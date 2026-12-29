@@ -23,12 +23,17 @@ export const taxClassSchema = z.enum(['GST', 'LIQUOR_VAT'], {
   errorMap: () => ({ message: 'Tax class must be GST or LIQUOR_VAT' }),
 });
 
+/** Served 1st, 2nd or 3rd (REST-182). */
+export const servingGroupSchema = z.number().int().min(1).max(3);
+
 export const menuCategorySchema = z
   .object({
     id: z.string().uuid(),
     name: z.string(),
     categoryType: categoryTypeSchema,
     taxClass: taxClassSchema,
+    /** When its dishes are usually served; captains can change it for each order. */
+    servingGroup: servingGroupSchema,
     sortOrder: z.number().int(),
     isActive: z.boolean(),
     createdAt: z.string().datetime(),
@@ -53,6 +58,7 @@ export const createMenuCategoryRequestSchema = z
     taxClass: taxClassSchema
       .optional()
       .describe('Omit to default from the category type: BAR ⇒ LIQUOR_VAT, FOOD ⇒ GST'),
+    servingGroup: servingGroupSchema.optional().describe('Omit to serve 1st'),
     sortOrder: sortOrderSchema.optional().describe('Omit to place the category at the end'),
   })
   .strict();
@@ -62,6 +68,7 @@ export const updateMenuCategoryRequestSchema = z
     name: categoryNameSchema.optional(),
     categoryType: categoryTypeSchema.optional(),
     taxClass: taxClassSchema.optional(),
+    servingGroup: servingGroupSchema.optional(),
     sortOrder: sortOrderSchema.optional(),
     isActive: z.boolean().optional(),
   })
@@ -83,6 +90,7 @@ export const reorderMenuCategoriesRequestSchema = z
 export const reorderMenuCategoriesResponseSchema = menuCategoryListResponseSchema;
 
 export type CategoryType = z.infer<typeof categoryTypeSchema>;
+export type ServingGroup = z.infer<typeof servingGroupSchema>;
 export type TaxClass = z.infer<typeof taxClassSchema>;
 export type MenuCategory = z.infer<typeof menuCategorySchema>;
 export type MenuCategoryListQuery = z.infer<typeof menuCategoryListQuerySchema>;

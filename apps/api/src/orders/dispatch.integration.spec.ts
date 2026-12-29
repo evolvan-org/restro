@@ -17,7 +17,7 @@ describeWithPostgres('Order dispatch in PostgreSQL (REST-180)', () => {
   const prisma = new PrismaService({ datasourceUrl: databaseUrl });
   const service = new OrdersService(
     new OrdersRepository(prisma),
-    { ticketReady: jest.fn() } as unknown as NotificationsService,
+    { ticketReady: jest.fn(), nextGroupReminder: jest.fn() } as unknown as NotificationsService,
     { publish: jest.fn() } as unknown as QrRealtimePublisher,
     {} as ThermalPrintingService,
     {} as StockConsumptionService,
@@ -26,10 +26,15 @@ describeWithPostgres('Order dispatch in PostgreSQL (REST-180)', () => {
   const restaurants: string[] = [];
   let actor: Actor;
   let orderId: string;
+  let orderItemId: string;
   let kitchen: string;
   let bar: string;
 
-  async function createRestaurant(): Promise<{ actor: Actor; orderId: string }> {
+  async function createRestaurant(): Promise<{
+    actor: Actor;
+    orderId: string;
+    orderItemId: string;
+  }> {
     const { id: restaurantId } = await prisma.restaurant.create({
       data: { name: 'REST-180', dispatchKitchenEnabled: true, dispatchBarEnabled: true },
     });
@@ -62,7 +67,17 @@ describeWithPostgres('Order dispatch in PostgreSQL (REST-180)', () => {
         businessDate: new Date('2026-12-24'),
       },
     });
+    const category = await prisma.menuCategory.create({
+      data: { restaurantId, name: 'Mains', categoryType: 'FOOD' },
+    });
+    const menuItem = await prisma.menuItem.create({
+      data: { restaurantId, categoryId: category.id, name: 'Dal', itemType: 'FOOD', price: 100 },
+    });
+    const orderItem = await prisma.orderItem.create({
+      data: { orderId: order.id, menuItemId: menuItem.id, quantity: 2, unitPrice: 100 },
+    });
     return {
+      orderItemId: orderItem.id,
       orderId: order.id,
       actor: {
         restaurantId,
@@ -87,20 +102,35 @@ describeWithPostgres('Order dispatch in PostgreSQL (REST-180)', () => {
         kotNumber,
         destination,
         status: 'PREPARING',
+        items: {
+          create: { orderItemId, quantity: 1, status: 'PREPARING', calledAt: new Date() },
+        },
       },
     });
     return kot.id;
   }
 
-  const markReady = (id: string) =>
-    service.updateKotStatus(actor, id, { status: 'READY', expectedStatus: 'PREPARING' });
+  const itemOf = (kotId: string) => prisma.kotItem.findFirstOrThrow({ where: { kotId } });
+  /** The slip for some tickets, one dish each. */
+  const slip = async (...kotIds: string[]) => ({
+    orderId,
+    items: await Promise.all(
+      kotIds.map(async (kotId) => ({ kotItemId: (await itemOf(kotId)).id, quantity: 1 })),
+    ),
+  });
+
+  const markReady = async (id: string) =>
+    service.updateKotItems(actor, id, {
+      action: 'READY',
+      items: [{ id: (await itemOf(id)).id, expectedReadyQuantity: 0, readyQuantity: 1 }],
+    });
   const statuses = async () =>
     (await prisma.kot.findMany({ where: { orderId }, orderBy: { kotNumber: 'asc' } })).map(
       ({ status }) => status,
     );
 
   beforeEach(async () => {
-    ({ actor, orderId } = await createRestaurant());
+    ({ actor, orderId, orderItemId } = await createRestaurant());
     kitchen = await createTicket('KOT-000001', 'KITCHEN');
     bar = await createTicket('KOT-000002', 'BAR');
   });
@@ -109,7 +139,10 @@ describeWithPostgres('Order dispatch in PostgreSQL (REST-180)', () => {
     const where = { restaurantId: { in: restaurants.splice(0) } };
     await prisma.$transaction([
       prisma.preparationEvent.deleteMany({ where }),
+      prisma.kot.deleteMany({ where }),
       prisma.order.deleteMany({ where }),
+      prisma.menuItem.deleteMany({ where }),
+      prisma.menuCategory.deleteMany({ where }),
       prisma.restaurantTable.deleteMany({ where }),
       prisma.tableStatus.deleteMany({ where }),
       prisma.diningSection.deleteMany({ where }),
@@ -153,7 +186,7 @@ describeWithPostgres('Order dispatch in PostgreSQL (REST-180)', () => {
   it('sends the whole slip and records who sent each ticket', async () => {
     await markReady(kitchen);
     await markReady(bar);
-    await service.sendDispatch(actor, { orderId, kotIds: [kitchen, bar] });
+    await service.sendDispatch(actor, await slip(kitchen, bar));
 
     expect(await statuses()).toEqual(['COMPLETED', 'COMPLETED']);
     for (const kotId of [kitchen, bar]) {
@@ -163,8 +196,8 @@ describeWithPostgres('Order dispatch in PostgreSQL (REST-180)', () => {
       });
       expect(events.map(({ action, status }) => [action, status])).toEqual([
         ['BASELINE', 'PREPARING'],
-        ['STATUS', 'READY'],
-        ['STATUS', 'COMPLETED'],
+        ['ITEM_READY', 'READY'],
+        ['ITEM_SERVED', 'COMPLETED'],
       ]);
       expect(events.at(-1)?.recordedByUserId).toBe(actor.userId);
     }
@@ -175,8 +208,8 @@ describeWithPostgres('Order dispatch in PostgreSQL (REST-180)', () => {
     await markReady(kitchen);
     await markReady(bar);
     const results = await Promise.allSettled([
-      service.sendDispatch(actor, { orderId, kotIds: [kitchen, bar] }),
-      service.sendDispatch(actor, { orderId, kotIds: [bar, kitchen] }),
+      service.sendDispatch(actor, await slip(kitchen, bar)),
+      service.sendDispatch(actor, await slip(bar, kitchen)),
     ]);
     const refused = results.filter((result) => result.status === 'rejected');
     expect(refused).toHaveLength(1);
@@ -190,21 +223,21 @@ describeWithPostgres('Order dispatch in PostgreSQL (REST-180)', () => {
 
   it('sends nothing when one ticket is not ready', async () => {
     await markReady(kitchen);
-    await expect(
-      service.sendDispatch(actor, { orderId, kotIds: [kitchen, bar] }),
-    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.sendDispatch(actor, await slip(kitchen, bar))).rejects.toBeInstanceOf(
+      ConflictException,
+    );
     expect(await statuses()).toEqual(['READY', 'PREPARING']);
   });
 
   it("hides another restaurant's order", async () => {
     await markReady(kitchen);
     const other = await createRestaurant();
-    await expect(
-      service.sendDispatch(other.actor, { orderId, kotIds: [kitchen] }),
-    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.sendDispatch(other.actor, await slip(kitchen))).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
     // An order of the caller's own does not open up someone else's ticket either.
     await expect(
-      service.sendDispatch(other.actor, { orderId: other.orderId, kotIds: [kitchen] }),
+      service.sendDispatch(other.actor, { ...(await slip(kitchen)), orderId: other.orderId }),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect((await service.dispatchBoard(other.actor)).ready).toEqual([]);
     expect(await statuses()).toEqual(['READY', 'PREPARING']);

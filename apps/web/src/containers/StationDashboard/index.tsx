@@ -13,7 +13,12 @@ import {
   LANES,
   type StationConfig,
 } from '@/components/StationDisplay/config';
-import { formatElapsed, sortOldestFirst, urgencyOf } from '@/components/StationDisplay/mapper';
+import {
+  formatElapsed,
+  sortOldestFirst,
+  urgencyOf,
+  workingSince,
+} from '@/components/StationDisplay/mapper';
 import type { ActiveTicket } from '@/components/StationDisplay/TicketCard';
 import { buttonVariants } from '@/components/ui/button';
 import useNow from '@/hooks/useNow';
@@ -118,34 +123,40 @@ function StationSummary({ station, href }: { station: StationConfig; href: strin
           </p>
         ) : (
           <ul>
-            {tickets.slice(0, OLDEST_SHOWN).map((ticket) => (
-              <li
-                key={ticket.id}
-                className="flex flex-wrap items-center gap-3 border-b px-3.5 py-2.5 text-sm last:border-b-0"
-              >
-                <span className="w-24 font-semibold">{ticket.kotNumber}</span>
-                <b>{formatTableLabel(ticket.table.tableNumber, ticket.table.mergedTableNumbers)}</b>
-                <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground">
-                  {ticket.table.section.name}
-                </span>
-                <span
-                  className={cn(
-                    'rounded-full px-2.5 py-0.5 text-xs font-semibold',
-                    STATUS_TONE[ticket.status],
-                  )}
+            {tickets.slice(0, OLDEST_SHOWN).map((ticket) => {
+              const since = workingSince(ticket);
+              return (
+                <li
+                  key={ticket.id}
+                  className="flex flex-wrap items-center gap-3 border-b px-3.5 py-2.5 text-sm last:border-b-0"
                 >
-                  {LANES[ticket.status].label}
-                </span>
-                <span
-                  className={cn(
-                    'ml-auto font-bold tabular-nums',
-                    urgencyOf(ticket, station, now) === 'late' && 'text-red-700 dark:text-red-300',
-                  )}
-                >
-                  {formatElapsed(ticket.createdAt, now)}
-                </span>
-              </li>
-            ))}
+                  <span className="w-24 font-semibold">{ticket.kotNumber}</span>
+                  <b>
+                    {formatTableLabel(ticket.table.tableNumber, ticket.table.mergedTableNumbers)}
+                  </b>
+                  <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground">
+                    {ticket.table.section.name}
+                  </span>
+                  <span
+                    className={cn(
+                      'rounded-full px-2.5 py-0.5 text-xs font-semibold',
+                      STATUS_TONE[ticket.status],
+                    )}
+                  >
+                    {LANES[ticket.status].label}
+                  </span>
+                  <span
+                    className={cn(
+                      'ml-auto font-bold tabular-nums',
+                      urgencyOf(ticket, station, now) === 'late' &&
+                        'text-red-700 dark:text-red-300',
+                    )}
+                  >
+                    {since && formatElapsed(since, now)}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>

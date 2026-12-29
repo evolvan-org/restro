@@ -162,19 +162,15 @@ export class ScenarioRunner {
     await this.voidItems(order.id, items, byStage('PENDING'), captain, voidIds);
     this.timeline.mark(sim(8));
 
-    const kots = await this.db.kot.findMany({
-      where: { orderId: order.id },
-      select: { id: true, status: true },
-    });
-    await this.moveKots(kots, 'PREPARING');
+    await this.moveKots(order.id, 'START');
     this.timeline.mark(sim(11));
     await this.voidItems(order.id, items, byStage('PREPARING'), this.api.manager, voidIds);
     this.timeline.mark(sim(16));
-    await this.moveKots(kots, 'READY');
+    await this.moveKots(order.id, 'READY');
     this.timeline.mark(sim(28));
     await this.voidItems(order.id, items, byStage('READY'), this.api.manager, voidIds);
     this.timeline.mark(sim(31));
-    await this.moveKots(kots, 'COMPLETED');
+    await this.moveKots(order.id, 'SERVE');
     this.timeline.mark(sim(34));
     await this.voidItems(order.id, items, byStage('COMPLETED'), this.api.manager, voidIds);
     this.timeline.mark(sim(47));
@@ -207,16 +203,44 @@ export class ScenarioRunner {
     this.stats.bills += plan.cancelFirstBill ? 2 : 1;
   }
 
-  private async moveKots(
-    kots: { id: string; status: string }[],
-    status: 'PREPARING' | 'READY' | 'COMPLETED',
-  ): Promise<void> {
+  /** Moves every dish still on the order's tickets one step, as the station screens do. */
+  private async moveKots(orderId: string, action: 'START' | 'READY' | 'SERVE'): Promise<void> {
+    const kots = await this.db.kot.findMany({
+      where: { orderId, voidedAt: null, status: { not: 'COMPLETED' } },
+      select: {
+        id: true,
+        items: {
+          select: { id: true, quantity: true, voidedQuantity: true, readyQuantity: true },
+        },
+      },
+    });
     for (const kot of kots) {
-      await this.api.kitchen.patch(`/kots/${kot.id}/status`, {
-        expectedStatus: kot.status,
-        status,
-      });
-      kot.status = status;
+      const items = kot.items
+        .map(({ id, quantity, voidedQuantity, readyQuantity }) => ({
+          id,
+          active: quantity - voidedQuantity,
+          readyQuantity,
+        }))
+        .filter(({ active }) => active > 0);
+      if (items.length === 0) continue;
+      await this.api.kitchen.patch(
+        `/kots/${kot.id}/items`,
+        action === 'START'
+          ? { action, itemIds: items.map(({ id }) => id) }
+          : action === 'READY'
+            ? {
+                action,
+                items: items.map(({ id, active, readyQuantity }) => ({
+                  id,
+                  expectedReadyQuantity: readyQuantity,
+                  readyQuantity: active,
+                })),
+              }
+            : {
+                action,
+                items: items.map(({ id, readyQuantity }) => ({ id, quantity: readyQuantity })),
+              },
+      );
     }
   }
 
