@@ -334,14 +334,11 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
   const canVoidItems =
     Boolean(order && ['OPEN', 'SUBMITTED'].includes(order.status)) &&
     (can(Permission.ORDER_VOID) || canVoidSent);
-  const orderStarted = activeItems.some((item) =>
-    (item.kitchen ?? []).some((stage) => stage.status !== 'PENDING'),
-  );
   const canChangeTable = can(Permission.RESERVATION_MOVE_TABLE);
   const canVoidOrder =
     can(Permission.ORDER_VOID) &&
     Boolean(order && ['OPEN', 'SUBMITTED'].includes(order.status)) &&
-    !orderStarted;
+    !order?.kitchenStarted;
   const voidingItem = activeItems.find((item) => item.id === voidingItemId) ?? null;
   // REST-151: anyone who logs waste can send a started dish to waste, with a photo as the proof.
   const orderOpen = Boolean(order && ['OPEN', 'SUBMITTED'].includes(order.status));

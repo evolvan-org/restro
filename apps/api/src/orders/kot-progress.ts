@@ -41,14 +41,15 @@ export function earliestReadyAt(items: readonly { readyAt: Date | null }[]): Dat
 }
 
 /**
- * A ticket's status from its lines. Fully voided lines don't count, and a ticket with nothing left
- * is done. A line waiting for the captain keeps a started ticket at PREPARING.
+ * A ticket's status from its lines. Fully voided lines don't count towards ready or done, and a ticket
+ * with nothing left is done. A started ticket never goes back to PENDING, even when the started dish
+ * was voided: PENDING is what lets a whole order be voided (REST-115).
  */
 export function rollUpStatus(items: readonly StatusItem[]): KotStatus {
   const statuses = items.filter((item) => activeQuantity(item) > 0).map((item) => item.status);
   if (statuses.every((status) => status === 'COMPLETED')) return 'COMPLETED';
   if (statuses.every((status) => status === 'READY' || status === 'COMPLETED')) return 'READY';
-  return statuses.some((status) => status !== 'PENDING') ? 'PREPARING' : 'PENDING';
+  return items.some((item) => item.status !== 'PENDING') ? 'PREPARING' : 'PENDING';
 }
 
 export function clampAfterVoid(

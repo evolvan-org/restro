@@ -47,6 +47,11 @@ describe('rollUpStatus', () => {
     expect(rollUpStatus([at('COMPLETED'), at('PENDING', 0)])).toBe('COMPLETED');
     expect(rollUpStatus([at('PREPARING', 0)])).toBe('COMPLETED');
   });
+
+  it('never puts a started ticket back to PENDING when its started dish is voided', () => {
+    expect(rollUpStatus([at('PREPARING', 0), at('PENDING')])).toBe('PREPARING');
+    expect(rollUpStatus([at('PENDING', 0), at('PENDING')])).toBe('PENDING');
+  });
 });
 
 describe('voids', () => {

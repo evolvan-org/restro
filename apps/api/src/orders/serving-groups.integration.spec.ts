@@ -263,6 +263,22 @@ describeWithPostgres('Serving groups in PostgreSQL (REST-182)', () => {
     expect((await kotItem(soup)).kot).toMatchObject({ status: 'COMPLETED', voidedAt: null });
   });
 
+  it('keeps a ticket started when its started dish is voided and a group waits', async () => {
+    const soup = await add('Soup', 1);
+    await add('Cake', 3);
+    await service.fire(actor, orderId);
+    await cook(soup);
+
+    const started = await kotItem(soup);
+    await voids.withLockedOrder(actor.restaurantId, orderId, async (context) => {
+      await context.addKotItemVoided(started.id, 1, started.status);
+      await context.settleTickets([started.kotId]);
+    });
+    // PENDING would let the whole order be voided, along with a dish the guest still pays for.
+    expect((await kotItem(soup)).kot).toMatchObject({ status: 'PREPARING', voidedAt: null });
+    expect(await start(3)).toMatchObject({ kitchenStarted: true });
+  });
+
   it('lowers the ready count when a ready unit is voided', async () => {
     const naan = await add('Naan', 1, 6);
     await service.fire(actor, orderId);

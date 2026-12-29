@@ -116,6 +116,9 @@ export const orderSchema = z
     readyToServe: z
       .boolean()
       .describe('True when at least one KOT exists and all KOTs are COMPLETED; derived read only'),
+    kitchenStarted: z
+      .boolean()
+      .describe('A station has started a ticket, so the order can no longer be voided as a whole'),
     /** Latest serving group the captain started (REST-182). */
     servingGroup: servingGroupSchema,
     /** The lowest group still waiting for the captain; null when none is. */

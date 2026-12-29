@@ -91,6 +91,13 @@ describe('withItemChanges', () => {
     expect(undone).toMatchObject({ status: 'PREPARING', items: [{ readyQuantity: 0 }] });
   });
 
+  it('keeps a ticket started when its started dish was voided', () => {
+    const voided = dish('soup', { voidedQuantity: 1 });
+    const next = dish('naan', { status: 'PENDING' });
+    const start = { action: 'START' as const, itemIds: ['other'] };
+    expect(withItemChanges(ticket([voided, next]), start).status).toBe('PREPARING');
+  });
+
   it('keeps the ticket until the last group is served', () => {
     const soup = dish('soup', ready);
     const serve = { action: 'SERVE' as const, items: [{ id: 'soup', quantity: 1 }] };

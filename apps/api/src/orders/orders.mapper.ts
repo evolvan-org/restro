@@ -81,6 +81,7 @@ export function toOrder(record: OrderRecord): Order {
       discountAmount: (openBill?.discountAmount ?? 0).toFixed(2),
     },
     readyToServe: kots.length > 0 && kots.every((ticket) => ticket.status === 'COMPLETED'),
+    kitchenStarted: kots.some((ticket) => ticket.status !== 'PENDING'),
     nextServingGroup: nextServingGroup(
       record.items.flatMap(({ id, kotItems }) =>
         kotItems.map((kotItem) => ({ ...kotItem, orderItemId: id })),

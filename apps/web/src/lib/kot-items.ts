@@ -23,7 +23,8 @@ function ticketStatus(items: readonly KotItem[]): KotStatus {
   const statuses = items.filter((item) => activeUnits(item) > 0).map(({ status }) => status);
   if (statuses.every((status) => status === 'COMPLETED')) return 'COMPLETED';
   if (statuses.every((status) => status === 'COMPLETED' || status === 'READY')) return 'READY';
-  return statuses.every((status) => status === 'PENDING') ? 'PENDING' : 'PREPARING';
+  // A voided dish that was started still counts: a started ticket never goes back to PENDING.
+  return items.every(({ status }) => status === 'PENDING') ? 'PENDING' : 'PREPARING';
 }
 
 /** What a ticket looks like once the API accepts `input`, so a tap shows at once (REST-182). */
