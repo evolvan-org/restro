@@ -48,14 +48,18 @@ import CsvImportForm from './csv-import-form';
 import { InventoryDialog } from './form-controls';
 import IngredientDetailPanel, { type PanelAction } from './IngredientDetailPanel';
 import IngredientList from './IngredientList';
-import { MovementList, PurchaseList, ReceiptList, SupplierList } from './inventory-lists';
+import { MovementList, PurchaseList, ReceiptList } from './inventory-lists';
 import { primaryAction } from './inventory-view';
+import { PriceChanges } from './PriceChanges';
+import { PriceHistory } from './PriceHistory';
 import { DocumentForm } from './purchase-forms';
+import { SupplierView } from './SupplierView';
 
-type View = 'stock' | 'purchases' | 'receipts' | 'suppliers';
+type View = 'stock' | 'purchases' | 'receipts' | 'suppliers' | 'prices';
 type ItemDialog =
   | { type: 'create' | 'import' }
   | { type: 'edit' | 'open' | 'archive' | 'purchase' | 'history'; item: InventoryListItem }
+  | { type: 'prices'; item: { id: string; name: string } }
   | { type: 'adjust'; item: InventoryListItem; reason?: string }
   | { type: 'waste'; item: InventoryListItem; batch?: InventoryBatch };
 
@@ -190,7 +194,13 @@ export default function Inventory(): ReactElement | null {
   const [dialog, setDialog] = useState<ItemDialog>();
   const close = useCallback(() => setDialog(undefined), []);
   const { mutateAsync: exportCsv, isPending: exporting } = useExportInventoryCsv();
-  const openOrders = useInventoryItemSummary('', allowed).data?.openPurchaseOrders ?? 0;
+  const summary = useInventoryItemSummary('', allowed).data;
+  const openOrders = summary?.openPurchaseOrders ?? 0;
+  const openPrices = summary?.openPriceChanges ?? 0;
+  const showPrices = useCallback(
+    (item: { id: string; name: string }) => setDialog({ type: 'prices', item }),
+    [],
+  );
 
   if (!allowed) return null;
 
@@ -202,6 +212,7 @@ export default function Inventory(): ReactElement | null {
     },
     { value: 'receipts', label: 'Goods receipts' },
     { value: 'suppliers', label: 'Suppliers' },
+    { value: 'prices', label: openPrices > 0 ? `Price changes · ${openPrices}` : 'Price changes' },
   ] as const;
 
   return (
@@ -302,7 +313,8 @@ export default function Inventory(): ReactElement | null {
         )}
         {view === 'purchases' && <PurchaseList />}
         {view === 'receipts' && <ReceiptList />}
-        {view === 'suppliers' && <SupplierList />}
+        {view === 'suppliers' && <SupplierView onItemPrices={showPrices} />}
+        {view === 'prices' && <PriceChanges openCount={openPrices} onItemPrices={showPrices} />}
       </div>
 
       {dialog?.type === 'create' && <ItemForm onClose={close} />}
@@ -332,6 +344,16 @@ export default function Inventory(): ReactElement | null {
           onClose={close}
         >
           <MovementList item={dialog.item} />
+        </InventoryDialog>
+      )}
+      {dialog?.type === 'prices' && (
+        <InventoryDialog
+          wide
+          title={dialog.item.name}
+          description="Prices paid and set, before GST"
+          onClose={close}
+        >
+          <PriceHistory stockItemId={dialog.item.id} />
         </InventoryDialog>
       )}
       <ActionSheet

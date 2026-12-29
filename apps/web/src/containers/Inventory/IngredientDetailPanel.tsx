@@ -39,13 +39,15 @@ import {
   stockValue,
   trimQuantity,
 } from './inventory-view';
+import { PriceHistory } from './PriceHistory';
 
 export type PanelAction = 'primary' | 'adjust' | 'waste' | 'edit' | 'archive' | 'history';
-type DetailTab = 'batches' | 'history' | 'details';
+type DetailTab = 'batches' | 'history' | 'prices' | 'details';
 
 const TABS = [
   { value: 'batches', label: 'Batches' },
   { value: 'history', label: 'Movement history' },
+  { value: 'prices', label: 'Prices' },
   { value: 'details', label: 'Details' },
 ] as const;
 const BATCH_PAGE_SIZE = 50;
@@ -224,7 +226,7 @@ export default function IngredientDetailPanel({
           options={TABS}
           value={tab}
           onChange={setTab}
-          className="max-lg:w-full max-lg:[&>button]:flex-1 max-lg:[&>button]:justify-center"
+          className="max-lg:w-full max-lg:overflow-x-auto max-lg:[scrollbar-width:none]"
         />
       </div>
 
@@ -420,6 +422,8 @@ export default function IngredientDetailPanel({
               </Button>
             </div>
           ))}
+
+        {tab === 'prices' && <PriceHistory key={item.id} stockItemId={item.id} />}
 
         {tab === 'details' && (
           <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
