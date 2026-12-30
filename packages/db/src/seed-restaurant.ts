@@ -97,7 +97,7 @@ async function seedRestaurantProfile(
     data: {
       onboardingCompletedAt: restaurant.onboardingCompletedAt ?? new Date(),
       gstNumber: restaurant.gstNumber ?? RESTAURANT_PROFILE.gstNumber,
-      address: restaurant.address ?? RESTAURANT_PROFILE.address,
+      ...(restaurant.address === null ? RESTAURANT_PROFILE.address : {}),
       defaultGstRate: restaurant.defaultGstRate.isZero()
         ? RESTAURANT_PROFILE.defaultGstRate
         : restaurant.defaultGstRate,
