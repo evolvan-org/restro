@@ -448,7 +448,8 @@ function ChotuSessionProvider({ usage }: { usage: AssistantUsage }): ReactElemen
 
   return (
     <ChotuContext.Provider value={session}>
-      {open ? <ChotuPanel /> : <ChotuLauncher />}
+      <ChotuLauncher />
+      {open && <ChotuPanel />}
     </ChotuContext.Provider>
   );
 }

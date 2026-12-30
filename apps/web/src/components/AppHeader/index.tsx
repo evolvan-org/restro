@@ -11,6 +11,8 @@ import { Button } from '@/components/ui/button';
 import useFeatures from '@/hooks/auth/useFeatures';
 
 const PAGE_TITLE_SLOT_ID = 'app-header-title-slot';
+/** Filled by Chotu's launcher, which lives outside the shell. */
+export const ASSISTANT_SLOT_ID = 'app-header-assistant-slot';
 
 /**
  * Renders `children` into the AppHeader's page-title slot, so a page can put its title, view toggle
@@ -55,6 +57,8 @@ export default function AppHeader({ onMenuClick }: { onMenuClick: () => void }):
           Read-only
         </span>
       )}
+
+      <div id={ASSISTANT_SLOT_ID} className="flex shrink-0 items-center empty:hidden" />
 
       <nav aria-label={t('Account')} className="flex items-center gap-1">
         <HelpMenu />
