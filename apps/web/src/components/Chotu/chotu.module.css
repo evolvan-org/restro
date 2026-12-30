@@ -376,7 +376,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ch * {
+  /* The header Chotu always moves: some browsers report reduced motion nobody asked for. */
+  .ch:not(.compact) * {
     animation: none !important;
   }
   .root * {
