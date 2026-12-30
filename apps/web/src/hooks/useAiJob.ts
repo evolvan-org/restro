@@ -12,6 +12,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Pusher from 'pusher-js';
 import { useEffect, useState } from 'react';
 
+import { mergeAiJobEvent } from '@/lib/ai-job-event';
 import {
   AiQueryKey,
   authorizeAiChannel,
@@ -76,23 +77,12 @@ export function useAiJob(jobId: string | undefined): {
     const onEvent = (payload: unknown): void => {
       const event = aiJobEventSchema.safeParse(payload);
       if (!event.success || disposed || event.data.jobId !== jobId) return;
-      const { item, status, pagesDone, pagesTotal } = event.data;
-      let needsRefetch = !ACTIVE.has(status);
+      // Page statuses, the invoice header and the final status only come with a full fetch.
+      let needsRefetch = !ACTIVE.has(event.data.status) || !event.data.item;
       queryClient.setQueryData<AiJobDetailResponse>([AiQueryKey.Job, jobId], (current) => {
-        if (!current) {
-          needsRefetch = true;
-          return current;
-        }
-        const items =
-          item && !current.items.some((existing) => existing.seq === item.seq)
-            ? [...current.items, item].sort((a, b) => a.seq - b.seq)
-            : current.items;
-        // Page statuses and the invoice header only come with a full fetch.
-        if (!item) needsRefetch = true;
-        return {
-          job: { ...current.job, status, pagesDone, pagesTotal, itemCount: items.length },
-          items,
-        };
+        if (current) return mergeAiJobEvent(current, event.data);
+        needsRefetch = true;
+        return current;
       });
       if (needsRefetch) void queryClient.invalidateQueries({ queryKey: [AiQueryKey.Job, jobId] });
     };
