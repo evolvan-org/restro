@@ -70,6 +70,14 @@ const emptyLine = (): LineDraft => ({
   batchNumber: '',
   expiryDate: '',
 });
+/** A receipt line for what is still to come on an order line, at the ordered price. */
+const receiptLine = (line: InventoryPurchase['lines'][number]): LineDraft => ({
+  ...emptyLine(),
+  stockItemId: line.stockItem.id,
+  purchaseOrderLineId: line.id,
+  quantity: line.quantityRemaining,
+  unitCost: line.unitCost,
+});
 const blankItem: Choice = { value: '', label: 'Choose an ingredient' };
 type Close = { onClose: () => void };
 
@@ -199,13 +207,16 @@ export function DocumentForm({
 }): ReactElement {
   const { mutateAsync: saveDocument, isPending, isSuccess } = useInventoryCommand();
   const options = useInventoryOptions(!purchase);
+  const poLines = purchase?.lines.filter(({ quantityRemaining }) => Number(quantityRemaining) > 0);
   const form = useForm<DocumentDraft>({
     defaultValues: {
       idempotencyKey: globalThis.crypto.randomUUID(),
       supplierId: purchase?.supplier.id ?? '',
       expectedDate: '',
       notes: '',
-      lines: [{ ...emptyLine(), stockItemId: initialStockItemId ?? '' }],
+      lines: poLines?.length
+        ? poLines.map(receiptLine)
+        : [{ ...emptyLine(), stockItemId: initialStockItemId ?? '' }],
     },
   });
   const { fields, append, remove } = useFieldArray({ control: form.control, name: 'lines' });
@@ -223,7 +234,6 @@ export function DocumentForm({
   );
   const pricesByItem = new Map(prices.data?.map((price) => [price.stockItemId, price]));
   const estimatedTotal = isReceipt ? null : estimatePurchaseTotal(lines);
-  const poLines = purchase?.lines.filter(({ quantityRemaining }) => Number(quantityRemaining) > 0);
   const optionsData = options.data;
   const itemOptions = optionsData?.items.filter(({ opened }) => !isReceipt || opened) ?? [];
   const supplierOptions = optionsData?.suppliers ?? [];
@@ -307,7 +317,7 @@ export function DocumentForm({
       }
       description={
         purchase
-          ? `Supplier: ${purchase.supplier.name}. Enter only the quantities delivered.`
+          ? `Supplier: ${purchase.supplier.name}. Check the quantities and prices against the delivery.`
           : undefined
       }
       {...{ onClose, isPending, isSuccess }}
@@ -395,7 +405,15 @@ export function DocumentForm({
                                   `lines.${index}.stockItemId`,
                                   selected?.stockItem.id ?? '',
                                 );
-                                form.setValue(`lines.${index}.quantity`, '');
+                                // A second batch of the same line starts blank, so it isn't counted twice.
+                                const alreadyListed = lines.some(
+                                  ({ purchaseOrderLineId }, other) =>
+                                    other !== index && purchaseOrderLineId === selected?.id,
+                                );
+                                form.setValue(
+                                  `lines.${index}.quantity`,
+                                  alreadyListed ? '' : (selected?.quantityRemaining ?? ''),
+                                );
                                 form.setValue(`lines.${index}.unitCost`, selected?.unitCost ?? '');
                               },
                             })}
