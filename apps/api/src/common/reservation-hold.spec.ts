@@ -75,15 +75,12 @@ describe('reservationGraceMinutes setting contract', () => {
 
   const base = {
     name: 'Spice Route',
-    currency: 'INR',
-    timezone: 'Asia/Kolkata',
     gstNumber: null,
     defaultGstRate: 5,
     liquorVatRate: 0,
     maxDiscountPercent: 20,
     serviceChargeEnabled: false,
     serviceChargePercent: 0,
-    address: null,
   };
 
   it('stays optional on settings updates so older clients keep working', () => {

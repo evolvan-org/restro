@@ -5,8 +5,6 @@ import { PrismaService } from '../common/database/prisma.service';
 
 const stateSelect = {
   name: true,
-  currency: true,
-  timezone: true,
   gstNumber: true,
   address: true,
   defaultGstRate: true,

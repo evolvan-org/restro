@@ -1,3 +1,4 @@
+import { INDIAN_STATES } from '@rms/shared';
 import { z } from 'zod';
 
 import { portionStyleSchema, sourceBoxSchema } from './ai-scans';
@@ -11,7 +12,7 @@ import {
   menuItemPriceSchema,
   recipeQuantitySchema,
 } from './menu-items';
-import { restaurantSettingsSchema } from './restaurant-settings';
+import { restaurantAddressSchema, restaurantSettingsSchema } from './restaurant-settings';
 import { servingTypeSchema } from './serving-types';
 import { unitSchema } from './stock-items';
 import { userEmailSchema, userNameSchema } from './user-fields';
@@ -148,17 +149,51 @@ const DRAFT_TEXT_MAX = 1000;
 const draftText = z.string().max(DRAFT_TEXT_MAX);
 const rowKey = z.string().min(1).max(64);
 
-export const onboardingDetailsDraftSchema = z
+const detailsDraftObjectSchema = z
   .object({
     name: draftText,
-    address: draftText,
+    gstRegistered: z.boolean(),
     gstNumber: draftText,
+    addressLine1: draftText,
+    addressLine2: draftText,
+    stateCode: draftText,
+    district: draftText,
+    pincode: draftText,
     defaultGstRate: z.number().min(0).max(100),
     maxDiscountPercent: draftText,
-    currency: draftText,
-    timezone: draftText,
   })
   .strict();
+
+/**
+ * Drafts saved before REST-183 hold one free-text address, a currency and a time zone. Without this
+ * the strict schema would reject them, and the owner would lose the whole draft, menu included.
+ */
+function upgradeDetailsDraft(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null || !('address' in value)) return value;
+  const rest: Record<string, unknown> = { ...value };
+  const { address, gstNumber } = rest;
+  delete rest.address;
+  delete rest.currency;
+  delete rest.timezone;
+  const code = typeof gstNumber === 'string' ? gstNumber.trim().slice(0, 2) : '';
+  return {
+    ...rest,
+    gstRegistered: true,
+    addressLine1: address,
+    addressLine2: '',
+    stateCode: Object.hasOwn(INDIAN_STATES, code) ? code : '',
+    district: '',
+    pincode: '',
+  };
+}
+
+type DetailsDraft = z.infer<typeof detailsDraftObjectSchema>;
+
+/** Typed as the current shape: `z.preprocess` would make the input `unknown` for every client. */
+export const onboardingDetailsDraftSchema = z.preprocess(
+  upgradeDetailsDraft,
+  detailsDraftObjectSchema,
+) as z.ZodEffects<typeof detailsDraftObjectSchema, DetailsDraft, DetailsDraft>;
 
 export const onboardingTableDraftSchema = z
   .object({ key: rowKey, number: draftText, capacity: draftText })
@@ -661,27 +696,72 @@ const integerText = (label: string, min: number, max: number) =>
         .max(max, `${label} must be ${min}–${max}`),
     );
 
-export const completeOnboardingDetailsSchema = z
-  .object({
-    name: restaurantSettingsSchema.shape.name,
-    address: z.string().trim().max(500, 'Address must be 500 characters or fewer'),
-    gstNumber: z
-      .string()
-      .trim()
-      .toUpperCase()
-      .refine((value) => !value || GSTIN_PATTERN.test(value), 'Enter a valid 15-character GSTIN')
-      .transform((value) => value || null),
-    defaultGstRate: restaurantSettingsSchema.shape.defaultGstRate,
-    maxDiscountPercent: z
-      .string()
-      .trim()
-      .regex(/^\d{1,3}(?:\.\d{1,2})?$/, 'Max discount must be a number with at most 2 decimals')
-      .transform(Number)
-      .pipe(z.number().max(100, 'Max discount must be between 0 and 100')),
-    currency: restaurantSettingsSchema.shape.currency,
-    timezone: restaurantSettingsSchema.shape.timezone,
-  })
-  .transform(({ address, ...details }) => ({ ...details, address: address || null }));
+const onboardingBillingSchema = z.object({
+  name: restaurantSettingsSchema.shape.name,
+  defaultGstRate: restaurantSettingsSchema.shape.defaultGstRate,
+  maxDiscountPercent: z
+    .string()
+    .trim()
+    .regex(
+      /^\d{1,3}(?:\.\d{1,2})?$/,
+      'Staff discount limit must be a number with at most 2 decimals',
+    )
+    .transform(Number)
+    .pipe(z.number().max(100, 'Staff discount limit must be between 0 and 100')),
+});
+
+/** 97 (Other Territory) is a valid GSTIN prefix but not a state an address can be in. */
+export const GST_OTHER_TERRITORY_CODE = '97';
+
+function isGstStateCode(code: string): boolean {
+  return code === GST_OTHER_TERRITORY_CODE || Object.hasOwn(INDIAN_STATES, code);
+}
+
+const onboardingGstinSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .min(1, 'Enter your GSTIN, or tick "I don\'t have a GSTIN"')
+  .refine((value) => !value || GSTIN_PATTERN.test(value), 'Enter a valid 15-character GSTIN')
+  .refine(
+    (value) => !GSTIN_PATTERN.test(value) || isGstStateCode(value.slice(0, 2)),
+    'The first two digits are not a GST state code',
+  );
+
+/** Address issues are reported on the draft's flat field names, where the form shows them. */
+const ADDRESS_DRAFT_FIELD: Record<string, string> = {
+  line1: 'addressLine1',
+  line2: 'addressLine2',
+};
+
+/** Each part is checked on its own, so one bad field never hides the problems in another. */
+export const completeOnboardingDetailsSchema = detailsDraftObjectSchema.transform((draft, ctx) => {
+  const billing = onboardingBillingSchema.safeParse(draft);
+  const address = restaurantAddressSchema.safeParse({
+    line1: draft.addressLine1,
+    line2: draft.addressLine2,
+    stateCode: draft.stateCode,
+    district: draft.district,
+    pincode: draft.pincode,
+  });
+  // Without a GSTIN the restaurant can't charge GST; anything left in the field is ignored.
+  const gstin = draft.gstRegistered ? onboardingGstinSchema.safeParse(draft.gstNumber) : null;
+
+  for (const issue of billing.error?.issues ?? []) ctx.addIssue(issue);
+  for (const issue of gstin?.error?.issues ?? []) ctx.addIssue({ ...issue, path: ['gstNumber'] });
+  for (const issue of address.error?.issues ?? []) {
+    const field = String(issue.path[0]);
+    ctx.addIssue({ ...issue, path: [ADDRESS_DRAFT_FIELD[field] ?? field] });
+  }
+  if (!billing.success || !address.success || gstin?.success === false) return z.NEVER;
+
+  return {
+    ...billing.data,
+    gstNumber: gstin?.data ?? null,
+    defaultGstRate: gstin ? billing.data.defaultGstRate : 0,
+    addressDetails: address.data,
+  };
+});
 
 const completeFloorSchema = z
   .object({
@@ -828,8 +908,8 @@ const completeTeamSchema = z
   });
 
 /**
- * Strict per-step rules, applied only to steps that were filled in. Restaurant name, currency and
- * time zone keep their signup values when the details step is skipped.
+ * Strict per-step rules, applied only to steps that were filled in. The restaurant keeps its signup
+ * name when the details step is skipped.
  */
 export const completeOnboardingDataSchema = z
   .object({
@@ -925,8 +1005,6 @@ export const onboardingStateResponseSchema = z
     restaurant: z
       .object({
         name: z.string(),
-        currency: z.string(),
-        timezone: z.string(),
         gstNumber: z.string().nullable(),
         address: z.string().nullable(),
         defaultGstRate: z.number(),
