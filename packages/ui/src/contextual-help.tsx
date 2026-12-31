@@ -2,7 +2,7 @@
 
 import { Popover } from '@base-ui/react/popover';
 import { Info } from 'lucide-react';
-import type { ReactElement, ReactNode } from 'react';
+import { type ReactElement, type ReactNode, useRef } from 'react';
 
 type ContextualHelpProps = {
   topic: string;
@@ -17,6 +17,8 @@ export function ContextualHelp({
   icon,
   besideLabel,
 }: ContextualHelpProps): ReactElement {
+  // The popup is placed against the icon, not the 44px touch target around it.
+  const iconRef = useRef<HTMLSpanElement>(null);
   return (
     <Popover.Root>
       <Popover.Trigger
@@ -28,14 +30,17 @@ export function ContextualHelp({
         data-beside-label={besideLabel ? '' : undefined}
         onClick={(event) => event.stopPropagation()}
       >
-        <span aria-hidden="true">{icon ?? <Info className="size-4" />}</span>
+        <span ref={iconRef} className="inline-flex" aria-hidden="true">
+          {icon ?? <Info className="size-4" />}
+        </span>
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner
           className="z-[100] print:hidden"
+          anchor={iconRef}
           side="top"
           align="start"
-          sideOffset={4}
+          sideOffset={6}
           collisionPadding={12}
         >
           <Popover.Popup className="w-max max-w-[min(14rem,var(--available-width),calc(100dvw-24px))] max-h-[var(--available-height)] overflow-auto rounded-md border bg-popover px-2.5 py-2 text-left text-[13px] leading-snug font-normal text-popover-foreground shadow-md [overflow-wrap:anywhere]">
