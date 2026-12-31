@@ -431,18 +431,20 @@ function ReviewBody({ detail, now }: { detail: QrRoundDetail; now: number }): Re
       {actionable && (
         <div className="sticky bottom-[var(--mobile-bottom-bar-height,0px)] z-20 border-t bg-background px-4 pt-3 pb-4 lg:px-6 lg:py-3.5">
           <div className="mx-auto flex max-w-3xl flex-col gap-2.5 lg:flex-row-reverse">
-            <Button
-              className="min-h-14 w-full text-base lg:flex-1"
-              disabled={busy || lines.every((line) => line.quantity === 0)}
-              onClick={() => void handleApprove()}
-            >
-              <Check aria-hidden /> {approve.isPending ? 'Sending…' : 'Approve & send to kitchen'}
-            </Button>
-            <ContextualHelp topic="Approve and send">
-              {
-                'Approving accepts the guest round and sends the remaining items to the preparation stations.'
-              }
-            </ContextualHelp>
+            <div className="flex items-center gap-1 lg:flex-1">
+              <Button
+                className="min-h-14 flex-1 text-base"
+                disabled={busy || lines.every((line) => line.quantity === 0)}
+                onClick={() => void handleApprove()}
+              >
+                <Check aria-hidden /> {approve.isPending ? 'Sending…' : 'Approve & send to kitchen'}
+              </Button>
+              <ContextualHelp topic="Approve and send">
+                {
+                  'Approving accepts the guest round and sends the remaining items to the preparation stations.'
+                }
+              </ContextualHelp>
+            </div>
             <div className="flex gap-2.5">
               <Button
                 variant="outline"

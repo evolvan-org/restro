@@ -52,14 +52,16 @@ export default function Reports(): ReactElement {
     <section aria-labelledby="reports-heading" className="@container space-y-4">
       <div className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4 @4xl:flex-row @4xl:items-center @4xl:justify-between sm:rounded-3xl sm:px-5">
         <div className="min-w-0 space-y-1">
-          <h2 id="reports-heading" className="text-lg font-semibold tracking-tight sm:text-xl">
-            Sales &amp; GST reports
-          </h2>
-          <ContextualHelp topic="Sales and GST report dates">
-            {
-              'Dates are business days. Sales after midnight count toward the day they started, until the restaurant’s cutoff time.'
-            }
-          </ContextualHelp>
+          <div className="flex items-center gap-1">
+            <h2 id="reports-heading" className="text-lg font-semibold tracking-tight sm:text-xl">
+              Sales &amp; GST reports
+            </h2>
+            <ContextualHelp topic="Sales and GST report dates" besideLabel>
+              {
+                'Dates are business days. Sales after midnight count toward the day they started, until the restaurant’s cutoff time.'
+              }
+            </ContextualHelp>
+          </div>
           <p className="flex items-start gap-2 text-sm text-muted-foreground" role="status">
             {range && (
               <>

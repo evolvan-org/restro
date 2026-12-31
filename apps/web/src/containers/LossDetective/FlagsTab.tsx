@@ -41,11 +41,6 @@ export default function FlagsTab(): ReactElement {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <ContextualHelp topic={'Loss flags'}>
-          {
-            'Flags mark activity or stock differences that met a configured rule and may need review.'
-          }
-        </ContextualHelp>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter flags">
           {FILTERS.map((filter) => (
             <Button
@@ -67,10 +62,17 @@ export default function FlagsTab(): ReactElement {
             </Button>
           ))}
         </div>
-        <p className="text-xs text-muted-foreground">
-          Live flags trigger immediately on voids after cooking, repeated shift voids, cancelled
-          cooked bills and large discounts.
-        </p>
+        <div className="flex items-center gap-1">
+          <p className="text-xs text-muted-foreground">
+            Live flags trigger immediately on voids after cooking, repeated shift voids, cancelled
+            cooked bills and large discounts.
+          </p>
+          <ContextualHelp topic="Loss flags" besideLabel>
+            {
+              'Flags mark activity or stock differences that met a configured rule and may need review.'
+            }
+          </ContextualHelp>
+        </div>
       </div>
 
       {flags.isPending && (

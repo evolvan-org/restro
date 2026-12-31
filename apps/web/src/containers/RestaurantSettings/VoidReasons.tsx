@@ -47,7 +47,7 @@ export default function VoidReasonsSettings(): ReactElement | null {
           Reasons staff pick when voiding. A reason marked <strong>usually innocent</strong> is
           listed by Loss Detective as an explanation, not as a suspicious void.
         </p>
-        <ContextualHelp topic="Void reasons">
+        <ContextualHelp topic="Void reasons" besideLabel>
           {
             'Staff choose a reason when voiding an item or an order. Deactivated reasons are unavailable for new voids.'
           }

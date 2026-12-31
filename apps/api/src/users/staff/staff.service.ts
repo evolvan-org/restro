@@ -105,11 +105,14 @@ export class StaffService {
       await this.assertRoleAssignable(actor, input.roleId);
     }
 
+    const phone = input.phone || null;
     const updated = await this.mapLastOwner(() =>
       this.repository.update(actor.restaurantId, userId, {
         name: input.name,
-        phone: input.phone || null,
+        phone,
         roleId: input.roleId,
+        // Only sign-up verifies this number, so a different one is unverified.
+        ...(phone !== existing.phone && { phoneVerifiedAt: null }),
       }),
     );
     if (!updated) throw new NotFoundException('Staff account not found');

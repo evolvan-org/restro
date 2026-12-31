@@ -42,7 +42,7 @@ function record(overrides: Partial<ProfileRecord> = {}): ProfileRecord {
 function setup(...records: ProfileRecord[]) {
   const findById = jest.fn();
   for (const next of records) findById.mockResolvedValueOnce(next);
-  const repository = { findById, markTourCompleted: jest.fn() };
+  const repository = { findById, markTourCompleted: jest.fn(), updateById: jest.fn() };
   const service = new ProfileService(
     repository as unknown as ProfileRepository,
     {} as unknown as RateLimitService,
@@ -129,5 +129,27 @@ describe('ProfileService.completeTour', () => {
 
     await expect(service.completeTour('u1')).rejects.toBeInstanceOf(UnauthorizedException);
     expect(repository.markTourCompleted).not.toHaveBeenCalled();
+  });
+});
+
+describe('ProfileService.updateProfile phone verification (REST-185)', () => {
+  const verified = '+919812345678';
+
+  async function savedWith(phone: string | null) {
+    const { service, repository } = setup(record({ phone: verified }));
+    repository.updateById.mockResolvedValue(record({ phone }));
+    await service.updateProfile('u1', { name: 'Asha', phone });
+    return repository.updateById.mock.calls[0]?.[1];
+  }
+
+  it.each(['+919999999999', null])(
+    'drops the verification when the phone becomes %s',
+    async (p) => {
+      expect(await savedWith(p)).toEqual({ name: 'Asha', phone: p, phoneVerifiedAt: null });
+    },
+  );
+
+  it('keeps the verification when only the name changes', async () => {
+    expect(await savedWith(verified)).toEqual({ name: 'Asha', phone: verified });
   });
 });

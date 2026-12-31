@@ -75,10 +75,12 @@ export default function SendOrderDialog({
         className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
       >
         <DialogHeader>
-          <DialogTitle>{result ? 'Order sent' : 'Send order?'}</DialogTitle>
-          <ContextualHelp topic="Sending an order">
-            {'Sending creates preparation tickets for the stations handling the items.'}
-          </ContextualHelp>
+          <div className="flex items-center gap-1">
+            <DialogTitle>{result ? 'Order sent' : 'Send order?'}</DialogTitle>
+            <ContextualHelp topic="Sending an order" besideLabel>
+              {'Sending creates preparation tickets for the stations handling the items.'}
+            </ContextualHelp>
+          </div>
           <DialogDescription>
             {result
               ? 'The following kitchen order tickets were created.'

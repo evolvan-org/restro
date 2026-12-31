@@ -130,10 +130,12 @@ export default function ReservationTableSidePane({
   return (
     <>
       <SheetHeader>
-        <SheetTitle>{settings.title}</SheetTitle>
-        <ContextualHelp topic="Reservation table assignment">
-          {'Choose the table staff should use to seat this reservation.'}
-        </ContextualHelp>
+        <div className="flex items-center gap-1">
+          <SheetTitle>{settings.title}</SheetTitle>
+          <ContextualHelp topic="Reservation table assignment" besideLabel>
+            {'Choose the table staff should use to seat this reservation.'}
+          </ContextualHelp>
+        </div>
         <SheetDescription>{settings.description}</SheetDescription>
       </SheetHeader>
 

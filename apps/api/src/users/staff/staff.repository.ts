@@ -45,7 +45,7 @@ export type StaffDetails = {
 };
 
 /** Email is fixed at creation, so edits never carry one. */
-export type StaffUpdateDetails = Omit<StaffDetails, 'email'>;
+export type StaffUpdateDetails = Omit<StaffDetails, 'email'> & { phoneVerifiedAt?: null };
 
 export class StaffEmailConflictError extends Error {
   constructor() {

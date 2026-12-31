@@ -33,7 +33,7 @@ export default function QrAlerts(): ReactElement {
         title={
           <>
             Alerts{' '}
-            <ContextualHelp topic="QR ordering alerts">
+            <ContextualHelp topic="QR ordering alerts" besideLabel>
               {
                 'Review rounds that have waited past the escalation timeout and tables that need a captain.'
               }

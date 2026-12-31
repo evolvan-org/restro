@@ -145,7 +145,7 @@ export function WastePolicySettings(): ReactElement | null {
             <label htmlFor="daily-threshold" className="text-sm font-medium">
               Daily threshold
             </label>
-            <ContextualHelp topic="Daily threshold">
+            <ContextualHelp topic="Daily threshold" besideLabel>
               {'Waste inside the recipe buffer is excluded from the daily percentage.'}
             </ContextualHelp>
           </div>
@@ -171,7 +171,7 @@ export function WastePolicySettings(): ReactElement | null {
             <label htmlFor="single-entry-limit" className="text-sm font-medium">
               Single-entry limit
             </label>
-            <ContextualHelp topic="Single-entry limit">
+            <ContextualHelp topic="Single-entry limit" besideLabel>
               {'A single entry above this amount is escalated immediately.'}
             </ContextualHelp>
           </div>
@@ -199,7 +199,7 @@ export function WastePolicySettings(): ReactElement | null {
       <section className="space-y-2 rounded-xl border bg-card p-5">
         <h3 className="font-medium">
           Escalation{' '}
-          <ContextualHelp topic="Waste escalation">
+          <ContextualHelp topic="Waste escalation" besideLabel>
             {
               'Over-limit entries appear in the review inbox and notify staff whose roles can review waste.'
             }
@@ -287,7 +287,7 @@ export function WasteReasonsSettings(): ReactElement | null {
               <th className="px-4 py-3 font-medium">Reason</th>
               <th className="px-4 py-3 font-medium">
                 Covered by recipe buffer
-                <ContextualHelp topic="Covered by recipe buffer">
+                <ContextualHelp topic="Covered by recipe buffer" besideLabel>
                   Waste inside the buffer is excluded when the daily waste threshold is calculated.
                 </ContextualHelp>
               </th>

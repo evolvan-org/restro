@@ -17,6 +17,8 @@ export const RESTAURANT_PROFILE = {
   },
   defaultGstRate: 5,
   maxDiscountPercent: 20,
+  phone: '+919000000001',
+  brandColor: '#B3401C',
 } as const;
 
 // ---------------------------------------------------------------------------

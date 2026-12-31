@@ -85,7 +85,7 @@ export default function Authenticator(): ReactElement {
       <CardHeader>
         <CardTitle>
           Two-factor authentication{' '}
-          <ContextualHelp topic="Two-factor authentication">
+          <ContextualHelp topic="Two-factor authentication" besideLabel>
             {
               'Once enabled, sign-in also asks for a code from your authenticator or an unused recovery code.'
             }

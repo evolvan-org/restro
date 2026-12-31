@@ -969,6 +969,24 @@ export class QrStaffRepository {
     });
   }
 
+  /** The owner's phone, only when sign-up verified it. */
+  async findOwnerPhone(restaurantId: string): Promise<{ phone: string; verifiedAt: Date } | null> {
+    const owner = await this.prisma.user.findFirst({
+      where: {
+        restaurantId,
+        status: 'ACTIVE',
+        role: { isOwner: true },
+        phone: { not: null },
+        phoneVerifiedAt: { not: null },
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { phone: true, phoneVerifiedAt: true },
+    });
+    return owner?.phone && owner.phoneVerifiedAt
+      ? { phone: owner.phone, verifiedAt: owner.phoneVerifiedAt }
+      : null;
+  }
+
   /**
    * `verifyPhone` runs first inside the same transaction (it spends a phone proof); what it
    * returns is merged into the update, so a failed save leaves the proof usable.

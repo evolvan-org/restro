@@ -843,15 +843,19 @@ function BillContent({
                 />
               ) : (
                 <>
-                  <ContextualHelp topic="Split payment">
-                    {
-                      'Choose Split payment to record more than one method. The amounts must add up to the bill total.'
-                    }
-                  </ContextualHelp>
                   <div className={styles.formFields}>
-                    <label>
-                      Method
+                    <div className="grid min-w-0 gap-2 text-sm">
+                      {/* Label height, so the box lines up with "Amount to pay now". */}
+                      <div className="flex h-5 items-center gap-1">
+                        <label htmlFor="bill-payment-method">Method</label>
+                        <ContextualHelp topic="Split payment" besideLabel>
+                          {
+                            'Choose Split payment to record more than one method. The amounts must add up to the bill total.'
+                          }
+                        </ContextualHelp>
+                      </div>
                       <TomSelect
+                        id="bill-payment-method"
                         {...payment.register('paymentMethod', {
                           onChange: () => setPaymentConfirmation(null),
                         })}
@@ -863,7 +867,7 @@ function BillContent({
                         <TomSelectOption value="WALLET">Wallet</TomSelectOption>
                         <TomSelectOption value="MIXED">Split payment</TomSelectOption>
                       </TomSelect>
-                    </label>
+                    </div>
                     <label>
                       Amount to pay now
                       <Input
@@ -1176,14 +1180,16 @@ function BillContent({
                 );
               })}
             >
-              <h2 className={styles.sectionTitle}>
-                <Tag className="size-4 text-muted-foreground" aria-hidden /> Discount
-              </h2>
-              <ContextualHelp topic="Bill discount">
-                {
-                  "The staff discount limit applies to the subtotal. A bigger discount needs a manager's approval. Tax is calculated after the discount."
-                }
-              </ContextualHelp>
+              <div className="flex items-center gap-1">
+                <h2 className={styles.sectionTitle}>
+                  <Tag className="size-4 text-muted-foreground" aria-hidden /> Discount
+                </h2>
+                <ContextualHelp topic="Bill discount" besideLabel>
+                  {
+                    "The staff discount limit applies to the subtotal. A bigger discount needs a manager's approval. Tax is calculated after the discount."
+                  }
+                </ContextualHelp>
+              </div>
               <p className="text-xs leading-relaxed text-muted-foreground">
                 Up to {Number(bill.maxDiscountPercent)}% without approval. Tax applies after
                 discount. Enter zero to remove it.
@@ -1254,14 +1260,16 @@ function BillContent({
                 }
               })}
             >
-              <h2 className={styles.sectionTitle}>
-                <X className="size-4 text-muted-foreground" aria-hidden /> Cancel bill
-              </h2>
-              <ContextualHelp topic="Bill cancellation">
-                {
-                  'Cancelling records a reason. If the bill can be reissued, its original invoice number, date and rate are retained.'
-                }
-              </ContextualHelp>
+              <div className="flex items-center gap-1">
+                <h2 className={styles.sectionTitle}>
+                  <X className="size-4 text-muted-foreground" aria-hidden /> Cancel bill
+                </h2>
+                <ContextualHelp topic="Bill cancellation" besideLabel>
+                  {
+                    'Cancelling records a reason. If the bill can be reissued, its original invoice number, date and rate are retained.'
+                  }
+                </ContextualHelp>
+              </div>
               <label>
                 Reason (optional)
                 <TomSelect

@@ -776,6 +776,8 @@ export const qrSettingsSchema = z
     guestPhone: z.string().nullable(),
     /** False for a number saved before phone verification existed. */
     guestPhoneVerified: z.boolean(),
+    /** The owner's verified sign-up phone, offered while `guestPhone` is null. Never shown to guests. */
+    suggestedGuestPhone: z.string().nullable(),
     brandColor: z.string().nullable(),
     hasUpiQr: z.boolean(),
     upiQrUpdatedAt: z.string().datetime().nullable(),

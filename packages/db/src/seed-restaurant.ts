@@ -101,6 +101,11 @@ async function seedRestaurantProfile(
       defaultGstRate: restaurant.defaultGstRate.isZero()
         ? RESTAURANT_PROFILE.defaultGstRate
         : restaurant.defaultGstRate,
+      brandColor: restaurant.brandColor ?? RESTAURANT_PROFILE.brandColor,
+      ...(restaurant.guestPhone === null && {
+        guestPhone: RESTAURANT_PROFILE.phone,
+        guestPhoneVerifiedAt: new Date(),
+      }),
     },
     select: { defaultGstRate: true, maxDiscountPercent: true },
   });
@@ -202,6 +207,11 @@ async function seedUsers(
     });
     users.push({ id: user.id, role: person.role });
   }
+  // `waPhone` stays unset so nothing is ever messaged to the demo number.
+  await tx.user.updateMany({
+    where: { email: OWNER.email, phone: null },
+    data: { phone: RESTAURANT_PROFILE.phone, phoneVerifiedAt: new Date() },
+  });
   return users;
 }
 

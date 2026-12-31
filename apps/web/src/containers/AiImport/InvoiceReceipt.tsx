@@ -267,7 +267,7 @@ export default function InvoiceReceipt(): ReactElement | null {
         title={
           <>
             Scan supplier invoice{' '}
-            <ContextualHelp topic="Saving a supplier invoice">
+            <ContextualHelp topic="Saving a supplier invoice" besideLabel>
               {
                 'Review ingredient matches and quantities before saving. The preview shows which ingredient costs the receipt would update.'
               }
