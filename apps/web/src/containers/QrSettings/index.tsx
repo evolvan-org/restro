@@ -35,6 +35,7 @@ import {
 } from '@/services/api/requests/qr-orders';
 
 import { type CardBrand, downloadCanvas, downloadTentPdf, renderFace, rotated } from './cards';
+import { initialQrValues, isQrFormDirty, needsPhoneCode } from './form-values';
 
 function Switch({
   checked,
@@ -83,18 +84,21 @@ export default function QrSettings(): ReactElement {
   const [errors, setErrors] = useState<string[]>([]);
   const otpApi = useMemo(() => phoneOtpApi(RESTAURANT_PHONE_OTP_PATH), []);
   const otp = usePhoneOtp(phone, otpApi);
-  const savedPhone = settings.data?.guestPhone ?? '';
   const typedPhone = phone.trim() === '' ? '' : (normalizePhone(phone) ?? phone.trim());
-  // REST-116: a new or different number must be confirmed with an SMS code; clearing it needs no code.
-  const phoneChanged =
-    typedPhone !== '' && typedPhone !== (normalizePhone(savedPhone) ?? savedPhone);
+  const phoneChanged = settings.data ? needsPhoneCode(typedPhone, settings.data) : false;
+  const phoneSuggested =
+    !!settings.data &&
+    !settings.data.guestPhone &&
+    typedPhone !== '' &&
+    typedPhone === settings.data.suggestedGuestPhone;
 
   useEffect(() => {
     if (!settings.data) return;
-    setEnabled(settings.data.enabled);
-    setMinutes(settings.data.escalationMinutes);
-    setPhone(settings.data.guestPhone ?? '');
-    setBrand(settings.data.brandColor ?? '');
+    const initial = initialQrValues(settings.data);
+    setEnabled(initial.enabled);
+    setMinutes(initial.minutes);
+    setPhone(initial.phone);
+    setBrand(initial.brand);
   }, [settings.data]);
 
   // Save sets a "verify the new phone" message; drop it once the phone is verified.
@@ -103,11 +107,7 @@ export default function QrSettings(): ReactElement {
   }, [otp.token]);
 
   const dirty =
-    settings.data &&
-    (enabled !== settings.data.enabled ||
-      minutes !== settings.data.escalationMinutes ||
-      typedPhone !== savedPhone ||
-      brand.toUpperCase() !== (settings.data.brandColor ?? ''));
+    settings.data && isQrFormDirty({ enabled, minutes, brand }, typedPhone, settings.data);
   const brandValid = brand === '' || /^#[0-9a-fA-F]{6}$/.test(brand);
   const ratio = brandValid && brand ? contrastRatio(brand, '#FFFFFF') : null;
 
@@ -212,7 +212,13 @@ export default function QrSettings(): ReactElement {
               placeholder="98765 43210"
               inputClassName="h-11 rounded-[7px] bg-background"
               countryClassName="h-11 rounded-[7px]"
+              aria-describedby={phoneSuggested ? 'qr-guest-phone-note' : undefined}
             />
+            {phoneSuggested && (
+              <p id="qr-guest-phone-note" className="text-xs text-muted-foreground">
+                From your sign-up. Guests see it once you save.
+              </p>
+            )}
             {canWrite && phoneChanged && (
               <PhoneOtpVerification
                 otp={otp}
