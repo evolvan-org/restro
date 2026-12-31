@@ -244,14 +244,14 @@ export class RestaurantSettingsController {
   @ApiOperation({
     summary: 'Update restaurant settings',
     description:
-      "Replaces name, currency, timezone, GST number and default GST rate of the caller's own restaurant. An empty GST number clears it. Requires `restaurant:write`.",
+      "Replaces the name, GST number, tax rates and discount limit of the caller's own restaurant. An empty GST number clears it. The address changes only when `addressDetails` is sent; the printed `address` is rebuilt from it. Requires `restaurant:write`.",
   })
   @ApiBody({ schema: zodOpenApiSchema(updateRestaurantSettingsRequestSchema) })
   @ApiOkResponse({
     description: 'The updated restaurant settings',
     schema: zodOpenApiSchema(restaurantSettingsResponseSchema),
   })
-  @ApiBadRequestResponse(apiError('Invalid currency, timezone, GST rate or other settings data'))
+  @ApiBadRequestResponse(apiError('Invalid address, GST rate or other settings data'))
   @ApiNotFoundResponse(apiError('The restaurant no longer exists'))
   update(
     @CurrentActor() actor: Actor,

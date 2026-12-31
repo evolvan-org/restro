@@ -21,17 +21,20 @@ export default function ChotuCharacter({
   mood = 'idle',
   size = 92,
   eye = 0,
+  compact = false,
 }: {
   mood?: ChotuMood;
   size?: number;
   eye?: number;
+  /** Header size: thicker outline and bigger movement, so both still read when small. */
+  compact?: boolean;
 }): ReactElement {
   const open = mood === 'idle';
   const ex = (Math.max(-1, Math.min(1, eye)) * 2.6).toFixed(2);
   const ey = mood === 'typing' ? 1 : 0;
   const stroke = { fill: 'none', stroke: INK, strokeLinecap: 'round' as const };
   return (
-    <div className={cn(styles.ch, styles[mood])} style={{ width: size }}>
+    <div className={cn(styles.ch, styles[mood], compact && styles.compact)} style={{ width: size }}>
       <svg viewBox="0 0 124 122" role="img" aria-label={LABELS[mood]}>
         {(mood === 'idle' || mood === 'thinking') && (
           <g fill="none" stroke="#B45309" strokeWidth="2.2" strokeLinecap="round" opacity=".75">

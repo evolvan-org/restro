@@ -10,6 +10,7 @@ import { StockConsumptionService } from './stock-consumption.service';
 import { StockItemsController } from './stock-items.controller';
 import { StockItemsRepository } from './stock-items.repository';
 import { StockItemsService } from './stock-items.service';
+import { SupplierPricesService } from './supplier-prices.service';
 
 @Module({
   imports: [DatabaseModule, AuthorizationModule, AiModule],
@@ -20,6 +21,7 @@ import { StockItemsService } from './stock-items.service';
     InventoryService,
     InventoryRepository,
     StockConsumptionService,
+    SupplierPricesService,
   ],
   exports: [StockItemsRepository, InventoryService, StockConsumptionService],
 })

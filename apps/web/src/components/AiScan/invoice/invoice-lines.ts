@@ -3,6 +3,7 @@ import {
   type AiJobItem,
   baseUnitOf,
   convertPack,
+  type InvoiceScanLine,
   invoiceScanLineSchema,
   invoiceTotalCheck,
   matchName,
@@ -29,6 +30,23 @@ export function lineUnitCost(
 }
 
 /**
+ * The size of one pack. When the scan read no pack size, it is looked up in the printed line, where
+ * loose goods show their quantity instead ("Paneer 3 kg"): that is 3 × 1 kg, not 3 packs of 3 kg.
+ */
+function packOf(
+  line: InvoiceScanLine,
+  quantity: number,
+): { size: number | null; unit: Unit } | null {
+  if (line.packSize && line.packUnit) {
+    return { size: parseDecimal(line.packSize), unit: line.packUnit };
+  }
+  const printed = parsePackSize(line.rawText);
+  const isQuantity =
+    printed?.size === quantity && (!line.packUnit || line.packUnit === printed.unit);
+  return printed && isQuantity ? { size: 1, unit: printed.unit } : printed;
+}
+
+/**
  * Builds the reviewable invoice from a finished scan: header fields, and each printed line with its
  * pack size converted (5 × 1 kg → 5000 g) and its best ingredient match (or "add as new").
  */
@@ -44,13 +62,10 @@ export function invoiceFromScan(
     if (!parsed.success) return [];
     const line = parsed.data;
     const quantity = parseDecimal(line.quantity) ?? 0;
-    const printed =
-      line.packSize && line.packUnit
-        ? { size: parseDecimal(line.packSize), unit: line.packUnit }
-        : parsePackSize(line.rawText);
+    const printed = packOf(line, quantity);
     const converted =
       printed && printed.size !== null
-        ? convertPack({ quantity, packSize: printed.size, packUnit: printed.unit as Unit })
+        ? convertPack({ quantity, packSize: printed.size, packUnit: printed.unit })
         : null;
     const [best] = matchName(`${line.description} ${line.rawText}`, candidates, {
       limit: 1,

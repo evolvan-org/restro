@@ -16,6 +16,7 @@ import {
 import type { Prisma } from '@rms/db';
 
 import type { Actor } from '../common/auth/authenticated-request';
+import { toAddressColumns, toAddressDetails } from './restaurant-address';
 import {
   type DayClosingSettingsRecord,
   type DispatchSettingsRecord,
@@ -148,7 +149,11 @@ export class RestaurantSettingsService {
         throw new BadRequestException('The lower food-cost target must not exceed the upper one');
       }
     }
-    const settings = await this.repository.update(actor.restaurantId, input);
+    const { addressDetails, ...details } = input;
+    const settings = await this.repository.update(actor.restaurantId, {
+      ...details,
+      ...(addressDetails && toAddressColumns(addressDetails)),
+    });
     return toResponse(settings);
   }
 }
@@ -176,8 +181,17 @@ export function toPegPresets(stored: Prisma.JsonValue | null): number[] {
 function toResponse(settings: RestaurantSettingsRecord | null): RestaurantSettingsResponse {
   if (!settings) throw new NotFoundException('Restaurant not found');
 
+  const { addressLine1, addressLine2, addressDistrict, addressStateCode, addressPincode, ...rest } =
+    settings;
   return {
-    ...settings,
+    ...rest,
+    addressDetails: toAddressDetails({
+      addressLine1,
+      addressLine2,
+      addressDistrict,
+      addressStateCode,
+      addressPincode,
+    }),
     defaultGstRate: settings.defaultGstRate.toNumber(),
     liquorVatRate: settings.liquorVatRate.toNumber(),
     maxDiscountPercent: settings.maxDiscountPercent.toNumber(),

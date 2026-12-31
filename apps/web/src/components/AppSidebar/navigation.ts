@@ -291,3 +291,10 @@ export function isNavItemVisible(
     (!item.anyPermission || item.anyPermission.some((permission) => can(permission)))
   );
 }
+
+/** Up to two initials from a person's name, for the avatar. */
+export function initialsOf(name: string | undefined): string {
+  const words = (name ?? '').trim().split(/\s+/).filter(Boolean);
+  const letters = words.length > 1 ? [words[0]![0], words.at(-1)![0]] : [words[0]?.[0]];
+  return letters.join('').toUpperCase() || '?';
+}

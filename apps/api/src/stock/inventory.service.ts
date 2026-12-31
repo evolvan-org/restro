@@ -32,6 +32,7 @@ import type {
   InventoryReceipt,
   InventoryReceiptQuery,
   InventorySupplier,
+  InventorySupplierListItem,
   InventorySupplierQuery,
   OpeningInventoryStock,
   ReceiptChecksRequest,
@@ -42,7 +43,12 @@ import type {
   UpdateInventoryPurchaseStatus,
   UpdateInventorySupplier,
 } from '@rms/api-contract';
-import { API_ERROR_CODES, inventorySupplyMeasures, priceJumpPercent } from '@rms/api-contract';
+import {
+  API_ERROR_CODES,
+  inventorySupplyMeasures,
+  priceJumpPercent,
+  supplierPriceDifference,
+} from '@rms/api-contract';
 import { Prisma, type StockItem } from '@rms/db';
 import { buildPageMeta, type Paginated } from '@rms/shared';
 
@@ -64,6 +70,7 @@ import {
   toInventoryPurchase,
   toInventoryReceipt,
   toInventorySupplier,
+  toSupplyPrice,
 } from './inventory-mappers';
 import {
   inventoryStockQuantity,
@@ -73,6 +80,7 @@ import {
   resolveInventorySupply,
 } from './inventory-supply';
 import { addStock, Decimal, removeStock } from './stock-ledger';
+import { SupplierPricesService } from './supplier-prices.service';
 
 type Page = { page: number; pageSize: number };
 
@@ -111,6 +119,7 @@ export class InventoryService {
   constructor(
     private readonly repository: InventoryRepository,
     private readonly config: ConfigService,
+    private readonly supplierPrices: SupplierPricesService,
   ) {}
 
   async options(actor: Actor): Promise<InventoryOptions> {
@@ -186,12 +195,16 @@ export class InventoryService {
   async suppliers(
     actor: Actor,
     query: InventorySupplierQuery,
-  ): Promise<Paginated<InventorySupplier>> {
-    return paginate(
-      await this.repository.suppliers(actor.restaurantId, query),
-      query,
-      toInventorySupplier,
+  ): Promise<Paginated<InventorySupplierListItem>> {
+    const [rows, total] = await this.repository.suppliers(actor.restaurantId, query);
+    const counts = await this.repository.supplierPriceCounts(
+      actor.restaurantId,
+      rows.map(({ id }) => id),
     );
+    return paginate([rows, total], query, (row) => ({
+      ...toInventorySupplier(row),
+      ...(counts.get(row.id) ?? { priceCount: 0, openPriceChanges: 0 }),
+    }));
   }
 
   async purchases(
@@ -501,12 +514,23 @@ export class InventoryService {
   }
 
   createSupplier(actor: Actor, input: CreateInventorySupplier): Promise<InventorySupplier> {
+    const { prices, ...fields } = input;
     return this.repository.withWrite(actor.restaurantId, async (inventory) => {
       if (await inventory.supplierByName(input.name))
         throw new ConflictException('Supplier name is already in use');
       if (input.gstin && (await inventory.supplierByGstin(input.gstin)))
         throw new ConflictException('Another supplier already has this GSTIN');
-      return toInventorySupplier(await inventory.createSupplier(input));
+      const supplier = await inventory.createSupplier(fields);
+      if (prices?.length) {
+        await this.supplierPrices.setPricesInTransaction(
+          inventory,
+          actor,
+          supplier.id,
+          prices,
+          'MANUAL',
+        );
+      }
+      return toInventorySupplier(supplier);
     });
   }
 
@@ -610,6 +634,12 @@ export class InventoryService {
       for (const id of new Set(input.lines.map(({ stockItemId }) => stockItemId))) {
         items.set(id, await this.requireReadyItem(inventory, id));
       }
+      const setPrices = new Map(
+        (await inventory.currentSupplierPrices(supplier.id, [...items.keys()])).map((price) => [
+          price.stockItemId,
+          price,
+        ]),
+      );
       const orderLines = new Map(po?.lines.map((line) => [line.id, line]));
       const totals = this.receivedTotals(input, po, orderLines);
       const last = await inventory.latestReceiptNumber();
@@ -624,6 +654,15 @@ export class InventoryService {
           item.baseUnit,
           orderLine ? inventorySupplyTerms(orderLine) : line,
         );
+        // Recorded on the line, so a later price change never rewrites what this delivery showed.
+        const set = setPrices.get(line.stockItemId);
+        const paid = toSupplyPrice({
+          unitCost: new Decimal(line.unitCost),
+          unit,
+          packageQuantity: packageQuantity === null ? null : new Decimal(packageQuantity),
+          packageUnit,
+        });
+        const needsReview = !set || supplierPriceDifference(toSupplyPrice(set), paid) !== null;
         return {
           stockItemId: line.stockItemId,
           purchaseOrderLineId: line.purchaseOrderLineId,
@@ -634,6 +673,11 @@ export class InventoryService {
           unit,
           packageQuantity,
           packageUnit,
+          setUnitCost: set?.unitCost,
+          setUnit: set?.unit,
+          setPackageQuantity: set?.packageQuantity,
+          setPackageUnit: set?.packageUnit,
+          priceReview: needsReview ? ('OPEN' as const) : null,
         };
       });
       const receipt = await inventory.createReceipt({

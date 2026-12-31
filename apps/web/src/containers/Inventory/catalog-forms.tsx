@@ -4,20 +4,24 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import {
   type AdjustInventoryStock,
   adjustInventoryStockSchema,
+  createInventorySupplierSchema,
   type InventoryBatch,
   type InventoryItem,
   type InventorySupplier,
   type OpeningInventoryStock,
   openingStockSchema,
+  SUPPLIER_PRICES_MAX,
   type UpdateInventoryItem,
   updateInventoryItemSchema,
-  type UpdateInventorySupplier,
   updateInventorySupplierSchema,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
+import { Plus, Trash2, Upload } from 'lucide-react';
 import { type ReactElement, useState } from 'react';
-import { Controller, type DefaultValues, useForm, useWatch } from 'react-hook-form';
+import { Controller, type DefaultValues, useFieldArray, useForm, useWatch } from 'react-hook-form';
 
+import { Button } from '@/components/ui/button';
+import { FieldError } from '@/components/ui/field';
 import {
   useWastePhoto,
   WastePhotoField,
@@ -25,7 +29,7 @@ import {
 } from '@/components/VoidDialogs/WasteFields';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { useInventoryCommand } from '@/services/api/requests/inventory';
+import { useInventoryCommand, useInventoryOptions } from '@/services/api/requests/inventory';
 import { useLogWaste } from '@/services/api/requests/waste';
 
 import {
@@ -35,8 +39,18 @@ import {
   InventorySelect,
   InventorySubmit,
   unitLabel,
+  validateForm,
   withUnit,
 } from './form-controls';
+import { RateCardForm } from './RateCardForm';
+import {
+  emptyPrice,
+  type PriceDraft,
+  SupplyPriceFields,
+  toPriceDraft,
+  toPriceInput,
+  toSupplyPrice,
+} from './supplier-price-forms';
 
 type Close = { onClose: () => void };
 const baseUnits = [
@@ -176,14 +190,35 @@ export function ItemForm({ item, onClose }: Close & { item?: InventoryItem }): R
   );
 }
 
-function supplierDefaults(supplier?: InventorySupplier): UpdateInventorySupplier {
+type SupplierDraft = {
+  name: string;
+  contactName: string;
+  email: string;
+  phone: string;
+  address: string;
+  gstin: string;
+  creditDays: string;
+  deliveryDays: string;
+  minimumOrder: string;
+  paymentDetails: string;
+  isActive: boolean;
+  prices: PriceDraft[];
+};
+
+function supplierDefaults(supplier?: InventorySupplier): SupplierDraft {
   return {
     name: supplier?.name ?? '',
     contactName: supplier?.contactName ?? '',
     email: supplier?.email ?? '',
     phone: supplier?.phone ?? '',
     address: supplier?.address ?? '',
+    gstin: supplier?.gstin ?? '',
+    creditDays: supplier?.creditDays?.toString() ?? '',
+    deliveryDays: supplier?.deliveryDays ?? '',
+    minimumOrder: supplier?.minimumOrder ? Number(supplier.minimumOrder).toString() : '',
+    paymentDetails: supplier?.paymentDetails ?? '',
     isActive: supplier?.isActive ?? true,
+    prices: [],
   };
 }
 
@@ -192,32 +227,50 @@ export function SupplierForm({
   onClose,
 }: Close & { supplier?: InventorySupplier }): ReactElement {
   const { mutateAsync: saveSupplier, isPending, isSuccess } = useInventoryCommand();
-  const form = useForm<UpdateInventorySupplier>({
-    resolver: zodResolver(updateInventorySupplierSchema),
-    defaultValues: supplierDefaults(supplier),
+  const [rateCardOpen, setRateCardOpen] = useState(false);
+  const options = useInventoryOptions(!supplier);
+  const items = options.data?.items ?? [];
+  const form = useForm<SupplierDraft>({ defaultValues: supplierDefaults(supplier) });
+  const { fields, append, remove, replace } = useFieldArray({
+    control: form.control,
+    name: 'prices',
   });
+  const prices = useWatch({ control: form.control, name: 'prices' });
   const { errors } = form.formState;
+
+  async function submit({ isActive, prices: priceDrafts, ...draft }: SupplierDraft): Promise<void> {
+    const details = {
+      ...draft,
+      creditDays: draft.creditDays.trim() === '' ? null : Number(draft.creditDays),
+      minimumOrder: draft.minimumOrder.trim() || null,
+    };
+    try {
+      if (supplier) {
+        const input = validateForm(
+          updateInventorySupplierSchema,
+          { ...details, isActive },
+          form.setError,
+        );
+        if (input) await saveSupplier({ type: 'updateSupplier', id: supplier.id, input });
+      } else {
+        const input = validateForm(
+          createInventorySupplierSchema,
+          { ...details, prices: priceDrafts.map(toPriceInput) },
+          form.setError,
+        );
+        if (input) await saveSupplier({ type: 'createSupplier', input });
+      }
+    } catch {
+      // The request hook displays the error and the form retains its values.
+    }
+  }
 
   return (
     <InventoryDialog
       title={supplier ? 'Edit supplier' : 'New supplier'}
       {...{ onClose, isPending, isSuccess }}
     >
-      <form
-        noValidate
-        className="space-y-4"
-        onSubmit={form.handleSubmit(async ({ isActive, ...input }) => {
-          try {
-            await saveSupplier(
-              supplier
-                ? { type: 'updateSupplier', id: supplier.id, input: { ...input, isActive } }
-                : { type: 'createSupplier', input },
-            );
-          } catch {
-            // The request hook displays the error and the form retains its values.
-          }
-        })}
-      >
+      <form noValidate className="space-y-4" onSubmit={form.handleSubmit(submit)}>
         <InventoryInput
           label="Supplier name"
           error={errors.name?.message}
@@ -242,26 +295,186 @@ export function SupplierForm({
               <InventoryPhoneInput
                 label="Phone"
                 error={errors.phone?.message}
-                value={field.value ?? ''}
+                value={field.value}
                 onChange={field.onChange}
                 onBlur={field.onBlur}
               />
             )}
           />
+          <InventoryInput
+            label="GSTIN (optional)"
+            helpText="Scanned invoices find the supplier by its GSTIN."
+            maxLength={15}
+            autoCapitalize="characters"
+            error={errors.gstin?.message}
+            {...form.register('gstin')}
+          />
+          <InventoryInput
+            label="Address"
+            error={errors.address?.message}
+            {...form.register('address')}
+          />
         </div>
-        <InventoryInput
-          label="Address"
-          error={errors.address?.message}
-          {...form.register('address')}
-        />
+        <h3 className="pt-1 text-sm font-semibold">
+          Payment and order terms{' '}
+          <span className="font-normal text-muted-foreground">(optional)</span>
+        </h3>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <InventoryInput
+            label="Credit days"
+            inputMode="numeric"
+            placeholder="15"
+            error={errors.creditDays?.message}
+            {...form.register('creditDays')}
+          />
+          <InventoryInput
+            label="Delivery days"
+            placeholder="Mon, Wed, Fri"
+            error={errors.deliveryDays?.message}
+            {...form.register('deliveryDays')}
+          />
+          <InventoryInput
+            label="Minimum order (₹)"
+            inputMode="decimal"
+            placeholder="2000"
+            error={errors.minimumOrder?.message}
+            {...form.register('minimumOrder')}
+          />
+          <InventoryInput
+            label="Bank or UPI details"
+            placeholder="name@upi"
+            error={errors.paymentDetails?.message}
+            {...form.register('paymentDetails')}
+          />
+        </div>
+        {!supplier && (
+          <section className="space-y-3" aria-label="Price list">
+            <h3 className="pt-1 text-sm font-semibold">
+              Price list{' '}
+              <span className="font-normal text-muted-foreground">(optional, before GST)</span>
+            </h3>
+            {options.isError && (
+              <p role="alert" className="text-sm">
+                Unable to load ingredients. You can add prices after saving the supplier.
+              </p>
+            )}
+            {options.data && items.length === 0 && (
+              <p className="text-sm text-muted-foreground">
+                Add ingredients with a base unit first, then set their prices here.
+              </p>
+            )}
+            {fields.map((field, index) => {
+              const draft = prices[index];
+              const error = errors.prices?.[index];
+              return (
+                <fieldset key={field.id} className="space-y-3 rounded-lg border p-3">
+                  <legend className="px-1 text-xs font-medium text-muted-foreground">
+                    Price {index + 1}
+                  </legend>
+                  <div className="flex items-start gap-2">
+                    <div className="min-w-0 flex-1">
+                      <InventorySelect
+                        label="Ingredient"
+                        options={[
+                          { value: '', label: 'Choose an ingredient' },
+                          ...items.map(({ id, name }) => ({ value: id, label: name })),
+                        ]}
+                        error={error?.stockItemId?.message}
+                        {...form.register(`prices.${index}.stockItemId`, {
+                          onChange: (event) =>
+                            form.setValue(`prices.${index}`, {
+                              ...emptyPrice(),
+                              stockItemId: event.target.value,
+                            }),
+                        })}
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="mt-6"
+                      aria-label={`Remove price ${index + 1}`}
+                      disabled={isPending}
+                      onClick={() => remove(index)}
+                    >
+                      <Trash2 />
+                    </Button>
+                  </div>
+                  <SupplyPriceFields
+                    unit={draft?.unit ?? ''}
+                    baseUnit={items.find(({ id }) => id === draft?.stockItemId)?.baseUnit}
+                    errors={error}
+                    register={(name, registerOptions) =>
+                      form.register(`prices.${index}.${name}`, registerOptions)
+                    }
+                    onUnitChange={() => {
+                      form.setValue(`prices.${index}.unitCost`, '');
+                      form.setValue(`prices.${index}.packageSize`, { quantity: '', unit: '' });
+                    }}
+                  />
+                </fieldset>
+              );
+            })}
+            <FieldError>{errors.prices?.message ?? errors.prices?.root?.message}</FieldError>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isPending || items.length === 0 || fields.length >= SUPPLIER_PRICES_MAX}
+                onClick={() => append(emptyPrice())}
+              >
+                <Plus aria-hidden /> Add price
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isPending || items.length === 0}
+                onClick={() => setRateCardOpen(true)}
+              >
+                <Upload aria-hidden /> Upload rate card
+              </Button>
+            </div>
+          </section>
+        )}
         {supplier && (
           <label className="flex min-h-9 items-center gap-2 text-sm">
             <input type="checkbox" {...form.register('isActive')} />
             Active supplier
           </label>
         )}
-        <InventorySubmit pending={isPending} onClose={onClose} />
+        <InventorySubmit
+          pending={isPending}
+          label={supplier ? 'Save' : 'Save supplier'}
+          onClose={onClose}
+        />
       </form>
+      {rateCardOpen && (
+        <RateCardForm
+          items={items}
+          setPrices={
+            new Map(
+              prices.flatMap((draft) => {
+                const price = toSupplyPrice(draft);
+                return price ? [[draft.stockItemId, price] as const] : [];
+              }),
+            )
+          }
+          confirmLabel={(count) => `Add ${count} ${count === 1 ? 'price' : 'prices'}`}
+          onConfirm={(rows) => {
+            // A price from the file replaces one already typed for the same ingredient.
+            const uploaded = new Set(rows.map(({ stockItemId }) => stockItemId));
+            replace([
+              ...form
+                .getValues('prices')
+                .filter(({ stockItemId }) => stockItemId && !uploaded.has(stockItemId)),
+              ...rows.map(toPriceDraft),
+            ]);
+            setRateCardOpen(false);
+          }}
+          onClose={() => setRateCardOpen(false)}
+        />
+      )}
     </InventoryDialog>
   );
 }

@@ -9,6 +9,7 @@ import {
   type InventoryPurchaseQuery,
   type InventoryReceiptQuery,
   type InventorySupplierQuery,
+  type PriceChangeQuery,
 } from '@rms/api-contract';
 import { Prisma, type Unit } from '@rms/db';
 
@@ -46,6 +47,61 @@ const receiptInclude = {
   },
 } satisfies Prisma.InventoryReceiptInclude;
 
+const priceTerms = {
+  unitCost: true,
+  unit: true,
+  packageQuantity: true,
+  packageUnit: true,
+} as const;
+const setPriceInclude = {
+  stockItem: { select: stockIdentity },
+  actor: { select: { name: true } },
+} satisfies Prisma.InventorySupplierPriceInclude;
+const pricedLineSelect = {
+  id: true,
+  stockItemId: true,
+  ...priceTerms,
+  setUnitCost: true,
+  setUnit: true,
+  setPackageQuantity: true,
+  setPackageUnit: true,
+  priceReview: true,
+  priceReviewedAt: true,
+  priceReviewedBy: { select: { name: true } },
+  stockItem: { select: stockIdentity },
+  receipt: {
+    select: {
+      number: true,
+      createdAt: true,
+      supplier: { select: supplierIdentity },
+      actor: { select: { name: true } },
+    },
+  },
+} satisfies Prisma.InventoryReceiptLineSelect;
+const newestReceiptFirst = [
+  { receipt: { createdAt: 'desc' } },
+  { receipt: { number: 'desc' } },
+  { id: 'desc' },
+] satisfies Prisma.InventoryReceiptLineOrderByWithRelationInput[];
+
+/** Deliveries waiting for a review; an archived ingredient's come back when it is restored. */
+function openReviewWhere(
+  restaurantId: string,
+  supplierId?: string,
+): Prisma.InventoryReceiptLineWhereInput {
+  return {
+    priceReview: 'OPEN',
+    receipt: { restaurantId, supplierId },
+    stockItem: { restaurantId, isActive: true },
+  };
+}
+
+export type SetPriceRecord = Prisma.InventorySupplierPriceGetPayload<{
+  include: typeof setPriceInclude;
+}>;
+export type PricedLineRecord = Prisma.InventoryReceiptLineGetPayload<{
+  select: typeof pricedLineSelect;
+}>;
 export type InventoryBatchRecord = Prisma.StockBatchGetPayload<{ include: typeof batchInclude }>;
 export type InventoryMovementRecord = Prisma.StockMovementGetPayload<{
   include: typeof movementInclude;
@@ -96,7 +152,8 @@ export class InventoryRepository {
     ]);
   }
 
-  latestSupplierPrices(restaurantId: string, supplierId: string, stockItemIds: string[]) {
+  /** The latest delivery of each ingredient (or of the given ones) from this supplier. */
+  latestSupplierPrices(restaurantId: string, supplierId: string, stockItemIds?: string[]) {
     return this.prisma.inventoryReceiptLine.findMany({
       where: {
         stockItemId: { in: stockItemIds },
@@ -116,8 +173,131 @@ export class InventoryRepository {
         packageUnit: true,
         packageQuantity: true,
         receipt: { select: { createdAt: true } },
-        stockItem: { select: { baseUnit: true } },
+        stockItem: { select: { ...stockIdentity, isActive: true } },
       },
+    });
+  }
+
+  scopedSupplierId(restaurantId: string, id: string): Promise<{ id: string } | null> {
+    return this.prisma.inventorySupplier.findUnique({
+      where: { id, restaurantId },
+      select: { id: true },
+    });
+  }
+
+  /** Current set prices of active ingredients. */
+  currentSetPrices(
+    restaurantId: string,
+    filter: { supplierIds: string[]; stockItemIds?: string[] },
+  ): Promise<SetPriceRecord[]> {
+    return this.prisma.inventorySupplierPrice.findMany({
+      where: {
+        restaurantId,
+        supplierId: { in: filter.supplierIds },
+        stockItemId: filter.stockItemIds && { in: filter.stockItemIds },
+        supersededAt: null,
+        stockItem: { isActive: true },
+      },
+      include: setPriceInclude,
+    });
+  }
+
+  /** Set price and open review counts per supplier, for the supplier list. */
+  async supplierPriceCounts(
+    restaurantId: string,
+    supplierIds: string[],
+  ): Promise<Map<string, { priceCount: number; openPriceChanges: number }>> {
+    const [prices, open] = await Promise.all([
+      this.prisma.inventorySupplierPrice.groupBy({
+        by: ['supplierId'],
+        where: {
+          restaurantId,
+          supplierId: { in: supplierIds },
+          supersededAt: null,
+          stockItem: { isActive: true },
+        },
+        _count: { _all: true },
+      }),
+      this.prisma.$transaction(
+        supplierIds.map((id) =>
+          this.prisma.inventoryReceiptLine.count({ where: openReviewWhere(restaurantId, id) }),
+        ),
+      ),
+    ]);
+    const priceCounts = new Map(prices.map((row) => [row.supplierId, row._count._all]));
+    return new Map(
+      supplierIds.map((id, index) => [
+        id,
+        { priceCount: priceCounts.get(id) ?? 0, openPriceChanges: open[index] ?? 0 },
+      ]),
+    );
+  }
+
+  priceChanges(restaurantId: string, query: PriceChangeQuery) {
+    const where: Prisma.InventoryReceiptLineWhereInput =
+      query.status === 'OPEN'
+        ? openReviewWhere(restaurantId)
+        : { priceReview: { not: null }, receipt: { restaurantId }, stockItem: { restaurantId } };
+    return this.prisma.$transaction(
+      [
+        this.prisma.inventoryReceiptLine.findMany({
+          where,
+          ...paging(query),
+          select: pricedLineSelect,
+          orderBy: newestReceiptFirst,
+        }),
+        this.prisma.inventoryReceiptLine.count({ where }),
+      ],
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
+  /** Suppliers that have delivered this ingredient or have a set price for it. */
+  suppliersOfItem(restaurantId: string, stockItemId: string) {
+    return this.prisma.inventorySupplier.findMany({
+      where: {
+        restaurantId,
+        OR: [
+          { prices: { some: { stockItemId } } },
+          { receipts: { some: { lines: { some: { stockItemId } } } } },
+        ],
+      },
+      select: supplierIdentity,
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    });
+  }
+
+  itemDeliveries(
+    restaurantId: string,
+    supplierId: string,
+    stockItemId: string,
+    since: Date,
+    take: number,
+  ): Promise<PricedLineRecord[]> {
+    return this.prisma.inventoryReceiptLine.findMany({
+      where: {
+        stockItemId,
+        stockItem: { restaurantId },
+        receipt: { restaurantId, supplierId, createdAt: { gte: since } },
+      },
+      select: pricedLineSelect,
+      orderBy: newestReceiptFirst,
+      take,
+    });
+  }
+
+  /** Set prices of one ingredient from one supplier, newest first, whatever their age. */
+  itemSetPrices(
+    restaurantId: string,
+    supplierId: string,
+    stockItemId: string,
+    take: number,
+  ): Promise<SetPriceRecord[]> {
+    return this.prisma.inventorySupplierPrice.findMany({
+      where: { restaurantId, supplierId, stockItemId },
+      include: setPriceInclude,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take,
     });
   }
 
@@ -166,12 +346,16 @@ export class InventoryRepository {
     );
   }
 
-  /** Ingredient count per status chip (after the search) and the open purchase order count. */
+  /** Ingredient count per status chip (after the search), open orders and open price reviews. */
   async itemSummary(
     restaurantId: string,
     q: string | undefined,
     expiringByDate: Date,
-  ): Promise<{ counts: Record<InventoryItemStatusFilter, number>; openPurchaseOrders: number }> {
+  ): Promise<{
+    counts: Record<InventoryItemStatusFilter, number>;
+    openPurchaseOrders: number;
+    openPriceChanges: number;
+  }> {
     const statuses = inventoryItemStatusFilterSchema.options;
     const results = await this.prisma.$transaction(
       [
@@ -183,13 +367,18 @@ export class InventoryRepository {
         this.prisma.inventoryPurchaseOrder.count({
           where: { restaurantId, status: { in: ['DRAFT', 'SENT', 'PARTIALLY_RECEIVED'] } },
         }),
+        this.prisma.inventoryReceiptLine.count({ where: openReviewWhere(restaurantId) }),
       ],
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
     const counts = Object.fromEntries(
       statuses.map((status, index) => [status, results[index] ?? 0]),
     ) as Record<InventoryItemStatusFilter, number>;
-    return { counts, openPurchaseOrders: results[statuses.length] ?? 0 };
+    return {
+      counts,
+      openPurchaseOrders: results[statuses.length] ?? 0,
+      openPriceChanges: results[statuses.length + 1] ?? 0,
+    };
   }
 
   /** Which of these ingredients are expiring, and the supplier of each one's latest receipt. */
@@ -343,6 +532,68 @@ export class InventoryWriteContext {
 
   item(id: string) {
     return this.tx.stockItem.findUnique({ where: { id, restaurantId: this.restaurantId } });
+  }
+
+  items(ids: string[]) {
+    return this.tx.stockItem.findMany({
+      where: { id: { in: ids }, restaurantId: this.restaurantId },
+    });
+  }
+
+  currentSupplierPrices(supplierId: string, stockItemIds: string[]) {
+    return this.tx.inventorySupplierPrice.findMany({
+      where: {
+        restaurantId: this.restaurantId,
+        supplierId,
+        stockItemId: { in: stockItemIds },
+        supersededAt: null,
+      },
+    });
+  }
+
+  supersedeSupplierPrice(id: string, at: Date) {
+    return this.tx.inventorySupplierPrice.update({
+      where: { id, restaurantId: this.restaurantId },
+      data: { supersededAt: at },
+    });
+  }
+
+  createSupplierPrice(
+    data: Omit<Prisma.InventorySupplierPriceUncheckedCreateInput, 'restaurantId'>,
+  ) {
+    return this.tx.inventorySupplierPrice.create({
+      data: { ...data, restaurantId: this.restaurantId },
+    });
+  }
+
+  receiptLineForReview(id: string): Promise<PricedLineRecord | null> {
+    return this.tx.inventoryReceiptLine.findFirst({
+      where: { id, receipt: { restaurantId: this.restaurantId } },
+      select: pricedLineSelect,
+    });
+  }
+
+  openReviewLines(supplierId: string, stockItemIds: string[]): Promise<PricedLineRecord[]> {
+    return this.tx.inventoryReceiptLine.findMany({
+      where: {
+        priceReview: 'OPEN',
+        stockItemId: { in: stockItemIds },
+        receipt: { restaurantId: this.restaurantId, supplierId },
+      },
+      select: pricedLineSelect,
+    });
+  }
+
+  /** Closes the reviews that are still open; already closed ones keep who closed them. */
+  closeReview(ids: string[], review: 'ACCEPTED' | 'KEPT', actorId: string, at: Date) {
+    return this.tx.inventoryReceiptLine.updateMany({
+      where: {
+        id: { in: ids },
+        priceReview: 'OPEN',
+        receipt: { restaurantId: this.restaurantId },
+      },
+      data: { priceReview: review, priceReviewedById: actorId, priceReviewedAt: at },
+    });
   }
 
   itemByName(name: string) {

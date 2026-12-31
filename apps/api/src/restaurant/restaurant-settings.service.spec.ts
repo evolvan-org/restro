@@ -1,4 +1,4 @@
-import { updatePegPresetsRequestSchema } from '@rms/api-contract';
+import { restaurantSettingsResponseSchema, updatePegPresetsRequestSchema } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 
 import type { Actor } from '../common/auth/authenticated-request';
@@ -20,7 +20,12 @@ const record = {
   maxDiscountPercent: new Prisma.Decimal(20),
   serviceChargeEnabled: false,
   serviceChargePercent: new Prisma.Decimal(0),
-  address: null,
+  address: 'Old free-text address' as string | null,
+  addressLine1: null as string | null,
+  addressLine2: null as string | null,
+  addressDistrict: null as string | null,
+  addressStateCode: null as string | null,
+  addressPincode: null as string | null,
   targetFoodCostMin: new Prisma.Decimal(30),
   targetFoodCostMax: new Prisma.Decimal(35),
   reservationGraceMinutes: 15,
@@ -102,16 +107,53 @@ function setup() {
 
 const input = {
   name: 'Spice Route',
-  currency: 'INR',
-  timezone: 'Asia/Kolkata',
   gstNumber: null,
   defaultGstRate: 5,
   liquorVatRate: 20,
   maxDiscountPercent: 20,
   serviceChargeEnabled: false,
   serviceChargePercent: 0,
-  address: null,
 };
+
+describe('RestaurantSettingsService address (REST-183)', () => {
+  const addressDetails = {
+    line1: '14 Linking Road',
+    line2: 'Bandra West',
+    district: 'Mumbai Suburban',
+    stateCode: '27',
+    pincode: '400050',
+  };
+  const columns = {
+    address: '14 Linking Road, Bandra West, Mumbai Suburban, Maharashtra 400050',
+    addressLine1: '14 Linking Road',
+    addressLine2: 'Bandra West',
+    addressDistrict: 'Mumbai Suburban',
+    addressStateCode: '27',
+    addressPincode: '400050',
+  };
+
+  it('leaves the address untouched when an update omits it', async () => {
+    const { service, repository } = setup();
+    const result = await service.update(actor, input);
+    const written = Object.keys(repository.update.mock.calls[0]?.[1] ?? {});
+    expect(written.filter((key) => key.startsWith('address'))).toEqual([]);
+    expect(result).toMatchObject({ address: 'Old free-text address', addressDetails: null });
+  });
+
+  it('writes the printed line and every column when the address is sent', async () => {
+    const { service, repository } = setup();
+    await service.update(actor, { ...input, addressDetails });
+    expect(repository.update).toHaveBeenCalledWith('r1', { ...input, ...columns });
+  });
+
+  it('returns the structured address without the raw columns', async () => {
+    const { service, repository } = setup();
+    repository.findById.mockResolvedValueOnce({ ...record, ...columns });
+    const result = await service.get(actor);
+    expect(result).toMatchObject({ address: columns.address, addressDetails });
+    expect(restaurantSettingsResponseSchema.safeParse(result).success).toBe(true);
+  });
+});
 
 describe('RestaurantSettingsService tax and service charge (REST-133)', () => {
   it('returns the liquor VAT and service charge settings as numbers', async () => {

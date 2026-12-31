@@ -23,7 +23,6 @@ import {
 } from 'react';
 
 import usePermissions from '@/hooks/auth/usePermissions';
-import usePersistedState from '@/hooks/usePersistedState';
 import { emitPaywall } from '@/lib/paywall-events';
 import {
   ASSISTANT_THREADS_KEY,
@@ -43,8 +42,7 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000';
 const THREAD_KEY = 'chotu-thread';
 /** After this long without an answer the chat says it's taking longer than usual. */
 const SLOW_MS = 5000;
-const MODES = ['float', 'canvas'] as const;
-export type ChotuMode = (typeof MODES)[number];
+export type ChotuMode = 'float' | 'canvas';
 
 export type ChotuSession = {
   open: boolean;
@@ -126,8 +124,8 @@ function ChotuSessionProvider({ usage }: { usage: AssistantUsage }): ReactElemen
   const logout = useLogout();
   const isDesktop = useIsDesktop();
   const [open, setOpen] = useState(false);
-  const [storedMode, setStoredMode] = usePersistedState<ChotuMode>('chotu-mode', 'float', MODES);
-  const mode: ChotuMode = isDesktop ? storedMode : 'float';
+  const [chosenMode, setChosenMode] = useState<ChotuMode>('float');
+  const mode: ChotuMode = isDesktop ? chosenMode : 'float';
   const [threadId, setThreadIdState] = useState<string | null>(null);
   const [threadToLoad, setThreadToLoad] = useState<string | null>(null);
   const [failure, setFailure] = useState<'limit' | 'error' | null>(null);
@@ -309,11 +307,11 @@ function ChotuSessionProvider({ usage }: { usage: AssistantUsage }): ReactElemen
         });
         if (focusMessageId) appendToBoard(focusMessageId);
       }
-      setStoredMode(next);
+      setChosenMode(next);
       setOpen(true);
       if (focusMessageId) later(() => highlightMessage(focusMessageId, 'board'), 450);
     },
-    [appendToBoard, highlightMessage, messages, setStoredMode],
+    [appendToBoard, highlightMessage, messages],
   );
 
   const limited = failure === 'limit' || usage.used >= usage.limit;
@@ -395,7 +393,11 @@ function ChotuSessionProvider({ usage }: { usage: AssistantUsage }): ReactElemen
     [clearError, setMessages, setThreadId, status, stop],
   );
 
-  const toggle = useCallback(() => setOpen((v) => !v), []);
+  // Always opens as the chat box; canvas is only entered by expanding it.
+  const toggle = useCallback(() => {
+    setChosenMode('float');
+    setOpen((v) => !v);
+  }, []);
   const close = useCallback(() => setOpen(false), []);
 
   // Cmd/Ctrl+K toggles; Esc collapses canvas → float → closed. Ignored while a dialog is open.
@@ -404,17 +406,17 @@ function ChotuSessionProvider({ usage }: { usage: AssistantUsage }): ReactElemen
       if (document.querySelector('[role=dialog][data-open]')) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        setOpen((v) => !v);
+        toggle();
         return;
       }
       if (event.key === 'Escape' && open) {
-        if (mode === 'canvas') setStoredMode('float');
+        if (mode === 'canvas') setChosenMode('float');
         else setOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [mode, open, setStoredMode]);
+  }, [mode, open, toggle]);
 
   const session: ChotuSession = {
     open,
@@ -448,7 +450,8 @@ function ChotuSessionProvider({ usage }: { usage: AssistantUsage }): ReactElemen
 
   return (
     <ChotuContext.Provider value={session}>
-      {open ? <ChotuPanel /> : <ChotuLauncher />}
+      <ChotuLauncher />
+      {open && <ChotuPanel />}
     </ChotuContext.Provider>
   );
 }

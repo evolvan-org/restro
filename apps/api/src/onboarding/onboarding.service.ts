@@ -379,8 +379,6 @@ export class OnboardingService {
       updatedAt: draft && draft.version > 1 ? draft.updatedAt.toISOString() : null,
       restaurant: {
         name: record.name,
-        currency: record.currency,
-        timezone: record.timezone,
         gstNumber: record.gstNumber,
         address: record.address,
         defaultGstRate: record.defaultGstRate.toNumber(),

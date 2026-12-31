@@ -2,6 +2,9 @@ import type { InventoryListItem } from '@rms/api-contract';
 
 import {
   alertFor,
+  differenceLabel,
+  differenceSentence,
+  formatSupplyPrice,
   itemStatus,
   primaryAction,
   shortfall,
@@ -122,5 +125,46 @@ describe('stockText (REST-158)', () => {
     expect(
       stockText(item({ baseUnit: 'UNIT', unitVolumeMl: '330', currentStock: '12' })),
     ).not.toMatch(/bottle/);
+  });
+});
+
+describe('formatSupplyPrice', () => {
+  it('shows g and ml prices per kg and litre, and what a package holds', () => {
+    expect(formatSupplyPrice({ unitCost: '380', unit: 'KG', packageSize: null })).toBe('₹380/kg');
+    expect(formatSupplyPrice({ unitCost: '0.4105', unit: 'G', packageSize: null })).toBe(
+      '₹410.50/kg',
+    );
+    expect(formatSupplyPrice({ unitCost: '0.058', unit: 'ML', packageSize: null })).toBe(
+      '₹58/litre',
+    );
+    expect(
+      formatSupplyPrice({
+        unitCost: '2750',
+        unit: 'BAG',
+        packageSize: { quantity: '25', unit: 'KG' },
+      }),
+    ).toBe('₹2,750/bag · 25 kg');
+  });
+});
+
+describe('price differences', () => {
+  const set = { unitCost: '380', unit: 'KG', packageSize: null } as const;
+
+  it('shows the direction with an arrow, not only a colour', () => {
+    expect(differenceLabel(set, { change: '30.00', changePercent: 7.9 })).toEqual({
+      tone: 'up',
+      text: '▲ ₹30 (7.9%)',
+    });
+    expect(differenceLabel(set, { change: '-15.50', changePercent: -4.1 }).text).toBe(
+      '▼ ₹15.50 (4.1%)',
+    );
+    expect(differenceLabel(set, null).tone).toBe('same');
+    expect(differenceLabel(null, null).tone).toBe('none');
+  });
+
+  it('puts the difference in a sentence', () => {
+    expect(differenceSentence(set, { change: '30.00', changePercent: 7.9 })).toBe(
+      '₹30 per kg above the set price of ₹380/kg',
+    );
   });
 });

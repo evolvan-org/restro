@@ -1,32 +1,37 @@
 'use client';
 
-import { cn } from 'cn';
+import { usePathname } from 'next/navigation';
 import { type ReactElement, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 
-import styles from './chotu.module.css';
+import { ASSISTANT_SLOT_ID } from '@/components/AppHeader';
+
 import ChotuCharacter from './ChotuCharacter';
 import { useChotu } from './ChotuProvider';
 import { shortcutLabel } from './shortcut';
 
-/** The floating cloud, bottom-right; lifted above the mobile bottom bar where it shows. */
-export default function ChotuLauncher(): ReactElement {
-  const { toggle, limited } = useChotu();
+/** Chotu's button, rendered into the app header; it opens and closes the chat. */
+export default function ChotuLauncher(): ReactElement | null {
+  const { open, toggle, limited } = useChotu();
+  const pathname = usePathname();
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [shortcut, setShortcut] = useState('Ctrl K');
+  // This outlives the header (some pages have none), so look the slot up again on every page.
+  useEffect(() => setSlot(document.getElementById(ASSISTANT_SLOT_ID)), [pathname]);
   useEffect(() => setShortcut(shortcutLabel()), []);
-  return (
+  if (!slot) return null;
+  return createPortal(
     <button
       type="button"
       onClick={toggle}
+      aria-expanded={open}
       aria-label={`Open Chotu assistant (${shortcut})`}
-      className={cn(
-        styles.launcher,
-        'fixed right-6 z-40 flex flex-col items-center gap-0.5 border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F59E0B]',
-      )}
+      className="flex h-10 items-center gap-2 rounded-full border bg-card px-1 text-sm font-medium outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 lg:pr-3"
     >
-      <ChotuCharacter mood={limited ? 'sleep' : 'idle'} size={92} />
-      <span className="rounded-full bg-[#1C1410] px-2.5 py-1 text-xs font-semibold text-[#FFFBF5]">
-        Ask Chotu · {shortcut}
-      </span>
-    </button>
+      <ChotuCharacter compact size={34} mood={limited ? 'sleep' : 'idle'} />
+      <span className="hidden lg:inline">Ask Chotu</span>
+      <span className="hidden text-xs text-muted-foreground xl:inline">{shortcut}</span>
+    </button>,
+    slot,
   );
 }
