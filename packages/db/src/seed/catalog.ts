@@ -10,6 +10,8 @@ export const RESTAURANT_PROFILE = {
   address: '14 Linking Road, Bandra West, Mumbai, Maharashtra 400050',
   defaultGstRate: 5,
   maxDiscountPercent: 20,
+  phone: '+919000000001',
+  brandColor: '#B3401C',
 } as const;
 
 // ---------------------------------------------------------------------------
