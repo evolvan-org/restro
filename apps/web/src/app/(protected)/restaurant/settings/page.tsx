@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 
-import Profile from '@/containers/Profile';
+import SettingsHome from '@/containers/RestaurantSettings/SettingsHome';
 
 export default function SettingsIndexPage(): ReactElement {
-  return <Profile />;
+  return <SettingsHome />;
 }

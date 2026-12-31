@@ -224,7 +224,10 @@ export default function OnboardingChecklist(): ReactElement | null {
 
   return (
     // Sits above the phone bottom bar; steps aside while a driver.js tour or guide is running.
-    <div className="fixed right-4 bottom-[calc(var(--mobile-bottom-bar-height,0px)+1rem)] z-40 flex flex-col items-end gap-2 max-sm:left-4 [body.driver-active_&]:hidden">
+    <div
+      id="getting-started"
+      className="fixed right-4 bottom-[calc(var(--mobile-bottom-bar-height,0px)+1rem)] z-40 flex flex-col items-end gap-2 max-sm:left-4 [body.driver-active_&]:hidden"
+    >
       {open && (
         <div
           ref={panelRef}

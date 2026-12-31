@@ -41,7 +41,7 @@ import {
 } from '@/services/api/requests/restaurant-settings';
 import { useLogout } from '@/store/hooks/auth';
 
-import { hubForPath, NAV_HUBS, visibleHubPages } from './navigation';
+import { hubForPath, initialsOf, NAV_HUBS, visibleHubPages } from './navigation';
 import useNavCounts, { ALERT_BADGE_COLOR, REVIEW_BADGE_COLOR } from './useNavCounts';
 
 const COLLAPSED_STORAGE_KEY = 'rms-sidebar-collapsed';
@@ -224,13 +224,6 @@ const STATION_LINKS = [
   { label: 'Bar display', href: '/bar', icon: GlassWater },
 ] as const;
 const DISPATCH_LINK = { label: 'Dispatch', href: '/dispatch', icon: HandPlatter } as const;
-
-/** Up to two initials from a person's name, for the avatar. */
-function initialsOf(name: string | undefined): string {
-  const words = (name ?? '').trim().split(/\s+/).filter(Boolean);
-  const letters = words.length > 1 ? [words[0]![0], words.at(-1)![0]] : [words[0]?.[0]];
-  return letters.join('').toUpperCase() || '?';
-}
 
 /**
  * The account row: avatar, name and role. It opens a menu (upwards) with the station displays,
