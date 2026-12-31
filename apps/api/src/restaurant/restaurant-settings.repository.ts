@@ -14,6 +14,11 @@ const restaurantSettingsSelect = {
   serviceChargeEnabled: true,
   serviceChargePercent: true,
   address: true,
+  addressLine1: true,
+  addressLine2: true,
+  addressDistrict: true,
+  addressStateCode: true,
+  addressPincode: true,
   targetFoodCostMin: true,
   targetFoodCostMax: true,
   reservationGraceMinutes: true,
@@ -62,15 +67,18 @@ export type RestaurantSettingsRecord = Prisma.RestaurantGetPayload<{
 
 export type RestaurantSettingsDetails = {
   name: string;
-  currency: string;
-  timezone: string;
   gstNumber: string | null;
   defaultGstRate: number;
   liquorVatRate: number;
   maxDiscountPercent: number;
   serviceChargeEnabled: boolean;
   serviceChargePercent: number;
-  address: string | null;
+  address?: string;
+  addressLine1?: string;
+  addressLine2?: string | null;
+  addressDistrict?: string;
+  addressStateCode?: string;
+  addressPincode?: string;
   targetFoodCostMin?: number;
   targetFoodCostMax?: number;
   reservationGraceMinutes?: number;

@@ -301,7 +301,14 @@ model Restaurant {
   /// Staff discount limit (percent of subtotal). Above it, or a 100% discount, needs
   /// `bill:approve-discount` or a manager's approval (REST-133).
   maxDiscountPercent      Decimal                         @default(20) @map("max_discount_percent") @db.Decimal(5, 2)
+  /// Printed address: rebuilt from the fields below on save; older rows hold free text.
   address                 String?                         @db.VarChar(500)
+  addressLine1            String?                         @map("address_line1") @db.VarChar(150)
+  addressLine2            String?                         @map("address_line2") @db.VarChar(150)
+  addressDistrict         String?                         @map("address_district") @db.VarChar(100)
+  /// GST state code, e.g. "27".
+  addressStateCode        String?                         @map("address_state_code") @db.VarChar(2)
+  addressPincode          String?                         @map("address_pincode") @db.VarChar(6)
   currency                String                          @default("INR") @db.VarChar(10)
   timezone                String                          @default("Asia/Kolkata") @db.VarChar(100)
   status                  RestaurantStatus                @default(ACTIVE)

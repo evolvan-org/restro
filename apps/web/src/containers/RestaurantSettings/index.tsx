@@ -11,23 +11,36 @@ import {
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 import { Store } from 'lucide-react';
-import { type ReactElement, useEffect, useMemo } from 'react';
-import { Controller, useForm } from 'react-hook-form';
+import { type ReactElement, useEffect } from 'react';
+import { Controller, type Resolver, useForm } from 'react-hook-form';
 
+import AddressFields, { StateMismatchWarning } from '@/components/AddressFields';
+import { type AddressValue, gstStateMismatch } from '@/components/AddressFields/address-value';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
-import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { addressStateFromGstin } from '@/lib/gstin';
 import {
   useRestaurantSettings,
   useUpdateRestaurantSettings,
 } from '@/services/api/requests/restaurant-settings';
 
 import BillCancellationReasons from './BillCancellationReasons';
+import LogoSettings from './LogoSettings';
+
+const EMPTY_ADDRESS: AddressValue = {
+  line1: '',
+  line2: '',
+  stateCode: '',
+  district: '',
+  pincode: '',
+};
+
+const validateSettings = zodResolver(updateRestaurantSettingsRequestSchema);
 
 /**
  * The fields this form edits. The floor board timings (late-arrival grace included) are saved on
@@ -36,43 +49,20 @@ import BillCancellationReasons from './BillCancellationReasons';
 function toFormValues(settings: RestaurantSettingsResponse): UpdateRestaurantSettingsRequest {
   return {
     name: settings.name,
-    currency: settings.currency,
-    timezone: settings.timezone,
     gstNumber: settings.gstNumber ?? '',
     defaultGstRate: settings.defaultGstRate,
     liquorVatRate: settings.liquorVatRate,
     maxDiscountPercent: settings.maxDiscountPercent,
     serviceChargeEnabled: settings.serviceChargeEnabled,
     serviceChargePercent: settings.serviceChargePercent,
-    address: settings.address ?? '',
+    // Without a saved address, start from the GSTIN's state. A default, so the form isn't dirty.
+    addressDetails: settings.addressDetails ?? {
+      ...EMPTY_ADDRESS,
+      stateCode: addressStateFromGstin(settings.gstNumber ?? '') ?? '',
+    },
     targetFoodCostMin: settings.targetFoodCostMin,
     targetFoodCostMax: settings.targetFoodCostMax,
   };
-}
-
-import LogoSettings from './LogoSettings';
-
-function useCurrencyOptions(selected: string): { code: string; label: string }[] {
-  return useMemo(() => {
-    const names = new Intl.DisplayNames('en', { type: 'currency' });
-    // `selected` is '' until the settings load; `DisplayNames.of` throws on a malformed code.
-    const codes = new Set([...Intl.supportedValuesOf('currency'), ...(selected ? [selected] : [])]);
-    return [...codes].sort().map((code) => {
-      try {
-        return { code, label: `${code} — ${names.of(code) ?? code}` };
-      } catch {
-        return { code, label: code };
-      }
-    });
-  }, [selected]);
-}
-
-function useTimezoneOptions(selected: string): string[] {
-  return useMemo(
-    () =>
-      [...new Set([...Intl.supportedValuesOf('timeZone'), ...(selected ? [selected] : [])])].sort(),
-    [selected],
-  );
 }
 
 export default function RestaurantSettings({
@@ -88,16 +78,30 @@ export default function RestaurantSettings({
   const canRead = can(Permission.SETTINGS_READ);
   const canEdit = can(Permission.RESTAURANT_WRITE);
 
+  const savedAddress = settings.data?.addressDetails ?? null;
+  /** An address nobody has started must not block a name change, or anything on the Tax page. */
+  const resolver: Resolver<UpdateRestaurantSettingsRequest> = (values, context, options) => {
+    const address = values.addressDetails;
+    const untouched =
+      !savedAddress &&
+      ![address?.line1, address?.line2, address?.district, address?.pincode].some((part) =>
+        part?.trim(),
+      );
+    return validateSettings(
+      view === 'tax' || untouched ? { ...values, addressDetails: undefined } : values,
+      context,
+      options,
+    );
+  };
+
   const form = useForm<UpdateRestaurantSettingsRequest>({
-    resolver: zodResolver(updateRestaurantSettingsRequestSchema),
+    resolver,
     defaultValues: {
       name: '',
-      currency: '',
-      timezone: '',
       gstNumber: '',
       defaultGstRate: 0,
       liquorVatRate: 0,
-      address: '',
+      addressDetails: EMPTY_ADDRESS,
       maxDiscountPercent: 20,
       serviceChargeEnabled: false,
       serviceChargePercent: 0,
@@ -106,8 +110,10 @@ export default function RestaurantSettings({
   const { errors, isDirty } = form.formState;
   const serviceChargeEnabled = form.watch('serviceChargeEnabled');
 
-  const currencyOptions = useCurrencyOptions(settings.data?.currency ?? '');
-  const timezoneOptions = useTimezoneOptions(settings.data?.timezone ?? '');
+  const taxStateMismatch = gstStateMismatch(
+    addressStateFromGstin(form.watch('gstNumber') ?? ''),
+    savedAddress?.stateCode,
+  );
 
   useEffect(() => {
     if (settings.data) {
@@ -117,8 +123,8 @@ export default function RestaurantSettings({
 
   const submit = form.handleSubmit(async (values) => {
     try {
-      await updateSettings.mutateAsync(values);
-      form.reset(values);
+      const saved = await updateSettings.mutateAsync(values);
+      form.reset(toFormValues(saved));
     } catch {
       // The request hook reports API failures; retain the settings form.
     }
@@ -174,7 +180,7 @@ export default function RestaurantSettings({
             {canEdit
               ? view === 'tax'
                 ? 'Update tax rate and discount ceiling rules.'
-                : 'Update your restaurant identity, regional and address settings.'
+                : "Your restaurant's name and the address printed on bills."
               : 'You can view these settings but only a manager or owner can change them.'}
           </CardDescription>
         </CardHeader>
@@ -194,71 +200,41 @@ export default function RestaurantSettings({
                     <FieldError>{errors.name?.message}</FieldError>
                   </Field>
 
-                  <Field data-invalid={Boolean(errors.currency)}>
-                    <FieldLabel
-                      htmlFor="restaurant-currency"
-                      help={{
-                        topic: 'Currency',
-                        text: 'Sets the currency used for restaurant billing.',
-                      }}
-                    >
-                      Currency
-                    </FieldLabel>
-                    <TomSelect
-                      id="restaurant-currency"
-                      className="w-full"
-                      disabled={!canEdit}
-                      aria-invalid={Boolean(errors.currency)}
-                      {...form.register('currency')}
-                    >
-                      {currencyOptions.map(({ code, label }) => (
-                        <TomSelectOption key={code} value={code}>
-                          {label}
-                        </TomSelectOption>
-                      ))}
-                    </TomSelect>
-                    <FieldError>{errors.currency?.message}</FieldError>
-                  </Field>
-
-                  <Field data-invalid={Boolean(errors.timezone)}>
-                    <FieldLabel
-                      htmlFor="restaurant-timezone"
-                      help={{
-                        topic: 'Timezone',
-                        text: 'Sets the restaurant\u2019s local time zone for service times and date-based views.',
-                      }}
-                    >
-                      Timezone
-                    </FieldLabel>
-                    <TomSelect
-                      id="restaurant-timezone"
-                      className="w-full"
-                      disabled={!canEdit}
-                      aria-invalid={Boolean(errors.timezone)}
-                      {...form.register('timezone')}
-                    >
-                      {timezoneOptions.map((timezone) => (
-                        <TomSelectOption key={timezone} value={timezone}>
-                          {timezone}
-                        </TomSelectOption>
-                      ))}
-                    </TomSelect>
-                    <FieldError>{errors.timezone?.message}</FieldError>
-                  </Field>
-
-                  <Field data-invalid={Boolean(errors.address)}>
-                    <FieldLabel htmlFor="restaurant-address">
-                      Restaurant address (optional)
-                    </FieldLabel>
-                    <Input
-                      id="restaurant-address"
-                      maxLength={500}
-                      disabled={!canEdit}
-                      aria-invalid={Boolean(errors.address)}
-                      {...form.register('address')}
-                    />
-                    <FieldError>{errors.address?.message}</FieldError>
-                  </Field>
+                  {settings.data.address && !savedAddress && (
+                    <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2.5 text-[13px] text-amber-950 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-100">
+                      <b>Bills still print your old address:</b> {settings.data.address}. Fill in
+                      the fields below to replace it.
+                    </p>
+                  )}
+                  <Controller
+                    control={form.control}
+                    name="addressDetails"
+                    render={({ field }) => (
+                      <AddressFields
+                        idPrefix="restaurant-address"
+                        value={{
+                          ...EMPTY_ADDRESS,
+                          ...field.value,
+                          line2: field.value?.line2 ?? '',
+                        }}
+                        onChange={field.onChange}
+                        errors={{
+                          line1: errors.addressDetails?.line1?.message,
+                          line2: errors.addressDetails?.line2?.message,
+                          stateCode: errors.addressDetails?.stateCode?.message,
+                          district: errors.addressDetails?.district?.message,
+                          pincode: errors.addressDetails?.pincode?.message,
+                        }}
+                        gstStateCode={addressStateFromGstin(settings.data.gstNumber ?? '')}
+                        disabled={!canEdit}
+                      />
+                    )}
+                  />
+                  {view === 'general' && (
+                    <FieldDescription>
+                      Your GSTIN is on the Tax &amp; discounts page.
+                    </FieldDescription>
+                  )}
                 </>
               )}
 
@@ -275,6 +251,7 @@ export default function RestaurantSettings({
                     />
                     <FieldDescription>Optional. Leave empty to clear it.</FieldDescription>
                     <FieldError>{errors.gstNumber?.message}</FieldError>
+                    {taxStateMismatch && <StateMismatchWarning message={taxStateMismatch} />}
                   </Field>
 
                   <Field data-invalid={Boolean(errors.defaultGstRate)}>

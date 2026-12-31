@@ -47,7 +47,7 @@ const DEFINITIONS: readonly ChecklistDefinition[] = [
       href: '/restaurant/settings/general',
       title: 'Restaurant details',
       description:
-        'Fill in your address and GST number here, then save. They appear on your bills and receipts.',
+        'Fill in your address here, then save. Your GST number is under Tax & discounts.',
     },
   },
   {

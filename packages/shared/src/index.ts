@@ -15,3 +15,4 @@ export * from './date-range';
 export * from './phone';
 export * from './business-day';
 export * from './bill-totals';
+export * from './india-locations';
