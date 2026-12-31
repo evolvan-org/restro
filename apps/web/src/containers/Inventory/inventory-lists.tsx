@@ -6,8 +6,6 @@ import type {
   InventoryPurchase,
   InventoryPurchaseQuery,
   InventoryReceipt,
-  InventorySupplier,
-  InventorySupplierQuery,
 } from '@rms/api-contract';
 import type { Paginated } from '@rms/shared';
 import type { UseQueryResult } from '@tanstack/react-query';
@@ -29,11 +27,9 @@ import {
   useInventoryMovements,
   useInventoryPurchases,
   useInventoryReceipts,
-  useInventorySuppliers,
 } from '@/services/api/requests/inventory';
 
-import { SupplierForm } from './catalog-forms';
-import { InventoryInput, InventorySelect, localDate, withUnit } from './form-controls';
+import { InventorySelect, localDate, withUnit } from './form-controls';
 import { MOVEMENT_LABELS } from './inventory-view';
 import { DocumentForm, PurchaseDetails, ReceiptDetails } from './purchase-forms';
 
@@ -58,7 +54,7 @@ function useListFilters<Status extends string>(initial: Status) {
   };
 }
 
-function InventoryTable<T>({
+export function InventoryTable<T>({
   query,
   columns,
   render,
@@ -161,7 +157,7 @@ function InventoryTable<T>({
 }
 
 /** One row of a list as a phone card: title and status on top, labelled values below. */
-function RecordCard({
+export function RecordCard({
   title,
   subtitle,
   badge,
@@ -216,7 +212,7 @@ function RecordCard({
 }
 
 /** Phones: pins the list's main action above the bottom navigation. Desktop: no wrapper. */
-function StickyAction({ children }: { children: ReactNode }): ReactElement {
+export function StickyAction({ children }: { children: ReactNode }): ReactElement {
   return (
     <div className="fixed inset-x-0 bottom-[var(--mobile-bottom-bar-height,0px)] z-30 border-t bg-card p-3 lg:contents [&>button]:w-full lg:[&>button]:w-auto">
       {children}
@@ -336,92 +332,6 @@ export function MovementList({
           </TableRow>
         )}
       />
-    </div>
-  );
-}
-
-export function SupplierList(): ReactElement {
-  const filters = useListFilters<InventorySupplierQuery['status']>('ACTIVE');
-  const query = useInventorySuppliers({
-    page: filters.page,
-    pageSize: PAGE_SIZE,
-    q: filters.q,
-    status: filters.status,
-  });
-  const [dialog, setDialog] = useState<{ supplier?: InventorySupplier }>();
-  const close = useCallback(() => setDialog(undefined), []);
-
-  return (
-    <div className="space-y-4 max-lg:pb-20">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <form
-          className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:flex-wrap sm:items-end sm:gap-2"
-          onSubmit={filters.applySearch}
-        >
-          <InventoryInput
-            label="Find supplier"
-            placeholder="Supplier name"
-            enterKeyHint="search"
-            maxLength={150}
-            {...filters.search}
-          />
-          <div className="w-full sm:w-52">
-            <InventorySelect
-              label="Show"
-              options={[
-                { value: 'ACTIVE', label: 'Active suppliers' },
-                { value: 'ARCHIVED', label: 'Archived suppliers' },
-              ]}
-              {...filters.select}
-            />
-          </div>
-          <Button type="submit" variant="outline" className="w-full sm:w-auto">
-            Search
-          </Button>
-        </form>
-        <StickyAction>
-          <Button onClick={() => setDialog({})}>
-            <Plus /> New supplier
-          </Button>
-        </StickyAction>
-      </div>
-      <InventoryTable
-        query={query}
-        setPage={filters.setPage}
-        caption="Suppliers"
-        empty="No suppliers found."
-        columns={['Supplier', 'Contact', 'Email', 'Phone', 'Status', 'Actions']}
-        renderCard={(supplier) => (
-          <RecordCard
-            key={supplier.id}
-            title={supplier.name}
-            subtitle={supplier.contactName || undefined}
-            badge={<Badge>{supplier.isActive ? 'Active' : 'Archived'}</Badge>}
-            onOpen={() => setDialog({ supplier })}
-            fields={[
-              ['Phone', supplier.phone || '—'],
-              ['Email', supplier.email || '—'],
-            ]}
-          />
-        )}
-        render={(supplier) => (
-          <TableRow key={supplier.id}>
-            <TableCell className="px-4 font-medium">{supplier.name}</TableCell>
-            <TableCell className="px-4">{supplier.contactName || '—'}</TableCell>
-            <TableCell className="px-4">{supplier.email || '—'}</TableCell>
-            <TableCell className="px-4">{supplier.phone || '—'}</TableCell>
-            <TableCell className="px-4">
-              <Badge>{supplier.isActive ? 'Active' : 'Archived'}</Badge>
-            </TableCell>
-            <TableCell className="px-4">
-              <Button variant="ghost" size="sm" onClick={() => setDialog({ supplier })}>
-                Edit
-              </Button>
-            </TableCell>
-          </TableRow>
-        )}
-      />
-      {dialog && <SupplierForm supplier={dialog.supplier} onClose={close} />}
     </div>
   );
 }

@@ -24,7 +24,15 @@ import {
   type InventorySupplierQuery,
   inventorySupplierSchema,
   inventorySuppliersSchema,
+  itemPriceHistorySchema,
   type OpeningInventoryStock,
+  type PriceChangeQuery,
+  priceChangeSchema,
+  priceChangesSchema,
+  type ReviewPriceChange,
+  type SetSupplierPrices,
+  setSupplierPricesResultSchema,
+  supplierPriceListSchema,
   supplierPricesSchema,
   type UpdateInventoryItem,
   type UpdateInventoryPurchaseStatus,
@@ -110,6 +118,24 @@ export function useLatestSupplierPrices(supplierId: string, stockItemIds: readon
   );
 }
 
+/** Set price and last price paid for each ingredient of a supplier. */
+export function useSupplierPriceList(supplierId: string) {
+  return useInventoryQuery(
+    `suppliers/${supplierId}/prices`,
+    supplierPriceListSchema,
+    undefined,
+    !!supplierId,
+  );
+}
+
+export function usePriceChanges(query: PriceChangeQuery) {
+  return useInventoryQuery('price-changes', priceChangesSchema, query);
+}
+
+export function useItemPriceHistory(stockItemId: string) {
+  return useInventoryQuery(`items/${stockItemId}/prices`, itemPriceHistorySchema);
+}
+
 type InventoryCommand =
   | { type: 'createItem'; input: CreateInventoryItem }
   | { type: 'updateItem'; id: string; input: UpdateInventoryItem }
@@ -117,6 +143,8 @@ type InventoryCommand =
   | { type: 'adjustStock'; id: string; input: AdjustInventoryStock }
   | { type: 'createSupplier'; input: CreateInventorySupplier }
   | { type: 'updateSupplier'; id: string; input: UpdateInventorySupplier }
+  | { type: 'setSupplierPrices'; id: string; input: SetSupplierPrices }
+  | { type: 'reviewPriceChange'; receiptLineId: string; input: ReviewPriceChange }
   | { type: 'createPurchase'; input: CreateInventoryPurchase }
   | { type: 'purchaseStatus'; id: string; input: UpdateInventoryPurchaseStatus }
   | { type: 'receive'; input: CreateInventoryReceipt };
@@ -145,6 +173,15 @@ async function sendInventoryCommand(command: InventoryCommand) {
       return inventorySupplierSchema.parse(
         (await api.patch(`/inventory/suppliers/${command.id}`, command.input)).data,
       );
+    case 'setSupplierPrices':
+      return setSupplierPricesResultSchema.parse(
+        (await api.put(`/inventory/suppliers/${command.id}/prices`, command.input)).data,
+      );
+    case 'reviewPriceChange':
+      return priceChangeSchema.parse(
+        (await api.post(`/inventory/price-changes/${command.receiptLineId}/review`, command.input))
+          .data,
+      );
     case 'createPurchase':
       return inventoryPurchaseSchema.parse(
         (await api.post('/inventory/purchase-orders', command.input)).data,
@@ -165,7 +202,13 @@ export function useInventoryCommand() {
   const showApiError = useShowApiError('Unable to save this inventory change.');
   return useMutation({
     mutationFn: sendInventoryCommand,
-    onError: showApiError,
+    onError: (error, command) => {
+      showApiError(error);
+      // Someone else may have reviewed it first: show the list as it is now.
+      if (command.type === 'reviewPriceChange') {
+        void client.invalidateQueries({ queryKey: inventoryKey });
+      }
+    },
     onSuccess: async (_, command) => {
       await client.invalidateQueries({ queryKey: inventoryKey });
       if (command.type === 'createItem' || command.type === 'updateItem') {

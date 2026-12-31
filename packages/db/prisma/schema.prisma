@@ -405,6 +405,7 @@ model Restaurant {
   inventorySuppliers      InventorySupplier[]
   inventoryPurchaseOrders InventoryPurchaseOrder[]
   inventoryReceipts       InventoryReceipt[]
+  inventorySupplierPrices InventorySupplierPrice[]
   orders                  Order[]
   kots                    Kot[]
   preparationEvents       PreparationEvent[]
@@ -534,6 +535,8 @@ model User {
   stockMovements            StockMovement[]
   inventoryPurchaseOrders   InventoryPurchaseOrder[]
   inventoryReceipts         InventoryReceipt[]
+  inventorySupplierPrices   InventorySupplierPrice[]
+  receiptPricesReviewed     InventoryReceiptLine[]
   roleAuditLogs             RoleAuditLog[]
   tableStatusAuditLogs      TableStatusAuditLog[]
   kotsApproved              Kot[]                       @relation("KotApprovedBy")
@@ -1168,6 +1171,7 @@ model StockItem {
   movements           StockMovement[]
   purchaseLines       InventoryPurchaseOrderLine[]
   receiptLines        InventoryReceiptLine[]
+  supplierPrices      InventorySupplierPrice[]
 
   @@unique([restaurantId, name])
   @@index([restaurantId])
@@ -1312,27 +1316,73 @@ model StockMovement {
 }
 
 model InventorySupplier {
-  id           String   @id @default(uuid()) @db.Uuid
-  restaurantId String   @map("restaurant_id") @db.Uuid
-  name         String   @db.VarChar(150)
-  contactName  String   @default("") @map("contact_name") @db.VarChar(150)
-  email        String   @default("") @db.VarChar(255)
-  phone        String   @default("") @db.VarChar(30)
-  address      String   @default("") @db.VarChar(500)
+  id             String   @id @default(uuid()) @db.Uuid
+  restaurantId   String   @map("restaurant_id") @db.Uuid
+  name           String   @db.VarChar(150)
+  contactName    String   @default("") @map("contact_name") @db.VarChar(150)
+  email          String   @default("") @db.VarChar(255)
+  phone          String   @default("") @db.VarChar(30)
+  address        String   @default("") @db.VarChar(500)
   /// Supplier GSTIN; scanned invoices match suppliers by it.
-  gstin        String?  @db.VarChar(15)
-  isActive     Boolean  @default(true) @map("is_active")
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  gstin          String?  @db.VarChar(15)
+  isActive       Boolean  @default(true) @map("is_active")
+  /// Payment and order terms (REST-181); for reference only.
+  creditDays     Int?     @map("credit_days")
+  deliveryDays   String   @default("") @map("delivery_days") @db.VarChar(100)
+  minimumOrder   Decimal? @map("minimum_order") @db.Decimal(12, 2)
+  /// Bank account or UPI ID, as free text.
+  paymentDetails String   @default("") @map("payment_details") @db.VarChar(500)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   restaurant Restaurant               @relation(fields: [restaurantId], references: [id])
   purchases  InventoryPurchaseOrder[]
   receipts   InventoryReceipt[]
+  prices     InventorySupplierPrice[]
 
   @@unique([restaurantId, name])
   @@unique([restaurantId, gstin])
   @@index([restaurantId, isActive])
   @@map("inventory_suppliers")
+}
+
+enum SupplierPriceSource {
+  MANUAL
+  ACCEPTED
+  RATE_CARD
+}
+
+enum SupplierPriceReview {
+  OPEN
+  ACCEPTED
+  KEPT
+}
+
+/// Set (agreed) prices per supplier and ingredient, before GST (REST-181). Append-only: a new price
+/// closes the old row, so the rows are the price history.
+model InventorySupplierPrice {
+  id              String              @id @default(uuid()) @db.Uuid
+  restaurantId    String              @map("restaurant_id") @db.Uuid
+  supplierId      String              @map("supplier_id") @db.Uuid
+  stockItemId     String              @map("stock_item_id") @db.Uuid
+  unitCost        Decimal             @map("unit_cost") @db.Decimal(18, 8)
+  unit            InventorySupplyUnit
+  packageQuantity Decimal?            @map("package_quantity") @db.Decimal(12, 3)
+  packageUnit     Unit?               @map("package_unit")
+  source          SupplierPriceSource
+  actorId         String              @map("actor_id") @db.Uuid
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// null = the current set price (one per supplier and ingredient; partial unique index).
+  supersededAt    DateTime?           @map("superseded_at") @db.Timestamptz(6)
+
+  restaurant Restaurant        @relation(fields: [restaurantId], references: [id])
+  supplier   InventorySupplier @relation(fields: [supplierId], references: [id])
+  stockItem  StockItem         @relation(fields: [stockItemId], references: [id])
+  actor      User              @relation(fields: [actorId], references: [id])
+
+  @@index([restaurantId, stockItemId, createdAt])
+  @@index([supplierId, stockItemId])
+  @@map("inventory_supplier_prices")
 }
 
 model InventoryPurchaseOrder {
@@ -1436,15 +1486,26 @@ model InventoryReceiptLine {
   packageUnit         Unit?                @map("package_unit")
   batchNumber         String               @map("batch_number") @db.VarChar(80)
   expiryDate          DateTime?            @map("expiry_date") @db.Date
+  /// The supplier's set price when this was received (REST-181); null = none was set.
+  setUnitCost         Decimal?             @map("set_unit_cost") @db.Decimal(18, 8)
+  setUnit             InventorySupplyUnit? @map("set_unit")
+  setPackageQuantity  Decimal?             @map("set_package_quantity") @db.Decimal(12, 3)
+  setPackageUnit      Unit?                @map("set_package_unit")
+  /// null = billed at the set price, or received before price reviews existed.
+  priceReview         SupplierPriceReview? @map("price_review")
+  priceReviewedById   String?              @map("price_reviewed_by_id") @db.Uuid
+  priceReviewedAt     DateTime?            @map("price_reviewed_at") @db.Timestamptz(6)
 
   receipt           InventoryReceipt            @relation(fields: [receiptId], references: [id])
   stockItem         StockItem                   @relation(fields: [stockItemId], references: [id])
   purchaseOrderLine InventoryPurchaseOrderLine? @relation(fields: [purchaseOrderLineId], references: [id])
   batch             StockBatch?
+  priceReviewedBy   User?                       @relation(fields: [priceReviewedById], references: [id])
 
   @@index([receiptId])
   @@index([stockItemId])
   @@index([purchaseOrderLineId])
+  @@index([priceReview])
   @@map("inventory_receipt_lines")
 }
 

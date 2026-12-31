@@ -10,6 +10,8 @@ import {
   inventorySupplyMeasures,
   type InventorySupplyUnit,
   isInventoryPackageUnit,
+  supplierPriceDifference,
+  type SupplyPrice,
   type Unit,
 } from '@rms/api-contract';
 import { Plus, Trash2 } from 'lucide-react';
@@ -24,6 +26,7 @@ import {
   useInventoryOptions,
   useInventoryReceipts,
   useLatestSupplierPrices,
+  useSupplierPriceList,
 } from '@/services/api/requests/inventory';
 
 import {
@@ -37,6 +40,7 @@ import {
   validateForm,
   withUnit,
 } from './form-controls';
+import { differenceSentence, formatSupplyPrice } from './inventory-view';
 
 type LineDraft = {
   stockItemId: string;
@@ -66,10 +70,18 @@ const emptyLine = (): LineDraft => ({
   batchNumber: '',
   expiryDate: '',
 });
+/** A receipt line for what is still to come on an order line, at the ordered price. */
+const receiptLine = (line: InventoryPurchase['lines'][number]): LineDraft => ({
+  ...emptyLine(),
+  stockItemId: line.stockItem.id,
+  purchaseOrderLineId: line.id,
+  quantity: line.quantityRemaining,
+  unitCost: line.unitCost,
+});
 const blankItem: Choice = { value: '', label: 'Choose an ingredient' };
 type Close = { onClose: () => void };
 
-const supplierUnitNames: Record<InventorySupplyUnit, string> = {
+export const supplierUnitNames: Record<InventorySupplyUnit, string> = {
   G: 'Grams (g)',
   KG: 'Kilograms (kg)',
   ML: 'Millilitres (mL)',
@@ -80,13 +92,13 @@ const supplierUnitNames: Record<InventorySupplyUnit, string> = {
   BAG: 'Bag',
 };
 
-function unitOptions(baseUnit?: keyof typeof inventorySupplyMeasures | null): Choice[] {
+export function unitOptions(baseUnit?: keyof typeof inventorySupplyMeasures | null): Choice[] {
   return (Object.keys(inventorySupplyMeasures) as Unit[])
     .filter((unit) => inventorySupplyMeasures[unit].baseUnit === baseUnit)
     .map((unit) => ({ value: unit, label: supplierUnitNames[unit] }));
 }
 
-function priceUnit(unit: InventorySupplyUnit): string {
+export function priceUnit(unit: InventorySupplyUnit): string {
   if (unit === 'UNIT' || isInventoryPackageUnit(unit)) return unit.toLowerCase();
   return unitLabel[unit];
 }
@@ -130,6 +142,58 @@ function estimatePurchaseTotal(lines: readonly LineDraft[]): string | null {
   return (minor / 100n).toString() + '.' + (minor % 100n).toString().padStart(2, '0');
 }
 
+/** The typed price, once it is complete enough to compare with the set price. */
+function typedPrice(
+  unitCost: string,
+  unit: InventorySupplyUnit | '' | null | undefined,
+  packageSize?: LineDraft['packageSize'] | InventoryPackageSize | null,
+): SupplyPrice | null {
+  if (!unit || !/^\d{1,10}(?:\.\d{1,8})?$/.test(unitCost)) return null;
+  if (!isInventoryPackageUnit(unit)) return { unitCost, unit, packageSize: null };
+  if (!packageSize?.unit || !/^\d{1,9}(?:\.\d{1,3})?$/.test(packageSize.quantity)) return null;
+  if (Number(packageSize.quantity) <= 0) return null;
+  return {
+    unitCost,
+    unit,
+    packageSize: { quantity: packageSize.quantity, unit: packageSize.unit },
+  };
+}
+
+/** Tells the receiver that the bill differs from the set price; it never blocks saving. */
+function SetPriceWarning({
+  setPrice,
+  paid,
+}: {
+  setPrice: SupplyPrice | null;
+  paid: SupplyPrice | null;
+}): ReactElement | null {
+  if (!setPrice) {
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        No set price yet. This delivery will be listed in Price changes.
+      </p>
+    );
+  }
+  if (!paid) {
+    return <p className="text-sm text-muted-foreground">Set price {formatSupplyPrice(setPrice)}</p>;
+  }
+  const difference = supplierPriceDifference(setPrice, paid);
+  if (!difference) {
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        Same as the set price.
+      </p>
+    );
+  }
+  return (
+    <div role="status" className="rounded-lg bg-amber-100 px-3.5 py-2.5 text-sm text-amber-900">
+      <strong>{differenceSentence(setPrice, difference)}.</strong> You can still save. It will be
+      listed in Price changes, and the set price stays {formatSupplyPrice(setPrice)} until someone
+      accepts.
+    </div>
+  );
+}
+
 export function DocumentForm({
   mode,
   purchase,
@@ -143,13 +207,16 @@ export function DocumentForm({
 }): ReactElement {
   const { mutateAsync: saveDocument, isPending, isSuccess } = useInventoryCommand();
   const options = useInventoryOptions(!purchase);
+  const poLines = purchase?.lines.filter(({ quantityRemaining }) => Number(quantityRemaining) > 0);
   const form = useForm<DocumentDraft>({
     defaultValues: {
       idempotencyKey: globalThis.crypto.randomUUID(),
       supplierId: purchase?.supplier.id ?? '',
       expectedDate: '',
       notes: '',
-      lines: [{ ...emptyLine(), stockItemId: initialStockItemId ?? '' }],
+      lines: poLines?.length
+        ? poLines.map(receiptLine)
+        : [{ ...emptyLine(), stockItemId: initialStockItemId ?? '' }],
     },
   });
   const { fields, append, remove } = useFieldArray({ control: form.control, name: 'lines' });
@@ -161,9 +228,12 @@ export function DocumentForm({
     isReceipt ? '' : supplierId,
     lines.map((line) => line.stockItemId).filter(Boolean),
   );
+  const priceList = useSupplierPriceList(supplierId);
+  const setPrices = new Map(
+    priceList.data?.map(({ stockItem, setPrice }) => [stockItem.id, setPrice]),
+  );
   const pricesByItem = new Map(prices.data?.map((price) => [price.stockItemId, price]));
   const estimatedTotal = isReceipt ? null : estimatePurchaseTotal(lines);
-  const poLines = purchase?.lines.filter(({ quantityRemaining }) => Number(quantityRemaining) > 0);
   const optionsData = options.data;
   const itemOptions = optionsData?.items.filter(({ opened }) => !isReceipt || opened) ?? [];
   const supplierOptions = optionsData?.suppliers ?? [];
@@ -247,7 +317,7 @@ export function DocumentForm({
       }
       description={
         purchase
-          ? `Supplier: ${purchase.supplier.name}. Enter only the quantities delivered.`
+          ? `Supplier: ${purchase.supplier.name}. Check the quantities and prices against the delivery.`
           : undefined
       }
       {...{ onClose, isPending, isSuccess }}
@@ -301,6 +371,7 @@ export function DocumentForm({
               const line = lines[index];
               const lastPrice = line ? pricesByItem.get(line.stockItemId) : undefined;
               const error = errors.lines?.[index];
+              const setPrice = (line && setPrices.get(line.stockItemId)) ?? null;
               const selectedOrderLine = poLines?.find(({ id }) => id === line?.purchaseOrderLineId);
               const selectedItem = itemOptions.find(({ id }) => id === line?.stockItemId);
               const lineUnit = purchase ? selectedOrderLine?.unit : line?.unit;
@@ -334,7 +405,15 @@ export function DocumentForm({
                                   `lines.${index}.stockItemId`,
                                   selected?.stockItem.id ?? '',
                                 );
-                                form.setValue(`lines.${index}.quantity`, '');
+                                // A second batch of the same line starts blank, so it isn't counted twice.
+                                const alreadyListed = lines.some(
+                                  ({ purchaseOrderLineId }, other) =>
+                                    other !== index && purchaseOrderLineId === selected?.id,
+                                );
+                                form.setValue(
+                                  `lines.${index}.quantity`,
+                                  alreadyListed ? '' : (selected?.quantityRemaining ?? ''),
+                                );
                                 form.setValue(`lines.${index}.unitCost`, selected?.unitCost ?? '');
                               },
                             })}
@@ -424,6 +503,11 @@ export function DocumentForm({
                       </time>
                     </p>
                   )}
+                  {setPrice && !isReceipt && (
+                    <p className="text-sm text-muted-foreground">
+                      Set price {formatSupplyPrice(setPrice)}
+                    </p>
+                  )}
                   <div className="grid gap-3 sm:grid-cols-2">
                     <InventoryInput
                       label={`Quantity${unit}`}
@@ -434,7 +518,9 @@ export function DocumentForm({
                     />
                     <InventoryInput
                       label={
-                        lineUnit ? `Cost per ${priceUnit(lineUnit)}` : 'Cost per supplier unit'
+                        lineUnit
+                          ? `Cost per ${priceUnit(lineUnit)}, before GST`
+                          : 'Cost per supplier unit, before GST'
                       }
                       inputMode="decimal"
                       disabled={!lineUnit}
@@ -457,6 +543,16 @@ export function DocumentForm({
                       </>
                     )}
                   </div>
+                  {isReceipt && line?.stockItemId && priceList.data && (
+                    <SetPriceWarning
+                      setPrice={setPrice}
+                      paid={typedPrice(
+                        line.unitCost,
+                        lineUnit,
+                        purchase ? selectedOrderLine?.packageSize : line.packageSize,
+                      )}
+                    />
+                  )}
                 </fieldset>
               );
             })}
