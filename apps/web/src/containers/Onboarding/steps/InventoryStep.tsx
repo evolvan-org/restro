@@ -11,7 +11,6 @@ import {
 import { ArrowRight, Plus } from 'lucide-react';
 import { type ReactElement, useState } from 'react';
 
-import { ContextualHelp } from '@/components/ui/contextual-help';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useAiUsage } from '@/services/api/requests/ai';
 import { usePreviewInventoryCsv } from '@/services/api/requests/onboarding';
@@ -175,12 +174,10 @@ export default function InventoryStep(): ReactElement {
       {mode === 'scan' && scanView.content}
 
       {mode === 'csv' && (
-        <Section title="Upload your ingredients">
-          <ContextualHelp topic="Ingredient base units">
-            {
-              'Use grams, millilitres or whole units as the base measure for stock and recipe usage.'
-            }
-          </ContextualHelp>
+        <Section
+          title="Upload your ingredients"
+          helpText="Use grams, millilitres or whole units as the base measure for stock and recipe usage."
+        >
           <p className="text-sm text-muted-foreground">
             Same format as Inventory › Import, so one file works in both places. base_unit is G, ML
             or UNIT. Up to {ONBOARDING_INVENTORY_MAX_ROWS} rows. Ingredients from your recipes stay

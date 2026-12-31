@@ -31,7 +31,7 @@ export default function Margins(): ReactElement | null {
         title={
           <>
             Margins{' '}
-            <ContextualHelp topic="Margins">
+            <ContextualHelp topic="Margins" besideLabel>
               {'Selling price and recipe ingredient cost determine the estimated margin.'}
             </ContextualHelp>
           </>

@@ -70,10 +70,12 @@ export default function TaskOutcomeDialog({
     >
       <DialogContent className="max-h-[90svh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Record check · {task.title}</DialogTitle>
-          <ContextualHelp topic="Recording a check">
-            {'Save what you observed and whether the check passed or needs attention.'}
-          </ContextualHelp>
+          <div className="flex items-center gap-1">
+            <DialogTitle>Record check · {task.title}</DialogTitle>
+            <ContextualHelp topic="Recording a check" besideLabel>
+              {'Save what you observed and whether the check passed or needs attention.'}
+            </ContextualHelp>
+          </div>
           <DialogDescription>
             Record what you observed. Mark an exception when corrective action is needed;
             measurements do not apply an automatic safety threshold.

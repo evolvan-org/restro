@@ -41,9 +41,6 @@ export default function ReviewInbox(): ReactElement | null {
       <WasteHeader title="Review" />
       <PageToolbar tabs={<HubTabs hub="inventory" />}>
         <WasteTabs />
-        <ContextualHelp topic="Waste review">
-          {'Entries can appear here when they exceed the configured waste limits.'}
-        </ContextualHelp>
         <div className="flex flex-wrap gap-2" role="group" aria-label="Status">
           {FILTERS.map((filter) => (
             <button
@@ -63,6 +60,9 @@ export default function ReviewInbox(): ReactElement | null {
             </button>
           ))}
         </div>
+        <ContextualHelp topic="Waste review">
+          {'Entries can appear here when they exceed the configured waste limits.'}
+        </ContextualHelp>
       </PageToolbar>
       {entries.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
       {!entries.isLoading && rows.length === 0 && (

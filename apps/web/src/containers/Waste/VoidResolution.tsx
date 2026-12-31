@@ -79,7 +79,7 @@ function PendingList({ activeId }: { activeId?: string }): ReactElement {
         title={
           <>
             Voided dishes{' '}
-            <ContextualHelp topic="Resolving voided dishes">
+            <ContextualHelp topic="Resolving voided dishes" besideLabel>
               {
                 'Log cooked food as waste if discarded, or choose another table if it was served there. Stock can go back only if the dish was not cooked yet, or for an unopened bar item. If the guest still paid, you can mark it as given to them.'
               }

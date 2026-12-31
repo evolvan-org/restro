@@ -192,12 +192,14 @@ function WaterfallCard({ data }: { data: LossIngredientDetail }): ReactElement {
   return (
     <section aria-label="Stock waterfall" className="space-y-4 rounded-xl border bg-card p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-sm font-semibold">Stock math waterfall</h2>
-        <ContextualHelp topic="Stock math">
-          {
-            'Theoretical usage comes from recorded activity and recipes. Actual usage comes from the change in stock after accounting for movements.'
-          }
-        </ContextualHelp>
+        <div className="flex items-center gap-1">
+          <h2 className="text-sm font-semibold">Stock math waterfall</h2>
+          <ContextualHelp topic="Stock math" besideLabel>
+            {
+              'Theoretical usage comes from recorded activity and recipes. Actual usage comes from the change in stock after accounting for movements.'
+            }
+          </ContextualHelp>
+        </div>
         {variance.lossAmount !== null && (
           <span className="text-sm font-semibold tabular-nums">
             Financial impact: {signedRupees(variance.lossAmount)}

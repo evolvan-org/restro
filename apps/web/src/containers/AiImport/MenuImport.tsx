@@ -168,7 +168,7 @@ export default function MenuImport(): ReactElement | null {
         title={
           <>
             Import menu from photo{' '}
-            <ContextualHelp topic="Menu scan review">
+            <ContextualHelp topic="Menu scan review" besideLabel>
               {
                 'Review the detected dishes and correct or leave out rows before saving them to your menu.'
               }

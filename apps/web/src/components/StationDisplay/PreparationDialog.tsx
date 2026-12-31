@@ -186,7 +186,7 @@ export default function PreparationDialog({
         </form>
         <h3 className="font-semibold">
           Preparation history{' '}
-          <ContextualHelp topic="Preparation history">
+          <ContextualHelp topic="Preparation history" besideLabel>
             {'See the preparation actions already recorded for this item.'}
           </ContextualHelp>
         </h3>

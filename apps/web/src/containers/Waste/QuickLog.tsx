@@ -4,7 +4,7 @@ import { Permission } from '@rms/permissions';
 import { cn } from 'cn';
 import { Camera, ChevronRight, Lock, Search, X } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 
 import { PageHeader } from '@/components/PageHeader';
 import { Button } from '@/components/ui/button';
@@ -44,7 +44,7 @@ function Progress({ step }: { step: number }): ReactElement {
 }
 
 /** A step's back button and title, in the sticky app header. */
-function StepHeader({ title, onBack }: { title: string; onBack: () => void }): ReactElement {
+function StepHeader({ title, onBack }: { title: ReactNode; onBack: () => void }): ReactElement {
   return <PageHeader title={title} back={{ label: 'Back', onClick: onBack }} />;
 }
 
@@ -275,12 +275,19 @@ function PhoneLog({ form }: { form: WasteLogForm }): ReactElement | null {
   if (form.fromVoid) return <VoidDetails form={form} />;
   return (
     <div className={shell}>
-      <StepHeader title="How much and why?" onBack={() => form.setStep('item')} />
-      <ContextualHelp topic="Waste quantity and reason">
-        {
-          'Enter the quantity actually wasted and choose the reason so it appears in the right reporting category.'
+      <StepHeader
+        title={
+          <>
+            How much and why?{' '}
+            <ContextualHelp topic="Waste quantity and reason" besideLabel>
+              {
+                'Enter the quantity actually wasted and choose the reason so it appears in the right reporting category.'
+              }
+            </ContextualHelp>
+          </>
         }
-      </ContextualHelp>
+        onBack={() => form.setStep('item')}
+      />
       <Progress step={3} />
       <div className="flex-1 space-y-5 overflow-y-auto p-4">
         <div className="flex items-center gap-3">

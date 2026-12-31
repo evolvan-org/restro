@@ -51,14 +51,16 @@ export default function TakeoverDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>
-            Move {tablesLabel} to {target}?
-          </DialogTitle>
-          <ContextualHelp topic="Captain takeover">
-            {
-              'Moving the assignment transfers the table from its current captain to the selected captain.'
-            }
-          </ContextualHelp>
+          <div className="flex items-center gap-1">
+            <DialogTitle>
+              Move {tablesLabel} to {target}?
+            </DialogTitle>
+            <ContextualHelp topic="Captain takeover" besideLabel>
+              {
+                'Moving the assignment transfers the table from its current captain to the selected captain.'
+              }
+            </ContextualHelp>
+          </div>
           <DialogDescription>
             {taken.length === 1 ? 'This table is' : 'These tables are'} currently held by another
             captain. They stop seeing {taken.length === 1 ? 'it' : 'them'} once you move{' '}

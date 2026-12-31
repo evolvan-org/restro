@@ -64,14 +64,16 @@ export function AssignCaptainSheet({
         className="mx-auto max-h-[88svh] max-w-xl overflow-y-auto rounded-t-2xl px-4 pt-2.5 pb-4"
       >
         <div className="mx-auto mb-1 h-[5px] w-10 rounded-full bg-border" aria-hidden />
-        <SheetTitle className="text-[19px] font-bold">
-          {reassign
-            ? `Reassign Table ${table?.number ?? ''}`
-            : `Assign captain · Table ${table?.number ?? ''}`}
-        </SheetTitle>
-        <ContextualHelp topic="Captain assignment">
-          {'The selected captain looks after future orders for this table.'}
-        </ContextualHelp>
+        <div className="flex items-center gap-1">
+          <SheetTitle className="text-[19px] font-bold">
+            {reassign
+              ? `Reassign Table ${table?.number ?? ''}`
+              : `Assign captain · Table ${table?.number ?? ''}`}
+          </SheetTitle>
+          <ContextualHelp topic="Captain assignment" besideLabel>
+            {'The selected captain looks after future orders for this table.'}
+          </ContextualHelp>
+        </div>
         <SheetDescription>
           {reassign
             ? `Currently ${firstNameOf(currentCaptain ?? '')}${waitingText ? ` · ${waitingText}` : ''}`

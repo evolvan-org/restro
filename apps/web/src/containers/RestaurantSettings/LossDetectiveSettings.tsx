@@ -156,7 +156,7 @@ function ThresholdsForm({
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center gap-1">
             <span className="text-sm font-medium">Blind counts</span>
-            <ContextualHelp topic="Blind counts">
+            <ContextualHelp topic="Blind counts" besideLabel>
               New blind counts hide the expected quantity from counters until they submit.
             </ContextualHelp>
           </div>

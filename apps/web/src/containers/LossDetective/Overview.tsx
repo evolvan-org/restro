@@ -134,7 +134,7 @@ export default function LossDetectiveOverview(): ReactElement | null {
         title={
           <>
             Loss Detective{' '}
-            <ContextualHelp topic="Loss Detective">
+            <ContextualHelp topic="Loss Detective" besideLabel>
               {
                 'Compare recorded stock usage with recipe-based expectations and review flagged differences.'
               }

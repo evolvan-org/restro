@@ -85,7 +85,7 @@ export default function DesktopLog({ form }: { form: WasteLogForm }): ReactEleme
         title={
           <>
             Log waste{' '}
-            <ContextualHelp topic="Waste quantity and reason">
+            <ContextualHelp topic="Waste quantity and reason" besideLabel>
               {
                 'Enter the quantity actually wasted and choose the reason so it appears in the right reporting category.'
               }
