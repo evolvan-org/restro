@@ -46,7 +46,10 @@ export class ProfileRepository {
     });
   }
 
-  updateById(userId: string, data: { name: string; phone: string | null }): Promise<ProfileRecord> {
+  updateById(
+    userId: string,
+    data: { name: string; phone: string | null; phoneVerifiedAt?: null },
+  ): Promise<ProfileRecord> {
     return this.prisma.user.update({
       where: { id: userId },
       data,

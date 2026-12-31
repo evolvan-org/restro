@@ -38,9 +38,12 @@ export class ProfileService {
     const existing = await this.profileRepository.findById(userId);
     this.assertActive(existing);
 
+    const phone = input.phone?.trim() || null;
     const updated = await this.profileRepository.updateById(userId, {
       name: input.name,
-      phone: input.phone?.trim() || null,
+      phone,
+      // Only sign-up verifies this number, so a different one is unverified.
+      ...(phone !== existing.phone && { phoneVerifiedAt: null }),
     });
 
     return this.toProfileResponse(updated);

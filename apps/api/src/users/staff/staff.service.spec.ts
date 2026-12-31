@@ -135,3 +135,32 @@ describe('StaffService responses match the API contract', () => {
     ]);
   });
 });
+
+describe('StaffService.update phone verification (REST-185)', () => {
+  const verified = '+919812345678';
+
+  async function savedWith(phone: string) {
+    const existing = { ...staffRecord('u-other', 'role-owner'), phone: verified };
+    const repository = {
+      findById: jest.fn().mockResolvedValue(existing),
+      update: jest.fn().mockResolvedValue({ ...existing, phone }),
+    };
+    const service = new StaffService(
+      repository as unknown as StaffRepository,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    await service.update(owner, 'u-other', { name: 'Arjun', phone, roleId: 'role-owner' });
+    return repository.update.mock.calls[0]?.[2];
+  }
+
+  it('drops the verification when the phone changes', async () => {
+    expect(await savedWith('+919999999999')).toMatchObject({ phoneVerifiedAt: null });
+  });
+
+  it('keeps the verification when the phone stays the same', async () => {
+    expect(await savedWith(verified)).not.toHaveProperty('phoneVerifiedAt');
+  });
+});
