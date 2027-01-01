@@ -30,6 +30,7 @@
   },
   "dependencies": {
     "@prisma/client": "6.19.0",
+    "@rms/entitlements": "workspace:*",
     "@rms/permissions": "workspace:*",
     "@rms/shared": "workspace:*",
     "bcrypt": "^6.0.0"

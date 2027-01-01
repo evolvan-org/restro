@@ -4,35 +4,39 @@ Coding standards, architecture, and database conventions.
 
 ## Layered architecture (target)
 
-The API follows a strict layering. Dependencies point inward; outer layers may depend on inner ones, never the reverse. Only the Controller layer exists in the Sprint 0 bootstrap; the Service, Repository, and persistence layers arrive as features land.
+The API follows a strict layering. Dependencies point inward; outer layers may depend on inner ones, never the reverse. All layers are in use; a few services still call Prisma directly, and new code should go through a repository.
 
 ```
 Controller  ──►  Service (business logic)  ──►  Repository  ──►  Prisma  ──►  PostgreSQL
 ```
 
-| Layer          | Responsibility                                      | Status                          |
-| -------------- | --------------------------------------------------- | ------------------------------- |
-| **Controller** | HTTP concerns: routing, DTO binding, status codes   | in use (`status.controller.ts`) |
-| **Service**    | Business rules, orchestration, entity → DTO mapping | later sprint                    |
-| **Repository** | The only place Prisma is touched for an entity      | later sprint                    |
-| **Prisma**     | Generated client + schema                           | later sprint                    |
+| Layer          | Responsibility                                      |
+| -------------- | --------------------------------------------------- |
+| **Controller** | HTTP concerns: routing, DTO binding, status codes   |
+| **Service**    | Business rules, orchestration, entity → DTO mapping |
+| **Repository** | The only place Prisma is touched for an entity      |
+| **Prisma**     | Generated client + schema (`@rms/db`)               |
 
 **Rule:** controllers never call Prisma directly; repositories never contain business rules.
 
 ## Module structure (feature-based)
 
-Each domain is a self-contained NestJS module (currently `status/`; `auth/`, `orders/`, ... to come) exposing only what other modules need via its `@Module` `exports`. Cross-cutting infrastructure (`common/`, and later `prisma/`) is shared.
+Each domain is a self-contained NestJS module (`auth/`, `orders/`, `bills/`, ...) exposing only what other modules need via its `@Module` `exports`. Cross-cutting infrastructure (`common/`, including `common/database/` for Prisma) is shared.
 
 ## Shared packages & dependency direction
 
 ```
-@rms/shared  ◄──  @rms/api-contract  ◄──  apps/api, apps/web
-@rms/permissions ◄──────────────────────  apps/api, apps/web
+@rms/shared, @rms/entitlements                    ◄──  @rms/api-contract
+@rms/shared, @rms/entitlements, @rms/permissions  ◄──  @rms/db
+all five packages                                 ◄──  apps/api
+all except @rms/db                                ◄──  apps/web
 ```
 
 - `@rms/shared` — no framework imports (usable anywhere).
-- `@rms/permissions` — pure policy data; the single source of truth for roles.
-- `@rms/api-contract` — Zod schemas; depends only on `@rms/permissions`.
+- `@rms/permissions` — the catalog of permission keys and the seed defaults for roles. Authorization reads roles from the database at runtime.
+- `@rms/entitlements` — the gated feature catalog, seed packages and resolver.
+- `@rms/api-contract` — Zod schemas; depends on `@rms/shared` and `@rms/entitlements`.
+- `@rms/db` — Prisma schema and generated client; depends on the three leaf packages.
 
 ## Coding standards
 
@@ -42,16 +46,14 @@ Each domain is a self-contained NestJS module (currently `status/`; `auth/`, `or
 - Formatting via Prettier; linting via ESLint with import order enforced by `simple-import-sort`. A pre-push hook runs format and lint on changed files automatically; CI runs the full `yarn lint` / `yarn typecheck` on every PR.
 - Validate all external input at the boundary with Zod.
 
-## Database conventions (future)
-
-> No database is wired into the Sprint 0 bootstrap. These conventions apply once persistence lands.
+## Database conventions
 
 - **PostgreSQL** is the system of record; **Prisma** is the ORM.
 - Table names are snake_case plural (`@@map("users")`); model names are PascalCase singular.
 - Primary keys are UUIDs (`@db.Uuid`, `@default(uuid())`).
 - Every table carries `createdAt` / `updatedAt`.
-- Enums (e.g. `Role`) are mirrored between Prisma and `@rms/permissions`; keep them in sync.
-- Schema changes ship as Prisma migrations (`yarn db:migrate`); never edit the database by hand.
+- Roles are rows in the `roles` table, not an enum. Permission keys come from the `@rms/permissions` catalog.
+- Schema changes ship as Prisma migrations (`yarn workspace @rms/db migrate:dev --name <change>`); never edit the database by hand.
 
 ## Environment & configuration
 

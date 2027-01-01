@@ -2,6 +2,8 @@ import {
   type AddOrderItemRequest,
   addOrderItemRequestSchema,
   API_ERROR_CODES,
+  type ArrangeServingGroupsRequest,
+  arrangeServingGroupsRequestSchema,
   type CaptainOrderListResponse,
   captainOrderListResponseSchema,
   type CaptainOrderView,
@@ -22,16 +24,14 @@ import {
   type OrderListResponse,
   orderListResponseSchema,
   orderSchema,
-  type Reservation,
-  reservationListResponseSchema,
   type RestaurantTable,
   restaurantTableSchema,
+  startNextGroupRequestSchema,
   type UpdateOrderItemInstructionsRequest,
   updateOrderItemInstructionsRequestSchema,
   type UpdateOrderItemQuantityRequest,
   updateOrderItemQuantityRequestSchema,
 } from '@rms/api-contract';
-import { MAX_PAGE_SIZE } from '@rms/shared';
 import {
   keepPreviousData,
   useMutation,
@@ -86,6 +86,8 @@ export function useCurrentOrder(tableId: string, enabled: boolean): UseQueryResu
     enabled,
     retry: false,
     staleTime: 0,
+    // While a group waits, the captain is watching for the last dish to be served (REST-182).
+    refetchInterval: ({ state }) => (state.data?.nextServingGroup ? BOARD_REFRESH_MS : false),
   });
 
   return query;
@@ -161,40 +163,57 @@ export function useFireOrder(): UseMutationResult<FireOrderResponse, Error, stri
   });
 }
 
-/**
- * Fetch only this table’s live reservations (seated, or booked and not past the late-arrival grace;
- * REST-144), so an overdue booking can't be picked to start an order. Paging kept for long lists.
- */
-export function useOrderReservations(
-  tableId: string,
-  enabled: boolean,
-): UseQueryResult<Reservation[]> {
-  const query = useQuery({
-    queryKey: [OrderQueryKey.Reservations, tableId],
-    queryFn: async ({ signal }): Promise<Reservation[]> => {
-      const reservations: Reservation[] = [];
-      for (const status of ['BOOKED', 'SEATED'] as const) {
-        let page = 1;
-        let totalPages = 1;
-        do {
-          const response = await api.get('/reservations', {
-            params: { tableId, status, live: true, page, pageSize: MAX_PAGE_SIZE },
-            signal,
-            errorDisplay: 'inline',
-          });
-          const result = reservationListResponseSchema.parse(response.data);
-          reservations.push(...result.data);
-          totalPages = result.meta.totalPages;
-          page += 1;
-        } while (page <= totalPages);
-      }
-      return reservations;
+function useServingGroupMutation<T extends { orderId: string }>(
+  request: (input: T) => Promise<{ data: unknown }>,
+  errorMessage: string,
+): UseMutationResult<Order, Error, T> {
+  const queryClient = useQueryClient();
+  const showApiError = useShowApiError(errorMessage);
+  return useMutation<Order, Error, T>({
+    mutationFn: async (input) => orderSchema.parse((await request(input)).data),
+    onSuccess: async (order) => {
+      const queryKey = [OrderQueryKey.Current, order.tableId];
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData(queryKey, order);
     },
-    enabled,
-    staleTime: 0,
+    onError: async (error) => {
+      showApiError(error);
+      // The kitchen may have started the dish, or someone else the group.
+      await queryClient.invalidateQueries({ queryKey: [OrderQueryKey.Current] });
+    },
   });
+}
 
-  return query;
+/** Moves dishes between Serve 1st, 2nd and 3rd until they are started (REST-182). */
+export function useArrangeServingGroups(): UseMutationResult<
+  Order,
+  Error,
+  ArrangeServingGroupsRequest & { orderId: string }
+> {
+  return useServingGroupMutation(
+    ({ orderId, items }) =>
+      api.put(
+        `/orders/${orderId}/serving-groups`,
+        arrangeServingGroupsRequestSchema.parse({ items }),
+      ),
+    'Unable to move the dish.',
+  );
+}
+
+/** Starts the group on the button; a second tap or another captain's is refused (REST-182). */
+export function useStartNextGroup(): UseMutationResult<
+  Order,
+  Error,
+  { orderId: string; expectedGroup: number }
+> {
+  return useServingGroupMutation(
+    ({ orderId, expectedGroup }) =>
+      api.post(
+        `/orders/${orderId}/serving-groups/next`,
+        startNextGroupRequestSchema.parse({ expectedGroup }),
+      ),
+    'Unable to start the next dishes.',
+  );
 }
 
 export function useAddOrderItem(): UseMutationResult<

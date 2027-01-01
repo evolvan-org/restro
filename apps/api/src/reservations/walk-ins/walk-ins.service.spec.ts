@@ -18,6 +18,8 @@ const actor: Actor = {
   isOwner: false,
   permissions: [],
   emailVerifiedAt: null,
+  features: [],
+  subscription: null,
 };
 // Party B, whom the host is recording.
 const input: CreateWalkInRequest = {
@@ -28,7 +30,10 @@ const input: CreateWalkInRequest = {
   secondaryTableIds: [],
 };
 const bookings = {
-  guestPhoneProof: jest.fn().mockResolvedValue(null),
+  phoneOverrideApprover: jest.fn().mockResolvedValue(null),
+  checkGuestPhone: jest
+    .fn()
+    .mockResolvedValue({ phoneVerifiedAt: null, phoneApprovedByUserId: null }),
 } as unknown as ReservationsService;
 
 type Decision = { captainUserId: string | null; attach: VisitAttachment | null };
@@ -45,7 +50,6 @@ async function validate(
     createWalkIn: jest.fn(async (_r, _u, _d, check: (c: WalkInTableContext) => Promise<never>) => {
       decision = await check({
         tx: {} as Prisma.TransactionClient,
-        findGuestByPhone: jest.fn().mockResolvedValue(null),
         findTable: async (id) => ({
           id,
           sectionId: 'section',
@@ -102,6 +106,7 @@ describe('WalkInsService · guests already ordering at the table by QR', () => {
       captainUserId: 'captain',
       attach: { orderId: null, qrSessionId: 'qr-a' },
       phoneVerifiedAt: null,
+      phoneApprovedByUserId: null,
     });
   });
 
@@ -111,6 +116,7 @@ describe('WalkInsService · guests already ordering at the table by QR', () => {
       captainUserId: 'captain',
       attach: { orderId: 'qr-order', qrSessionId: 'qr-a' },
       phoneVerifiedAt: null,
+      phoneApprovedByUserId: null,
     });
   });
 
@@ -122,6 +128,7 @@ describe('WalkInsService · guests already ordering at the table by QR', () => {
       captainUserId: 'captain',
       attach: { orderId: 'qr-order', qrSessionId: 'qr-a' },
       phoneVerifiedAt: null,
+      phoneApprovedByUserId: null,
     });
   });
 
@@ -159,6 +166,7 @@ describe('WalkInsService · guests already ordering at the table by QR', () => {
       captainUserId: 'captain',
       attach: null,
       phoneVerifiedAt: null,
+      phoneApprovedByUserId: null,
     });
   });
 
@@ -183,6 +191,7 @@ describe('WalkInsService · guests already ordering at the table by QR', () => {
       captainUserId: 'captain',
       attach: null,
       phoneVerifiedAt: null,
+      phoneApprovedByUserId: null,
     });
   });
 });

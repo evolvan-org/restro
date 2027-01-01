@@ -8,7 +8,7 @@ const holds =
     granted.includes(permission);
 const everything = (): boolean => true;
 const ids = (can: (permission: Permission) => boolean, dismissed: string[] = []): string[] =>
-  visibleFeatureHints(can, new Set(dismissed)).map((hint) => hint.id);
+  visibleFeatureHints(can, everything, new Set(dismissed)).map((hint) => hint.id);
 
 describe('visibleFeatureHints', () => {
   it('gives an owner every tip', () => {

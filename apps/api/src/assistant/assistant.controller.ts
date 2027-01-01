@@ -37,13 +37,16 @@ import {
   type AssistantUsage,
   assistantUsageSchema,
 } from '@rms/api-contract';
+import { Feature } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 import type { Response } from 'express';
 
 import type { Actor } from '../common/auth/authenticated-request';
 import { CurrentActor } from '../common/auth/current-actor.decorator';
+import { FeatureGuard } from '../common/auth/feature.guard';
 import { JwtAuthGuard } from '../common/auth/jwt-auth.guard';
 import { PermissionsGuard } from '../common/auth/permissions.guard';
+import { RequireFeature } from '../common/auth/require-feature.decorator';
 import { RequirePermissions } from '../common/auth/require-permissions.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { apiError, zodOpenApiSchema } from '../common/swagger/zod-openapi';
@@ -51,10 +54,11 @@ import { AssistantService } from './assistant.service';
 
 @ApiTags('assistant')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard)
 @RequirePermissions(Permission.ASSISTANT_USE)
 @ApiUnauthorizedResponse(apiError('Authentication failed or the account is inactive'))
 @ApiForbiddenResponse(apiError('Missing assistant:use'))
+@RequireFeature(Feature.AI_ASSISTANT)
 @Controller('assistant')
 export class AssistantController {
   constructor(private readonly assistant: AssistantService) {}

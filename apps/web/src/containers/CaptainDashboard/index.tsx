@@ -125,6 +125,7 @@ export default function CaptainDashboard(): ReactElement {
           events={events}
           permissions={{
             canViewOrder,
+            canStartOrder: permissions.canStartOrder,
             canTransitionStatus: permissions.canTransitionStatus,
             canReadReservations: can(Permission.RESERVATION_READ),
           }}

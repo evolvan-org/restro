@@ -1,5 +1,7 @@
 import {
   type CaptainOrderSummary,
+  type DispatchBoardResponse,
+  type DispatchItem,
   type Kot,
   KOT_PRINT_ATTEMPT_TIMEOUT_MS,
   KOT_PRINT_QUEUE_TIMEOUT_MS,
@@ -11,8 +13,11 @@ import {
 } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
 
+import { activeQuantity as activeUnits, nextServingGroup, unitsByStage } from './kot-progress';
 import type {
   CaptainOrderRecord,
+  DispatchBoardRecord,
+  DispatchTicketRecord,
   KotQueueRecord,
   KotRecord,
   OrderListRecord,
@@ -76,6 +81,12 @@ export function toOrder(record: OrderRecord): Order {
       discountAmount: (openBill?.discountAmount ?? 0).toFixed(2),
     },
     readyToServe: kots.length > 0 && kots.every((ticket) => ticket.status === 'COMPLETED'),
+    kitchenStarted: kots.some((ticket) => ticket.status !== 'PENDING'),
+    nextServingGroup: nextServingGroup(
+      record.items.flatMap(({ id, kotItems }) =>
+        kotItems.map((kotItem) => ({ ...kotItem, orderItemId: id })),
+      ),
+    ),
     total: orderTotal(record.items),
     openedAt: record.openedAt.toISOString(),
     completedAt: record.completedAt?.toISOString() ?? null,
@@ -94,6 +105,7 @@ export function toOrder(record: OrderRecord): Order {
       }) => ({
         ...item,
         taxClass: taxClassSnapshot ?? menuItem.category.taxClass,
+        menuServingGroup: menuItem.category.servingGroup,
         kitchenWaste: voids.map((entry) => ({ voidId: entry.id, quantity: entry.quantity })),
         sentQuantity: sentQuantity(kotItems, item.sentQuantity),
         kitchen: kitchenStages(kotItems, selectionSnapshot),
@@ -138,9 +150,12 @@ export function toKot(record: KotRecord): Kot {
         instructionsSnapshot,
         voids,
         coveredBy,
+        calledAt,
+        readyAt: _readyAt,
         ...item
       }) => ({
         ...item,
+        calledAt: calledAt?.toISOString() ?? null,
         voidReason: voids[0] ? voidReasonText(voids[0]) : null,
         coveredBy: coveredBy.map((entry) => ({
           tableNumber: entry.order.table.tableNumber,
@@ -200,6 +215,109 @@ export function toKotQueueItem(record: KotQueueRecord): KotQueueItem {
   };
 }
 
+/** Units ready and not yet sent to the table. */
+function readyUnits(item: DispatchTicketRecord['items'][number]): number {
+  return item.readyQuantity - item.servedQuantity;
+}
+
+/** Started by the captain and not fully ready. A group still waiting isn't cooking (REST-182). */
+function isCooking(item: DispatchTicketRecord['items'][number]): boolean {
+  return item.calledAt !== null && item.readyQuantity < activeUnits(item);
+}
+
+function toDispatchItems(ticket: DispatchTicketRecord): DispatchItem[] {
+  const names = new Map(toKot(ticket).items.map((item) => [item.id, item]));
+  return ticket.items.flatMap((record) => {
+    const item = names.get(record.id);
+    const quantity = readyUnits(record);
+    if (!item || quantity <= 0) return [];
+    return [
+      {
+        kotItemId: item.id,
+        name: item.name,
+        quantity,
+        totalQuantity: activeUnits(record),
+        servingGroup: item.servingGroup,
+        specialInstructions: item.specialInstructions,
+        coveredBy: item.coveredBy,
+      },
+    ];
+  });
+}
+
+/** REST-180: what is ready and not yet sent, as one slip per order, longest wait first. */
+export function toDispatchBoard(record: DispatchBoardRecord): DispatchBoardResponse {
+  const orders = new Map<string, DispatchTicketRecord[]>();
+  const cooking: DispatchBoardResponse['cooking'] = [];
+  const oldestFirst = [...record.tickets].sort(
+    (a, b) => a.createdAt.getTime() - b.createdAt.getTime(),
+  );
+  for (const ticket of oldestFirst) {
+    orders.set(ticket.orderId, [...(orders.get(ticket.orderId) ?? []), ticket]);
+    const calledTimes = ticket.items
+      .filter(isCooking)
+      .flatMap(({ calledAt }) => (calledAt ? [calledAt.getTime()] : []));
+    if (calledTimes.length === 0) continue;
+    cooking.push({
+      kotId: ticket.id,
+      orderId: ticket.orderId,
+      table: toDispatchTable(ticket),
+      destination: ticket.destination,
+      status: ticket.items.some((item) => isCooking(item) && item.status !== 'PENDING')
+        ? 'PREPARING'
+        : 'PENDING',
+      sentAt: new Date(Math.min(...calledTimes)).toISOString(),
+    });
+  }
+  const ready = [...orders].flatMap(([orderId, tickets]) => {
+    const waiting = tickets.filter((ticket) => ticket.items.some((item) => readyUnits(item) > 0));
+    const first = waiting[0];
+    if (!first) return [];
+    const captain = first.order.table.captain;
+    const readySince = Math.min(
+      ...waiting.map((ticket) => (ticket.readyAt ?? ticket.updatedAt).getTime()),
+    );
+    return [
+      {
+        orderId,
+        table: toDispatchTable(first),
+        captainName: captain ? firstName(captain.name) : null,
+        cookingCount: tickets.reduce(
+          (count, ticket) => count + ticket.items.filter(isCooking).length,
+          0,
+        ),
+        readySince: new Date(readySince).toISOString(),
+        // Food above drinks, as on the printed slip.
+        tickets: [
+          ...waiting.filter((ticket) => ticket.destination === 'KITCHEN'),
+          ...waiting.filter((ticket) => ticket.destination === 'BAR'),
+        ].map((ticket) => ({
+          id: ticket.id,
+          kotNumber: ticket.kotNumber,
+          destination: ticket.destination,
+          items: toDispatchItems(ticket),
+        })),
+      },
+    ];
+  });
+  return {
+    settings: {
+      kitchenEnabled: record.settings.dispatchKitchenEnabled,
+      barEnabled: record.settings.dispatchBarEnabled,
+    },
+    sections: record.sections,
+    ready: ready.sort((a, b) => a.readySince.localeCompare(b.readySince)),
+    cooking: cooking.sort((a, b) => a.sentAt.localeCompare(b.sentAt)),
+  };
+}
+
+function toDispatchTable(
+  ticket: DispatchTicketRecord,
+): DispatchBoardResponse['cooking'][number]['table'] {
+  const { id, tableNumber, mergedTables, section } = ticket.order.table;
+  return toTableRef({ id, tableNumber, mergedTables, section });
+}
+
 /** Staff are shown to guests and on tickets by first name only ("Arjun"). */
 export function firstName(name: string): string {
   return name.trim().split(/\s+/)[0] ?? name;
@@ -223,8 +341,15 @@ export function kitchenStages(
   const totals = new Map<string, number>();
   for (const item of kotItems) {
     if (key && item.componentMenuItemId !== key) continue;
-    const units = Math.floor((item.quantity - item.voidedQuantity) / perUnit);
-    if (units > 0) totals.set(item.status, (totals.get(item.status) ?? 0) + units);
+    // Counted from the latest stage back, so a half-ready combo unit stays at its earlier stage.
+    let parts = 0;
+    let counted = 0;
+    for (const stage of unitsByStage(item).reverse()) {
+      parts += stage.quantity;
+      const units = Math.floor(parts / perUnit) - counted;
+      counted += units;
+      if (units > 0) totals.set(stage.status, (totals.get(stage.status) ?? 0) + units);
+    }
   }
   return STAGES.flatMap((status) => {
     const quantity = totals.get(status);

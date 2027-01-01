@@ -105,24 +105,65 @@ export class NotificationsService {
     });
   }
 
-  async ticketReady(restaurantId: string, ticketId: string): Promise<void> {
+  /** "Order ready" to whoever sent the ticket and the table's captain (REST-173), never the actor. */
+  async ticketReady(restaurantId: string, ticketId: string, actorUserId: string): Promise<void> {
     await this.bestEffort(async () => {
       const ticket = await this.repository.findTicket(restaurantId, ticketId);
-      const captainId = ticket?.order.table.captainUserId;
-      if (!ticket || !captainId) return;
-      await this.notify(
+      if (!ticket) return;
+      const captainId = ticket.order.table.captainUserId;
+      const users = await this.repository.findActiveUsers(restaurantId);
+      const recipients = users
+        .filter(
+          (user) =>
+            user.id !== actorUserId &&
+            roleCan(user.role, Permission.ORDER_READ) &&
+            (user.id === ticket.createdByUserId ||
+              (user.id === captainId && roleCan(user.role, Permission.TABLE_BE_CAPTAIN))),
+        )
+        .map((user) => user.id);
+      const viaDispatch =
+        ticket.destination === 'KITCHEN'
+          ? ticket.restaurant.dispatchKitchenEnabled
+          : ticket.restaurant.dispatchBarEnabled;
+      await this.deliver(
         restaurantId,
-        Permission.ORDER_READ,
+        recipients,
         {
           type: NotificationType.KOT_READY,
           title: 'Order ready',
-          body: `Ticket ${ticket.kotNumber} — Table ${ticketTableLabel(ticket)} is ready to serve`,
+          body: `Ticket ${ticket.kotNumber} — Table ${ticketTableLabel(ticket)} is ${viaDispatch ? 'ready at the dispatch table' : 'ready to serve'}`,
           entity: NotificationEntity.ORDER,
           entityId: ticket.orderId,
           tableId: ticket.order.tableId,
         },
-        captainId,
+        { url: `/orders/tables/${ticket.order.tableId}`, tag: `kot-ready-${ticket.id}` },
+      );
+    });
+  }
+
+  /** REST-182: everything started is served and another group waits, so tell the table's captain. */
+  async nextGroupReminder(restaurantId: string, orderId: string): Promise<void> {
+    await this.bestEffort(async () => {
+      const order = await this.repository.findOrderTable(restaurantId, orderId);
+      if (!order?.table.captainUserId) return;
+      const recipients = await this.recipients(
+        restaurantId,
+        Permission.ORDER_READ,
+        order.table.captainUserId,
         Permission.TABLE_BE_CAPTAIN,
+      );
+      await this.deliver(
+        restaurantId,
+        recipients,
+        {
+          type: NotificationType.ORDER_NEXT_GROUP,
+          title: 'Start the next dishes?',
+          body: `Table ${ticketTableLabel({ order })} has been served. Start the next group when the guests are ready.`,
+          entity: NotificationEntity.ORDER,
+          entityId: orderId,
+          tableId: order.tableId,
+        },
+        { url: `/orders/tables/${order.tableId}`, tag: `next-group-${orderId}` },
       );
     });
   }

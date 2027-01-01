@@ -5,6 +5,8 @@ import { Prisma, SYSTEM_TABLE_STATUSES } from '@rms/db';
 
 import type { Actor } from '../common/auth/authenticated-request';
 import { PrismaService } from '../common/database/prisma.service';
+import type { RateLimitService } from '../common/rate-limit/rate-limit.service';
+import type { EmailService } from '../email/email.service';
 import type { LossFlagService } from '../loss/loss-flag.service';
 import type { NotificationsService } from '../notifications/notifications.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
@@ -36,6 +38,7 @@ describeWithPostgres('QR visit checkout in PostgreSQL', () => {
     reservationsRepository,
     { reservationCreated: jest.fn() } as unknown as NotificationsService,
     { consumeIn: () => Promise.resolve(new Date()) } as unknown as PhoneVerificationService,
+    {} as BillApprovalService,
   );
   const walkIns = new WalkInsService(reservationsRepository, reservations);
   const qrStaff = new QrStaffRepository(prisma);
@@ -46,6 +49,8 @@ describeWithPostgres('QR visit checkout in PostgreSQL', () => {
     {} as WhatsAppService,
     { createMessage: jest.fn().mockResolvedValue({}) } as unknown as WhatsAppSettingsRepository,
     {} as BillApprovalService,
+    { consume: jest.fn() } as unknown as RateLimitService,
+    { send: jest.fn() } as unknown as EmailService,
   );
 
   let actor: Actor;
@@ -68,6 +73,8 @@ describeWithPostgres('QR visit checkout in PostgreSQL', () => {
       isOwner: true,
       permissions: [],
       emailVerifiedAt: null,
+      features: [],
+      subscription: null,
     };
     const section = await prisma.diningSection.create({ data: { restaurantId, name: 'Floor' } });
     const rows = await prisma.tableStatus.createManyAndReturn({

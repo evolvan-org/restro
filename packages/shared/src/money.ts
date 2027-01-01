@@ -33,3 +33,12 @@ function groupWhole(value: number): string {
     ? `${rupees.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',')},${rupees.slice(-3)}`
     : rupees;
 }
+
+/** Prices are stored as integer paise and typed in rupees; fractions of a paisa are rounded. */
+export function rupeesToPaise(rupees: number): number {
+  return Math.round(rupees * 100);
+}
+
+export function paiseToRupees(paise: number): number {
+  return paise / 100;
+}

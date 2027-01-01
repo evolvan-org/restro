@@ -2,14 +2,18 @@
 
 import './station-display.css';
 
+import { Feature } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 import { CircleCheck, WifiOff } from 'lucide-react';
 import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
 
+import useFeatures from '@/hooks/auth/useFeatures';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useQrRealtime from '@/hooks/useQrRealtime';
+import { BOARD_REFRESH_MS } from '@/lib/board-refresh';
 import { useKotQueue } from '@/services/api/requests/kots';
+import { useDispatchSettings } from '@/services/api/requests/restaurant-settings';
 
 import type { StationConfig } from './config';
 import { useFullscreen, useNow, useStationTheme } from './hooks';
@@ -25,7 +29,13 @@ export default function StationDisplay({
 }): ReactElement | null {
   const allowed = usePermissionGuard([Permission.KOT_READ]);
   const { can } = usePermissions();
+  const { has } = useFeatures();
   const queue = useKotQueue(station.destination, allowed);
+  // REST-180: with dispatch on, ready tickets leave this station through the Dispatch screen.
+  const dispatch = useDispatchSettings(allowed, BOARD_REFRESH_MS);
+  const viaDispatch = Boolean(
+    station.destination === 'KITCHEN' ? dispatch.data?.kitchenEnabled : dispatch.data?.barEnabled,
+  );
   // Approved QR rounds arrive within seconds instead of on the next poll.
   useQrRealtime(allowed);
   const [theme, toggleTheme] = useStationTheme(station.destination);
@@ -52,8 +62,10 @@ export default function StationDisplay({
   if (!allowed) return null;
 
   const offline = queue.isError;
+  // "All" is what the station still has to work on; handed-over tickets stay under "At dispatch".
+  const working = viaDispatch ? tickets.filter(({ status }) => status !== 'READY') : tickets;
   const counts: Record<StatusFilter, number> = {
-    ALL: tickets.length,
+    ALL: working.length,
     PENDING: 0,
     PREPARING: 0,
     READY: 0,
@@ -63,7 +75,7 @@ export default function StationDisplay({
     counts[ticket.status] += 1;
     if (urgencyOf(ticket, station, now) === 'late') lateCount += 1;
   }
-  const visible = tickets.filter((ticket) => filter === 'ALL' || ticket.status === filter);
+  const visible = filter === 'ALL' ? working : tickets.filter((ticket) => ticket.status === filter);
   const canAdvance = can(Permission.KOT_UPDATE_STATUS);
 
   return (
@@ -80,6 +92,7 @@ export default function StationDisplay({
         filter={filter}
         onFilterChange={setFilter}
         lateCount={lateCount}
+        viaDispatch={viaDispatch}
         dark={theme === 'dark'}
         onToggleTheme={toggleTheme}
         fullscreen={fullscreen}
@@ -106,7 +119,7 @@ export default function StationDisplay({
           </button>
         </div>
       )}
-      {can(Permission.WASTE_LOG) && !offline && (
+      {can(Permission.WASTE_LOG) && has(Feature.WASTE) && !offline && (
         <PendingVoids destination={station.destination} station={canAdvance} />
       )}
       <main className="px-6 pt-5 pb-7">
@@ -135,6 +148,8 @@ export default function StationDisplay({
                 urgency={urgencyOf(ticket, station, now)}
                 canAdvance={canAdvance}
                 disabled={offline}
+                viaDispatch={viaDispatch}
+                dispatchLoading={dispatch.isPending}
                 animateIn={!seen.current.has(ticket.id)}
               />
             ))}

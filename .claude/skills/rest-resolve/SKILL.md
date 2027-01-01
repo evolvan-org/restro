@@ -66,6 +66,6 @@ If something fails because of the combination (both sides compile alone but not 
 
 ## 6. Commit and report
 
-Commit with the default merge message (`git commit --no-edit`) or `REST-<n>: Merged development into REST-<n>-…`. Never add a Claude co-author trailer.
+Commit with the default merge message (`git commit --no-edit`) or `REST-<n>: Merged development into REST-<n>-…`, with no Claude attribution (CLAUDE.md).
 
 Report each conflicted file with how it was resolved (both kept / combined / user decision), the decisions the user made, and the check results. Then ask before pushing: "Push the merge to origin/<branch>?" Never force-push.

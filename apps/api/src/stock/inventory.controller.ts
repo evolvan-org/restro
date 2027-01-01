@@ -10,6 +10,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
   UploadedFile,
   UseGuards,
@@ -78,17 +79,33 @@ import {
   inventoryReceiptSchema,
   inventoryReceiptsSchema,
   type InventorySupplier,
+  type InventorySupplierListItem,
   type InventorySupplierQuery,
   inventorySupplierQuerySchema,
   inventorySupplierSchema,
   inventorySuppliersSchema,
+  type ItemPriceHistory,
+  itemPriceHistorySchema,
   type OpeningInventoryStock,
   openingStockSchema,
+  type PriceChange,
+  type PriceChangeQuery,
+  priceChangeQuerySchema,
+  priceChangeSchema,
+  priceChangesSchema,
   type ReceiptChecksRequest,
   receiptChecksRequestSchema,
   type ReceiptChecksResponse,
   receiptChecksResponseSchema,
+  type ReviewPriceChange,
+  reviewPriceChangeSchema,
+  type SetSupplierPrices,
+  type SetSupplierPricesResult,
+  setSupplierPricesResultSchema,
+  setSupplierPricesSchema,
   type SupplierPrice,
+  type SupplierPriceList,
+  supplierPriceListSchema,
   type SupplierPriceQuery,
   supplierPriceQuerySchema,
   supplierPricesSchema,
@@ -99,18 +116,22 @@ import {
   type UpdateInventorySupplier,
   updateInventorySupplierSchema,
 } from '@rms/api-contract';
+import { Feature } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 import type { Paginated } from '@rms/shared';
 
 import { AiJobsService } from '../ai/jobs/ai-jobs.service';
 import type { Actor } from '../common/auth/authenticated-request';
 import { CurrentActor } from '../common/auth/current-actor.decorator';
+import { FeatureGuard } from '../common/auth/feature.guard';
 import { JwtAuthGuard } from '../common/auth/jwt-auth.guard';
 import { PermissionsGuard } from '../common/auth/permissions.guard';
+import { RequireFeature } from '../common/auth/require-feature.decorator';
 import { RequirePermissions } from '../common/auth/require-permissions.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { apiError, ApiZodQuery, zodOpenApiSchema } from '../common/swagger/zod-openapi';
 import { InventoryService } from './inventory.service';
+import { SupplierPricesService } from './supplier-prices.service';
 
 @ApiTags('inventory')
 @ApiBearerAuth()
@@ -119,13 +140,15 @@ import { InventoryService } from './inventory.service';
 @ApiBadRequestResponse(apiError('Inventory input is invalid'))
 @ApiNotFoundResponse(apiError('The resource was not found in the restaurant'))
 @ApiConflictResponse(apiError('The operation conflicts with the current inventory state'))
-@UseGuards(JwtAuthGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard)
 @RequirePermissions(Permission.INVENTORY_MANAGE)
+@RequireFeature(Feature.INVENTORY)
 @Controller('inventory')
 export class InventoryController {
   constructor(
     private readonly inventory: InventoryService,
     private readonly scans: AiJobsService,
+    private readonly supplierPrices: SupplierPricesService,
   ) {}
 
   @Get('options')
@@ -226,7 +249,7 @@ export class InventoryController {
   suppliers(
     @CurrentActor() actor: Actor,
     @Query(new ZodValidationPipe(inventorySupplierQuerySchema)) query: InventorySupplierQuery,
-  ): Promise<Paginated<InventorySupplier>> {
+  ): Promise<Paginated<InventorySupplierListItem>> {
     return this.inventory.suppliers(actor, query);
   }
 
@@ -258,6 +281,63 @@ export class InventoryController {
     @Query(new ZodValidationPipe(inventoryReceiptQuerySchema)) query: InventoryReceiptQuery,
   ): Promise<Paginated<InventoryReceipt>> {
     return this.inventory.receipts(actor, query);
+  }
+
+  @Get('items/:id/prices')
+  @ApiOperation({ summary: 'Prices paid and set for an ingredient, per supplier, last 12 months' })
+  @ApiOkResponse({ schema: zodOpenApiSchema(itemPriceHistorySchema) })
+  itemPrices(
+    @CurrentActor() actor: Actor,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ): Promise<ItemPriceHistory> {
+    return this.supplierPrices.itemHistory(actor, id);
+  }
+
+  @Get('suppliers/:id/prices')
+  @ApiOperation({ summary: 'Set price and last price paid for each ingredient of a supplier' })
+  @ApiOkResponse({ schema: zodOpenApiSchema(supplierPriceListSchema) })
+  supplierPriceList(
+    @CurrentActor() actor: Actor,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ): Promise<SupplierPriceList> {
+    return this.supplierPrices.priceList(actor, id);
+  }
+
+  @Put('suppliers/:id/prices')
+  @ApiOperation({ summary: 'Set one or many prices; the old ones stay in the history' })
+  @ApiBody({ schema: zodOpenApiSchema(setSupplierPricesSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(setSupplierPricesResultSchema) })
+  setSupplierPrices(
+    @CurrentActor() actor: Actor,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body(new ZodValidationPipe(setSupplierPricesSchema)) input: SetSupplierPrices,
+  ): Promise<SetSupplierPricesResult> {
+    return this.supplierPrices.setPrices(actor, id, input);
+  }
+
+  @Get('price-changes')
+  @ApiOperation({ summary: 'Deliveries billed at a different price from the set price' })
+  @ApiZodQuery(priceChangeQuerySchema)
+  @ApiOkResponse({ schema: zodOpenApiSchema(priceChangesSchema) })
+  priceChanges(
+    @CurrentActor() actor: Actor,
+    @Query(new ZodValidationPipe(priceChangeQuerySchema)) query: PriceChangeQuery,
+  ): Promise<Paginated<PriceChange>> {
+    return this.supplierPrices.priceChanges(actor, query);
+  }
+
+  @Post('price-changes/:receiptLineId/review')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Accept the price paid, keep the set price, or set another price' })
+  @ApiBody({ schema: zodOpenApiSchema(reviewPriceChangeSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(priceChangeSchema) })
+  @ApiConflictResponse(apiError('This price was already reviewed'))
+  reviewPriceChange(
+    @CurrentActor() actor: Actor,
+    @Param('receiptLineId', new ParseUUIDPipe({ version: '4' })) receiptLineId: string,
+    @Body(new ZodValidationPipe(reviewPriceChangeSchema)) input: ReviewPriceChange,
+  ): Promise<PriceChange> {
+    return this.supplierPrices.review(actor, receiptLineId, input);
   }
 
   @Post('items')

@@ -7,6 +7,7 @@ import { Reflector } from '@nestjs/core';
 import { Permission } from '@rms/permissions';
 
 import type { Actor } from '../common/auth/authenticated-request';
+import { FeatureGuard } from '../common/auth/feature.guard';
 import { JwtAuthGuard } from '../common/auth/jwt-auth.guard';
 import { PermissionsGuard } from '../common/auth/permissions.guard';
 import type { PrismaService } from '../common/database/prisma.service';
@@ -41,6 +42,8 @@ function actor(permissions: Permission[], overrides: Partial<Actor> = {}): Actor
     isOwner: false,
     permissions,
     emailVerifiedAt: new Date(),
+    features: [],
+    subscription: null,
     ...overrides,
   };
 }
@@ -64,10 +67,11 @@ describe('AI route access', () => {
       switchToHttp: () => ({ getRequest: () => ({ actor: who }) }),
     } as unknown as ExecutionContext);
 
-  it('requires authentication and permissions on the whole controller', () => {
+  it('requires authentication, permissions and the AI scans feature on the whole controller', () => {
     expect(Reflect.getMetadata('__guards__', AiController)).toEqual([
       JwtAuthGuard,
       PermissionsGuard,
+      FeatureGuard,
     ]);
   });
 

@@ -12,8 +12,10 @@ import type {
   ThermalConnectorStatus,
   ThermalConnectorTarget,
 } from '@rms/api-contract';
+import { Feature } from '@rms/entitlements';
 import type { Response } from 'express';
 
+import { EntitlementsService } from '../entitlements/entitlements.service';
 import { ThermalPrintingRepository } from './thermal-printing.repository';
 
 type PendingJob = {
@@ -37,7 +39,10 @@ export class ThermalPrintConnectorService {
   private readonly connections = new Map<string, Connection>();
   private readonly busy = new Set<string>();
 
-  constructor(private readonly repository: ThermalPrintingRepository) {}
+  constructor(
+    private readonly repository: ThermalPrintingRepository,
+    private readonly entitlements: EntitlementsService,
+  ) {}
 
   async status(restaurantId: string): Promise<ThermalConnectorStatus> {
     const hash = await this.repository.connectorHash(restaurantId);
@@ -178,6 +183,8 @@ export class ThermalPrintConnectorService {
     const tokenHash = hashToken(token);
     const owner = await this.repository.connectorOwner(tokenHash);
     if (!owner) throw new UnauthorizedException('Print connector credential is invalid or revoked');
+    // No JWT here, so FeatureGuard can't run: a downgraded restaurant's connector is refused.
+    await this.entitlements.assertFeature(owner.restaurantId, Feature.THERMAL_PRINTING);
     return { restaurantId: owner.restaurantId, tokenHash };
   }
 }

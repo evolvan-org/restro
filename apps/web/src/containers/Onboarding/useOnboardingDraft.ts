@@ -19,6 +19,8 @@ import { z } from 'zod';
 import { getApiErrorBody } from '@/lib/api-error';
 import { saveOnboardingDraft, saveOnboardingDraftOnExit } from '@/services/api/requests/onboarding';
 
+import { isSkippable } from './steps';
+
 const AUTOSAVE_INTERVAL_MS = 15_000;
 const LOCAL_WRITE_DEBOUNCE_MS = 300;
 
@@ -273,7 +275,7 @@ export function useOnboardingDraft(server: OnboardingStateResponse): OnboardingD
       revisionRef.current += 1;
       const current = draftRef.current;
       const skipped = new Set(current.skippedSteps);
-      if (from && from !== 'review') {
+      if (from && isSkippable(from)) {
         if (skip) skipped.add(from);
         else skipped.delete(from);
       }

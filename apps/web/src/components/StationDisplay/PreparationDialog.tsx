@@ -27,6 +27,11 @@ const actionLabels = {
   PRIORITY: 'Priority changed',
   TARGET: 'Target changed',
   STATUS: 'Stage changed',
+  ITEM_START: 'Dishes started',
+  ITEM_READY: 'Dishes ready',
+  ITEM_UNDO: 'Ready undone',
+  ITEM_SERVED: 'Dishes served',
+  GROUP_START: 'Captain started a group',
 };
 
 export default function PreparationDialog({
@@ -181,7 +186,7 @@ export default function PreparationDialog({
         </form>
         <h3 className="font-semibold">
           Preparation history{' '}
-          <ContextualHelp topic="Preparation history">
+          <ContextualHelp topic="Preparation history" besideLabel>
             {'See the preparation actions already recorded for this item.'}
           </ContextualHelp>
         </h3>

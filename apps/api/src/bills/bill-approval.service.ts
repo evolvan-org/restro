@@ -23,9 +23,16 @@ export class BillApprovalService {
     private readonly limits: RateLimitService,
   ) {}
 
-  /** Returns who approved: the actor when they hold bill:approve-discount, else a verified manager. */
-  async approve(actor: Actor, approval: ManagerApproval | undefined): Promise<string> {
-    if (actorCan(actor, Permission.BILL_APPROVE_DISCOUNT)) return actor.userId;
+  /**
+   * Returns who approved: the actor when they hold `permission`, else a verified manager who holds it.
+   * Defaults to bill:approve-discount (REST-133); reprints pass bill:reprint (REST-134).
+   */
+  async approve(
+    actor: Actor,
+    approval: ManagerApproval | undefined,
+    permission: Permission = Permission.BILL_APPROVE_DISCOUNT,
+  ): Promise<string> {
+    if (actorCan(actor, permission)) return actor.userId;
     if (!approval) {
       throw new ForbiddenException({
         code: API_ERROR_CODES.APPROVAL_REQUIRED,
@@ -46,7 +53,7 @@ export class BillApprovalService {
       approver !== null &&
       approver.approvalPinHash !== null &&
       approver.id !== actor.userId &&
-      roleCan(approver.role, Permission.BILL_APPROVE_DISCOUNT) &&
+      roleCan(approver.role, permission) &&
       (await compare(approval.pin, approver.approvalPinHash));
     if (!valid) {
       // 403, not 401: a wrong PIN must not look like the actor's session expiring.

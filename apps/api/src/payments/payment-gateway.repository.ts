@@ -26,11 +26,6 @@ const transactionSelect = {
   source: true,
   provider: true,
   razorpayCredentialId: true,
-  routeAccountId: true,
-  routeTransferAmount: true,
-  platformFeeAmount: true,
-  routeTransferId: true,
-  routeTransferStatus: true,
   method: true,
   failureReason: true,
   expiresAt: true,
@@ -44,7 +39,6 @@ export type GatewayTransaction = Prisma.PaymentGatewayTransactionGetPayload<{
 
 export type NewGatewayTransaction = Pick<
   Prisma.PaymentGatewayTransactionUncheckedCreateInput,
-  | 'id'
   | 'restaurantId'
   | 'billId'
   | 'qrSessionId'
@@ -61,9 +55,6 @@ export type NewGatewayTransaction = Pick<
   | 'source'
   | 'provider'
   | 'razorpayCredentialId'
-  | 'routeAccountId'
-  | 'routeTransferAmount'
-  | 'platformFeeAmount'
   | 'expiresAt'
 >;
 
@@ -226,36 +217,6 @@ export class PaymentGatewayRepository {
     });
   }
 
-  /**
-   * Route payments live on Restro's platform account, so its webhook names no restaurant. Only
-   * Route transactions can be selected this way.
-   */
-  findRouteByOrderId(razorpayOrderId: string): Promise<GatewayTransaction | null> {
-    return this.prisma.paymentGatewayTransaction.findFirst({
-      where: { razorpayOrderId, routeAccountId: { not: null } },
-      select: transactionSelect,
-    });
-  }
-
-  findRouteByLinkId(razorpayPaymentLinkId: string): Promise<GatewayTransaction | null> {
-    return this.prisma.paymentGatewayTransaction.findFirst({
-      where: { razorpayPaymentLinkId, routeAccountId: { not: null } },
-      select: transactionSelect,
-    });
-  }
-
-  /** Records Razorpay's transfer to the restaurant for a Route payment. */
-  updateRouteTransfer(
-    id: string,
-    routeAccountId: string,
-    transfer: { id: string; status: string },
-  ): Promise<{ count: number }> {
-    return this.prisma.paymentGatewayTransaction.updateMany({
-      where: { id, routeAccountId },
-      data: { routeTransferId: transfer.id, routeTransferStatus: transfer.status.slice(0, 30) },
-    });
-  }
-
   findLatestStaffLink(restaurantId: string, billId: string): Promise<GatewayTransaction | null> {
     return this.prisma.paymentGatewayTransaction.findFirst({
       where: { restaurantId, billId, source: 'STAFF_POS' },
@@ -305,7 +266,6 @@ export class PaymentGatewayRepository {
     qrShareId: string;
     provider: string;
     razorpayCredentialId: string | null;
-    routeAccountId: string | null;
     tipAmount: Prisma.Decimal;
     tipRecipientUserId: string | null;
     totalAmount: Prisma.Decimal;
@@ -317,7 +277,6 @@ export class PaymentGatewayRepository {
         qrShareId: input.qrShareId,
         provider: input.provider,
         razorpayCredentialId: input.razorpayCredentialId,
-        routeAccountId: input.routeAccountId,
         source: 'QR_GUEST',
         razorpayOrderId: { not: null },
         status: { in: ['CREATED', 'FAILED'] },

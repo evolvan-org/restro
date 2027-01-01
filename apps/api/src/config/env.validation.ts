@@ -1,32 +1,31 @@
-import { isValidIpEntry, parseIpWhitelist } from '@rms/shared/server';
 import { z } from 'zod';
+
+import { parseTrialPeriod } from '../subscriptions/trial-period';
 
 const emptyToUndefined = (value: unknown): unknown =>
   typeof value === 'string' && value.trim() === '' ? undefined : value;
 
 /** Validated environment schema. Fails fast on boot if misconfigured. */
-export const envSchema = z.object({
+export const testPeriod = z.preprocess(
+  emptyToUndefined,
+  z
+    .string()
+    .refine((value) => parseTrialPeriod(value) !== null, 'Use a number and s, m, h or d: 2m, 1h')
+    .optional(),
+);
+
+const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   API_PORT: z.coerce.number().int().positive().default(3000),
   DATABASE_URL: z.string().url(),
   JWT_SECRET: z.string().min(1),
+  /** Signs Master Admin tokens (REST-168). Must differ from JWT_SECRET. */
+  ADMIN_JWT_SECRET: z.string().min(32),
   AUTHENTICATOR_ENCRYPTION_KEY: z.string().min(32).optional(),
   RATE_LIMIT_HASH_SECRET: z.string().min(16),
   EMAIL_PROVIDER_API_KEY: z.string().min(1),
   EMAIL_FROM_ADDRESS: z.string().email(),
   EMAIL_FROM_NAME: z.string().trim().min(1).max(255),
-  /**
-   * Restaurant sign-up gate (REST-129). Unset = /auth/register is closed. The IP whitelist is an
-   * extra layer on top of the key; when set, only listed addresses (IPs or CIDR ranges) may sign up.
-   */
-  REGISTRATION_ACCESS_KEY: z.preprocess(emptyToUndefined, z.string().min(16).optional()),
-  REGISTER_IP_WHITELIST: z
-    .string()
-    .optional()
-    .refine(
-      (value) => parseIpWhitelist(value).every(isValidIpEntry),
-      'REGISTER_IP_WHITELIST must be comma-separated IP addresses or CIDR ranges',
-    ),
   /**
    * "Book a demo" team notification (REST-129). Unset, leads are still saved to demo_requests but
    * the team is not emailed. Empty strings (compose `${X:-}`) count as unset.
@@ -47,6 +46,8 @@ export const envSchema = z.object({
     .optional(),
   NEXT_PUBLIC_API_URL: z.string().url().optional(),
   WEB_ORIGIN: z.string().optional(),
+  /** Origin(s) of the Master Admin app, allowed by CORS next to WEB_ORIGIN. Comma-separated. */
+  ADMIN_ORIGIN: z.string().optional(),
 
   // ----- AI assistance (REST-89) -----
   /** `fake` returns canned rows with delays: dev, CI, tests and offline demos. */
@@ -87,6 +88,7 @@ export const envSchema = z.object({
   // ----- Razorpay online payments (REST-121) -----
   /** `fake` is only a non-production fallback for unconfigured restaurants. */
   RAZORPAY_PROVIDER: z.enum(['razorpay', 'fake']).default('fake'),
+  /** Encrypts the Razorpay keys each restaurant saves; without it none can be saved or used. */
   RAZORPAY_ENCRYPTION_KEY: z.preprocess(
     emptyToUndefined,
     z
@@ -94,36 +96,47 @@ export const envSchema = z.object({
       .regex(/^[a-fA-F0-9]{64}$/, 'Enter a 32-byte hexadecimal key')
       .optional(),
   ),
-  /**
-   * Restro's platform Razorpay account for Route (restaurants paid by transfer). All three or none;
-   * without them restaurants can only use their own Razorpay keys.
-   */
-  RAZORPAY_ROUTE_KEY_ID: z.preprocess(
+
+  /** Restro's own Razorpay account, which restaurants pay for their plan (REST-172). */
+  RAZORPAY_PLATFORM_KEY_ID: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  RAZORPAY_PLATFORM_KEY_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  RAZORPAY_PLATFORM_WEBHOOK_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+
+  // ----- SMS verification codes (REST-179) -----
+  /** `fake` sends nothing and every code is 123456; `twilio` texts real codes. */
+  SMS_PROVIDER: z.enum(['twilio', 'fake']).default('fake'),
+  /** With `twilio` and any of these missing, the API boots but codes report as unavailable. */
+  TWILIO_ACCOUNT_SID: z.preprocess(
     emptyToUndefined,
     z
       .string()
-      .regex(/^rzp_(test|live)_[A-Za-z0-9]+$/, 'Enter a Razorpay Key ID')
+      .regex(/^AC[0-9a-fA-F]{32}$/, 'Enter a Twilio Account SID (AC...)')
       .optional(),
   ),
-  RAZORPAY_ROUTE_KEY_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
-  RAZORPAY_ROUTE_WEBHOOK_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
-  /** Percentage of each Route bill Restro keeps (tips are never charged). 0 transfers everything. */
-  RAZORPAY_ROUTE_PLATFORM_FEE_PERCENT: z.preprocess(
+  TWILIO_API_KEY_SID: z.preprocess(
     emptyToUndefined,
     z
       .string()
-      .regex(/^\d{1,2}(\.\d{1,2})?$/, 'Enter a percentage from 0 to 99.99')
-      .default('0'),
+      .regex(/^SK[0-9a-fA-F]{32}$/, 'Enter a Twilio API key SID (SK...)')
+      .optional(),
   ),
-
-  // ----- WhatsApp (REST-119) -----
-  /** `fake` logs sends without HTTP calls; `meta` uses Meta Cloud API. */
-  WA_PROVIDER: z.enum(['meta', 'fake']).default('fake'),
+  TWILIO_API_KEY_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  TWILIO_MESSAGING_SERVICE_SID: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .regex(/^MG[0-9a-fA-F]{32}$/, 'Enter a Twilio Messaging Service SID (MG...)')
+      .optional(),
+  ),
   /**
    * Local/staging only: `true` skips every phone verification code (sign-up, guests, QR settings,
    * owner WhatsApp number). Phones are accepted as verified without a code. Never in production.
    */
   PHONE_VERIFICATION_DISABLED: z.enum(['true', 'false']).default('false'),
+
+  // ----- WhatsApp (REST-119) -----
+  /** `fake` logs sends without HTTP calls; `meta` uses Meta Cloud API. */
+  WA_PROVIDER: z.enum(['meta', 'fake']).default('fake'),
   WA_API_VERSION: z.string().min(1).default('v21.0'),
   /** Restro platform WABA phone-number ID – sends every WhatsApp message (system and guest). */
   WA_PLATFORM_PHONE_NUMBER_ID: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
@@ -138,15 +151,46 @@ export const envSchema = z.object({
    * `jaspers_market_order_confirmation_v1`) instead of Restro's own, while those are in review.
    */
   WA_USE_SAMPLE_TEMPLATES: z.enum(['true', 'false']).default('false'),
+  /**
+   * Testing only, refused in production without `ALLOW_TEST_PERIODS`: shorter periods for trying a
+   * whole billing cycle, e.g. `30s`, `2m`, `1h`, `1d`. The free trial (14 days), a billing month,
+   * and the time to pay an invoice (7 days).
+   */
+  TRIAL_PERIOD: testPeriod,
+  BILLING_MONTH: testPeriod,
+  INVOICE_DUE_PERIOD: testPeriod,
+  /** `true` only in PR previews, which run with NODE_ENV=production. Never on the real server. */
+  ALLOW_TEST_PERIODS: z.enum(['true', 'false']).default('false'),
+
+  /** Printed on plan invoices. Without a GSTIN they are not tax invoices. */
+  INVOICE_SELLER_NAME: z.preprocess(emptyToUndefined, z.string().max(255).optional()),
+  INVOICE_SELLER_ADDRESS: z.preprocess(emptyToUndefined, z.string().max(500).optional()),
+  INVOICE_SELLER_GSTIN: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .regex(/^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]$/, 'Enter a 15-character GSTIN')
+      .optional(),
+  ),
+  INVOICE_SAC_CODE: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .regex(/^\d{4,8}$/)
+      .optional(),
+  ),
 });
 
 export type Env = z.infer<typeof envSchema>;
 
+const TEST_PERIODS = ['TRIAL_PERIOD', 'BILLING_MONTH', 'INVOICE_DUE_PERIOD'] as const;
+
 const VAPID_KEYS = ['VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'VAPID_SUBJECT'] as const;
-const ROUTE_KEYS = [
-  'RAZORPAY_ROUTE_KEY_ID',
-  'RAZORPAY_ROUTE_KEY_SECRET',
-  'RAZORPAY_ROUTE_WEBHOOK_SECRET',
+
+const RAZORPAY_PLATFORM_KEYS = [
+  'RAZORPAY_PLATFORM_KEY_ID',
+  'RAZORPAY_PLATFORM_KEY_SECRET',
+  'RAZORPAY_PLATFORM_WEBHOOK_SECRET',
 ] as const;
 
 export function validateEnv(config: Record<string, unknown>): Env {
@@ -154,9 +198,26 @@ export function validateEnv(config: Record<string, unknown>): Env {
     .refine((env) => VAPID_KEYS.every((key) => env[key]) || VAPID_KEYS.every((key) => !env[key]), {
       message: 'Set all of VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT, or none',
     })
-    .refine((env) => ROUTE_KEYS.every((key) => env[key]) || ROUTE_KEYS.every((key) => !env[key]), {
-      message:
-        'Set all of RAZORPAY_ROUTE_KEY_ID, RAZORPAY_ROUTE_KEY_SECRET and RAZORPAY_ROUTE_WEBHOOK_SECRET, or none',
+    .refine(
+      (env) =>
+        env.NODE_ENV !== 'production' ||
+        env.RAZORPAY_PROVIDER !== 'razorpay' ||
+        RAZORPAY_PLATFORM_KEYS.every((key) => env[key]),
+      {
+        message: `Production with RAZORPAY_PROVIDER=razorpay needs ${RAZORPAY_PLATFORM_KEYS.join(', ')}`,
+      },
+    )
+    .refine(
+      (env) =>
+        env.NODE_ENV !== 'production' ||
+        env.ALLOW_TEST_PERIODS === 'true' ||
+        !TEST_PERIODS.some((key) => env[key]),
+      {
+        message: `${TEST_PERIODS.join(', ')} are for testing only; remove them in production`,
+      },
+    )
+    .refine((env) => env.ADMIN_JWT_SECRET !== env.JWT_SECRET, {
+      message: 'ADMIN_JWT_SECRET must differ from JWT_SECRET',
     })
     .safeParse(config);
   if (!parsed.success) {

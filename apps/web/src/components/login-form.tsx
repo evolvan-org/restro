@@ -106,6 +106,15 @@ export function LoginForm({
             <FieldDescription className="text-center">
               New to Restro?{' '}
               <Link
+                href="/auth/register"
+                className="font-medium text-primary underline-offset-4 hover:underline"
+              >
+                Start your free trial
+              </Link>
+            </FieldDescription>
+            <FieldDescription className="text-center">
+              Want to see it first?{' '}
+              <Link
                 href="/book-demo"
                 className="font-medium text-primary underline-offset-4 hover:underline"
               >

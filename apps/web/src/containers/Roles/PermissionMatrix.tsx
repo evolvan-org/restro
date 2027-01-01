@@ -82,7 +82,7 @@ export default function PermissionMatrix(props: Props): ReactElement {
           <tr className="border-b border-border">
             <th className="w-72 px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
               Permission
-              <ContextualHelp topic="Role permissions">
+              <ContextualHelp topic="Role permissions" besideLabel>
                 {'Each row is one permission. The columns show which roles have access to it.'}
               </ContextualHelp>
             </th>

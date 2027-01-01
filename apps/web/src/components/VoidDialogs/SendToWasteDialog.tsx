@@ -25,7 +25,7 @@ type Props = {
   kotItemId?: string;
   itemName: string;
   tableLabel: string;
-  /** Units the kitchen has started (the most that can go to waste). */
+  /** The most that can go to waste: started units, or from a display those still at the station. */
   max: number;
   /** Price of one unit, for the bill line on the order screen. */
   unitPrice?: string;
@@ -147,7 +147,7 @@ export default function SendToWasteDialog({
               <Plus className="size-4" aria-hidden />
             </Button>
             <span className="text-sm text-muted-foreground">
-              {quantity} of {max} started
+              {quantity} of {max} {station ? 'at the station' : 'started'}
             </span>
           </div>
         </div>

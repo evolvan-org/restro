@@ -2,10 +2,11 @@
 
 import { Permission } from '@rms/permissions';
 import { cn } from 'cn';
-import { Camera, ChevronLeft, ChevronRight, Lock, Search, X } from 'lucide-react';
+import { Camera, ChevronRight, Lock, Search, X } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 
+import { PageHeader } from '@/components/PageHeader';
 import { Button } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Input } from '@/components/ui/input';
@@ -42,15 +43,9 @@ function Progress({ step }: { step: number }): ReactElement {
   );
 }
 
-function StepHeader({ title, onBack }: { title: string; onBack: () => void }): ReactElement {
-  return (
-    <div className="flex h-14 shrink-0 items-center gap-1 border-b px-1.5">
-      <Button variant="ghost" size="icon-lg" aria-label="Back" onClick={onBack}>
-        <ChevronLeft className="size-5" aria-hidden />
-      </Button>
-      <h1 className="text-base font-semibold">{title}</h1>
-    </div>
-  );
+/** A step's back button and title, in the sticky app header. */
+function StepHeader({ title, onBack }: { title: ReactNode; onBack: () => void }): ReactElement {
+  return <PageHeader title={title} back={{ label: 'Back', onClick: onBack }} />;
 }
 
 /** Log waste: one page on PC, camera-first steps on phones and tablets. */
@@ -150,9 +145,7 @@ function PhoneLog({ form }: { form: WasteLogForm }): ReactElement | null {
   if (step === 'result' && form.result) {
     return (
       <div className={shell}>
-        <div className="flex h-14 shrink-0 items-center border-b px-4">
-          <h1 className="text-base font-semibold">Logged</h1>
-        </div>
+        <PageHeader title="Logged" />
         <div className="flex-1 overflow-y-auto p-4">
           <ResultSummary result={form.result} />
         </div>
@@ -282,12 +275,19 @@ function PhoneLog({ form }: { form: WasteLogForm }): ReactElement | null {
   if (form.fromVoid) return <VoidDetails form={form} />;
   return (
     <div className={shell}>
-      <StepHeader title="How much and why?" onBack={() => form.setStep('item')} />
-      <ContextualHelp topic="Waste quantity and reason">
-        {
-          'Enter the quantity actually wasted and choose the reason so it appears in the right reporting category.'
+      <StepHeader
+        title={
+          <>
+            How much and why?{' '}
+            <ContextualHelp topic="Waste quantity and reason" besideLabel>
+              {
+                'Enter the quantity actually wasted and choose the reason so it appears in the right reporting category.'
+              }
+            </ContextualHelp>
+          </>
         }
-      </ContextualHelp>
+        onBack={() => form.setStep('item')}
+      />
       <Progress step={3} />
       <div className="flex-1 space-y-5 overflow-y-auto p-4">
         <div className="flex items-center gap-3">

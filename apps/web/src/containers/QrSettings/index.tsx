@@ -35,6 +35,7 @@ import {
 } from '@/services/api/requests/qr-orders';
 
 import { type CardBrand, downloadCanvas, downloadTentPdf, renderFace, rotated } from './cards';
+import { initialQrValues, isQrFormDirty, needsPhoneCode } from './form-values';
 
 function Switch({
   checked,
@@ -83,33 +84,37 @@ export default function QrSettings(): ReactElement {
   const [errors, setErrors] = useState<string[]>([]);
   const otpApi = useMemo(() => phoneOtpApi(RESTAURANT_PHONE_OTP_PATH), []);
   const otp = usePhoneOtp(phone, otpApi);
-  const savedPhone = settings.data?.guestPhone ?? '';
   const typedPhone = phone.trim() === '' ? '' : (normalizePhone(phone) ?? phone.trim());
-  // REST-116: a new or different number must be confirmed with a WhatsApp code; clearing it needs no code.
-  const phoneChanged =
-    typedPhone !== '' && typedPhone !== (normalizePhone(savedPhone) ?? savedPhone);
+  const phoneChanged = settings.data ? needsPhoneCode(typedPhone, settings.data) : false;
+  const phoneSuggested =
+    !!settings.data &&
+    !settings.data.guestPhone &&
+    typedPhone !== '' &&
+    typedPhone === settings.data.suggestedGuestPhone;
 
   useEffect(() => {
     if (!settings.data) return;
-    setEnabled(settings.data.enabled);
-    setMinutes(settings.data.escalationMinutes);
-    setPhone(settings.data.guestPhone ?? '');
-    setBrand(settings.data.brandColor ?? '');
+    const initial = initialQrValues(settings.data);
+    setEnabled(initial.enabled);
+    setMinutes(initial.minutes);
+    setPhone(initial.phone);
+    setBrand(initial.brand);
   }, [settings.data]);
 
+  // Save sets a "verify the new phone" message; drop it once the phone is verified.
+  useEffect(() => {
+    if (otp.token) setErrors([]);
+  }, [otp.token]);
+
   const dirty =
-    settings.data &&
-    (enabled !== settings.data.enabled ||
-      minutes !== settings.data.escalationMinutes ||
-      typedPhone !== savedPhone ||
-      brand.toUpperCase() !== (settings.data.brandColor ?? ''));
+    settings.data && isQrFormDirty({ enabled, minutes, brand }, typedPhone, settings.data);
   const brandValid = brand === '' || /^#[0-9a-fA-F]{6}$/.test(brand);
   const ratio = brandValid && brand ? contrastRatio(brand, '#FFFFFF') : null;
 
   async function save(): Promise<void> {
     setErrors([]);
     if (phoneChanged && !otp.token) {
-      setErrors(['Verify the new restaurant phone with the code we send to it on WhatsApp.']);
+      setErrors(['Verify the new restaurant phone with the code we text to it.']);
       return;
     }
     try {
@@ -128,8 +133,7 @@ export default function QrSettings(): ReactElement {
   }
 
   return (
-    <div className="mx-auto w-full max-w-[960px] px-4 py-6 md:px-7">
-      <h1 className="mb-4 text-xl font-bold">QR ordering</h1>
+    <div className="w-full max-w-[960px]">
       {settings.data && !canWrite && (
         <p
           className="mb-4 rounded-[9px] bg-muted px-3.5 py-2.5 text-sm text-muted-foreground"
@@ -201,11 +205,20 @@ export default function QrSettings(): ReactElement {
               id="qr-guest-phone"
               value={phone}
               disabled={!canWrite}
-              onChange={setPhone}
+              onChange={(value) => {
+                setPhone(value);
+                setErrors([]);
+              }}
               placeholder="98765 43210"
               inputClassName="h-11 rounded-[7px] bg-background"
               countryClassName="h-11 rounded-[7px]"
+              aria-describedby={phoneSuggested ? 'qr-guest-phone-note' : undefined}
             />
+            {phoneSuggested && (
+              <p id="qr-guest-phone-note" className="text-xs text-muted-foreground">
+                From your sign-up. Guests see it once you save.
+              </p>
+            )}
             {canWrite && phoneChanged && (
               <PhoneOtpVerification
                 otp={otp}

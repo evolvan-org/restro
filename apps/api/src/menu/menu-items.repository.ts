@@ -141,6 +141,7 @@ export class MenuItemsRepository {
     restaurantId: string,
     id: string,
     recordedByUserId: string,
+    tracksStock: boolean,
     action: (context: MenuCustomizationContext) => Promise<T>,
   ): Promise<T> {
     return this.prisma.$transaction(async (tx) => {
@@ -159,7 +160,7 @@ export class MenuItemsRepository {
           await this.ensureBaseline(tx, restaurantId, current, recordedByUserId);
           await tx.menuItem.update({ where: { id, restaurantId }, data: { customizations } });
           // Turning a combo back into a plain dish needs a recipe of its own (REST-151).
-          await this.switchOffWithoutRecipe(tx, restaurantId, id);
+          await this.switchOffWithoutRecipe(tx, restaurantId, id, tracksStock);
           const updated = await tx.menuItem.findFirstOrThrow({
             where: { id, restaurantId },
             select: menuItemSelect,
@@ -292,11 +293,12 @@ export class MenuItemsRepository {
     item: NewMenuItem,
     recipe: RecipeRow[],
     recordedByUserId: string,
-    variants: readonly MenuItemVariantInput[] = [],
+    variants: readonly MenuItemVariantInput[] | undefined,
+    tracksStock: boolean,
   ): Promise<MenuItemRecord> {
     return this.prisma.$transaction(async (tx) => {
       await this.requireRecipeIngredients(tx, restaurantId, recipe);
-      for (const variant of variants) {
+      for (const variant of variants ?? []) {
         if (variant.recipe?.length)
           await this.requireRecipeIngredients(tx, restaurantId, variant.recipe);
       }
@@ -304,8 +306,8 @@ export class MenuItemsRepository {
         data: { restaurantId, ...item, recipeItems: { create: recipe } },
         select: { id: true },
       });
-      if (variants.length) await this.replaceVariants(tx, restaurantId, created.id, variants);
-      await this.switchOffWithoutRecipe(tx, restaurantId, created.id);
+      if (variants?.length) await this.replaceVariants(tx, restaurantId, created.id, variants);
+      await this.switchOffWithoutRecipe(tx, restaurantId, created.id, tracksStock);
       const saved = await tx.menuItem.findFirstOrThrow({
         where: { id: created.id, restaurantId },
         select: menuItemSelect,
@@ -372,7 +374,8 @@ export class MenuItemsRepository {
     changes: MenuItemChanges,
     recipe: RecipeRow[] | undefined,
     recordedByUserId: string,
-    variants?: readonly MenuItemVariantInput[],
+    variants: readonly MenuItemVariantInput[] | undefined,
+    tracksStock: boolean,
   ): Promise<MenuItemRecord | null> {
     return this.prisma.$transaction(async (tx) => {
       if (recipe) await this.requireRecipeIngredients(tx, restaurantId, recipe);
@@ -392,7 +395,7 @@ export class MenuItemsRepository {
 
       if (recipe) await this.replaceRecipe(tx, restaurantId, id, null, recipe);
       if (variants) await this.replaceVariants(tx, restaurantId, id, variants);
-      await this.switchOffWithoutRecipe(tx, restaurantId, id);
+      await this.switchOffWithoutRecipe(tx, restaurantId, id, tracksStock);
 
       const updated = await tx.menuItem.findFirstOrThrow({
         where: { id, restaurantId },
@@ -436,18 +439,21 @@ export class MenuItemsRepository {
 
   /**
    * REST-151: a dish that can't deduct stock can't be sold. Without a recipe (and not a combo, and
-   * not every portion with its own), the item is switched off until one is added.
+   * not every portion with its own), the item is switched off until one is added. REST-167: only
+   * when the package includes inventory; otherwise a recipe-less dish stays on sale.
    */
   private async switchOffWithoutRecipe(
     tx: Prisma.TransactionClient,
     restaurantId: string,
     menuItemId: string,
+    tracksStock: boolean,
   ): Promise<void> {
+    if (!tracksStock) return;
     const item = await tx.menuItem.findFirst({
       where: { id: menuItemId, restaurantId },
       select: menuSetupSelect,
     });
-    if (item && setupIssuesOf(item).includes('RECIPE_MISSING')) {
+    if (item && setupIssuesOf(item, tracksStock).includes('RECIPE_MISSING')) {
       await tx.menuItem.updateMany({
         where: { id: menuItemId, restaurantId, isAvailable: true },
         data: { isAvailable: false },
@@ -525,6 +531,7 @@ export class MenuItemsRepository {
     restaurantId: string,
     id: string,
     isAvailable: boolean,
+    tracksStock: boolean,
   ): Promise<MenuItemRecord | null> {
     return this.prisma.$transaction(async (tx) => {
       if (isAvailable) {
@@ -533,7 +540,7 @@ export class MenuItemsRepository {
           select: { name: true, ...menuSetupSelect },
         });
         // REST-151: a dish that isn't set up stays off; the message says what is missing.
-        if (item) assertOrderable(item, item.name);
+        if (item) assertOrderable(item, item.name, tracksStock);
       }
       await tx.menuItem.updateMany({
         where: { id, restaurantId, isActive: true, isAvailable: { not: isAvailable } },
@@ -636,7 +643,8 @@ export class MenuItemsRepository {
         recordedByUserId,
         revision: (previous?.revision ?? 0) + 1,
         reason,
-        snapshot: toMenuItem(item),
+        // History keeps the REST-151 view of the dish, whatever the package at the time.
+        snapshot: toMenuItem(item, true),
       },
     });
   }

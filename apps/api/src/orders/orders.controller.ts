@@ -4,10 +4,12 @@ import {
   Delete,
   Get,
   Header,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -27,6 +29,8 @@ import {
 import {
   type AddOrderItemRequest,
   addOrderItemRequestSchema,
+  type ArrangeServingGroupsRequest,
+  arrangeServingGroupsRequestSchema,
   type CaptainOrderListQuery,
   captainOrderListQuerySchema,
   type CaptainOrderListResponse,
@@ -54,6 +58,8 @@ import {
   type OrderListResponse,
   orderListResponseSchema,
   orderSchema,
+  type StartNextGroupRequest,
+  startNextGroupRequestSchema,
   type UpdateOrderItemInstructionsRequest,
   updateOrderItemInstructionsRequestSchema,
   type UpdateOrderItemQuantityRequest,
@@ -189,6 +195,43 @@ export class OrdersController {
   ): Promise<FireOrderResponse> {
     return this.service.fire(actor, orderId);
   }
+
+  @Put(':orderId/serving-groups')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.ORDER_UPDATE)
+  @ApiOperation({ summary: 'Move dishes between Serve 1st, 2nd and 3rd until they are started' })
+  @ApiBody({ schema: zodOpenApiSchema(arrangeServingGroupsRequestSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(orderSchema) })
+  @ApiBadRequestResponse(apiError('Invalid dishes or groups'))
+  @ApiNotFoundResponse(apiError('Order or dish not found in the caller restaurant'))
+  @ApiConflictResponse(apiError('Order cannot be changed, or a dish has already been started'))
+  arrangeServingGroups(
+    @CurrentActor() actor: Actor,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Body(new ZodValidationPipe(arrangeServingGroupsRequestSchema))
+    input: ArrangeServingGroupsRequest,
+  ): Promise<Order> {
+    return this.service.arrangeServingGroups(actor, orderId, input);
+  }
+
+  @Post(':orderId/serving-groups/next')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @RequirePermissions(Permission.ORDER_UPDATE)
+  @ApiOperation({ summary: 'Start the next waiting serving group' })
+  @ApiBody({ schema: zodOpenApiSchema(startNextGroupRequestSchema) })
+  @ApiOkResponse({ schema: zodOpenApiSchema(orderSchema) })
+  @ApiBadRequestResponse(apiError('Invalid group'))
+  @ApiNotFoundResponse(apiError('Order not found in the caller restaurant'))
+  @ApiConflictResponse(apiError('The group was already started, or none is waiting'))
+  startNextGroup(
+    @CurrentActor() actor: Actor,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Body(new ZodValidationPipe(startNextGroupRequestSchema)) input: StartNextGroupRequest,
+  ): Promise<Order> {
+    return this.service.startNextGroup(actor, orderId, input);
+  }
+
   @Post(':orderId/items')
   @Header('Cache-Control', 'no-store')
   @RequirePermissions(Permission.ORDER_UPDATE)

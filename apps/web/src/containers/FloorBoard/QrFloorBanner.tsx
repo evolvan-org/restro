@@ -1,18 +1,24 @@
 'use client';
 
 import type { QrFloorResponse } from '@rms/api-contract';
+import { Feature } from '@rms/entitlements';
 import { UserX } from 'lucide-react';
 import { type ReactElement, useMemo } from 'react';
 
 import type { QrTileMarker } from '@/components/FloorTile/qr';
+import useFeatures from '@/hooks/auth/useFeatures';
 import { useQrFloor } from '@/services/api/requests/qr-orders';
 
-/** QR markers for the floor tiles, keyed by table id; empty while QR ordering is off. */
+/**
+ * QR markers for the floor tiles, keyed by table id; empty while QR ordering is off or outside the
+ * restaurant's package (the floor query isn't sent then).
+ */
 export function useQrTileMarkers(enabled: boolean): {
   markers: ReadonlyMap<string, QrTileMarker>;
   data: QrFloorResponse | undefined;
 } {
-  const floor = useQrFloor(enabled);
+  const { has } = useFeatures();
+  const floor = useQrFloor(enabled && has(Feature.QR_ORDERING));
   const markers = useMemo(() => {
     const map = new Map<string, QrTileMarker>();
     if (!floor.data?.enabled) return map;

@@ -8,6 +8,7 @@ import {
   type OnboardingInvoiceLineDraft,
   parseDecimal,
   parsePackSize,
+  toBaseQuantity,
 } from '@rms/api-contract';
 import { cn } from 'cn';
 import {
@@ -224,7 +225,12 @@ export function InvoiceLinesTable({
       {invoice.lines.map((line) => {
         const unit = line.baseUnit.toUpperCase();
         const cost = parseDecimal(line.unitCost);
-        const pack = parsePackSize(line.rawText);
+        const printed = parsePackSize(line.rawText);
+        // "Paneer 3 kg" prints the whole quantity, so there is no pack to describe.
+        const pack =
+          printed && toBaseQuantity(printed.size, printed.unit) !== parseDecimal(line.baseQuantity)
+            ? printed
+            : null;
         const unresolved = !line.ignored && !line.ingredientKey && !line.newIngredientName?.trim();
         const perLabel = unit === 'UNIT' ? 'unit' : unit === 'ML' ? 'l' : 'kg';
         return (

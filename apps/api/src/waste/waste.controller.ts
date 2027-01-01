@@ -63,13 +63,16 @@ import {
   wasteReasonListResponseSchema,
   wasteReasonSchema,
 } from '@rms/api-contract';
+import { Feature } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 import type { Response } from 'express';
 
 import type { Actor } from '../common/auth/authenticated-request';
 import { CurrentActor } from '../common/auth/current-actor.decorator';
+import { FeatureGuard } from '../common/auth/feature.guard';
 import { JwtAuthGuard } from '../common/auth/jwt-auth.guard';
 import { PermissionsGuard } from '../common/auth/permissions.guard';
+import { RequireFeature } from '../common/auth/require-feature.decorator';
 import { RequirePermissions } from '../common/auth/require-permissions.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { apiError, ApiZodQuery, zodOpenApiSchema } from '../common/swagger/zod-openapi';
@@ -82,9 +85,10 @@ const photoUpload = FileInterceptor('photo', {
 
 @ApiTags('waste')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard)
 @ApiUnauthorizedResponse(apiError('Authentication failed or the account is inactive'))
 @ApiForbiddenResponse(apiError('The caller lacks the required waste permission'))
+@RequireFeature(Feature.WASTE)
 @Controller('waste')
 export class WasteController {
   constructor(

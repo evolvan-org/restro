@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  completeOnboardingDetailsSchema,
   findInventoryRowIssues,
   findMenuRowIssues,
   findRecipeIssues,
@@ -10,6 +11,8 @@ import {
   parseDecimal,
   summarizeMenuCategories,
 } from '@rms/api-contract';
+import { formatIndianAddress } from '@rms/shared';
+import { cn } from 'cn';
 import { ArrowRight, Info, Sparkles, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -23,6 +26,7 @@ import { recipeMenuRows } from '../recipe-ingredients';
 import Shell from '../Shell';
 import { stepPath } from '../steps';
 import { Alert, btn, Card, Chip } from '../ui/kit';
+import usePlanHasInventory from '../usePlanHasInventory';
 import { useStepNavigation } from '../useStepNavigation';
 
 type SectionState = 'ready' | 'todo' | 'skipped';
@@ -40,7 +44,10 @@ function Kv({
     <div className="flex justify-between gap-3 text-[13.5px]">
       <span className="text-muted-foreground">{label}</span>
       <b
-        className={tone === 'bad' ? 'text-red-700 tabular-nums dark:text-red-400' : 'tabular-nums'}
+        className={cn(
+          'min-w-0 text-right tabular-nums wrap-anywhere',
+          tone === 'bad' && 'text-red-700 dark:text-red-400',
+        )}
       >
         {value}
       </b>
@@ -96,6 +103,7 @@ export default function ReviewStep(): ReactElement {
   const nav = useStepNavigation('review');
   const [finishing, setFinishing] = useState(false);
   const { data } = draft;
+  const hasInventory = usePlanHasInventory() !== false;
 
   const skipped = (step: OnboardingStep): boolean => stepStatus(draft, step) === 'skipped';
   const deferred = (step: OnboardingStep): boolean =>
@@ -104,6 +112,10 @@ export default function ReviewStep(): ReactElement {
     skipped(step) ? 'skipped' : filled && !deferred(step) ? 'ready' : 'todo';
 
   const details = data.details;
+  const completeDetails = details && completeOnboardingDetailsSchema.safeParse(details).data;
+  // Finish rejects filled-in details that aren't valid, e.g. a draft from before the new address.
+  const detailsNeedFixing =
+    Boolean(details) && !completeDetails && !skipped('details') && !deferred('details');
   const sections = data.floor?.sections ?? [];
   const tableCount = sections.reduce((n, s) => n + s.tables.length, 0);
   const menuRows =
@@ -122,7 +134,7 @@ export default function ReviewStep(): ReactElement {
   );
   const drafts = dishes.filter((dish) => dish.status === 'draft').length;
 
-  const inventoryRows = skipped('inventory') ? [] : (data.inventory?.rows ?? []);
+  const inventoryRows = skipped('inventory') || !hasInventory ? [] : (data.inventory?.rows ?? []);
   const withStock = inventoryRows.filter((row) => row.openingQuantity.trim());
   const stockValue = withStock.reduce(
     (sum, row) =>
@@ -166,7 +178,7 @@ export default function ReviewStep(): ReactElement {
           <button
             type="button"
             className={btn('primary', 'lg')}
-            disabled={finishing || problems > 0}
+            disabled={finishing || problems > 0 || detailsNeedFixing}
             onClick={() => void finish()}
           >
             {finishing ? 'Starting…' : 'Build my restaurant'}
@@ -184,6 +196,12 @@ export default function ReviewStep(): ReactElement {
             : ''}
         </span>
       </Alert>
+      {detailsNeedFixing && (
+        <Alert tone="bad" role="alert" icon={<TriangleAlert aria-hidden />}>
+          <b>Restaurant details need finishing</b> before you can build. Use Do now on Restaurant
+          details to fill in what is missing.
+        </Alert>
+      )}
       {problems > 0 && (
         <Alert tone="bad" role="alert" icon={<TriangleAlert aria-hidden />}>
           <b>
@@ -196,13 +214,25 @@ export default function ReviewStep(): ReactElement {
         <SectionCard
           step="details"
           title="Restaurant details"
-          state={state('details', Boolean(details))}
+          state={state('details', Boolean(completeDetails))}
         >
           {details && !deferred('details') ? (
             <>
               <Kv label="Name" value={details.name.trim() || server.restaurant.name} />
-              <Kv label="GSTIN" value={details.gstNumber || 'Not yet'} />
-              <Kv label="Default GST" value={`${details.defaultGstRate}%`} />
+              <Kv
+                label="Address"
+                value={
+                  completeDetails ? formatIndianAddress(completeDetails.addressDetails) : 'Not yet'
+                }
+              />
+              <Kv
+                label="GSTIN"
+                value={details.gstRegistered ? details.gstNumber || 'Not yet' : 'Not registered'}
+              />
+              <Kv
+                label="Default GST"
+                value={`${details.gstRegistered ? details.defaultGstRate : 0}%`}
+              />
             </>
           ) : (
             <p className="text-[13.5px] text-muted-foreground">
@@ -283,31 +313,33 @@ export default function ReviewStep(): ReactElement {
             </p>
           )}
         </SectionCard>
-        <SectionCard
-          step="inventory"
-          title="Inventory"
-          state={state('inventory', inventoryRows.length > 0)}
-        >
-          {inventoryRows.length ? (
-            <>
-              <Kv label="Ingredients" value={inventoryRows.length} />
-              <Kv label="With opening stock" value={withStock.length} />
-              <Kv label="Opening stock value" value={formatInr(stockValue)} />
-              {invoices > 0 && (
-                <div>
-                  <PriceSourceChip
-                    source="invoice"
-                    label={`${fromInvoice} costs from ${invoices} invoice${invoices === 1 ? '' : 's'}`}
-                  />
-                </div>
-              )}
-            </>
-          ) : (
-            <p className="text-[13.5px] text-muted-foreground">
-              No ingredients yet. Add them from Inventory after setup.
-            </p>
-          )}
-        </SectionCard>
+        {hasInventory && (
+          <SectionCard
+            step="inventory"
+            title="Inventory"
+            state={state('inventory', inventoryRows.length > 0)}
+          >
+            {inventoryRows.length ? (
+              <>
+                <Kv label="Ingredients" value={inventoryRows.length} />
+                <Kv label="With opening stock" value={withStock.length} />
+                <Kv label="Opening stock value" value={formatInr(stockValue)} />
+                {invoices > 0 && (
+                  <div>
+                    <PriceSourceChip
+                      source="invoice"
+                      label={`${fromInvoice} costs from ${invoices} invoice${invoices === 1 ? '' : 's'}`}
+                    />
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="text-[13.5px] text-muted-foreground">
+                No ingredients yet. Add them from Inventory after setup.
+              </p>
+            )}
+          </SectionCard>
+        )}
         <SectionCard step="team" title="Team" state={state('team', members.length > 0)}>
           {members.length ? (
             <>

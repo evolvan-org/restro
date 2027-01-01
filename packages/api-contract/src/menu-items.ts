@@ -173,16 +173,22 @@ export const MENU_SETUP_ISSUE_LABELS: Record<MenuSetupIssue, string> = {
  * recipe so each sale deducts stock; only a combo goes without one (its parts carry the recipes).
  * A dish whose every portion has its own recipe needs no base recipe. `ingredients` lists every
  * ingredient any of its recipes uses (base, portions, add-ons), for the opening-stock check.
+ *
+ * REST-167: these are all stock checks, so they apply only when the restaurant's package includes
+ * inventory (`tracksStock`). Without it a dish needs no recipe and is never blocked from sale.
  */
-export function menuSetupIssues(item: {
-  isCombo: boolean;
-  recipeSource: 'MANUAL' | 'AI_DRAFT';
-  recipeReviewedAt: string | Date | null;
-  recipe: readonly unknown[];
-  portionsHaveOwnRecipes?: boolean;
-  ingredients: readonly { opened: boolean }[];
-}): MenuSetupIssue[] {
-  if (item.isCombo) return [];
+export function menuSetupIssues(
+  item: {
+    isCombo: boolean;
+    recipeSource: 'MANUAL' | 'AI_DRAFT';
+    recipeReviewedAt: string | Date | null;
+    recipe: readonly unknown[];
+    portionsHaveOwnRecipes?: boolean;
+    ingredients: readonly { opened: boolean }[];
+  },
+  { tracksStock = true }: { tracksStock?: boolean } = {},
+): MenuSetupIssue[] {
+  if (item.isCombo || !tracksStock) return [];
   const issues: MenuSetupIssue[] = [];
   if (item.recipe.length === 0 && !item.portionsHaveOwnRecipes) issues.push('RECIPE_MISSING');
   if (item.recipeSource === 'AI_DRAFT' && item.recipeReviewedAt === null)

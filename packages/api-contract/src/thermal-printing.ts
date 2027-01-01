@@ -1,7 +1,8 @@
 import { formatTableLabel } from '@rms/shared';
 import { z } from 'zod';
 
-import type { BillInvoice } from './bills';
+import { type BillInvoice } from './bills';
+import { managerApprovalSchema } from './manager-approval';
 
 export const thermalDestinations = ['RECEIPT', 'KITCHEN', 'BAR'] as const;
 export const thermalDestinationSchema = z.enum(thermalDestinations);
@@ -54,6 +55,8 @@ export const thermalPrintRequestSchema = z
     transport: thermalTransportSchema,
     paper: thermalPaperSchema,
     copy: z.boolean().optional(),
+    /** A manager's approval for reprinting a paid receipt (REST-134). */
+    approval: managerApprovalSchema.optional(),
   })
   .strict();
 export const thermalDocumentSchema = z
@@ -72,9 +75,11 @@ export const thermalConfigurationSchema = thermalSettingsSchema.extend({
   autoPrint: z.boolean(),
 });
 export const thermalPrinterStatusSchema = z.array(thermalConfigurationSchema);
-export const thermalTestRequestSchema = thermalPrintRequestSchema.omit({ copy: true }).extend({
-  destination: thermalDestinationSchema,
-});
+export const thermalTestRequestSchema = thermalPrintRequestSchema
+  .omit({ copy: true, approval: true })
+  .extend({
+    destination: thermalDestinationSchema,
+  });
 export const thermalCheckRequestSchema = thermalTestRequestSchema.omit({ paper: true });
 export type ThermalCheckRequest = z.infer<typeof thermalCheckRequestSchema>;
 export type ThermalDestination = z.infer<typeof thermalDestinationSchema>;
@@ -98,9 +103,17 @@ type StationTicket = {
     quantity: number;
     name: string;
     specialInstructions: string | null;
+    servingGroup?: number;
   }[];
   qr?: { approvedBy: string } | null;
 };
+
+const GROUP_LABELS: Record<number, string> = { 1: '1ST', 2: '2ND', 3: '3RD' };
+
+/** "2ND" on station paper (REST-182). */
+export function servingGroupLabel(group: number): string {
+  return GROUP_LABELS[group] ?? String(group);
+}
 
 export function formatThermalTicket(
   ticket: StationTicket,
@@ -109,10 +122,21 @@ export function formatThermalTicket(
   const table =
     'Table ' + formatTableLabel(ticket.table.tableNumber, ticket.table.mergedTableNumbers);
   const header = ticket.kotNumber + ' / ' + table;
-  const items = ticket.items.flatMap(({ quantity, name, specialInstructions }) => [
-    quantity + ' x ' + name,
-    ...(specialInstructions ? ['  ' + specialInstructions] : []),
-  ]);
+  const itemLines = (dishes: StationTicket['items']): string[] =>
+    dishes.flatMap(({ quantity, name, specialInstructions }) => [
+      quantity + ' x ' + name,
+      ...(specialInstructions ? ['  ' + specialInstructions] : []),
+    ]);
+  const groupOf = (item: StationTicket['items'][number]): number => item.servingGroup ?? 1;
+  const groups = [...new Set(ticket.items.map(groupOf))].sort((a, b) => a - b);
+  // One group needs no headings (REST-182).
+  const items =
+    groups.length > 1
+      ? groups.flatMap((group) => [
+          '-- SERVE ' + servingGroupLabel(group) + ' --',
+          ...itemLines(ticket.items.filter((item) => groupOf(item) === group)),
+        ])
+      : itemLines(ticket.items);
   const title = ticket.destination + ' TICKET';
   if (layout === 'COMPACT') return { title, lines: [header, ...items] };
   if (layout === 'DETAILED') {
@@ -315,3 +339,10 @@ export const thermalConnectorReplySchema = z
   .strict();
 export type ThermalConnectorStatus = z.infer<typeof thermalConnectorStatusSchema>;
 export type ThermalConnectorReply = z.infer<typeof thermalConnectorReplySchema>;
+
+/** Lines printed above a reprinted paid receipt (REST-134); empty for originals and proformas. */
+export function reprintBanner(print: { copy: string; printCount: number }): string[] {
+  return print.copy === 'DUPLICATE'
+    ? ['*** DUPLICATE / REPRINT ***', 'Reprint no. ' + (print.printCount - 1)]
+    : [];
+}

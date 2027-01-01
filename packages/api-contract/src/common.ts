@@ -45,11 +45,11 @@ export const API_ERROR_CODES = {
    * `billPartyReservationId`: the seated party it belongs to, or null if it's another party's.
    */
   BILL_PARTY_UNCONFIRMED: 'BILL_PARTY_UNCONFIRMED',
-  /** The form needs a phone verified by a WhatsApp code, and no valid proof came with it (400). */
+  /** The form needs a phone verified by an SMS code, and no valid proof came with it (400). */
   PHONE_VERIFICATION_REQUIRED: 'PHONE_VERIFICATION_REQUIRED',
   /** The code is wrong, expired or already used (400); request or enter a new one. */
   PHONE_OTP_INVALID: 'PHONE_OTP_INVALID',
-  /** WhatsApp is not configured, its template isn't approved, or Meta is down (503). */
+  /** SMS sending is not configured, or Twilio is down (503). */
   OTP_DELIVERY_UNAVAILABLE: 'OTP_DELIVERY_UNAVAILABLE',
   /** A guest phone opened the old table after its session moved; `movedTo` is attached (409). */
   QR_TABLE_MOVED: 'QR_TABLE_MOVED',
@@ -57,8 +57,12 @@ export const API_ERROR_CODES = {
   BUSINESS_DAY_CLOSED: 'BUSINESS_DAY_CLOSED',
   /** Needs a manager's approval; resend with approval {email,pin} (403). */
   APPROVAL_REQUIRED: 'APPROVAL_REQUIRED',
-  /** Approver email/PIN wrong, approver inactive or lacking bill:approve-discount, or approver = actor (403). */
+  /** Approver email/PIN wrong, approver inactive or lacking the permission, or approver = actor (403). */
   APPROVAL_INVALID: 'APPROVAL_INVALID',
+  /** The module isn't in the restaurant's package (403). */
+  FEATURE_NOT_IN_PLAN: 'FEATURE_NOT_IN_PLAN',
+  /** The restaurant's trial or subscription has lapsed; renew to continue (402). */
+  SUBSCRIPTION_REQUIRED: 'SUBSCRIPTION_REQUIRED',
 } as const;
 
 export const apiErrorCodeSchema = z.nativeEnum(API_ERROR_CODES);

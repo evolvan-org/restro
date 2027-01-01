@@ -10,14 +10,20 @@ import type {
   OtpScope,
   PhoneVerificationRepository,
 } from './phone-verification.repository';
-import { OTP_SENDS_PER_PHONE_HOUR, PhoneVerificationService } from './phone-verification.service';
+import {
+  OTP_QR_SENDS_PER_IP_HOUR,
+  OTP_QR_SENDS_PER_RESTAURANT_HOUR,
+  OTP_SENDS_PER_IP_HOUR,
+  OTP_SENDS_PER_PHONE_HOUR,
+  PhoneVerificationService,
+} from './phone-verification.service';
 import {
   OtpDeliveryUnavailableError,
   OtpRecipientRejectedError,
   type OtpSender,
 } from './sender/otp-sender';
 
-/** Records sends and accepts a fixed code, like WA_PROVIDER=fake. */
+/** Records sends and accepts a fixed code, like SMS_PROVIDER=fake. */
 class FakeSender implements OtpSender {
   readonly name = 'fake';
   readonly outbox: { to: string; code: string; idempotencyKey: string }[] = [];
@@ -299,6 +305,57 @@ describe('PhoneVerificationService (REST-116)', () => {
     expect((capped as HttpException).getStatus()).toBe(429);
   });
 
+  describe('shared Wi-Fi limits (REST-179)', () => {
+    // A fixed clock keeps every send inside one hourly window.
+    beforeEach(() => jest.useFakeTimers({ now: new Date('2026-12-25T10:05:00Z') }));
+    afterEach(() => jest.useRealTimers());
+
+    const QR: OtpScope = { purpose: 'QR_GUEST_JOIN', restaurantId: 'r1' };
+    const SIGN_UP: OtpScope = { purpose: 'OWNER_SIGNUP', restaurantId: null };
+    const phoneNumber = (index: number) => `+9198${String(index).padStart(8, '0')}`;
+    const status = (sending: Promise<unknown>) =>
+      sending.then(
+        () => 200,
+        (error: HttpException) => error.getStatus(),
+      );
+
+    it('limits staff per person, not per IP', async () => {
+      const { service } = setup();
+      for (let i = 0; i <= OTP_QR_SENDS_PER_IP_HOUR; i += 1) {
+        await service.send(GUEST, phoneNumber(i), { ip: '1.1.1.1', actorId: 'staff' });
+      }
+      // Their sends don't use up the guests' allowance on the same Wi-Fi either.
+      expect(await status(service.send(QR, phoneNumber(900), { ip: '1.1.1.1' }))).toBe(200);
+    });
+
+    it('allows more QR guests than sign-ups per IP', async () => {
+      const qr = setup().service;
+      for (let i = 0; i < OTP_QR_SENDS_PER_IP_HOUR; i += 1) {
+        await qr.send(QR, phoneNumber(i), { ip: '1.1.1.1' });
+      }
+      expect(await status(qr.send(QR, phoneNumber(900), { ip: '1.1.1.1' }))).toBe(429);
+
+      const signUp = setup().service;
+      for (let i = 0; i < OTP_SENDS_PER_IP_HOUR; i += 1) {
+        await signUp.send(SIGN_UP, phoneNumber(i), { ip: '1.1.1.1' });
+      }
+      expect(await status(signUp.send(SIGN_UP, phoneNumber(900), { ip: '1.1.1.1' }))).toBe(429);
+    });
+
+    it('caps QR sends per restaurant without blocking its staff', async () => {
+      const { service } = setup();
+      for (let i = 0; i < OTP_QR_SENDS_PER_RESTAURANT_HOUR; i += 1) {
+        await service.send(QR, phoneNumber(i), { ip: `10.0.0.${i}` });
+      }
+      expect(await status(service.send(QR, phoneNumber(900), { ip: '10.1.0.1' }))).toBe(429);
+      expect(
+        await status(service.send(GUEST, phoneNumber(901), { ip: '10.1.0.1', actorId: 'staff' })),
+      ).toBe(200);
+      const other: OtpScope = { purpose: 'QR_GUEST_JOIN', restaurantId: 'r2' };
+      expect(await status(service.send(other, phoneNumber(902), { ip: '10.1.0.1' }))).toBe(200);
+    });
+  });
+
   it('never lets a proof cross purpose, restaurant or number', async () => {
     const { service, challenges } = setup();
     const proof = await sendAndVerify(service);
@@ -315,7 +372,7 @@ describe('PhoneVerificationService (REST-116)', () => {
     await expect(service.consumeIn(TX, GUEST, PHONE, undefined)).rejects.toMatchObject({
       response: {
         message: [
-          'phoneVerificationToken: Verify this phone number with the code we send to it on WhatsApp.',
+          'phoneVerificationToken: Verify this phone number with the code we send to it by SMS.',
         ],
       },
     });
@@ -344,7 +401,8 @@ describe('PhoneVerificationService (REST-116)', () => {
     const refusing: OtpSender = {
       name: 'refusing',
       isAvailable: () => true,
-      send: () => Promise.reject(new OtpRecipientRejectedError('131026', 'Not on WhatsApp')),
+      send: () =>
+        Promise.reject(new OtpRecipientRejectedError('Twilio 21614', 'Not a mobile number')),
     };
     await expect(
       setup(refusing).service.send(GUEST, PHONE, { ip: '1.1.1.1' }),

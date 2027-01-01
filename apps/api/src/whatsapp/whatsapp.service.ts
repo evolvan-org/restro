@@ -1,7 +1,9 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Feature } from '@rms/entitlements';
 
 import type { Env } from '../config/env.validation';
+import { EntitlementsService } from '../entitlements/entitlements.service';
 import {
   type BillPaidVariables,
   type DayClosingSummaryVariables,
@@ -19,7 +21,6 @@ import { deliverWhatsAppBestEffort } from './whatsapp-delivery';
  *   - sendBillPaidReceipt   – after a payment is recorded (best-effort)
  *   - sendOnboardingWelcome – after onboarding completes (best-effort)
  *   - sendDayClosingSummary – end-of-day summary to owners and managers (best-effort)
- *   - sendVerificationCode  – one-time codes (throws on failure)
  *   - sendTestMessage       – a sample receipt (with a sample PDF) from Settings (throws on failure)
  *
  * Best-effort sends log a provider failure and never bubble it up to callers.
@@ -36,6 +37,7 @@ export class WhatsAppService {
   constructor(
     @Inject(WHATSAPP_ADAPTER) private readonly adapter: WhatsAppAdapter,
     private readonly config: ConfigService<Env, false>,
+    private readonly entitlements: EntitlementsService,
   ) {
     this.platformPhoneNumberId =
       this.config.get<string>('WA_PLATFORM_PHONE_NUMBER_ID') ?? undefined;
@@ -85,6 +87,23 @@ export class WhatsAppService {
       return {
         metaMessageId: null,
         senderReason: 'Guest receipts disabled',
+        templateName: fallbackName,
+      };
+    }
+    // A downgraded restaurant keeps its saved setting; the package decides whether it's sent.
+    if (!(await this.entitlements.hasFeature(restaurantId, Feature.WHATSAPP))) {
+      this.logger.debug('WhatsApp is not in the package; skipping guest receipt', { restaurantId });
+      return {
+        metaMessageId: null,
+        senderReason: 'WhatsApp is not in the plan',
+        templateName: fallbackName,
+      };
+    }
+    if (!(await this.entitlements.isActive(restaurantId))) {
+      this.logger.debug('The plan has expired; skipping guest receipt', { restaurantId });
+      return {
+        metaMessageId: null,
+        senderReason: 'The plan has expired',
         templateName: fallbackName,
       };
     }
@@ -270,33 +289,6 @@ export class WhatsAppService {
         return result.metaMessageId;
       },
     );
-  }
-
-  // ---------------------------------------------------------------------------
-  // Owner number verification (system message, not best-effort)
-  // ---------------------------------------------------------------------------
-
-  /** Sends a one-time code from Restro's platform number. Throws WhatsAppDeliveryError on failure. */
-  async sendVerificationCode(params: {
-    toPhone: string;
-    code: string;
-    idempotencyKey: string;
-  }): Promise<string> {
-    const fake = this.config.get<string>('WA_PROVIDER') === 'fake';
-    const phoneNumberId = this.platformPhoneNumberId ?? (fake ? 'fake' : undefined);
-    const accessToken = this.platformAccessToken ?? (fake ? 'fake' : undefined);
-    if (!phoneNumberId || !accessToken) {
-      throw new WhatsAppDeliveryError(undefined, 'NOT_CONFIGURED');
-    }
-    const result = await this.adapter.send({
-      toPhone: params.toPhone,
-      template: WA_TEMPLATE.VERIFY_CODE,
-      variables: { code: params.code },
-      idempotencyKey: params.idempotencyKey,
-      phoneNumberId,
-      accessToken,
-    });
-    return result.metaMessageId;
   }
 
   // ---------------------------------------------------------------------------

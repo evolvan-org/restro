@@ -50,14 +50,16 @@ const roundCardSelect = {
           isVeg: true,
           itemType: true,
           isAvailable: true,
-          category: { select: { taxClass: true } },
+          category: { select: { taxClass: true, servingGroup: true } },
         },
       },
+      /** Set on approval: the group the captain chose. */
+      orderItem: { select: { servingGroup: true } },
       addedBy: { select: { displayName: true } },
     },
     orderBy: { id: 'asc' },
   },
-  kots: { select: { status: true } },
+  kots: { where: { voidedAt: null }, select: { status: true } },
 } satisfies Prisma.QrRoundSelect;
 
 export type QrRoundCardRecord = Prisma.QrRoundGetPayload<{ select: typeof roundCardSelect }>;
@@ -142,7 +144,10 @@ const pendingBillRequest = {
   NOT: { order: { is: { status: 'COMPLETED' } } },
 } satisfies Prisma.QrSessionWhereInput;
 
-export type ApproveEdits = Map<string, { quantity: number; outOfStock: boolean }>;
+export type ApproveEdits = Map<
+  string,
+  { quantity?: number; outOfStock: boolean; servingGroup?: number }
+>;
 
 export type QrPartyResolution = NonNullable<QrApproveRoundRequest['partyResolution']>;
 
@@ -394,7 +399,7 @@ export class QrStaffRepository {
             ...recipeObservationSelect,
             name: true,
             itemType: true,
-            category: { select: { taxClass: true } },
+            category: { select: { taxClass: true, servingGroup: true } },
           },
         },
       },
@@ -405,7 +410,8 @@ export class QrStaffRepository {
     const finalLines: typeof items = [];
     for (const item of items) {
       const edit = edits.get(item.id);
-      const quantity = edit ? (edit.outOfStock ? 0 : edit.quantity) : item.quantity;
+      // An edit with only a serving group keeps the quantity and isn't shown to the guest as a change.
+      const quantity = edit?.outOfStock ? 0 : (edit?.quantity ?? item.quantity);
       const status = edit?.outOfStock ? 'OUT_OF_STOCK' : quantity === 0 ? 'REMOVED' : 'ACTIVE';
       if (quantity !== item.requestedQuantity || status !== 'ACTIVE') {
         editLog.push({
@@ -511,8 +517,9 @@ export class QrStaffRepository {
       data: { orderId: order.id, ...(partyId && { reservationId: partyId }) },
     });
 
-    const kotLines: { orderItemId: string; quantity: number; itemType: 'FOOD' | 'BAR' }[] = [];
+    const kotLines: Parameters<typeof groupByDestination>[0][number][] = [];
     for (const line of finalLines) {
+      const servingGroup = edits.get(line.id)?.servingGroup ?? line.menuItem.category.servingGroup;
       const orderItem = await tx.orderItem.create({
         data: {
           orderId: order.id,
@@ -521,6 +528,7 @@ export class QrStaffRepository {
           unitPrice: line.unitPrice,
           specialInstructions: line.specialInstructions,
           taxClassSnapshot: line.menuItem.category.taxClass,
+          servingGroup,
           recipeSnapshot: {
             version: 1,
             menu: recipeObservation(line.menuItem),
@@ -536,6 +544,7 @@ export class QrStaffRepository {
         orderItemId: orderItem.id,
         quantity: line.quantity,
         itemType: line.menuItem.itemType,
+        servingGroup,
       });
     }
     const kots = await createKotTickets(tx, {
@@ -958,6 +967,24 @@ export class QrStaffRepository {
       where: { id: restaurantId },
       select: settingsSelect,
     });
+  }
+
+  /** The owner's phone, only when sign-up verified it. */
+  async findOwnerPhone(restaurantId: string): Promise<{ phone: string; verifiedAt: Date } | null> {
+    const owner = await this.prisma.user.findFirst({
+      where: {
+        restaurantId,
+        status: 'ACTIVE',
+        role: { isOwner: true },
+        phone: { not: null },
+        phoneVerifiedAt: { not: null },
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { phone: true, phoneVerifiedAt: true },
+    });
+    return owner?.phone && owner.phoneVerifiedAt
+      ? { phone: owner.phone, verifiedAt: owner.phoneVerifiedAt }
+      : null;
   }
 
   /**

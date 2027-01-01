@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 
+import { BillsModule } from '../bills/bills.module';
 import { AuthorizationModule } from '../common/auth/authorization.module';
 import { DatabaseModule } from '../common/database/database.module';
 import { NotificationsModule } from '../notifications/notifications.module';
@@ -14,7 +15,13 @@ import { WalkInsController } from './walk-ins/walk-ins.controller';
 import { WalkInsService } from './walk-ins/walk-ins.service';
 
 @Module({
-  imports: [DatabaseModule, AuthorizationModule, NotificationsModule, PhoneVerificationModule],
+  imports: [
+    DatabaseModule,
+    AuthorizationModule,
+    NotificationsModule,
+    PhoneVerificationModule,
+    BillsModule,
+  ],
   controllers: [ReservationsController, GuestsController, WalkInsController],
   providers: [
     ReservationsService,

@@ -8,8 +8,8 @@ import {
   type PreparationHistoryQuery,
   type PreparationHistoryResponse,
   preparationHistoryResponseSchema,
-  type TransitionKotStatusRequest,
-  transitionKotStatusRequestSchema,
+  type UpdateKotItemsRequest,
+  updateKotItemsRequestSchema,
 } from '@rms/api-contract';
 import {
   useIsMutating,
@@ -23,13 +23,14 @@ import {
 import useShowApiError from '@/hooks/api/useShowApiError';
 import { api } from '@/lib/api';
 import { BOARD_REFRESH_MS } from '@/lib/board-refresh';
+import { withItemChanges } from '@/lib/kot-items';
 
 import { KotQueryKey } from '../types/KotQueryKey';
 import { OrderQueryKey } from '../types/OrderQueryKey';
+import { RestaurantQueryKey } from '../types/RestaurantQueryKey';
 import { inventoryKey } from './inventory';
 
-type TransitionVariables = { id: string; input: TransitionKotStatusRequest };
-type TransitionContext = { previous: KotQueueItem | undefined };
+type UpdateItemsContext = { previous: KotQueueItem | undefined };
 
 export function useKotQueue(
   destination: KotDestination,
@@ -47,7 +48,7 @@ export function useKotQueue(
       return kotBoardResponseSchema.parse(response.data).data;
     },
     // Cancel an overlapping read in onMutate, then suspend further reads until all
-    // local advances settle. A stale poll can never overwrite an optimistic lane.
+    // local changes settle. A stale poll can never overwrite an optimistic tick.
     enabled: enabled && pending === 0,
     refetchInterval: BOARD_REFRESH_MS,
     refetchIntervalInBackground: false,
@@ -56,40 +57,35 @@ export function useKotQueue(
   });
 }
 
-export function useTransitionKot(
+/** Starts dishes, ticks them ready (or undoes it) and completes them, shown at once (REST-182). */
+export function useUpdateKotItems(
   destination: KotDestination,
   ticketId: string,
-): UseMutationResult<KotQueueItem, Error, TransitionVariables, TransitionContext> {
+): UseMutationResult<KotQueueItem, Error, UpdateKotItemsRequest, UpdateItemsContext> {
   const queryClient = useQueryClient();
-  const showApiError = useShowApiError('Unable to advance the ticket.');
+  const showApiError = useShowApiError('Unable to update the ticket.');
   const queryKey = [KotQueryKey.Queue, destination];
   const mutationKey = [KotQueryKey.Transition, destination, ticketId];
 
-  return useMutation<KotQueueItem, Error, TransitionVariables, TransitionContext>({
+  return useMutation<KotQueueItem, Error, UpdateKotItemsRequest, UpdateItemsContext>({
     mutationKey,
-    mutationFn: async ({ id, input }) => {
+    mutationFn: async (input) => {
       const response = await api.patch(
-        `/kots/${id}/status`,
-        transitionKotStatusRequestSchema.parse(input),
+        `/kots/${ticketId}/items`,
+        updateKotItemsRequestSchema.parse(input),
       );
       return kotQueueItemSchema.parse(response.data);
     },
-    onMutate: async ({ id, input }) => {
+    onMutate: async (input) => {
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient
         .getQueryData<KotQueueItem[]>(queryKey)
-        ?.find((ticket) => ticket.id === id);
+        ?.find((ticket) => ticket.id === ticketId);
       queryClient.setQueryData<KotQueueItem[]>(queryKey, (tickets) =>
         tickets?.flatMap((ticket) => {
-          if (ticket.id !== id) return [ticket];
-          if (input.status === 'COMPLETED') return [];
-          return [
-            {
-              ...ticket,
-              status: input.status,
-              items: ticket.items.map((item) => ({ ...item, status: input.status })),
-            },
-          ];
+          if (ticket.id !== ticketId) return [ticket];
+          const next = withItemChanges(ticket, input);
+          return next.status === 'COMPLETED' ? [] : [next];
         }),
       );
       return { previous };
@@ -102,14 +98,18 @@ export function useTransitionKot(
         void queryClient.invalidateQueries({ queryKey: inventoryKey });
       }
     },
-    onError: (error, { id }, context) => {
-      // Restore only this ticket; another card may have advanced concurrently.
+    onError: (error, input, context) => {
+      // Restore only this ticket; another card may have changed concurrently.
       const previous = context?.previous;
       if (previous) {
         queryClient.setQueryData<KotQueueItem[]>(queryKey, (tickets) => [
-          ...(tickets ?? []).filter((ticket) => ticket.id !== id),
+          ...(tickets ?? []).filter((ticket) => ticket.id !== ticketId),
           previous,
         ]);
+      }
+      if (input.action === 'SERVE') {
+        // Dispatch may have been turned on since this screen last checked (REST-180).
+        void queryClient.invalidateQueries({ queryKey: [RestaurantQueryKey.DispatchSettings] });
       }
       showApiError(error);
     },

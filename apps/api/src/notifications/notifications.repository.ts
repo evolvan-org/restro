@@ -31,6 +31,8 @@ const ticketSelect = {
   kotNumber: true,
   destination: true,
   orderId: true,
+  createdByUserId: true,
+  restaurant: { select: { dispatchKitchenEnabled: true, dispatchBarEnabled: true } },
   order: {
     select: {
       tableId: true,
@@ -117,6 +119,23 @@ export class NotificationsRepository {
     return this.prisma.kot.findFirst({
       where: { id, restaurantId },
       select: ticketSelect,
+    });
+  }
+
+  /** The table an order is on, with its captain, for the "start the next group" reminder. */
+  findOrderTable(restaurantId: string, orderId: string) {
+    return this.prisma.order.findFirst({
+      where: { id: orderId, restaurantId },
+      select: {
+        tableId: true,
+        table: {
+          select: {
+            tableNumber: true,
+            captainUserId: true,
+            mergedTables: { select: { tableNumber: true }, orderBy: { tableNumber: 'asc' } },
+          },
+        },
+      },
     });
   }
 }

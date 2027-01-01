@@ -14,8 +14,10 @@ import {
   type VerifyPhoneOtpRequest,
   type VerifyPhoneOtpResponse,
 } from '@rms/api-contract';
+import { Permission } from '@rms/permissions';
 import { contrastRatio, MIN_TEXT_CONTRAST, normalizePhone, readableBrandColor } from '@rms/shared';
 
+import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
 import {
   type OtpScope,
@@ -47,7 +49,7 @@ export class QrSettingsService {
   ) {}
 
   async get(actor: Actor): Promise<QrSettings> {
-    return toSettings(await this.find(actor));
+    return this.respond(actor, await this.find(actor));
   }
 
   async update(actor: Actor, input: UpdateQrSettingsRequest): Promise<QrSettings> {
@@ -64,7 +66,9 @@ export class QrSettingsService {
     const current = await this.find(actor);
     const savedPhone =
       current.guestPhone && (normalizePhone(current.guestPhone) ?? current.guestPhone);
-    return toSettings(
+    const owner = await this.repository.findOwnerPhone(actor.restaurantId);
+    return this.respond(
+      actor,
       await this.repository.updateSettings(
         actor.restaurantId,
         {
@@ -73,11 +77,15 @@ export class QrSettingsService {
           guestPhone: input.guestPhone,
           brandColor: input.brandColor,
         },
-        // REST-116: a new or changed number needs a WhatsApp code proof; clearing it needs none and
+        // REST-116: a new or changed number needs an SMS code proof; clearing it needs none and
         // drops the verification; an unchanged number keeps whatever state it had.
         async (tx) => {
           if (input.guestPhone === null) return { guestPhoneVerifiedAt: null };
           if (input.guestPhone === savedPhone) return {};
+          // REST-185: sign-up already verified the owner's own number.
+          if (owner && input.guestPhone === owner.phone) {
+            return { guestPhoneVerifiedAt: owner.verifiedAt };
+          }
           return {
             guestPhoneVerifiedAt: await this.phoneVerification.consumeIn(
               tx,
@@ -92,7 +100,7 @@ export class QrSettingsService {
     );
   }
 
-  /** Sends a WhatsApp code to the restaurant's new guest-facing number. */
+  /** Sends a code by SMS to the restaurant's new guest-facing number. */
   sendPhoneOtp(
     actor: Actor,
     input: SendPhoneOtpRequest,
@@ -171,6 +179,15 @@ export class QrSettingsService {
     return toCard(table);
   }
 
+  /** Suggests the owner's phone only to those who can publish it, and only while none is saved. */
+  private async respond(actor: Actor, record: QrSettingsRecord): Promise<QrSettings> {
+    if (record.guestPhone || !actorCan(actor, Permission.QR_SETTINGS_WRITE)) {
+      return toSettings(record, null);
+    }
+    const owner = await this.repository.findOwnerPhone(actor.restaurantId);
+    return toSettings(record, owner?.phone ?? null);
+  }
+
   private async find(actor: Actor): Promise<QrSettingsRecord> {
     const settings = await this.repository.findSettings(actor.restaurantId);
     if (!settings) throw new NotFoundException('Restaurant not found');
@@ -182,12 +199,13 @@ function contactOtpScope(actor: Actor): OtpScope {
   return { purpose: 'RESTAURANT_CONTACT', restaurantId: actor.restaurantId };
 }
 
-function toSettings(record: QrSettingsRecord): QrSettings {
+function toSettings(record: QrSettingsRecord, suggestedGuestPhone: string | null): QrSettings {
   return {
     enabled: record.qrOrderingEnabled,
     escalationMinutes: record.qrEscalationMinutes,
     guestPhone: record.guestPhone,
     guestPhoneVerified: record.guestPhone !== null && record.guestPhoneVerifiedAt !== null,
+    suggestedGuestPhone,
     brandColor: record.brandColor,
     hasUpiQr: record.upiQr !== null,
     upiQrUpdatedAt: record.upiQr?.updatedAt.toISOString() ?? null,

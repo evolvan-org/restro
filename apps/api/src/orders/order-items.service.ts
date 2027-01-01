@@ -14,7 +14,7 @@ import {
 } from '@rms/api-contract';
 
 import type { Actor } from '../common/auth/authenticated-request';
-import { assertOrderable } from '../common/database/menu-setup';
+import { assertOrderable, tracksStock } from '../common/database/menu-setup';
 import { buildOrderLine } from './order-selections';
 import { sentQuantity, toOrder } from './orders.mapper';
 import { type LockedOrderContext, OrdersRepository } from './orders.repository';
@@ -38,11 +38,12 @@ export class OrderItemsService {
         const menuItem = await context.findMenuItem(input.menuItemId);
         if (!menuItem) throw new NotFoundException('Menu item not found');
         if (!menuItem.isAvailable) throw new BadRequestException('Menu item is unavailable');
-        assertOrderable(menuItem, menuItem.name);
-        const line = await buildOrderLine(menuItem, input, context.findMenuItem);
+        const stockTracked = tracksStock(actor.features);
+        assertOrderable(menuItem, menuItem.name, stockTracked);
+        const line = await buildOrderLine(menuItem, input, context.findMenuItem, stockTracked);
         // Fold into an identical active line (same item, note and price snapshot) so repeated
         // additions raise its quantity. Units already sent stay on their KOT; the next send
-        // carries only the difference.
+        // carries only the difference. The line keeps the serving group the captain gave it.
         const existing = await context.findMergeableItem({
           menuItemId: menuItem.id,
           variantId: line.variantId,

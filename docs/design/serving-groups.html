@@ -1,0 +1,803 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Restro · Serving groups mockup</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        margin: 0;
+        background: #e4d8ca;
+        color: #1c1410;
+        font:
+          15px/1.4 Inter,
+          ui-sans-serif,
+          system-ui,
+          'Segoe UI',
+          sans-serif;
+        font-feature-settings: 'tnum' 1;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+      }
+      button:disabled {
+        cursor: default;
+      }
+      button:focus-visible {
+        outline: 3px solid #f59e0b;
+        outline-offset: 2px;
+      }
+      .demo {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        background: #1c1410;
+        color: #fffbf5;
+        padding: 8px 16px;
+        font-size: 14px;
+      }
+      .demo button {
+        background: none;
+        border: 1px solid #6f635b;
+        border-radius: 7px;
+        padding: 6px 12px;
+      }
+      .demo button[aria-pressed='true'] {
+        background: #fffbf5;
+        color: #1c1410;
+      }
+      .demo #reset {
+        margin-left: auto;
+      }
+      .stage {
+        display: grid;
+        grid-template-columns: 360px minmax(330px, 1fr) 270px;
+        min-height: calc(100vh - 50px);
+      }
+      .stage.one {
+        display: block;
+      }
+      .stage.one > section {
+        min-height: calc(100vh - 50px);
+      }
+      section {
+        padding: 14px 16px 24px;
+        min-width: 0;
+      }
+      section > h2 {
+        font-size: 13px;
+        margin: 0 0 10px;
+        font-weight: 700;
+        opacity: 0.75;
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      /* captain */
+      .cap {
+        background: #fffbf5;
+        border-right: 1px solid #d9cbbb;
+      }
+      .phone {
+        max-width: 400px;
+        margin: 0 auto;
+      }
+      .ch {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+      }
+      .ch h1 {
+        font-size: 23px;
+        margin: 0;
+        letter-spacing: -0.02em;
+      }
+      .mute {
+        color: #6f635b;
+        font-size: 13px;
+      }
+      .quick {
+        display: flex;
+        gap: 8px;
+        margin: 10px 0;
+      }
+      .quick button {
+        flex: 1;
+        min-height: 40px;
+        border: 1px solid #d9cbbb;
+        background: #fff;
+        border-radius: 8px;
+        font-weight: 600;
+        font-size: 14px;
+      }
+      .grp {
+        background: #fff;
+        border: 1px solid #e6ddd3;
+        border-radius: 11px;
+        margin-top: 9px;
+        padding: 9px 11px;
+      }
+      .grp.on {
+        border-color: #b45309;
+      }
+      .gh {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 8px;
+      }
+      .gh b {
+        font-size: 15px;
+      }
+      .tag {
+        font-size: 12px;
+        font-weight: 700;
+        color: #6f635b;
+      }
+      .tag.go {
+        color: #b45309;
+      }
+      .tag.ok {
+        color: #15803d;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 44px;
+        border-top: 1px solid #f0e8de;
+      }
+      .row:first-child {
+        border: 0;
+      }
+      .row .nm {
+        flex: 1;
+        min-width: 0;
+        font-weight: 600;
+        line-height: 1.25;
+      }
+      .row small {
+        display: block;
+        font-weight: 500;
+        color: #6f635b;
+        font-size: 12px;
+      }
+      .row .st {
+        font-size: 13px;
+        font-weight: 700;
+        color: #6f635b;
+        white-space: nowrap;
+      }
+      .row .st.ok {
+        color: #15803d;
+      }
+      .row .st.rd {
+        color: #b45309;
+      }
+      .seg {
+        display: flex;
+        border: 1px solid #d9cbbb;
+        border-radius: 8px;
+        overflow: hidden;
+        flex: none;
+      }
+      .seg button {
+        width: 36px;
+        height: 38px;
+        border: 0;
+        border-left: 1px solid #d9cbbb;
+        background: #fff;
+        font-weight: 700;
+        color: #6f635b;
+      }
+      .seg button:first-child {
+        border-left: 0;
+      }
+      .seg button[aria-pressed='true'] {
+        background: #b45309;
+        color: #fff;
+      }
+      .seg button:disabled {
+        opacity: 0.35;
+      }
+      .nil {
+        color: #857970;
+        font-size: 13px;
+        padding: 6px 0 2px;
+      }
+      .big {
+        width: 100%;
+        min-height: 50px;
+        border: 0;
+        border-radius: 10px;
+        background: #b45309;
+        color: #fffbf5;
+        font-weight: 700;
+        font-size: 16px;
+        margin-top: 11px;
+      }
+      .big.alt {
+        background: #fff;
+        color: #b45309;
+        border: 1.5px solid #b45309;
+      }
+      .rem {
+        background: #fff0cf;
+        border: 1px solid #f0c674;
+        border-radius: 11px;
+        padding: 10px 12px;
+        margin-top: 10px;
+        font-weight: 600;
+      }
+      /* kitchen */
+      .kds {
+        background: #0b0d10;
+        color: #f3f4f6;
+      }
+      .tix {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+        gap: 13px;
+        align-items: start;
+      }
+      .stage.one .tix {
+        grid-template-columns: repeat(auto-fill, minmax(300px, 350px));
+      }
+      .tk {
+        background: #16191e;
+        border: 1px solid #2b3038;
+        border-top: 6px solid #5aa9ff;
+        border-radius: 15px;
+        padding: 12px 13px;
+      }
+      .tk.new {
+        border-top-color: #cbd5e1;
+      }
+      .tk.wait {
+        border-top-color: #4b5563;
+      }
+      .kt {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+      }
+      .kt .n {
+        font-size: 38px;
+        line-height: 1;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+      }
+      .kt small {
+        display: block;
+        color: #a1a8b3;
+        font-size: 13px;
+        margin-top: 4px;
+      }
+      .tm {
+        background: #22262d;
+        border-radius: 9px;
+        padding: 4px 10px;
+        font-weight: 800;
+        font-size: 18px;
+      }
+      .kg {
+        border-top: 1px solid #2b3038;
+        margin-top: 10px;
+        padding-top: 8px;
+      }
+      .kg .gh b {
+        font-size: 14px;
+      }
+      .kds .tag {
+        color: #a1a8b3;
+      }
+      .kds .tag.go {
+        color: #5aa9ff;
+      }
+      .kds .tag.ok {
+        color: #34d399;
+      }
+      .kd {
+        display: flex;
+        gap: 7px;
+        margin-top: 6px;
+      }
+      .tick {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 48px;
+        text-align: left;
+        background: #22262d;
+        border: 1px solid #2b3038;
+        border-radius: 10px;
+        padding: 5px 10px;
+        font-weight: 600;
+        font-size: 17px;
+        line-height: 1.2;
+      }
+      .tick:disabled {
+        color: #f3f4f6;
+      }
+      .box {
+        flex: none;
+        width: 25px;
+        height: 25px;
+        border: 2px solid #7b8492;
+        border-radius: 7px;
+        display: grid;
+        place-items: center;
+        font-size: 16px;
+        font-weight: 900;
+      }
+      .done .box {
+        background: #34d399;
+        border-color: #34d399;
+        color: #04150d;
+      }
+      .done .tick {
+        background: #0e2a21;
+        border-color: #1c5442;
+      }
+      .tick small {
+        display: block;
+        color: #fcd58a;
+        font-size: 13px;
+      }
+      .tick small.g {
+        color: #a7f3d0;
+      }
+      .one1 {
+        flex: none;
+        width: 66px;
+        border: 1px solid #3b424d;
+        background: none;
+        border-radius: 10px;
+        font-size: 13px;
+        font-weight: 700;
+        color: #d1d5db;
+        line-height: 1.2;
+      }
+      .later {
+        opacity: 0.5;
+      }
+      .later li {
+        padding: 3px 0;
+        font-weight: 600;
+        font-size: 16px;
+      }
+      .kb {
+        width: 100%;
+        min-height: 50px;
+        border: 0;
+        border-radius: 11px;
+        font-weight: 700;
+        font-size: 16px;
+        margin-top: 11px;
+        background: #f3f4f6;
+        color: #0b0d10;
+      }
+      .kb.r {
+        background: #5aa9ff;
+        color: #051426;
+      }
+      .kw {
+        min-height: 46px;
+        display: grid;
+        place-items: center;
+        text-align: center;
+        border: 1px dashed #4b5563;
+        border-radius: 11px;
+        color: #d1d5db;
+        font-weight: 600;
+        margin-top: 11px;
+        padding: 5px 10px;
+      }
+      .none {
+        color: #a1a8b3;
+        padding: 50px 10px;
+        text-align: center;
+      }
+      /* dispatch */
+      .dis {
+        background: #1c1410;
+        color: #fffbf5;
+      }
+      .slips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 14px;
+        align-items: flex-start;
+      }
+      .dis .none {
+        width: 100%;
+        color: #b9aca2;
+      }
+      .rail {
+        height: 9px;
+        border-radius: 9px;
+        background: linear-gradient(#8a7666, #3a2c23);
+        margin: 0 -4px -4px;
+        position: relative;
+        z-index: 1;
+      }
+      .slip {
+        position: relative;
+        width: 234px;
+        filter: drop-shadow(0 5px 7px #0005);
+      }
+      .slip:before {
+        content: '';
+        position: absolute;
+        z-index: 2;
+        top: 0;
+        left: 50%;
+        margin-left: -6px;
+        width: 12px;
+        height: 17px;
+        border-radius: 0 0 4px 4px;
+        background: linear-gradient(#a08b7a, #4a3b31);
+      }
+      .paper {
+        --z: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50%/12px
+          100% repeat-x;
+        -webkit-mask: var(--z);
+        mask: var(--z);
+        clip-path: inset(0 0 1.5px 0);
+        background: #fffbf5;
+        color: #1c1410;
+        padding: 20px 13px 17px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace;
+        font-size: 14px;
+        line-height: 1.35;
+      }
+      .paper .t {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .paper .t b {
+        font-size: 29px;
+        line-height: 1.1;
+      }
+      .paper .t span {
+        border: 1.5px solid;
+        border-radius: 3px;
+        padding: 1px 7px;
+        font-weight: 700;
+      }
+      .dash {
+        border-top: 1.5px dashed #1c141066;
+        margin-top: 7px;
+        padding-top: 6px;
+      }
+      .dash li {
+        display: flex;
+        gap: 7px;
+        font-weight: 700;
+      }
+      .dash li i {
+        font-style: normal;
+        min-width: 22px;
+      }
+      .dash .no {
+        display: block;
+        color: #7a3500;
+        font-size: 13px;
+      }
+      .more {
+        font-size: 12px;
+        color: #4b3f37;
+      }
+      .slip .big {
+        font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+        font-size: 15px;
+        min-height: 44px;
+        border-radius: 6px;
+        margin-top: 8px;
+      }
+      .slip.sent:after {
+        content: 'SENT';
+        position: absolute;
+        z-index: 3;
+        left: 50%;
+        top: 45%;
+        transform: translate(-50%, -50%) rotate(-12deg);
+        border: 3px solid #15803d;
+        border-radius: 6px;
+        color: #15803d;
+        background: #fffbf5e6;
+        padding: 2px 12px;
+        font:
+          700 23px ui-monospace,
+          Menlo,
+          monospace;
+        letter-spacing: 0.18em;
+      }
+      @media (max-width: 1000px) {
+        .stage {
+          display: block;
+        }
+        .cap {
+          border: 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="demo">
+      <span>Mockup, sample data:</span><button data-v="all" aria-pressed="true">All screens</button
+      ><button data-v="cap" aria-pressed="false">Captain</button
+      ><button data-v="kds" aria-pressed="false">Kitchen and bar</button
+      ><button data-v="dis" aria-pressed="false">Dispatch</button
+      ><button id="reset">Start again</button>
+    </div>
+    <div class="stage">
+      <section class="cap" id="cap">
+        <h2>Captain's phone</h2>
+        <div class="phone" id="capb"></div>
+      </section>
+      <section class="kds" id="kds">
+        <h2>Kitchen and bar screens</h2>
+        <div class="tix" id="kdsb"></div>
+      </section>
+      <section class="dis" id="dis">
+        <h2>Dispatch screen</h2>
+        <div class="rail" aria-hidden="true"></div>
+        <div class="slips" id="disb"></div>
+      </section>
+    </div>
+    <script>
+      const O = { 1: '1st', 2: '2nd', 3: '3rd' },
+        $ = (q) => document.querySelector(q);
+      const MENU = [
+        ['Paneer Tikka', 2, 1, 'No onion', 'K'],
+        ['Tomato Soup', 1, 1, '', 'K'],
+        ['Fresh Lime Soda', 2, 1, '', 'B'],
+        ['Dal Makhani', 1, 2, '', 'K'],
+        ['Chicken Biryani', 1, 2, 'Extra spicy', 'K'],
+        ['Butter Naan', 6, 2, '', 'K'],
+        ['Gulab Jamun', 2, 3, '', 'K'],
+        ['Masala Chai', 2, 3, '', 'B'],
+      ];
+      let D, G, out, stamp;
+      // G[g]: called = captain started it; prep[station] = that station is cooking it
+      function reset() {
+        D = MENU.map(([n, q, g, note, s], id) => ({
+          id,
+          n,
+          q,
+          g,
+          home: g,
+          note,
+          s,
+          ready: 0,
+          sent: 0,
+        }));
+        G = { 1: {}, 2: {}, 3: {} };
+        out = false;
+        stamp = null;
+      }
+      const inG = (g, s) => D.filter((d) => d.g == g && (!s || d.s == s)),
+        used = () => [1, 2, 3].filter((g) => inG(g).length);
+      const served = (g) => inG(g).every((d) => d.sent >= d.q),
+        prep = (d) => !!(G[d.g].prep || {})[d.s],
+        locked = (d) => out && (prep(d) || d.ready > 0);
+      const next = () => used().find((g) => !G[g].called),
+        cur = () =>
+          used()
+            .filter((g) => G[g].called)
+            .pop();
+      const T = (t) => {
+        const s = Math.floor((Date.now() - t) / 1000);
+        return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+      };
+      const btn = (k, t, c, x = '') => `<button class="${c}" data-k="${k}" ${x}>${t}</button>`;
+      function seg(d) {
+        return `<div class="seg" role="group" aria-label="Serve ${d.n}">${[1, 2, 3].map((g) => btn(`mv-${d.id}-${g}`, g, '', `aria-label="Serve ${O[g]}" aria-pressed="${d.g == g}" ${out && G[g].called && served(g) && d.g != g && inG(g).length ? 'disabled' : ''}`)).join('')}</div>`;
+      }
+      function captain() {
+        const n = out ? next() : 0,
+          c = cur();
+        let h = `<div class="ch"><h1>Table 12</h1><span class="mute">Rooftop · 4 guests</span></div>`;
+        if (!out)
+          h += `<div class="mute">Choose what comes first. Tap 1, 2 or 3 to move a dish.</div><div class="quick">${btn('together', 'Serve all together', '')}${btn('menu', 'Use menu order', '')}</div>`;
+        if (out && n && served(c))
+          h += `<div class="rem">${O[c]} is served. Start ${O[n]} when the guests are ready.</div>`;
+        for (const g of [1, 2, 3]) {
+          const a = inG(g);
+          if (out && !a.length && G[g].called) continue;
+          const st = !out
+            ? g == 1
+              ? 'Cooks now'
+              : 'Waits for you'
+            : a.length && G[g].called
+              ? served(g)
+                ? 'Served'
+                : 'In progress'
+              : a.length
+                ? 'Not started'
+                : '';
+          h +=
+            `<div class="grp ${out && G[g].called && !served(g) ? 'on' : ''}"><div class="gh"><b>Serve ${O[g]}</b><span class="tag ${st == 'Served' ? 'ok' : st == 'In progress' || (!out && g == 1) ? 'go' : ''}">${st}</span></div><ul>` +
+            (a
+              .map((d) => {
+                const stt =
+                  d.sent >= d.q
+                    ? ['Served', 'ok']
+                    : d.ready > d.sent
+                      ? [`${d.ready - d.sent} at dispatch`, 'rd']
+                      : d.sent
+                        ? [`${d.sent} of ${d.q} served`, '']
+                        : ['Cooking', ''];
+                return `<li class="row"><span class="nm">${d.q} × ${d.n}${d.s == 'B' || d.note ? `<small>${[d.s == 'B' ? 'Bar' : '', d.note].filter(Boolean).join(' · ')}</small>` : ''}</span>${locked(d) ? `<span class="st ${stt[1]}">${d.s == 'B' && stt[0] == 'Cooking' ? 'Being made' : stt[0]}</span>` : seg(d)}</li>`;
+              })
+              .join('') || `<li class="nil">No dishes</li>`) +
+            `</ul></div>`;
+        }
+        if (!out) h += btn('send', 'Send order', 'big');
+        else if (n) h += btn('next', `Start ${O[n]}`, 'big ' + (served(c) ? '' : 'alt'));
+        else
+          h += `<div class="nil" style="text-align:center;padding-top:12px">${used().every(served) ? 'Everything is served.' : 'Every group has been started.'}</div>`;
+        $('#capb').innerHTML = h;
+      }
+      function ticket(s) {
+        const gs = used().filter((g) => inG(g, s).length);
+        if (!out || !gs.length || gs.every((g) => inG(g, s).every((d) => d.ready >= d.q)))
+          return '';
+        const act = gs.filter((g) => G[g].called),
+          fresh = act.find((g) => !(G[g].prep || {})[s]),
+          work = act.filter((g) => (G[g].prep || {})[s] && inG(g, s).some((d) => d.ready < d.q)),
+          wait = gs.find((g) => !G[g].called);
+        const cls = fresh ? 'new' : work.length ? '' : 'wait',
+          tm = fresh || work[0];
+        let h = `<article class="tk ${cls}" aria-label="Table 12 ${s == 'K' ? 'kitchen' : 'bar'} ticket"><div class="kt"><div><div class="n">12</div><small>${s == 'K' ? 'Kitchen' : 'Bar'} · Rooftop · KOT-00041${s == 'K' ? 2 : 3}</small></div>${tm ? `<span class="tm" data-t="${G[tm].called}">${T(G[tm].called)}</span>` : ''}</div>`;
+        for (const g of gs) {
+          const a = inG(g, s),
+            p = (G[g].prep || {})[s],
+            all = a.every((d) => d.ready >= d.q);
+          if (all) {
+            h += `<div class="kg"><div class="gh"><b>${O[g]}</b><span class="tag ok">✓ ${a.length == 1 ? a[0].n : a.length + ' dishes'} done</span></div></div>`;
+            continue;
+          }
+          h +=
+            `<div class="kg ${G[g].called ? '' : 'later'}"><div class="gh"><b>Serve ${O[g]}</b><span class="tag ${G[g].called ? 'go' : ''}">${p ? 'Preparing' : G[g].called ? 'New' : 'Waiting for captain'}</span></div><ul>` +
+            a
+              .map((d) => {
+                if (!p)
+                  return `<li ${G[g].called ? 'style="padding:4px 0;font-weight:600;font-size:17px"' : ''}>${d.q} × ${d.n}${d.note ? `<small style="color:#fcd58a"> · ${d.note}</small>` : ''}</li>`;
+                const f = d.ready >= d.q,
+                  ud = f && d.sent < d.q;
+                return `<li class="kd ${f ? 'done' : ''}">${btn('rd-' + d.id, `<span class="box">${f ? '✓' : ''}</span><span>${d.q} × ${d.n}${f ? `<small class="g">${ud ? 'At dispatch, tap to undo' : 'Sent to table'}</small>` : d.ready ? `<small class="g">${d.ready} of ${d.q} ready</small>` : d.note ? `<small>${d.note}</small>` : ''}</span>`, 'tick', `aria-pressed="${f}" ${f && !ud ? 'disabled' : ''}`)}${!f && d.q > 1 ? btn('p1-' + d.id, '1 ready', 'one1', `aria-label="1 ${d.n} ready"`) : ''}</li>`;
+              })
+              .join('') +
+            `</ul></div>`;
+        }
+        if (fresh) h += btn(`st-${fresh}-${s}`, `Start preparing ${O[fresh]}`, 'kb');
+        else if (work.length)
+          h += btn(`al-${work[0]}-${s}`, `Mark all of ${O[work[0]]} ready`, 'kb r');
+        else if (wait) h += `<div class="kw">Captain will start ${O[wait]}</div>`;
+        return h + '</article>';
+      }
+      function kitchen() {
+        $('#kdsb').innerHTML =
+          ticket('K') + ticket('B') ||
+          `<div class="none">${out ? 'All caught up' : "Send the order from the captain's phone"}</div>`;
+      }
+      function dispatch() {
+        const a =
+          stamp || D.filter((d) => d.ready > d.sent).map((d) => ({ ...d, k: d.ready - d.sent }));
+        if (!a.length) {
+          $('#disb').innerHTML =
+            `<div class="none">Nothing waiting. Dishes appear here as the kitchen ticks them off.</div>`;
+          return;
+        }
+        const left = D.filter((d) => prep(d) && d.ready < d.q).length,
+          l = (s) =>
+            a
+              .filter((d) => d.s == s)
+              .map(
+                (d) =>
+                  `<li><i>${d.k}×</i><span>${d.n}${d.k < d.q ? ` <span class="more">(of ${d.q})</span>` : ''}${d.note ? `<span class="no">** ${d.note} **</span>` : ''}</span></li>`,
+              )
+              .join('');
+        $('#disb').innerHTML =
+          `<article class="slip ${stamp ? 'sent' : ''}"><div class="paper"><div class="t"><b>12</b><span>${[...new Set(a.map((d) => O[d.g]))].join('+')}</span></div><div class="more">Rooftop · Arjun</div>${l('K') ? `<ul class="dash">${l('K')}</ul>` : ''}${l('B') ? `<ul class="dash">${l('B')}</ul>` : ''}<div class="dash">${left ? `<div class="more">${left} more ${left == 1 ? 'dish' : 'dishes'} still cooking</div>` : ''}${btn('go', 'Send to table', 'big', stamp ? 'disabled' : '')}</div></div></article>`;
+      }
+      function draw() {
+        captain();
+        kitchen();
+        dispatch();
+      }
+      function act(k) {
+        const [a, x, y] = k.split('-'),
+          d = D[x];
+        if (a == 'mv') d.g = +y;
+        if (a == 'together') D.forEach((d) => (d.g = 1));
+        if (a == 'menu') D.forEach((d) => (d.g = d.home));
+        if (a == 'send') {
+          out = true;
+          G[used()[0]].called = Date.now();
+        }
+        if (a == 'next') G[next()].called = Date.now();
+        if (a == 'st') (G[x].prep ??= {})[y] = true;
+        if (a == 'al') inG(+x, y).forEach((d) => (d.ready = d.q));
+        if (a == 'rd') d.ready = d.ready >= d.q ? d.sent : d.q;
+        if (a == 'p1') d.ready++;
+        if (a == 'go' && !stamp) {
+          stamp = D.filter((d) => d.ready > d.sent).map((d) => ({ ...d, k: d.ready - d.sent }));
+          D.forEach((d) => (d.sent = d.ready));
+          const mine = stamp;
+          setTimeout(
+            () => {
+              if (stamp == mine) {
+                stamp = null;
+                draw();
+              }
+            },
+            quiet ? 0 : 800,
+          );
+        }
+        draw();
+      }
+      let quiet = false;
+      document.addEventListener('click', (e) => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        if (b.id == 'reset') {
+          reset();
+          draw();
+        }
+        if (b.dataset.v) {
+          const v = b.dataset.v;
+          $('.stage').classList.toggle('one', v != 'all');
+          ['cap', 'kds', 'dis'].forEach((i) => ($('#' + i).hidden = v != 'all' && i != v));
+          document
+            .querySelectorAll('[data-v]')
+            .forEach((z) => z.setAttribute('aria-pressed', z == b));
+        }
+        if (b.dataset.k) {
+          const k = b.dataset.k;
+          act(k);
+          $(`[data-k="${k}"]`)?.focus();
+        }
+      });
+      setInterval(
+        () =>
+          document.querySelectorAll('[data-t]').forEach((e) => (e.textContent = T(+e.dataset.t))),
+        1000,
+      );
+      reset();
+      draw();
+      const h = new URLSearchParams(location.search);
+      if (h.get('v')) $(`[data-v=${h.get('v')}]`).click();
+      (h.get('play') || '')
+        .split(',')
+        .filter(Boolean)
+        .forEach((k) => {
+          if (k == 'x') {
+            stamp = null;
+            draw();
+            return;
+          }
+          const b = $(`[data-k="${k}"]`);
+          if (!b || b.disabled) document.title = 'MISSING ' + k;
+          else b.click();
+        });
+    </script>
+  </body>
+</html>

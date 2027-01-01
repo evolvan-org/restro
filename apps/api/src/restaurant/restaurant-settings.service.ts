@@ -1,17 +1,25 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import type {
-  DayClosingSettingsResponse,
-  FloorBoardSettingsResponse,
-  RestaurantLogoResponse,
-  RestaurantSettingsResponse,
-  UpdateDayClosingSettingsRequest,
-  UpdateFloorBoardSettingsRequest,
-  UpdateRestaurantSettingsRequest,
+import {
+  type DayClosingSettingsResponse,
+  DEFAULT_PEG_PRESETS_ML,
+  type DispatchSettings,
+  type FloorBoardSettingsResponse,
+  type PegPresetsResponse,
+  pegPresetsSchema,
+  type RestaurantLogoResponse,
+  type RestaurantSettingsResponse,
+  type UpdateDayClosingSettingsRequest,
+  type UpdateFloorBoardSettingsRequest,
+  type UpdatePegPresetsRequest,
+  type UpdateRestaurantSettingsRequest,
 } from '@rms/api-contract';
+import type { Prisma } from '@rms/db';
 
 import type { Actor } from '../common/auth/authenticated-request';
+import { toAddressColumns, toAddressDetails } from './restaurant-address';
 import {
   type DayClosingSettingsRecord,
+  type DispatchSettingsRecord,
   type RestaurantSettingsRecord,
   RestaurantSettingsRepository,
 } from './restaurant-settings.repository';
@@ -77,6 +85,23 @@ export class RestaurantSettingsService {
     return settings;
   }
 
+  /** REST-158: the liquor peg sizes the bottle-to-peg wizard offers. */
+  async pegPresets(actor: Actor): Promise<PegPresetsResponse> {
+    const settings = await this.repository.findPegPresets(actor.restaurantId);
+    if (!settings) throw new NotFoundException('Restaurant not found');
+    return { pegPresets: toPegPresets(settings.pegPresets) };
+  }
+
+  /** Changing the presets never rewrites the portions of items already set up. */
+  async updatePegPresets(
+    actor: Actor,
+    input: UpdatePegPresetsRequest,
+  ): Promise<PegPresetsResponse> {
+    const settings = await this.repository.updatePegPresets(actor.restaurantId, input.pegPresets);
+    if (!settings) throw new NotFoundException('Restaurant not found');
+    return { pegPresets: toPegPresets(settings.pegPresets) };
+  }
+
   /** REST-131: when the business day rolls over and the cash-variance alert level. */
   async dayClosing(actor: Actor): Promise<DayClosingSettingsResponse> {
     const settings = await this.repository.findDayClosingSettings(actor.restaurantId);
@@ -96,6 +121,22 @@ export class RestaurantSettingsService {
     return toDayClosingResponse(settings);
   }
 
+  /** REST-180: which stations' ready tickets go through the Dispatch screen. */
+  async dispatch(actor: Actor): Promise<DispatchSettings> {
+    const settings = await this.repository.findDispatchSettings(actor.restaurantId);
+    if (!settings) throw new NotFoundException('Restaurant not found');
+    return toDispatchResponse(settings);
+  }
+
+  async updateDispatch(actor: Actor, input: DispatchSettings): Promise<DispatchSettings> {
+    const settings = await this.repository.updateDispatchSettings(actor.restaurantId, {
+      dispatchKitchenEnabled: input.kitchenEnabled,
+      dispatchBarEnabled: input.barEnabled,
+    });
+    if (!settings) throw new NotFoundException('Restaurant not found');
+    return toDispatchResponse(settings);
+  }
+
   async update(
     actor: Actor,
     input: UpdateRestaurantSettingsRequest,
@@ -108,7 +149,11 @@ export class RestaurantSettingsService {
         throw new BadRequestException('The lower food-cost target must not exceed the upper one');
       }
     }
-    const settings = await this.repository.update(actor.restaurantId, input);
+    const { addressDetails, ...details } = input;
+    const settings = await this.repository.update(actor.restaurantId, {
+      ...details,
+      ...(addressDetails && toAddressColumns(addressDetails)),
+    });
     return toResponse(settings);
   }
 }
@@ -120,16 +165,39 @@ function toDayClosingResponse(settings: DayClosingSettingsRecord): DayClosingSet
   };
 }
 
+function toDispatchResponse(settings: DispatchSettingsRecord): DispatchSettings {
+  return {
+    kitchenEnabled: settings.dispatchKitchenEnabled,
+    barEnabled: settings.dispatchBarEnabled,
+  };
+}
+
+/** Stored presets, or the defaults when unset or no longer valid. */
+export function toPegPresets(stored: Prisma.JsonValue | null): number[] {
+  const parsed = pegPresetsSchema.safeParse(stored);
+  return parsed.success ? parsed.data : [...DEFAULT_PEG_PRESETS_ML];
+}
+
 function toResponse(settings: RestaurantSettingsRecord | null): RestaurantSettingsResponse {
   if (!settings) throw new NotFoundException('Restaurant not found');
 
+  const { addressLine1, addressLine2, addressDistrict, addressStateCode, addressPincode, ...rest } =
+    settings;
   return {
-    ...settings,
+    ...rest,
+    addressDetails: toAddressDetails({
+      addressLine1,
+      addressLine2,
+      addressDistrict,
+      addressStateCode,
+      addressPincode,
+    }),
     defaultGstRate: settings.defaultGstRate.toNumber(),
     liquorVatRate: settings.liquorVatRate.toNumber(),
     maxDiscountPercent: settings.maxDiscountPercent.toNumber(),
     serviceChargePercent: settings.serviceChargePercent.toNumber(),
     targetFoodCostMin: settings.targetFoodCostMin.toNumber(),
     targetFoodCostMax: settings.targetFoodCostMax.toNumber(),
+    pegPresets: toPegPresets(settings.pegPresets),
   };
 }

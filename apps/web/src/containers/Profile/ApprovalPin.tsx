@@ -22,8 +22,9 @@ const approvalPinFormSchema = setApprovalPinRequestSchema
 type ApprovalPinFormValues = z.infer<typeof approvalPinFormSchema>;
 
 /**
- * The PIN a manager types on a colleague's screen to approve a big discount or a comp (REST-133).
- * Shown only to holders of bill:approve-discount.
+ * The PIN a manager types on a colleague's screen to approve a big discount or a comp (REST-133),
+ * a paid bill reprint (REST-134) or a guest without a phone code (REST-179). Shown to holders of
+ * bill:approve-discount, bill:reprint or reservation:approve-unverified.
  */
 export default function ApprovalPin({ hasPin }: { hasPin: boolean }): ReactElement {
   const { mutateAsync: setApprovalPin, isPending } = useSetApprovalPin();
@@ -52,8 +53,8 @@ export default function ApprovalPin({ hasPin }: { hasPin: boolean }): ReactEleme
           </Badge>
         </CardTitle>
         <CardDescription>
-          Approve big discounts and complimentary items on a colleague&apos;s screen with your email
-          and this PIN.
+          Approve what your role allows (big discounts, complimentary items or bill reprints) on a
+          colleague&apos;s screen with your email and this PIN.
         </CardDescription>
       </CardHeader>
       <CardContent>

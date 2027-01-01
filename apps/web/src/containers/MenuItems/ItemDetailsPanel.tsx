@@ -34,6 +34,8 @@ type ItemDetailsPanelProps = {
   item: MenuItem;
   categories: readonly MenuCategory[];
   canWrite: boolean;
+  /** The package includes inventory: show the recipe row and ingredient stock. */
+  showRecipe: boolean;
   /** The availability switch is saving. */
   pending: boolean;
   onClose: () => void;
@@ -94,6 +96,7 @@ export default function ItemDetailsPanel({
   item,
   categories,
   canWrite,
+  showRecipe,
   pending,
   onClose,
   onToggle,
@@ -364,13 +367,15 @@ export default function ItemDetailsPanel({
           </fieldset>
         </fieldset>
 
-        <IngredientStock itemId={item.id} />
+        {showRecipe && <IngredientStock itemId={item.id} />}
 
         {canWrite && (
           <div className="mx-5 mb-4 divide-y overflow-hidden rounded-lg border">
-            <EditorRow label="Recipe" onClick={onOpenRecipe}>
-              <span className={cn('font-medium', RECIPE_TONE[recipe.tone])}>{recipe.text}</span>
-            </EditorRow>
+            {showRecipe && (
+              <EditorRow label="Recipe" onClick={onOpenRecipe}>
+                <span className={cn('font-medium', RECIPE_TONE[recipe.tone])}>{recipe.text}</span>
+              </EditorRow>
+            )}
             {item.isActive && (
               <EditorRow label="Choices" onClick={onOpenChoices}>
                 {choicesSummary(item)}

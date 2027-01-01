@@ -45,7 +45,7 @@ export const GUEST_PHONE_OTP_PATH = '/reservations/guests/phone-otp';
 export const RESTAURANT_PHONE_OTP_PATH = '/qr-orders/settings/phone-otp';
 
 /**
- * Whether this server wants phone numbers verified with a WhatsApp code. False on local or staging
+ * Whether this server wants phone numbers verified with an SMS code. False on local or staging
  * servers running with PHONE_VERIFICATION_DISABLED=true. `undefined` while loading or if the call
  * failed: callers treat that as "required", so a broken request never skips verification.
  */

@@ -118,6 +118,8 @@ describe('OrdersService.list', () => {
       isOwner: false,
       permissions: [Permission.ORDER_READ],
       emailVerifiedAt: null,
+      features: [],
+      subscription: null,
       ...overrides,
     };
   }
@@ -220,45 +222,146 @@ describe('OrdersService.list', () => {
   });
 });
 
-describe('OrdersService.updateKotStatus · QR tickets (REST-88)', () => {
-  const actor = { userId: 'chef', restaurantId: 'r1' } as unknown as Actor;
-  function setupKot(ticket: Record<string, unknown>) {
-    const record = {
-      id: 'k1',
-      orderId: 'o1',
-      kotNumber: 'KOT-000001',
-      destination: 'KITCHEN',
-      status: 'PREPARING',
-      createdAt: new Date(),
-      items: [],
-      order: {
-        table: { id: 't7', tableNumber: '7', mergedTables: [], section: { id: 's', name: 'Main' } },
-      },
-      source: 'QR',
-      guestNotifiedAt: null,
-      approvedByUser: { name: 'Arjun Mehta' },
-      qrRoundId: 'round-1',
-      qrRound: { sessionId: 'visit-1', tableId: 't7' },
-      ...ticket,
-    };
-    const repository = {
-      withLockedKot: (_r: string, _id: string, run: (c: unknown) => unknown) =>
-        run({ kot: { ...record, status: 'PREPARING' }, setStatus: async () => record }),
-    } as unknown as OrdersRepository;
-    const publish = jest.fn().mockResolvedValue(undefined);
-    const service = new OrdersService(
-      repository,
-      { ticketReady: jest.fn() } as unknown as NotificationsService,
-      { publish } as unknown as QrRealtimePublisher,
-      { scheduleAutomatic: jest.fn() } as unknown as ThermalPrintingService,
-      { consumeKot: jest.fn() } as unknown as StockConsumptionService,
-    );
-    return { service, publish };
-  }
+/** A ticket line, started and cooking unless overridden. */
+function dish(id: string, overrides: Record<string, unknown> = {}) {
+  return {
+    id,
+    orderItemId: `line-${id}`,
+    quantity: 1,
+    voidedQuantity: 0,
+    readyQuantity: 0,
+    servedQuantity: 0,
+    servingGroup: 1,
+    calledAt: new Date(),
+    readyAt: null,
+    status: 'PREPARING',
+    componentMenuItemId: null,
+    nameSnapshot: id,
+    instructionsSnapshot: null,
+    stockUsageIssue: null,
+    voids: [],
+    coveredBy: [],
+    orderItem: { menuItemId: 'm1', specialInstructions: null, variantName: null },
+    ...overrides,
+  };
+}
 
-  it('tells the guest "on its way" once the whole round is ready', async () => {
-    const { service, publish } = setupKot({ status: 'READY', guestNotifiedAt: new Date() });
-    await service.updateKotStatus(actor, 'k1', { status: 'READY', expectedStatus: 'PREPARING' });
+function ticket(id: string, overrides: Record<string, unknown> = {}) {
+  return {
+    id,
+    orderId: 'o1',
+    kotNumber: 'KOT-000042',
+    destination: 'KITCHEN',
+    status: 'PREPARING',
+    voidedAt: null,
+    heldAt: null,
+    createdAt: new Date(),
+    items: [dish(`${id}-dal`)],
+    order: {
+      table: { id: 't7', tableNumber: '7', mergedTables: [], section: { id: 's', name: 'Main' } },
+    },
+    source: 'STAFF',
+    guestNotifiedAt: null,
+    approvedByUser: null,
+    qrRoundId: null,
+    qrRound: null,
+    ...overrides,
+  };
+}
+
+type Ticket = ReturnType<typeof ticket>;
+type Change = { id: string; start?: boolean; readyQuantity?: number; servedQuantity?: number };
+
+/** Applies changes to the fake ticket the way the repository would. */
+function applied(row: Ticket, changes: Change[]): Ticket {
+  return {
+    ...row,
+    items: row.items.map((item) => {
+      const change = changes.find(({ id }) => id === item.id);
+      return change
+        ? {
+            ...item,
+            readyQuantity: change.readyQuantity ?? item.readyQuantity,
+            servedQuantity: change.servedQuantity ?? item.servedQuantity,
+          }
+        : item;
+    }),
+  };
+}
+
+function setupKots(
+  tickets: Ticket[],
+  options: {
+    kitchen?: boolean;
+    bar?: boolean;
+    roundReady?: boolean;
+    next?: { group: number; itemCount: number; reminder: boolean } | null;
+  } = {},
+) {
+  const tx = {};
+  const dispatchSettings = async () => ({
+    dispatchKitchenEnabled: options.kitchen ?? false,
+    dispatchBarEnabled: options.bar ?? false,
+  });
+  const nextServingGroup = async () => options.next ?? null;
+  const applyItems = jest.fn(
+    async (
+      row: Ticket,
+      changes: Change[],
+      _event: { action: string; reason: string },
+    ): Promise<{ record: Ticket; roundReady: boolean }> => ({
+      record: applied(row, changes),
+      roundReady: options.roundReady ?? false,
+    }),
+  );
+  const repository = {
+    withLockedKot: (_r: string, _id: string, run: (c: unknown) => unknown) =>
+      run({
+        kot: tickets[0],
+        tx,
+        dispatchSettings,
+        nextServingGroup,
+        applyItems: (changes: Change[], event: { action: string; reason: string }) =>
+          applyItems(tickets[0]!, changes, event),
+      }),
+    withLockedOrderKots: (
+      _r: string,
+      _o: string,
+      _ids: string[],
+      _u: string,
+      run: (c: unknown) => unknown,
+    ) => run({ tickets, dispatchSettings, nextServingGroup, applyItems }),
+  } as unknown as OrdersRepository;
+  const publish = jest.fn().mockResolvedValue(undefined);
+  const notifications = { ticketReady: jest.fn(), nextGroupReminder: jest.fn() };
+  const consumeKot = jest.fn().mockResolvedValue(undefined);
+  const service = new OrdersService(
+    repository,
+    notifications as unknown as NotificationsService,
+    { publish } as unknown as QrRealtimePublisher,
+    { scheduleAutomatic: jest.fn() } as unknown as ThermalPrintingService,
+    { consumeKot } as unknown as StockConsumptionService,
+  );
+  return { service, applyItems, publish, notifications, consumeKot, tx };
+}
+
+const chef = { userId: 'chef', restaurantId: 'r1' } as unknown as Actor;
+const markReady = (id: string, from: number, to: number) => ({
+  action: 'READY' as const,
+  items: [{ id, expectedReadyQuantity: from, readyQuantity: to }],
+});
+
+describe('OrdersService.updateKotItems · QR tickets (REST-88)', () => {
+  const qr = {
+    source: 'QR',
+    approvedByUser: { name: 'Arjun Mehta' },
+    qrRoundId: 'round-1',
+    qrRound: { sessionId: 'visit-1', tableId: 't7' },
+  };
+
+  it('tells the guest the food is ready once the whole round is ready', async () => {
+    const { service, publish } = setupKots([ticket('k1', qr)], { roundReady: true });
+    await service.updateKotItems(chef, 'k1', markReady('k1-dal', 0, 1));
     expect(publish).toHaveBeenCalledWith('r1', ['visit-1'], {
       kind: 'round.ready',
       tableId: 't7',
@@ -266,9 +369,10 @@ describe('OrdersService.updateKotStatus · QR tickets (REST-88)', () => {
     });
   });
 
-  it('sends plain kitchen progress while another ticket of the round is still cooking', async () => {
-    const { service, publish } = setupKot({ status: 'READY', guestNotifiedAt: null });
-    await service.updateKotStatus(actor, 'k1', { status: 'READY', expectedStatus: 'PREPARING' });
+  it('sends plain kitchen progress when the round was not just completed', async () => {
+    // The stamp stays after an undo, so ticking the dish again must not announce it twice.
+    const { service, publish } = setupKots([ticket('k1', { ...qr, guestNotifiedAt: new Date() })]);
+    await service.updateKotItems(chef, 'k1', markReady('k1-dal', 0, 1));
     expect(publish).toHaveBeenCalledWith(
       'r1',
       ['visit-1'],
@@ -277,72 +381,207 @@ describe('OrdersService.updateKotStatus · QR tickets (REST-88)', () => {
   });
 
   it('publishes nothing for staff-entered tickets', async () => {
-    const { service, publish } = setupKot({
-      source: 'STAFF',
-      qrRound: null,
-      qrRoundId: null,
-      status: 'READY',
-    });
-    await service.updateKotStatus(actor, 'k1', { status: 'READY', expectedStatus: 'PREPARING' });
+    const { service, publish } = setupKots([ticket('k1')]);
+    await service.updateKotItems(chef, 'k1', markReady('k1-dal', 0, 1));
     expect(publish).not.toHaveBeenCalled();
   });
 });
 
-describe('OrdersService.updateKotStatus · sales deduction (REST-102)', () => {
-  const actor = { userId: 'chef', restaurantId: 'r1' } as unknown as Actor;
-  function setupConsumption(current: 'PENDING' | 'PREPARING') {
-    const record = {
-      id: 'k1',
-      orderId: 'o1',
-      kotNumber: 'KOT-000042',
-      destination: 'KITCHEN',
-      status: current,
-      controlVersion: 0,
-      acceptedAt: null,
-      heldAt: null,
-      holdReason: null,
-      isPriority: false,
-      targetSeconds: null,
-      createdAt: new Date(),
-      items: [],
-      order: {
-        table: { id: 't1', tableNumber: '1', mergedTables: [], section: { id: 's', name: 'Main' } },
-      },
-      source: 'STAFF',
-      guestNotifiedAt: null,
-      approvedByUser: null,
-      qrRoundId: null,
-      qrRound: null,
-    };
-    const tx = {};
-    const repository = {
-      withLockedKot: (_r: string, _id: string, run: (c: unknown) => unknown) =>
-        run({ kot: record, tx, setStatus: async () => record }),
-    } as unknown as OrdersRepository;
-    const consumeKot = jest.fn().mockResolvedValue(undefined);
-    const service = new OrdersService(
-      repository,
-      { ticketReady: jest.fn() } as unknown as NotificationsService,
-      { publish: jest.fn() } as unknown as QrRealtimePublisher,
-      { scheduleAutomatic: jest.fn() } as unknown as ThermalPrintingService,
-      { consumeKot } as unknown as StockConsumptionService,
-    );
-    return { service, consumeKot, tx };
-  }
-
-  it('deducts recipe stock when the kitchen starts preparing a ticket', async () => {
-    const { service, consumeKot, tx } = setupConsumption('PENDING');
-    await service.updateKotStatus(actor, 'k1', { status: 'PREPARING', expectedStatus: 'PENDING' });
+describe('OrdersService.updateKotItems · sales deduction (REST-102)', () => {
+  it('deducts recipe stock only for the dishes being started', async () => {
+    const pending = { status: 'PENDING' };
+    const { service, consumeKot, tx } = setupKots([
+      ticket('k1', { items: [dish('soup', pending), dish('dal', pending)] }),
+    ]);
+    await service.updateKotItems(chef, 'k1', { action: 'START', itemIds: ['soup'] });
     expect(consumeKot).toHaveBeenCalledWith(tx, 'r1', 'chef', {
       id: 'k1',
       kotNumber: 'KOT-000042',
+      itemIds: ['soup'],
     });
   });
 
   it('does not deduct again on later steps', async () => {
-    const { service, consumeKot } = setupConsumption('PREPARING');
-    await service.updateKotStatus(actor, 'k1', { status: 'READY', expectedStatus: 'PREPARING' });
+    const { service, consumeKot } = setupKots([ticket('k1')]);
+    await service.updateKotItems(chef, 'k1', markReady('k1-dal', 0, 1));
     expect(consumeKot).not.toHaveBeenCalled();
+  });
+});
+
+describe('OrdersService.updateKotItems · dish by dish (REST-182)', () => {
+  const naan = (overrides: Record<string, unknown> = {}) =>
+    ticket('k1', { items: [dish('Butter Naan', { quantity: 6, ...overrides })] });
+
+  it('records part quantities in the ticket history', async () => {
+    const { service, applyItems } = setupKots([naan({ readyQuantity: 1 })]);
+    await service.updateKotItems(chef, 'k1', markReady('Butter Naan', 1, 2));
+    expect(applyItems).toHaveBeenCalledWith(
+      expect.anything(),
+      [{ id: 'Butter Naan', readyQuantity: 2 }],
+      { action: 'ITEM_READY', reason: 'Butter Naan 2 of 6' },
+    );
+  });
+
+  it('undoes a tick until that quantity was sent', async () => {
+    const { service, applyItems } = setupKots([naan({ readyQuantity: 4, servedQuantity: 2 })]);
+    await service.updateKotItems(chef, 'k1', markReady('Butter Naan', 4, 2));
+    expect(applyItems.mock.calls[0]?.[2]).toMatchObject({ action: 'ITEM_UNDO' });
+    await expect(
+      service.updateKotItems(chef, 'k1', markReady('Butter Naan', 4, 1)),
+    ).rejects.toThrow(/already sent to the table/);
+  });
+
+  it.each([
+    ['the ready count is stale', naan({ readyQuantity: 2 }), markReady('Butter Naan', 1, 2)],
+    ['more is ready than ordered', naan(), markReady('Butter Naan', 0, 7)],
+    ['the dish has not been started', naan({ status: 'PENDING' }), markReady('Butter Naan', 0, 1)],
+    [
+      'the dish waits for the captain',
+      naan({ status: 'PENDING', calledAt: null }),
+      { action: 'START' as const, itemIds: ['Butter Naan'] },
+    ],
+    [
+      'the dish was already started',
+      naan(),
+      { action: 'START' as const, itemIds: ['Butter Naan'] },
+    ],
+    ['the dish was voided', naan({ voidedQuantity: 6 }), markReady('Butter Naan', 0, 0)],
+    ['the ticket is on hold', { ...naan(), heldAt: new Date() }, markReady('Butter Naan', 0, 1)],
+    [
+      'more is served than ready',
+      naan({ readyQuantity: 1 }),
+      { action: 'SERVE' as const, items: [{ id: 'Butter Naan', quantity: 2 }] },
+    ],
+  ])('refuses when %s', async (_name, row, input) => {
+    const { service, applyItems } = setupKots([row as Ticket]);
+    await expect(service.updateKotItems(chef, 'k1', input)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(applyItems).not.toHaveBeenCalled();
+  });
+
+  it('says "Order ready" once per group, not once per dish', async () => {
+    const items = [dish('soup'), dish('tikka'), dish('cake', { servingGroup: 2 })];
+    const first = setupKots([ticket('k1', { items })]);
+    await first.service.updateKotItems(chef, 'k1', markReady('soup', 0, 1));
+    expect(first.notifications.ticketReady).not.toHaveBeenCalled();
+
+    const last = setupKots([
+      ticket('k1', { items: [dish('soup', { readyQuantity: 1 }), ...items.slice(1)] }),
+    ]);
+    await last.service.updateKotItems(chef, 'k1', markReady('tikka', 0, 1));
+    expect(last.notifications.ticketReady).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['everything started is served', true, 1],
+    ['a started dish is still unserved', false, 0],
+  ])('reminds the captain only when %s', async (_name, reminder, calls) => {
+    const { service, notifications } = setupKots([naan({ readyQuantity: 6 })], {
+      next: { group: 2, itemCount: 1, reminder },
+    });
+    await service.updateKotItems(chef, 'k1', {
+      action: 'SERVE',
+      items: [{ id: 'Butter Naan', quantity: 6 }],
+    });
+    expect(notifications.nextGroupReminder).toHaveBeenCalledTimes(calls);
+  });
+});
+
+describe('OrdersService · order dispatch (REST-180)', () => {
+  const ready = (id: string, overrides: Record<string, unknown> = {}) =>
+    ticket(id, {
+      status: 'READY',
+      items: [dish(`${id}-dal`, { status: 'READY', readyQuantity: 1 })],
+      ...overrides,
+    });
+  const slip = (...ids: string[]) => ({
+    orderId: 'o1',
+    items: ids.map((id) => ({ kotItemId: `${id}-dal`, quantity: 1 })),
+  });
+  const on = { kitchen: true, bar: true };
+  const serve = { action: 'SERVE' as const, items: [{ id: 'k1-dal', quantity: 1 }] };
+
+  it('refuses completion at a station that uses dispatch', async () => {
+    const { service, applyItems } = setupKots([ready('k1')], { kitchen: true });
+    await expect(service.updateKotItems(chef, 'k1', serve)).rejects.toThrow(
+      new ConflictException('This order goes through dispatch. Send it from the Dispatch screen.'),
+    );
+    expect(applyItems).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['dispatch is off', { kitchen: false, bar: false }],
+    ['only the other station uses dispatch', { kitchen: false, bar: true }],
+  ])('lets the kitchen complete its dishes when %s', async (_name, switches) => {
+    const { service, applyItems } = setupKots([ready('k1')], switches);
+    await service.updateKotItems(chef, 'k1', serve);
+    expect(applyItems.mock.calls[0]?.[1]).toEqual([{ id: 'k1-dal', servedQuantity: 1 }]);
+  });
+
+  it('sends every ticket on the slip, then reminds the captain once', async () => {
+    const { service, applyItems, notifications } = setupKots(
+      [ready('k1'), ready('k2', { destination: 'BAR' })],
+      { ...on, next: { group: 2, itemCount: 1, reminder: true } },
+    );
+    await expect(service.sendDispatch(chef, slip('k2', 'k1'))).resolves.toEqual(slip('k2', 'k1'));
+    expect(applyItems).toHaveBeenCalledTimes(2);
+    expect(notifications.nextGroupReminder).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns 404 when a dish is not on that order', async () => {
+    const { service, applyItems } = setupKots([ready('k1')], on);
+    await expect(service.sendDispatch(chef, slip('k1', 'missing'))).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(applyItems).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['was already sent', { items: [dish('k2-dal', { readyQuantity: 1, servedQuantity: 1 })] }],
+    ['has more ready now', { items: [dish('k2-dal', { quantity: 3, readyQuantity: 2 })] }],
+    ['was voided', { voidedAt: new Date() }],
+  ])('sends nothing when one dish %s', async (_name, change) => {
+    const { service, applyItems, publish } = setupKots([ready('k1'), ready('k2', change)], on);
+    await expect(service.sendDispatch(chef, slip('k1', 'k2'))).rejects.toThrow(
+      /changed on another screen/,
+    );
+    expect(applyItems).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing when dispatch is off for one of the stations', async () => {
+    const { service, applyItems } = setupKots([ready('k1'), ready('k2', { destination: 'BAR' })], {
+      kitchen: true,
+    });
+    await expect(service.sendDispatch(chef, slip('k1', 'k2'))).rejects.toThrow(
+      'Dispatch is off for this station.',
+    );
+    expect(applyItems).not.toHaveBeenCalled();
+  });
+
+  it('updates the guest tracker once per QR round', async () => {
+    const round = (id: string) => ({
+      qrRoundId: id,
+      qrRound: { sessionId: 'visit-1', tableId: 't7' },
+    });
+    const { service, publish } = setupKots(
+      [
+        ready('k1', round('round-1')),
+        ready('k2', { ...round('round-1'), destination: 'BAR' }),
+        ready('k3', round('round-2')),
+        ready('k4'),
+      ],
+      on,
+    );
+    await service.sendDispatch(chef, slip('k1', 'k2', 'k3', 'k4'));
+    expect(publish.mock.calls).toEqual(
+      ['round-1', 'round-2'].map((roundId) => [
+        'r1',
+        ['visit-1'],
+        { kind: 'round.kitchen', tableId: 't7', roundId },
+      ]),
+    );
   });
 });
 

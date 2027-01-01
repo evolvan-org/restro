@@ -8,6 +8,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
 import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
+import { corsOrigin } from './config/cors-origin';
 
 async function bootstrap() {
   // Preserve the exact request bytes for Razorpay and WhatsApp webhook signature checks.
@@ -26,7 +27,7 @@ async function bootstrap() {
   app.useGlobalFilters(new HttpExceptionFilter());
 
   app.enableCors({
-    origin: config.get<string>('WEB_ORIGIN') ?? true,
+    origin: corsOrigin(config.get<string>('WEB_ORIGIN'), config.get<string>('ADMIN_ORIGIN')),
     credentials: true,
   });
 
@@ -50,6 +51,7 @@ async function bootstrap() {
     .addTag('qr ordering (guest)', 'Public QR table ordering: menu, cart, rounds, bill and split')
     .addTag('qr ordering (staff)', 'Captain approval queue, escalation, QR payments and settings')
     .addTag('payments', 'Razorpay online payments (webhook)')
+    .addTag('admin', 'Master Admin: restaurants, packages and plan overrides (admin token only)')
     .build();
   const document = SwaggerModule.createDocument(app, swaggerConfig);
   SwaggerModule.setup('api/docs', app, document);

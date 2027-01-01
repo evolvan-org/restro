@@ -1,9 +1,14 @@
-import type {
-  InventoryBatch,
-  InventoryItem,
-  InventoryItemStatusFilter,
-  InventoryListItem,
-  InventoryMovement,
+import {
+  bottleVolumeLabel,
+  displaySupplyPrice,
+  type InventoryBatch,
+  type InventoryItem,
+  type InventoryItemStatusFilter,
+  type InventoryListItem,
+  type InventoryMovement,
+  type InventorySupplyUnit,
+  type PriceDifference,
+  type SupplyPrice,
 } from '@rms/api-contract';
 
 import { formatAmount } from '@/lib/format';
@@ -110,6 +115,19 @@ export function quantityText(quantity: string | number, unit: InventoryItem['bas
   return unit ? `${text} ${unitShort[unit]}` : text;
 }
 
+/**
+ * On-hand stock as shown in lists: a liquid stocked in ml with a bottle size reads in bottles + ml
+ * ("3 bottles + 60 ml", REST-158); anything else as `quantityText`.
+ */
+export function stockText(
+  item: Pick<InventoryItem, 'currentStock' | 'baseUnit' | 'unitVolumeMl'>,
+): string {
+  if (item.baseUnit === 'ML' && item.unitVolumeMl && Number(item.unitVolumeMl) > 0) {
+    return bottleVolumeLabel(Number(item.currentStock), Number(item.unitVolumeMl));
+  }
+  return quantityText(item.currentStock, item.baseUnit);
+}
+
 export type ItemAlert = { tone: 'low' | 'expiring' | 'recount' | 'setup'; text: string };
 
 /** The banner for what needs attention, most urgent first; null when nothing does. */
@@ -187,3 +205,67 @@ export const MOVEMENT_TONE: Record<InventoryMovement['kind'], string> = {
   SALE: 'bg-secondary text-muted-foreground',
   SALE_REVERSAL: 'bg-secondary text-muted-foreground',
 };
+
+/** ₹380, ₹380.50; prices under a rupee keep up to 4 decimals. */
+export function formatRupees(value: number): string {
+  const digits = Math.abs(value) < 1 ? 4 : 2;
+  const rounded = Number(value.toFixed(digits));
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    minimumFractionDigits: Number.isInteger(rounded) ? 0 : 2,
+    maximumFractionDigits: digits,
+  }).format(rounded);
+}
+
+/** One supplier unit in a price: ₹380 per kg, ₹58 per litre. */
+export const PRICE_UNIT: Record<InventorySupplyUnit, string> = {
+  G: 'g',
+  KG: 'kg',
+  ML: 'mL',
+  L: 'litre',
+  UNIT: 'piece',
+  PACK: 'pack',
+  BOX: 'box',
+  BAG: 'bag',
+};
+const CONTENTS_UNIT = { G: 'g', KG: 'kg', ML: 'mL', L: 'L', UNIT: 'pieces' } as const;
+
+/** A supplier price as people say it: "₹380/kg", "₹2,750/bag · 25 kg". */
+export function formatSupplyPrice(price: SupplyPrice): string {
+  const { unitCost, unit, packageSize } = displaySupplyPrice(price);
+  const contents = packageSize
+    ? ` · ${Number(packageSize.quantity)} ${CONTENTS_UNIT[packageSize.unit]}`
+    : '';
+  return `${formatRupees(Number(unitCost))}/${PRICE_UNIT[unit]}${contents}`;
+}
+
+export type DifferenceTone = 'up' | 'down' | 'same' | 'none';
+
+export const DIFFERENCE_CHIP: Record<DifferenceTone, string> = {
+  up: 'bg-red-100 text-red-800',
+  down: 'bg-green-100 text-green-800',
+  same: 'bg-muted text-foreground',
+  none: 'bg-amber-100 text-amber-900',
+};
+
+/** Paid against set price. The arrow says the direction, so the colour is never the only sign. */
+export function differenceLabel(
+  setPrice: SupplyPrice | null,
+  difference: PriceDifference | null,
+): { tone: DifferenceTone; text: string } {
+  if (!setPrice) return { tone: 'none', text: 'No set price' };
+  if (!difference) return { tone: 'same', text: 'Same' };
+  const change = Number(difference.change);
+  return {
+    tone: change > 0 ? 'up' : 'down',
+    text: `${change > 0 ? '▲' : '▼'} ${formatRupees(Math.abs(change))} (${Math.abs(difference.changePercent)}%)`,
+  };
+}
+
+/** "₹30 per kg above the set price of ₹380/kg" */
+export function differenceSentence(setPrice: SupplyPrice, difference: PriceDifference): string {
+  const change = Number(difference.change);
+  const unit = PRICE_UNIT[displaySupplyPrice(setPrice).unit];
+  return `${formatRupees(Math.abs(change))} per ${unit} ${change > 0 ? 'above' : 'below'} the set price of ${formatSupplyPrice(setPrice)}`;
+}

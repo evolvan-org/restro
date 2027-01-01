@@ -10,7 +10,6 @@ import {
 import { computeBillTotals } from '@rms/shared';
 import { cn } from 'cn';
 import {
-  ArrowLeft,
   Check,
   CircleAlert,
   Footprints,
@@ -28,7 +27,10 @@ import { useRouter } from 'next/navigation';
 import { type ReactElement, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
+import { PageHeader } from '@/components/PageHeader';
+import { STICKY_RAIL_MD } from '@/components/PageHeader/classes';
 import { DestinationTag, QrStatusPill, QrTimer, VegMark } from '@/components/QrStatus';
+import { ServingGroupPicker } from '@/components/ServingGroups';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
@@ -53,10 +55,17 @@ export default function QrRoundReview({ roundId }: { roundId: string }): ReactEl
   const round = useQrRound(roundId);
   const queue = useQrQueue('mine');
   const now = useNow(1000);
+  const loaded = !round.isPending && !round.isError && round.data;
 
   return (
     <div className="lg:grid lg:min-h-[calc(100svh-3.5rem)] lg:grid-cols-[300px_minmax(0,1fr)]">
-      <aside className="hidden border-r lg:block" aria-label="Awaiting approval">
+      {!loaded && (
+        <PageHeader title="QR order" back={{ label: 'Back to QR orders', href: '/qr-orders' }} />
+      )}
+      <aside
+        className={cn('hidden border-r lg:block', STICKY_RAIL_MD)}
+        aria-label="Awaiting approval"
+      >
         <div className="px-3.5 pt-4">
           <h2 className="mb-2 text-xs font-bold tracking-[0.06em] text-muted-foreground uppercase">
             Awaiting approval{' '}
@@ -101,6 +110,8 @@ export default function QrRoundReview({ roundId }: { roundId: string }): ReactEl
 function ReviewBody({ detail, now }: { detail: QrRoundDetail; now: number }): ReactElement {
   const router = useRouter();
   const [edits, setEdits] = useState<Record<string, Edit>>({});
+  // Kept apart from `edits`: moving a dish isn't a change the guest is told about (REST-182).
+  const [groups, setGroups] = useState<Record<string, number>>({});
   const [rejectOpen, setRejectOpen] = useState(false);
   // Set when staff seated another party at this table after these guests started ordering.
   const [partyConflict, setPartyConflict] = useState<QrRoundOtherPartyError | null>(null);
@@ -120,7 +131,14 @@ function ReviewBody({ detail, now }: { detail: QrRoundDetail; now: number }): Re
     const edit = edits[item.id];
     const quantity = edit ? (edit.outOfStock ? 0 : edit.quantity) : item.quantity;
     const outOfStock = edit?.outOfStock ?? item.status === 'OUT_OF_STOCK';
-    return { ...item, quantity, outOfStock, removed: quantity === 0 && !outOfStock };
+    const servingGroup = groups[item.id] ?? item.servingGroup;
+    return {
+      ...item,
+      quantity,
+      outOfStock,
+      servingGroup,
+      removed: quantity === 0 && !outOfStock,
+    };
   });
   const kitchen = lines.filter((line) => line.destination === 'KITCHEN' && line.quantity > 0);
   const bar = lines.filter((line) => line.destination === 'BAR' && line.quantity > 0);
@@ -166,7 +184,13 @@ function ReviewBody({ detail, now }: { detail: QrRoundDetail; now: number }): Re
   ): Promise<void> {
     try {
       await approve.mutateAsync({
-        items: Object.entries(edits).map(([id, edit]) => ({ id, ...edit })),
+        items: detail.items
+          .filter(({ id }) => edits[id] || groups[id])
+          .map(({ id }) => ({
+            id,
+            ...(edits[id] ?? { outOfStock: false }),
+            ...(groups[id] && { servingGroup: groups[id] }),
+          })),
         ...(partyResolution && { partyResolution }),
       });
       setPartyConflict(null);
@@ -185,23 +209,12 @@ function ReviewBody({ detail, now }: { detail: QrRoundDetail; now: number }): Re
 
   return (
     <div>
-      {/* top-14: sticks just under the sticky app header (h-14) instead of sliding beneath it. */}
-      <div className="sticky top-14 z-10 flex min-h-14 items-center gap-2.5 border-b bg-background px-2 lg:min-h-16 lg:px-6">
-        <Link
-          href="/qr-orders"
-          aria-label="Back to QR orders"
-          className={buttonVariants({ variant: 'ghost', size: 'icon-lg' })}
-        >
-          <ArrowLeft aria-hidden />
-        </Link>
-        <h1 className="flex-1 text-lg font-bold lg:text-[22px]">
-          Table {detail.table.number} · Round {detail.roundNumber}
-        </h1>
-        <span className="hidden lg:inline-flex">
-          <QrStatusPill status={detail.status} />
-        </span>
-        {waiting && <QrTimer tone={tone} text={formatWaiting(detail.submittedAt, now)} />}
-      </div>
+      <PageHeader
+        title={`Table ${detail.table.number} · Round ${detail.roundNumber}`}
+        back={{ label: 'Back to QR orders', href: '/qr-orders' }}
+        meta={<QrStatusPill status={detail.status} />}
+        actions={waiting && <QrTimer tone={tone} text={formatWaiting(detail.submittedAt, now)} />}
+      />
 
       <div className="mx-auto max-w-3xl px-4 lg:px-6">
         <div className="flex items-center gap-2.5 border-b py-3">
@@ -335,6 +348,19 @@ function ReviewBody({ detail, now }: { detail: QrRoundDetail; now: number }): Re
                     )}
                   </div>
                 </div>
+                {actionable && line.quantity > 0 && (
+                  <div className="mt-2 ml-[26px] flex items-center gap-3 text-[13px] text-muted-foreground">
+                    Serve
+                    <ServingGroupPicker
+                      name={line.name}
+                      value={line.servingGroup}
+                      disabled={busy}
+                      onChange={(group) =>
+                        setGroups((current) => ({ ...current, [line.id]: group }))
+                      }
+                    />
+                  </div>
+                )}
                 {line.outOfStock ? (
                   <div
                     className="mt-2 flex items-center gap-2 rounded-[7px] px-2.5 py-2 text-[13px] font-semibold"
@@ -405,18 +431,20 @@ function ReviewBody({ detail, now }: { detail: QrRoundDetail; now: number }): Re
       {actionable && (
         <div className="sticky bottom-[var(--mobile-bottom-bar-height,0px)] z-20 border-t bg-background px-4 pt-3 pb-4 lg:px-6 lg:py-3.5">
           <div className="mx-auto flex max-w-3xl flex-col gap-2.5 lg:flex-row-reverse">
-            <Button
-              className="min-h-14 w-full text-base lg:flex-1"
-              disabled={busy || lines.every((line) => line.quantity === 0)}
-              onClick={() => void handleApprove()}
-            >
-              <Check aria-hidden /> {approve.isPending ? 'Sending…' : 'Approve & send to kitchen'}
-            </Button>
-            <ContextualHelp topic="Approve and send">
-              {
-                'Approving accepts the guest round and sends the remaining items to the preparation stations.'
-              }
-            </ContextualHelp>
+            <div className="flex items-center gap-1 lg:flex-1">
+              <Button
+                className="min-h-14 flex-1 text-base"
+                disabled={busy || lines.every((line) => line.quantity === 0)}
+                onClick={() => void handleApprove()}
+              >
+                <Check aria-hidden /> {approve.isPending ? 'Sending…' : 'Approve & send to kitchen'}
+              </Button>
+              <ContextualHelp topic="Approve and send">
+                {
+                  'Approving accepts the guest round and sends the remaining items to the preparation stations.'
+                }
+              </ContextualHelp>
+            </div>
             <div className="flex gap-2.5">
               <Button
                 variant="outline"

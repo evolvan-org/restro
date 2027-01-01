@@ -319,6 +319,7 @@ export default function FloorBoard(): ReactElement | null {
       upNextTotal={upcoming.data?.meta.total ?? 0}
       nowMs={nowMs}
       canViewOrder={permissions.canViewOrder}
+      canStartOrder={permissions.canStartOrder}
       canTransitionStatus={permissions.canTransitionStatus}
       canEditReservation={permissions.canEditReservation}
       canReadReservations={canReadReservations}
@@ -575,6 +576,8 @@ export default function FloorBoard(): ReactElement | null {
             // Sticky under the app header, full height; its lists scroll on their own.
             // Stops above the bottom nav where it shows (lg up to 80rem, and touch tablets).
             'sticky top-14 z-10 hidden h-[calc(100svh_-_3.5rem_-_var(--mobile-bottom-bar-height,0px))] w-[300px] shrink-0 flex-col self-start border-l bg-muted/40 lg:flex xl:w-[320px]',
+            // Ends the lists above the floating "Getting started" button, so it covers nothing.
+            '[body:has(#getting-started)_&]:pb-16',
             // Above the drag backdrop; opaque so the faded page doesn't show through.
             isDragging && 'z-50 dark:bg-primary',
           )}

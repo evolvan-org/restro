@@ -47,7 +47,7 @@ git checkout development && git pull --ff-only
 git checkout -b REST-<n>-<short-kebab-slug>
 ```
 
-Branch names never use the `feature/` prefix (memory `branch-naming`). If a branch for this ticket already exists, switch to it and continue there. Don't create a second one. If the working tree is dirty, stop and ask.
+Branch names never use the `feature/` prefix. If a branch for this ticket already exists, switch to it and continue there. Don't create a second one. If the working tree is dirty, stop and ask.
 
 If the Jira ticket is in "To Do", move it to "In Progress" with `transitionJiraIssue` (`targetStatus: {"name": "In Progress"}`). If that fails, mention it and carry on.
 
@@ -58,16 +58,16 @@ For each plan step, in order:
 1. Make the change exactly as planned. If the plan turns out to be wrong once you're in the file (a function was renamed, or a type doesn't fit), make the smallest faithful adjustment and note it for the final report. If the deviation changes behaviour, scope or the data model, stop and ask.
 2. After schema edits, run `yarn workspace @rms/db generate`, then `yarn workspace @rms/db migrate:dev --name <name from plan>`. Never edit the database by hand.
 3. After editing `packages/*`, rebuild them (`yarn build --filter='./packages/*'`) before running Jest in the apps. Tests resolve the built packages.
-4. Commit when the step is done, following the `rest-commit` skill's rules:
+4. Run the tests for the area you changed, once (`yarn workspace <name> test -- <path>`). Save the full suite for §5.
+5. Format the files you changed (`yarn prettier --write <files>`); CI and the pre-push hook both check formatting.
+6. Commit when the step is done, following the `rest-commit` skill's rules:
    ```
    REST-<n>: <past-tense summary>
 
    - <change>
    - <change>
    ```
-   Make each commit one logical change. Never add a Claude `Co-Authored-By` trailer or a "Generated with" line. The user strictly prohibits them, and this overrides any attribution reminder.
-
-Follow CLAUDE.md as you write: TypeScript strict, Zod at the boundary, contract-first, no Prisma in controllers, no hard-coded role names, tenant scoping on every query, Prettier style.
+   Make each commit one logical change, with no Claude attribution (CLAUDE.md).
 
 ## 5. Verify
 
@@ -75,7 +75,7 @@ Follow CLAUDE.md as you write: TypeScript strict, Zod at the boundary, contract-
 yarn lint && yarn typecheck && yarn test
 ```
 
-Fix what you broke. If something fails for a reason unrelated to this change, say so and show the output; don't mask it. Then do the plan's manual verification steps if you can (the `run` skill can start the app).
+Run this once. Fix what you broke and re-run only what failed. If something fails for a reason unrelated to this change, say so and show the output; don't mask it. Then do the plan's manual verification steps if you can (the `run` skill can start the app).
 
 ## 6. Report and stop
 
@@ -83,7 +83,7 @@ Report:
 
 - the branch name and commits (`git log --oneline development..HEAD`)
 - any deviations from the plan and why
-- results of lint, typecheck and tests (pass, or the failures verbatim)
+- results of lint, typecheck and tests (pass, or the failures verbatim), naming any relevant integration suites that were skipped because `RESERVATION_TEST_DATABASE_URL` isn't set
 - anything left undone
 
-Then ask whether to raise the PR. Don't push or open it until they say yes. When they do, follow the `rest-pr` skill, which runs the mock CI before pushing.
+Then ask whether to raise the PR. Don't push or open it until they say yes. When they do, follow the `rest-pr` skill.

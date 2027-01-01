@@ -10,6 +10,7 @@ import { type ReactElement, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import { Input } from '@/components/ui/input';
+import { SettingsHeaderActions } from '@/containers/RestaurantSettings/SettingsHeader';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { formatRoleLabel } from '@/lib/utils';
@@ -90,20 +91,15 @@ export function WastePolicySettings(): ReactElement | null {
 
   return (
     <div className="w-full space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold tracking-tight">Waste policy</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Limits and escalation for Kitchen and Bar
-          </p>
-        </div>
+      <SettingsHeaderActions>
         <Button
+          size="sm"
           disabled={!dirty || !thresholdValid || !limitValid || save.isPending}
           onClick={() => save.mutate({ dailyThresholdPct: threshold, singleEntryLimit: limit })}
         >
           Save changes
         </Button>
-      </div>
+      </SettingsHeaderActions>
 
       <div className="grid gap-3 sm:grid-cols-3" role="group" aria-label="Presets">
         {WASTE_POLICY_PRESETS.map((preset) => {
@@ -149,7 +145,7 @@ export function WastePolicySettings(): ReactElement | null {
             <label htmlFor="daily-threshold" className="text-sm font-medium">
               Daily threshold
             </label>
-            <ContextualHelp topic="Daily threshold">
+            <ContextualHelp topic="Daily threshold" besideLabel>
               {'Waste inside the recipe buffer is excluded from the daily percentage.'}
             </ContextualHelp>
           </div>
@@ -175,7 +171,7 @@ export function WastePolicySettings(): ReactElement | null {
             <label htmlFor="single-entry-limit" className="text-sm font-medium">
               Single-entry limit
             </label>
-            <ContextualHelp topic="Single-entry limit">
+            <ContextualHelp topic="Single-entry limit" besideLabel>
               {'A single entry above this amount is escalated immediately.'}
             </ContextualHelp>
           </div>
@@ -203,7 +199,7 @@ export function WastePolicySettings(): ReactElement | null {
       <section className="space-y-2 rounded-xl border bg-card p-5">
         <h3 className="font-medium">
           Escalation{' '}
-          <ContextualHelp topic="Waste escalation">
+          <ContextualHelp topic="Waste escalation" besideLabel>
             {
               'Over-limit entries appear in the review inbox and notify staff whose roles can review waste.'
             }
@@ -259,11 +255,6 @@ export function WasteReasonsSettings(): ReactElement | null {
 
   return (
     <div className="w-full space-y-6">
-      <div>
-        <h2 className="text-xl font-bold tracking-tight">Waste reasons</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Reasons staff pick when logging</p>
-      </div>
-
       <form
         className="flex flex-wrap gap-2"
         onSubmit={(event) => {
@@ -296,7 +287,7 @@ export function WasteReasonsSettings(): ReactElement | null {
               <th className="px-4 py-3 font-medium">Reason</th>
               <th className="px-4 py-3 font-medium">
                 Covered by recipe buffer
-                <ContextualHelp topic="Covered by recipe buffer">
+                <ContextualHelp topic="Covered by recipe buffer" besideLabel>
                   Waste inside the buffer is excluded when the daily waste threshold is calculated.
                 </ContextualHelp>
               </th>

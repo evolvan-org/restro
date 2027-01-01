@@ -1,7 +1,6 @@
 'use client';
 
 import { Dialog as SheetPrimitive } from '@base-ui/react/dialog';
-import { zodResolver } from '@hookform/resolvers/zod';
 import {
   API_ERROR_CODES,
   type CreateOrderRequest,
@@ -10,6 +9,7 @@ import {
   type MenuItem,
   openQrVisitErrorSchema,
 } from '@rms/api-contract';
+import { Feature } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 import { formatTableLabel } from '@rms/shared';
 import {
@@ -26,26 +26,27 @@ import {
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { type ReactElement, useCallback, useEffect, useRef, useState } from 'react';
-import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 
 import AddOrderItemDialog from '@/components/AddOrderItemDialog';
 import OrderingMenu from '@/components/OrderingMenu';
 import OrderItemEditors, { type OrderItemEditorsHandle } from '@/components/OrderItemEditors';
+import { PageHeader } from '@/components/PageHeader';
 import SendOrderDialog from '@/components/SendOrderDialog';
+import { ServingGroupPicker } from '@/components/ServingGroups';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { ContextualHelp } from '@/components/ui/contextual-help';
-import { Input } from '@/components/ui/input';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Sheet, SheetClose, SheetPortal, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
-import { TomSelect, TomSelectOption } from '@/components/ui/tom-select';
 import SendToWasteDialog from '@/components/VoidDialogs/SendToWasteDialog';
 import VoidItemDialog from '@/components/VoidDialogs/VoidItemDialog';
 import VoidOrderDialog from '@/components/VoidDialogs/VoidOrderDialog';
+import useFeatures from '@/hooks/auth/useFeatures';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
 import usePermissions from '@/hooks/auth/usePermissions';
 import useMobileLayout from '@/hooks/useMobileLayout';
 import { getApiErrorBody, getApiErrorMessage } from '@/lib/api-error';
+import { servingGroupName, usedServingGroups } from '@/lib/serving-groups';
+import { tableOrderHref } from '@/lib/table-order';
 import { cn } from '@/lib/utils';
 import {
   activeUnits,
@@ -58,24 +59,19 @@ import {
 import { useGenerateBill, useOrderBill } from '@/services/api/requests/bills';
 import {
   useAddOrderItem,
+  useArrangeServingGroups,
   useCurrentOrder,
   useFireOrder,
   useOpenOrder,
   useOrderingTable,
-  useOrderReservations,
   useRemoveOrderItem,
+  useStartNextGroup,
   useUpdateOrderItemInstructions,
   useUpdateOrderItemQuantity,
 } from '@/services/api/requests/orders';
 import { useSettleKitchenWaste } from '@/services/api/requests/voids';
 import { useShowChangeTableModal } from '@/store/hooks/modal';
 
-import {
-  getOpenOrderFormDefaults,
-  openOrderFormSchema,
-  type OpenOrderFormValues,
-  toCreateOrderRequest,
-} from './mappers';
 import styles from './order.module.css';
 
 type Props = { tableId: string };
@@ -106,6 +102,7 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const isAllowed = usePermissionGuard([Permission.ORDER_READ]);
   const { can } = usePermissions();
+  const { has } = useFeatures();
   const showChangeTable = useShowChangeTableModal();
   // Editor handles expose the existing RHF drafts; no duplicate form/error state.
   const itemEditors = useRef(new Map<string, OrderItemEditorsHandle>());
@@ -133,6 +130,8 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
   const { mutateAsync: updateOrderItemInstructions, ...updateInstructions } =
     useUpdateOrderItemInstructions();
   const { mutateAsync: sendOrder, ...fireOrder } = useFireOrder();
+  const { mutateAsync: arrangeGroups, isPending: isArranging } = useArrangeServingGroups();
+  const { mutateAsync: startNextGroup, isPending: isStartingGroup } = useStartNextGroup();
   const [isSendDialogOpen, setIsSendDialogOpen] = useState(false);
   const [voidingItemId, setVoidingItemId] = useState<string | null>(null);
   const [wastingItemId, setWastingItemId] = useState<string | null>(null);
@@ -144,6 +143,8 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
     updateQuantity.isPending ||
     updateInstructions.isPending ||
     fireOrder.isPending ||
+    isArranging ||
+    isStartingGroup ||
     isGeneratingBill;
   const canUpdate = can(Permission.ORDER_UPDATE);
   const canWrite = can(Permission.ORDER_WRITE);
@@ -158,25 +159,21 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
     // An explicit null delays the portal until its grid host exists, avoiding a body fallback.
     setCartContainer(cartMount.current);
   }, [current.data?.id]);
-  const { mutateAsync: openOrder, isPending: isOpening } = useOpenOrder();
+  const {
+    mutateAsync: openOrder,
+    isPending: isOpening,
+    error: openError,
+    variables: openVariables,
+  } = useOpenOrder();
   const table = useOrderingTable(
     tableId,
     isAllowed && isValidId && canWrite && current.data === null,
   );
   const needsCleaning = table.data?.currentStatus.code === 'NEEDS_CLEANING';
-  const reservations = useOrderReservations(
-    tableId,
-    isAllowed && isValidId && canWrite && current.data === null && can(Permission.RESERVATION_READ),
-  );
-  const {
-    register,
-    handleSubmit,
-    watch,
-    formState: { errors },
-  } = useForm<OpenOrderFormValues>({
-    resolver: zodResolver(openOrderFormSchema),
-    defaultValues: getOpenOrderFormDefaults(searchParams.get('reservationId') ?? ''),
-  });
+  // REST-160: links that mean "start" carry start=1; the screen opens the order once, then drops it.
+  const linkReservationId = searchParams.get('reservationId');
+  const start = searchParams.get('start') === '1';
+  const startHandled = useRef(false);
 
   // Set when guests at this table are already ordering by QR and no party is linked to them yet.
   const [openVisit, setOpenVisit] = useState<{
@@ -184,10 +181,6 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
     message: string;
   } | null>(null);
   const openVisitPromptRef = useRef<HTMLDivElement>(null);
-  const selectedReservationId = watch('reservationId');
-  useEffect(() => {
-    setOpenVisit(null);
-  }, [selectedReservationId]);
   useEffect(() => {
     if (openVisit) openVisitPromptRef.current?.focus();
   }, [openVisit]);
@@ -205,16 +198,55 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
     });
   }
 
-  async function onSubmit(values: OpenOrderFormValues): Promise<void> {
-    if (needsCleaning || openVisit) return;
-    const input = toCreateOrderRequest(tableId, values);
+  async function startOrder(reservationId: string): Promise<void> {
+    const input: CreateOrderRequest = { tableId, reservationId };
     try {
-      await openOrder(input);
+      const opened = await openOrder(input);
+      setOpenVisit(null);
+      // The API's 409 can return the booking's open order on another table.
+      if (opened.tableId !== tableId) router.replace(tableOrderHref(opened.tableId));
     } catch (error) {
-      // useOpenOrder reports other API failures; retain the reservation choice for correction/retry.
+      // useOpenOrder reports other API failures; the screen shows the reason with Try again.
       showOpenVisit(input, error);
     }
   }
+
+  useEffect(() => {
+    if (!start) {
+      startHandled.current = false;
+      return;
+    }
+    if (startHandled.current || !isAllowed || !isValidId) return;
+    if (current.isPending || current.isFetching || current.isError) return;
+    const noOrder = current.data === null;
+    // Without a booking in the link, wait for the table's current booking.
+    if (noOrder && canWrite && !linkReservationId && (table.isPending || table.isFetching)) {
+      return;
+    }
+    startHandled.current = true;
+    // Drop start=1 even when an order exists, so Back, refresh or a voided order can't restart.
+    router.replace(tableOrderHref(tableId, { reservationId: linkReservationId }));
+    if (!noOrder || !canWrite) return;
+    const reservationId = linkReservationId ?? table.data?.activeReservation?.id;
+    if (reservationId) void startOrder(reservationId);
+    // startOrder is recreated each render; the guard ref makes this run once per start link.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    start,
+    isAllowed,
+    isValidId,
+    current.isPending,
+    current.isFetching,
+    current.isError,
+    current.data,
+    canWrite,
+    linkReservationId,
+    table.isPending,
+    table.isFetching,
+    table.data,
+    tableId,
+    router,
+  ]);
 
   async function attachToOpenVisit(): Promise<void> {
     const input = openVisit?.input;
@@ -266,24 +298,51 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
   const unsentItems = activeItems
     .filter((item) => item.quantity > item.sentQuantity)
     .map((item) => ({ ...item, quantity: item.quantity - item.sentQuantity }));
+  // REST-182: dishes by serving group; an order served in one go keeps the plain list.
+  const servingGroups = usedServingGroups(activeItems);
+  const nextGroup = order?.nextServingGroup ?? null;
+  const sentStages = activeItems.flatMap((item) => item.kitchen ?? []);
+  const startedGroup =
+    order && sentStages.some(({ status }) => status !== 'COMPLETED') ? order.servingGroup : null;
+
+  function groupState(group: number): string {
+    const items = activeItems.filter((item) => item.servingGroup === group);
+    const stages = items.flatMap((item) => item.kitchen ?? []);
+    if (stages.length === 0) return 'Not sent';
+    if (group > (order?.servingGroup ?? 1) && stages.every(({ status }) => status === 'PENDING')) {
+      return 'Not started';
+    }
+    const unsent = items.some((item) => item.quantity > item.sentQuantity);
+    return !unsent && stages.every(({ status }) => status === 'COMPLETED')
+      ? 'Served'
+      : 'In progress';
+  }
+
+  async function handleStartGroup(): Promise<void> {
+    if (!order || !nextGroup) return;
+    try {
+      await startNextGroup({ orderId: order.id, expectedGroup: nextGroup.group });
+      toast.success(`${servingGroupName(nextGroup.group)} started`);
+    } catch {
+      // The request hook reports the error and refreshes the order.
+    }
+  }
+
   const cancelledItems = order?.items.filter((item) => item.status === 'CANCELLED') ?? [];
   // REST-115: captains void unsent / pending units; started ones need order:void-sent.
   const canVoidSent = can(Permission.ORDER_VOID_SENT);
   const canVoidItems =
     Boolean(order && ['OPEN', 'SUBMITTED'].includes(order.status)) &&
     (can(Permission.ORDER_VOID) || canVoidSent);
-  const orderStarted = activeItems.some((item) =>
-    (item.kitchen ?? []).some((stage) => stage.status !== 'PENDING'),
-  );
   const canChangeTable = can(Permission.RESERVATION_MOVE_TABLE);
   const canVoidOrder =
     can(Permission.ORDER_VOID) &&
     Boolean(order && ['OPEN', 'SUBMITTED'].includes(order.status)) &&
-    !orderStarted;
+    !order?.kitchenStarted;
   const voidingItem = activeItems.find((item) => item.id === voidingItemId) ?? null;
   // REST-151: anyone who logs waste can send a started dish to waste, with a photo as the proof.
   const orderOpen = Boolean(order && ['OPEN', 'SUBMITTED'].includes(order.status));
-  const canWasteItems = orderOpen && can(Permission.WASTE_LOG);
+  const canWasteItems = orderOpen && can(Permission.WASTE_LOG) && has(Feature.WASTE);
   const wastingItem = activeItems.find((item) => item.id === wastingItemId) ?? null;
   const error = current.error ?? table.error;
   const tableNumber = order
@@ -302,18 +361,13 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
 
   return (
     <section className={styles.screen}>
+      {/* Only the title and back sit in the app header; this route keeps its fixed-height shell. */}
+      <PageHeader
+        title={tableNumber ? `Table ${tableNumber}` : 'Table order'}
+        back={{ label: 'Back to floor', href: '/dashboard' }}
+      />
       <div className={styles.toolbar}>
-        <Link
-          href="/dashboard"
-          className="inline-flex shrink-0 items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="size-4" aria-hidden />
-          Back to floor
-        </Link>
         <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
-          <h1 className="text-sm font-semibold">
-            {tableNumber ? `Table ${tableNumber}` : 'Table order'}
-          </h1>
           {order && (
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <Badge>{order.status}</Badge>
@@ -391,149 +445,117 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
       )}
 
       {current.data === null && !error && (
-        <section className="max-w-lg space-y-4 rounded-lg border p-5" aria-label="Start order">
-          <h2 className="text-xl font-semibold">No open order</h2>
-          {canWrite ? (
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-              <p className="text-sm text-muted-foreground">Start an order for this table.</p>
-              <div className="space-y-2">
-                <div className="flex items-center gap-1">
-                  <label htmlFor="order-reservation" className="text-sm font-medium">
-                    Reservation
-                  </label>
-                  <ContextualHelp topic="Order reservation">
-                    Select an active reservation to associate this order with the booked visit.
-                  </ContextualHelp>
+        <section className="max-w-lg space-y-4 rounded-lg border p-5" aria-label="Table order">
+          {start || isOpening ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              Opening order…
+            </p>
+          ) : openVisit ? (
+            <div className="space-y-2">
+              <div
+                ref={openVisitPromptRef}
+                role="group"
+                tabIndex={-1}
+                aria-labelledby="start-order-visit-title"
+                aria-describedby="start-order-visit-description"
+                className="flex items-start gap-3 rounded-lg bg-muted/60 p-3"
+              >
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-amber-100 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300">
+                  <QrCode className="size-4" aria-hidden="true" />
                 </div>
-                <TomSelect
-                  id="order-reservation"
-                  disabled={isOpening || reservations.isPending || reservations.isError}
-                  aria-invalid={Boolean(errors.reservationId)}
-                  {...register('reservationId')}
-                >
-                  <TomSelectOption value="">Select an active reservation</TomSelectOption>
-                  {(reservations.data ?? []).map((reservation) => (
-                    <TomSelectOption key={reservation.id} value={reservation.id}>
-                      {reservation.guest.guestName} ·{' '}
-                      {new Date(reservation.reservationAt).toLocaleString()}
-                    </TomSelectOption>
-                  ))}
-                </TomSelect>
-                {errors.reservationId && (
-                  <p role="alert" className="text-sm text-destructive">
-                    {errors.reservationId.message}
+                <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+                  <p id="start-order-visit-title" className="font-semibold">
+                    {openVisit.input ? 'Is this the same party?' : 'QR visit in progress'}
                   </p>
-                )}
-                {reservations.isError && (
-                  <p role="alert" className="text-sm text-destructive">
-                    Reservations could not be loaded. Retry before starting the order.
-                    <Button type="button" variant="link" onClick={() => reservations.refetch()}>
-                      Retry reservations
-                    </Button>
+                  <p id="start-order-visit-description" className="text-sm text-muted-foreground">
+                    {openVisit.message}
                   </p>
-                )}
+                </div>
               </div>
-              <div className="space-y-2">
-                <label htmlFor="order-guests" className="text-sm font-medium">
-                  Guests
-                </label>
-                <Input
-                  id="order-guests"
-                  inputMode="numeric"
-                  maxLength={2}
-                  className="max-w-32"
+              <div className="flex flex-wrap gap-2">
+                {openVisit.input && (
+                  <Button
+                    type="button"
+                    className="min-h-11 whitespace-normal"
+                    disabled={isOpening}
+                    onClick={() => void attachToOpenVisit()}
+                  >
+                    {isOpening ? 'Attaching…' : 'Yes, attach to QR visit'}
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  className="min-h-11 whitespace-normal"
+                  variant="outline"
                   disabled={isOpening}
-                  aria-invalid={Boolean(errors.guestCount)}
-                  placeholder={String(
-                    reservations.data?.find((entry) => entry.id === watch('reservationId'))
-                      ?.partySize ?? '',
-                  )}
-                  {...register('guestCount')}
-                />
-                <p className="text-xs text-muted-foreground">
-                  Leave blank to use the reservation&apos;s party size.
-                </p>
-                {errors.guestCount && (
-                  <p role="alert" className="text-sm text-destructive">
-                    {errors.guestCount.message}
-                  </p>
-                )}
+                  onClick={() => {
+                    setOpenVisit(null);
+                    if (openVisit.input) {
+                      toast.info('Change this booking’s table, or review the QR order first.');
+                    }
+                  }}
+                >
+                  {openVisit.input ? 'No, different party' : 'Back'}
+                </Button>
               </div>
-              {table.data && !table.data.isActive && (
+            </div>
+          ) : openError ? (
+            <div role="alert" className="space-y-3">
+              <p className="text-sm text-destructive">
+                {getApiErrorMessage(openError, 'Unable to open the order.')}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {openVariables?.reservationId && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => void startOrder(openVariables.reservationId)}
+                  >
+                    Try again
+                  </Button>
+                )}
+                <Link href="/dashboard" className={buttonVariants({ variant: 'outline' })}>
+                  Back to floor
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <>
+              <h2 className="text-xl font-semibold">No open order</h2>
+              <p className="text-sm text-muted-foreground">
+                There is no open order for this table.
+              </p>
+              {canWrite && table.data && !table.data.isActive && (
                 <p role="alert" className="text-sm text-destructive">
                   This table is inactive.
                 </p>
               )}
-              {needsCleaning && (
+              {canWrite && needsCleaning && (
                 <p role="status" className="text-sm text-muted-foreground">
                   Mark the table available on the floor board before starting an order.
                 </p>
               )}
-              {openVisit ? (
-                <div className="space-y-2">
-                  <div
-                    ref={openVisitPromptRef}
-                    role="group"
-                    tabIndex={-1}
-                    aria-labelledby="start-order-visit-title"
-                    aria-describedby="start-order-visit-description"
-                    className="flex items-start gap-3 rounded-lg bg-muted/60 p-3"
-                  >
-                    <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-amber-100 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300">
-                      <QrCode className="size-4" aria-hidden="true" />
-                    </div>
-                    <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
-                      <p id="start-order-visit-title" className="font-semibold">
-                        {openVisit.input ? 'Is this the same party?' : 'QR visit in progress'}
-                      </p>
-                      <p
-                        id="start-order-visit-description"
-                        className="text-sm text-muted-foreground"
-                      >
-                        {openVisit.message}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {openVisit.input && (
-                      <Button
-                        type="button"
-                        className="min-h-11 whitespace-normal"
-                        disabled={isOpening}
-                        onClick={() => void attachToOpenVisit()}
-                      >
-                        {isOpening ? 'Attaching…' : 'Yes, attach to QR visit'}
-                      </Button>
-                    )}
+              <div className="flex flex-wrap gap-2">
+                {canWrite &&
+                  table.data?.isActive &&
+                  !needsCleaning &&
+                  table.data.activeReservation && (
                     <Button
                       type="button"
-                      className="min-h-11 whitespace-normal"
-                      variant="outline"
-                      disabled={isOpening}
+                      disabled={current.isFetching}
                       onClick={() => {
-                        setOpenVisit(null);
-                        if (openVisit.input) {
-                          toast.info('Change this booking’s table, or review the QR order first.');
-                        }
+                        const reservation = table.data?.activeReservation;
+                        if (reservation) void startOrder(reservation.id);
                       }}
                     >
-                      {openVisit.input ? 'No, different party' : 'Back'}
+                      Start order for {table.data.activeReservation.guest.guestName}
                     </Button>
-                  </div>
-                </div>
-              ) : (
-                <Button
-                  type="submit"
-                  disabled={
-                    isOpening || current.isFetching || !table.data?.isActive || needsCleaning
-                  }
-                >
-                  {isOpening ? 'Opening order...' : 'Start order'}
-                </Button>
-              )}
-            </form>
-          ) : (
-            <p className="text-sm text-muted-foreground">There is no open order for this table.</p>
+                  )}
+                <Link href="/dashboard" className={buttonVariants({ variant: 'outline' })}>
+                  Back to floor
+                </Link>
+              </div>
+            </>
           )}
         </section>
       )}
@@ -601,232 +623,281 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
                         </p>
                       </div>
                     )}
-                    <ul className="space-y-4">
-                      {activeItems.map((item) => (
-                        <li
-                          key={item.id}
-                          className="flex flex-col gap-1.5 border-b py-3.5 text-sm first:pt-0 last:border-0"
-                        >
-                          <div className="flex items-start justify-between gap-3 text-[15px] font-semibold">
-                            <p className="min-w-0 break-words">{item.name}</p>
-                            <span className="shrink-0 tabular-nums">{item.lineTotal}</span>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
-                            <span className="tabular-nums">
-                              {activeUnits(item) + (item.chargedVoidQuantity ?? 0)} ×{' '}
-                              {item.unitPrice}
+                    {nextGroup?.reminder && (
+                      <p
+                        role="status"
+                        className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-sm font-medium text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+                      >
+                        {servingGroupName(order.servingGroup)} is served. Start{' '}
+                        {servingGroupName(nextGroup.group)} when the guests are ready.
+                      </p>
+                    )}
+                    {servingGroups.map((group) => (
+                      <section
+                        key={group}
+                        aria-label={`Serve ${servingGroupName(group)}`}
+                        className="mb-4"
+                      >
+                        {servingGroups.length > 1 && (
+                          <div className="mb-3 flex items-center justify-between gap-3 rounded-lg bg-muted px-3 py-2 text-sm">
+                            <h3 className="font-semibold">Serve {servingGroupName(group)}</h3>
+                            <span className="text-xs font-medium text-muted-foreground">
+                              {groupState(group)}
                             </span>
-                            {lineStages(item).map((stage) => (
-                              <span
-                                key={stage.tone}
-                                className={cn(
-                                  'inline-flex items-center gap-1.5 font-medium',
-                                  STAGE_TEXT[stage.tone],
-                                )}
-                              >
-                                <span
-                                  className={cn('size-[7px] rounded-full', STAGE_DOT[stage.tone])}
-                                  aria-hidden
-                                />
-                                {stage.text}
-                              </span>
-                            ))}
                           </div>
-                          {voidSummary(item) && (
-                            <p className="text-[13px] text-red-700 dark:text-red-400">
-                              {voidSummary(item)}
-                            </p>
-                          )}
-                          {(!canEdit || item.quantity === item.sentQuantity) &&
-                            item.specialInstructions && (
-                              <p className="rounded-md bg-muted px-2 py-1.5 text-[13px] break-words">
-                                Note: {item.specialInstructions}
-                              </p>
-                            )}
-                          {item.stockUsageIssues?.map((issue) => (
-                            <p key={issue} className="break-words text-destructive">
-                              Stock usage skipped. {issue}
-                            </p>
-                          ))}
-                          {item.kitchenWaste?.map((wasted) => (
-                            <div
-                              key={wasted.voidId}
-                              role="status"
-                              className="flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
-                            >
-                              <p className="text-[13px]">
-                                <span className="font-semibold">
-                                  {wasted.quantity} wasted by the kitchen.
-                                </span>{' '}
-                                Still on the bill until you choose.
-                              </p>
-                              {orderOpen && (
-                                <span className="flex gap-2">
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    disabled={settleKitchenWaste.isPending}
-                                    onClick={() =>
-                                      settleKitchenWaste.mutate({
-                                        orderId: order.id,
-                                        voidId: wasted.voidId,
-                                        decision: 'REMAKE',
-                                      })
-                                    }
+                        )}
+                        <ul className="space-y-4">
+                          {activeItems
+                            .filter((item) => item.servingGroup === group)
+                            .map((item) => (
+                              <li
+                                key={item.id}
+                                className="flex flex-col gap-1.5 border-b py-3.5 text-sm first:pt-0 last:border-0"
+                              >
+                                <div className="flex items-start justify-between gap-3 text-[15px] font-semibold">
+                                  <p className="min-w-0 break-words">{item.name}</p>
+                                  <span className="shrink-0 tabular-nums">{item.lineTotal}</span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
+                                  <span className="tabular-nums">
+                                    {activeUnits(item) + (item.chargedVoidQuantity ?? 0)} ×{' '}
+                                    {item.unitPrice}
+                                  </span>
+                                  {lineStages(item).map((stage) => (
+                                    <span
+                                      key={stage.tone}
+                                      className={cn(
+                                        'inline-flex items-center gap-1.5 font-medium',
+                                        STAGE_TEXT[stage.tone],
+                                      )}
+                                    >
+                                      <span
+                                        className={cn(
+                                          'size-[7px] rounded-full',
+                                          STAGE_DOT[stage.tone],
+                                        )}
+                                        aria-hidden
+                                      />
+                                      {stage.text}
+                                    </span>
+                                  ))}
+                                </div>
+                                {voidSummary(item) && (
+                                  <p className="text-[13px] text-red-700 dark:text-red-400">
+                                    {voidSummary(item)}
+                                  </p>
+                                )}
+                                {(!canEdit || item.quantity === item.sentQuantity) &&
+                                  item.specialInstructions && (
+                                    <p className="rounded-md bg-muted px-2 py-1.5 text-[13px] break-words">
+                                      Note: {item.specialInstructions}
+                                    </p>
+                                  )}
+                                {item.stockUsageIssues?.map((issue) => (
+                                  <p key={issue} className="break-words text-destructive">
+                                    Stock usage skipped. {issue}
+                                  </p>
+                                ))}
+                                {item.kitchenWaste?.map((wasted) => (
+                                  <div
+                                    key={wasted.voidId}
+                                    role="status"
+                                    className="flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
                                   >
-                                    Remake
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    disabled={settleKitchenWaste.isPending}
-                                    onClick={() =>
-                                      settleKitchenWaste.mutate({
-                                        orderId: order.id,
-                                        voidId: wasted.voidId,
-                                        decision: 'TAKE_OFF_BILL',
-                                      })
-                                    }
-                                  >
-                                    Take off bill
-                                  </Button>
-                                </span>
-                              )}
-                            </div>
-                          ))}
-                          {/* Only unsent units are edited; lines with voids change only through Void. */}
-                          {canEdit &&
-                            item.quantity > item.sentQuantity &&
-                            (item.voidedQuantity ?? 0) === 0 && (
-                              <OrderItemEditors
-                                ref={(editor) => {
-                                  if (editor) itemEditors.current.set(item.id, editor);
-                                  else itemEditors.current.delete(item.id);
-                                }}
-                                item={item}
-                                onDraftChange={handleDraftChange}
-                                disabled={isMutating || isSendDialogOpen}
-                                onQuantity={async (input) => {
-                                  await updateOrderItemQuantity({
-                                    orderId: order.id,
-                                    itemId: item.id,
-                                    input,
-                                  });
-                                }}
-                                onInstructions={async (input) => {
-                                  await updateOrderItemInstructions({
-                                    orderId: order.id,
-                                    itemId: item.id,
-                                    input,
-                                  });
-                                }}
-                              />
-                            )}
-                          {(() => {
-                            const showAddMore =
-                              canEdit &&
-                              item.sentQuantity > 0 &&
-                              item.quantity === item.sentQuantity &&
-                              (item.voidedQuantity ?? 0) === 0;
-                            const showWaste =
-                              canWasteItems &&
-                              startedUnits(item) > 0 &&
-                              !item.selections?.components.length;
-                            const showVoid =
-                              canVoidItems && item.sentQuantity > 0 && activeUnits(item) > 0;
-                            const showRemove = canEdit && item.sentQuantity === 0;
-                            if (!showAddMore && !showWaste && !showVoid && !showRemove) return null;
-                            const voidBlocked = !canVoidSent && unstartedUnits(item) === 0;
-                            return (
-                              <div className="flex flex-wrap items-center justify-end gap-1.5">
-                                {showAddMore && (
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    className="mr-auto -ml-2"
-                                    disabled={isMutating}
-                                    aria-label={`Add one more ${item.name}`}
-                                    onClick={async () => {
-                                      try {
+                                    <p className="text-[13px]">
+                                      <span className="font-semibold">
+                                        {wasted.quantity} wasted by the kitchen.
+                                      </span>{' '}
+                                      Still on the bill until you choose.
+                                    </p>
+                                    {orderOpen && (
+                                      <span className="flex gap-2">
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          disabled={settleKitchenWaste.isPending}
+                                          onClick={() =>
+                                            settleKitchenWaste.mutate({
+                                              orderId: order.id,
+                                              voidId: wasted.voidId,
+                                              decision: 'REMAKE',
+                                            })
+                                          }
+                                        >
+                                          Remake
+                                        </Button>
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          variant="outline"
+                                          disabled={settleKitchenWaste.isPending}
+                                          onClick={() =>
+                                            settleKitchenWaste.mutate({
+                                              orderId: order.id,
+                                              voidId: wasted.voidId,
+                                              decision: 'TAKE_OFF_BILL',
+                                            })
+                                          }
+                                        >
+                                          Take off bill
+                                        </Button>
+                                      </span>
+                                    )}
+                                  </div>
+                                ))}
+                                {/* Only unsent units are edited; lines with voids change only through Void. */}
+                                {canEdit &&
+                                  item.quantity > item.sentQuantity &&
+                                  (item.voidedQuantity ?? 0) === 0 && (
+                                    <OrderItemEditors
+                                      ref={(editor) => {
+                                        if (editor) itemEditors.current.set(item.id, editor);
+                                        else itemEditors.current.delete(item.id);
+                                      }}
+                                      item={item}
+                                      onDraftChange={handleDraftChange}
+                                      disabled={isMutating || isSendDialogOpen}
+                                      onQuantity={async (input) => {
                                         await updateOrderItemQuantity({
                                           orderId: order.id,
                                           itemId: item.id,
-                                          input: { quantity: item.quantity + 1 },
+                                          input,
                                         });
-                                      } catch {
-                                        // The request hook reports the error.
-                                      }
-                                    }}
-                                  >
-                                    <Plus className="size-4" aria-hidden />
-                                    Add more
-                                  </Button>
-                                )}
-                                {showRemove && (
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    className="text-muted-foreground"
-                                    disabled={isMutating}
-                                    aria-label={`Remove ${item.name} from order`}
-                                    onClick={async () => {
-                                      try {
-                                        await removeOrderItem({
+                                      }}
+                                      onInstructions={async (input) => {
+                                        await updateOrderItemInstructions({
                                           orderId: order.id,
                                           itemId: item.id,
+                                          input,
                                         });
-                                      } catch {
-                                        // The request hook reports the error and leaves the line available.
-                                      }
-                                    }}
-                                  >
-                                    {removeItem.isPending &&
-                                    removeItem.variables?.itemId === item.id
-                                      ? 'Removing...'
-                                      : 'Remove'}
-                                  </Button>
+                                      }}
+                                    />
+                                  )}
+                                {/* Dishes not sent yet are arranged while sending the order. */}
+                                {canEdit && item.sentQuantity > 0 && unstartedUnits(item) > 0 && (
+                                  <div className="flex items-center justify-between gap-3 text-[13px] text-muted-foreground">
+                                    <span>Serve</span>
+                                    <ServingGroupPicker
+                                      name={item.name}
+                                      value={item.servingGroup}
+                                      disabled={isMutating}
+                                      onChange={(servingGroup) => {
+                                        // The request hook reports a failed move.
+                                        void arrangeGroups({
+                                          orderId: order.id,
+                                          items: [{ orderItemId: item.id, servingGroup }],
+                                        }).catch(() => undefined);
+                                      }}
+                                    />
+                                  </div>
                                 )}
-                                {showWaste && (
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    disabled={isMutating}
-                                    aria-label={`Send ${item.name} to waste`}
-                                    onClick={() => setWastingItemId(item.id)}
-                                  >
-                                    <Flame className="size-4" aria-hidden />
-                                    Waste
-                                  </Button>
-                                )}
-                                {showVoid && (
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    className="border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800 dark:border-red-900 dark:text-red-400"
-                                    disabled={isMutating || voidBlocked}
-                                    title={
-                                      voidBlocked
-                                        ? 'The kitchen has started this. Ask a manager to void it.'
-                                        : undefined
-                                    }
-                                    aria-label={`Void ${item.name}`}
-                                    onClick={() => setVoidingItemId(item.id)}
-                                  >
-                                    <Trash2 className="size-4" aria-hidden />
-                                    Void
-                                  </Button>
-                                )}
-                              </div>
-                            );
-                          })()}
-                        </li>
-                      ))}
-                    </ul>
+                                {(() => {
+                                  const showAddMore =
+                                    canEdit &&
+                                    item.sentQuantity > 0 &&
+                                    item.quantity === item.sentQuantity &&
+                                    (item.voidedQuantity ?? 0) === 0;
+                                  const showWaste =
+                                    canWasteItems &&
+                                    startedUnits(item) > 0 &&
+                                    !item.selections?.components.length;
+                                  const showVoid =
+                                    canVoidItems && item.sentQuantity > 0 && activeUnits(item) > 0;
+                                  const showRemove = canEdit && item.sentQuantity === 0;
+                                  if (!showAddMore && !showWaste && !showVoid && !showRemove)
+                                    return null;
+                                  const voidBlocked = !canVoidSent && unstartedUnits(item) === 0;
+                                  return (
+                                    <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                      {showAddMore && (
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="sm"
+                                          className="mr-auto -ml-2"
+                                          disabled={isMutating}
+                                          aria-label={`Add one more ${item.name}`}
+                                          onClick={async () => {
+                                            try {
+                                              await updateOrderItemQuantity({
+                                                orderId: order.id,
+                                                itemId: item.id,
+                                                input: { quantity: item.quantity + 1 },
+                                              });
+                                            } catch {
+                                              // The request hook reports the error.
+                                            }
+                                          }}
+                                        >
+                                          <Plus className="size-4" aria-hidden />
+                                          Add more
+                                        </Button>
+                                      )}
+                                      {showRemove && (
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="sm"
+                                          className="text-muted-foreground"
+                                          disabled={isMutating}
+                                          aria-label={`Remove ${item.name} from order`}
+                                          onClick={async () => {
+                                            try {
+                                              await removeOrderItem({
+                                                orderId: order.id,
+                                                itemId: item.id,
+                                              });
+                                            } catch {
+                                              // The request hook reports the error and leaves the line available.
+                                            }
+                                          }}
+                                        >
+                                          {removeItem.isPending &&
+                                          removeItem.variables?.itemId === item.id
+                                            ? 'Removing...'
+                                            : 'Remove'}
+                                        </Button>
+                                      )}
+                                      {showWaste && (
+                                        <Button
+                                          type="button"
+                                          variant="outline"
+                                          size="sm"
+                                          disabled={isMutating}
+                                          aria-label={`Send ${item.name} to waste`}
+                                          onClick={() => setWastingItemId(item.id)}
+                                        >
+                                          <Flame className="size-4" aria-hidden />
+                                          Waste
+                                        </Button>
+                                      )}
+                                      {showVoid && (
+                                        <Button
+                                          type="button"
+                                          variant="outline"
+                                          size="sm"
+                                          className="border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800 dark:border-red-900 dark:text-red-400"
+                                          disabled={isMutating || voidBlocked}
+                                          title={
+                                            voidBlocked
+                                              ? 'The kitchen has started this. Ask a manager to void it.'
+                                              : undefined
+                                          }
+                                          aria-label={`Void ${item.name}`}
+                                          onClick={() => setVoidingItemId(item.id)}
+                                        >
+                                          <Trash2 className="size-4" aria-hidden />
+                                          Void
+                                        </Button>
+                                      )}
+                                    </div>
+                                  );
+                                })()}
+                              </li>
+                            ))}
+                        </ul>
+                      </section>
+                    ))}
                     {cancelledItems.length > 0 && (
                       <details className="border-t pt-3 text-sm text-muted-foreground">
                         <summary className="cursor-pointer">
@@ -902,6 +973,19 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
                       <span className="text-muted-foreground">Total</span>
                       <span className="font-semibold tabular-nums">{order.total}</span>
                     </div>
+                    {canEdit && nextGroup && (
+                      <Button
+                        type="button"
+                        variant={nextGroup.reminder ? 'default' : 'outline'}
+                        className="h-11 w-full rounded-2xl"
+                        disabled={isMutating || isSendDialogOpen}
+                        onClick={() => void handleStartGroup()}
+                      >
+                        {isStartingGroup
+                          ? 'Starting…'
+                          : `Start ${servingGroupName(nextGroup.group)}`}
+                      </Button>
+                    )}
                     {canEdit && (
                       <Button
                         type="button"
@@ -994,6 +1078,8 @@ export default function TableOrder({ tableId }: Props): ReactElement | null {
             items={unsentItems}
             result={fireOrder.data}
             isPending={isMutating}
+            startedGroup={startedGroup}
+            onArrange={(items) => arrangeGroups({ orderId: order.id, items })}
             onConfirm={() => sendOrder(order.id)}
             onClose={() => {
               setIsSendDialogOpen(false);

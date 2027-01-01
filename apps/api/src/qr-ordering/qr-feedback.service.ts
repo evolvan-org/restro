@@ -20,7 +20,8 @@ import { buildPageMeta } from '@rms/shared';
 
 import { PrismaService } from '../common/database/prisma.service';
 import { RateLimitService } from '../common/rate-limit/rate-limit.service';
-import { hashGuestSecret } from './qr-guest.service';
+import { EntitlementsService } from '../entitlements/entitlements.service';
+import { GUEST_PAUSED_MESSAGE, hashGuestSecret } from './qr-guest.service';
 
 const FEEDBACK_WINDOW_MS = 15 * 60_000;
 
@@ -29,6 +30,7 @@ export class QrFeedbackService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly rateLimit: RateLimitService,
+    private readonly entitlements: EntitlementsService,
   ) {}
 
   private async findTable(token: string) {
@@ -98,6 +100,7 @@ export class QrFeedbackService {
   ): Promise<OkResponse> {
     await this.rateLimit.consume('QR_FEEDBACK_WINDOW', `ip:${ip}`, 30, FEEDBACK_WINDOW_MS);
     const table = await this.findTable(token);
+    await this.entitlements.assertActive(table.restaurantId, GUEST_PAUSED_MESSAGE);
 
     const key = { tableId: table.id, submissionId: input.submissionId };
     // A retry of the same submission succeeds without storing another response.

@@ -18,10 +18,9 @@ We evaluated Twilio's WhatsApp API and Meta's Cloud API.
 Every WhatsApp message goes from Restro's platform number (`WA_PLATFORM_PHONE_NUMBER_ID`), using Restro's system-user token (`WA_PLATFORM_ACCESS_TOKEN`):
 
 1. **Owner welcome** after onboarding: `OnboardingService.completeOnboarding()` → `WhatsAppService.sendOnboardingWelcome()`.
-2. **Verification codes** for the owner's WhatsApp number and guest phones: `WhatsAppService.sendVerificationCode()`.
-3. **Guest receipts** when a cashier records a payment with the guest's phone: `BillsService.recordPayment()` → `WhatsAppService.sendBillPaidReceipt()`. The restaurant's name is the template header, so guests know who it's from. Each restaurant can turn receipts off in Settings → WhatsApp.
+2. **Guest receipts** when a cashier records a payment with the guest's phone: `BillsService.recordPayment()` → `WhatsAppService.sendBillPaidReceipt()`. The restaurant's name is the template header, so guests know who it's from. Each restaurant can turn receipts off in Settings → WhatsApp.
 
-Receipts and the welcome are **best-effort** — they never fail the core flow. Verification codes and the Settings test receipt report failures to the user.
+Receipts and the welcome are **best-effort** — they never fail the core flow. The Settings test receipt reports failures to the user. Verification codes don't use WhatsApp; see [SMS codes](#sms-codes-twilio).
 
 ### Set aside: restaurants connecting their own number
 
@@ -54,7 +53,6 @@ All templates live on Restro's WABA and must be approved in WhatsApp Manager:
 | `restro_onboarding_welcome`  | Onboarding complete                             |
 | `restro_bill_receipt`        | Payment recorded: receipt with the itemized PDF |
 | `restro_bill_paid_fallback`  | Payment recorded: text-only receipt (fallback)  |
-| `restro_verify_code`         | Phone verification code                         |
 | `restro_day_closing_summary` | Business day closed: end-of-day summary         |
 
 ### `restro_bill_receipt` (submit this one in WhatsApp Manager)
@@ -148,3 +146,24 @@ The API endpoint `GET /bills/:id/whatsapp-messages` returns all messages for a b
 The webhook callback URL to register: `https://<your-domain>/webhooks/whatsapp`.
 
 Subscribed fields: `messages` (for delivery status).
+
+## SMS codes (Twilio)
+
+Every phone verification code (sign-up, walk-ins, reservations, QR join, restaurant contact number, Profile WhatsApp number) goes by SMS through Twilio's Messages API (REST-179), from `apps/api/src/phone-verification/sender/`. Codes only go to Indian mobile numbers. The API makes and checks the codes itself; Twilio only delivers them. A failed send is never retried, because Twilio could deliver both texts.
+
+| Variable                       | Where to get it                                                         |
+| ------------------------------ | ----------------------------------------------------------------------- |
+| `SMS_PROVIDER`                 | `twilio` in production; `fake` sends nothing and every code is `123456` |
+| `TWILIO_ACCOUNT_SID`           | Twilio Console → Account info (`AC…`)                                   |
+| `TWILIO_API_KEY_SID`           | Console → API keys (`SK…`)                                              |
+| `TWILIO_API_KEY_SECRET`        | Shown once when the API key is created                                  |
+| `TWILIO_MESSAGING_SERVICE_SID` | Console → Messaging → Services (`MG…`)                                  |
+
+Console setup, before deploying:
+
+1. Upgrade to a paid account and get its compliance profile approved. Trial accounts only text verified numbers.
+2. Create a Messaging Service and add a sender to it.
+3. In Messaging → Geo permissions, allow India only.
+4. Create an API key and set the five variables above.
+
+If a value is missing or Twilio is down, code requests return 503 `OTP_DELIVERY_UNAVAILABLE`. Staff can still seat or book a guest with a manager's approval (`reservation:approve-unverified`); sign-up and QR joining stop until it works again.

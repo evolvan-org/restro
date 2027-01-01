@@ -48,14 +48,20 @@ const HOUR_MS = 60 * MINUTE_MS;
 
 /** Codes per number per hour, across every purpose and restaurant (message-bombing guard). */
 export const OTP_SENDS_PER_PHONE_HOUR = 5;
-/** Codes per client IP per hour (abuse guard on the public endpoints). */
+/** Sign-up codes per client IP per hour (abuse guard on the public endpoint). */
 export const OTP_SENDS_PER_IP_HOUR = 20;
+/** QR guest codes per client IP per hour: a restaurant's guests share its Wi-Fi. */
+export const OTP_QR_SENDS_PER_IP_HOUR = 60;
 /** Codes one staff member can send per hour (a busy host stand books many guests). */
-export const OTP_SENDS_PER_ACTOR_HOUR = 60;
-/** Code checks per client IP per 10 minutes, on top of the per-code attempt limit. */
+export const OTP_SENDS_PER_ACTOR_HOUR = 120;
+/** QR guest codes per restaurant per hour; staff sends don't count, so an attack can't block them. */
+export const OTP_QR_SENDS_PER_RESTAURANT_HOUR = 200;
+/** Sign-up code checks per client IP per 10 minutes, on top of the per-code attempt limit. */
 export const OTP_VERIFIES_PER_IP_WINDOW = 30;
+/** The same for codes checked at a restaurant, where staff and guests share one IP. */
+export const OTP_RESTAURANT_VERIFIES_PER_IP_WINDOW = 120;
 
-/** Who is asking, for the per-IP and per-staff send limits. */
+/** Who is asking: signed-in staff are limited by `actorId`, everyone else by `ip`. */
 export type OtpRequester = { ip: string; actorId?: string };
 
 function sha256(value: string): string {
@@ -71,9 +77,10 @@ function invalidCode(message: string): BadRequestException {
 }
 
 /**
- * One-time codes for phone numbers, delivered on WhatsApp (REST-116). `send` sends a 6-digit code, `verify` swaps the
- * right code for a short-lived single-use proof, and the form that needs the verified number calls
- * `consumeIn` inside its own transaction. Codes are stored as HMACs, proofs as SHA-256 hashes.
+ * One-time codes for phone numbers, delivered by SMS (REST-116, REST-179). `send` sends a 6-digit
+ * code, `verify` swaps the right code for a short-lived single-use proof, and the form that needs
+ * the verified number calls `consumeIn` inside its own transaction. Codes are stored as HMACs,
+ * proofs as SHA-256 hashes.
  */
 @Injectable()
 export class PhoneVerificationService {
@@ -91,7 +98,7 @@ export class PhoneVerificationService {
     this.disabled = isPhoneVerificationDisabled(config);
     if (this.disabled) {
       this.logger.warn(
-        'PHONE_VERIFICATION_DISABLED=true: phone numbers are accepted without a WhatsApp code. ' +
+        'PHONE_VERIFICATION_DISABLED=true: phone numbers are accepted without a code. ' +
           'Use this only on local or staging servers.',
       );
     }
@@ -120,17 +127,18 @@ export class PhoneVerificationService {
       );
     }
 
-    await this.rateLimit.consume(
-      'PHONE_OTP_SEND_IP_HOUR',
-      `ip:${requester.ip}`,
-      OTP_SENDS_PER_IP_HOUR,
-      HOUR_MS,
-    );
     if (requester.actorId) {
       await this.rateLimit.consume(
         'PHONE_OTP_SEND_ACTOR_HOUR',
         `user:${requester.actorId}`,
         OTP_SENDS_PER_ACTOR_HOUR,
+        HOUR_MS,
+      );
+    } else {
+      await this.rateLimit.consume(
+        'PHONE_OTP_SEND_IP_HOUR',
+        `ip:${requester.ip}`,
+        scope.restaurantId ? OTP_QR_SENDS_PER_IP_HOUR : OTP_SENDS_PER_IP_HOUR,
         HOUR_MS,
       );
     }
@@ -140,9 +148,18 @@ export class PhoneVerificationService {
       OTP_SENDS_PER_PHONE_HOUR,
       HOUR_MS,
     );
+    // Last, so sends already refused above don't use up the restaurant's allowance.
+    if (scope.restaurantId && !requester.actorId) {
+      await this.rateLimit.consume(
+        'PHONE_OTP_SEND_RESTAURANT_HOUR',
+        `restaurant:${scope.restaurantId}`,
+        OTP_QR_SENDS_PER_RESTAURANT_HOUR,
+        HOUR_MS,
+      );
+    }
 
     if (!this.sender.isAvailable()) {
-      this.logger.error('Phone OTP requested but WhatsApp is not configured');
+      this.logger.error('Phone OTP requested but SMS sending is not configured');
       throw deliveryUnavailable();
     }
 
@@ -192,7 +209,7 @@ export class PhoneVerificationService {
     await this.rateLimit.consume(
       'PHONE_OTP_VERIFY_IP',
       `ip:${ip}`,
-      OTP_VERIFIES_PER_IP_WINDOW,
+      scope.restaurantId ? OTP_RESTAURANT_VERIFIES_PER_IP_WINDOW : OTP_VERIFIES_PER_IP_WINDOW,
       10 * MINUTE_MS,
     );
     const challenge = await this.repository.find(scope, input.challengeId);
@@ -279,7 +296,7 @@ export function isPhoneVerificationDisabled(config: Pick<ConfigService, 'get'>):
 
 export function verificationRequired(field: string): BadRequestException {
   return new BadRequestException({
-    message: [`${field}: Verify this phone number with the code we send to it on WhatsApp.`],
+    message: [`${field}: Verify this phone number with the code we send to it by SMS.`],
     error: 'Bad Request',
     code: API_ERROR_CODES.PHONE_VERIFICATION_REQUIRED,
   });
@@ -296,9 +313,9 @@ function tooManyAttempts(): HttpException {
   );
 }
 
-function deliveryUnavailable(): ServiceUnavailableException {
+export function deliveryUnavailable(): ServiceUnavailableException {
   return new ServiceUnavailableException({
-    message: "We couldn't send the WhatsApp code right now. Try again in a few minutes.",
+    message: "We couldn't send the code right now. Try again in a few minutes.",
     error: 'Service Unavailable',
     code: API_ERROR_CODES.OTP_DELIVERY_UNAVAILABLE,
   });

@@ -54,8 +54,8 @@ export class ProvisioningRepository {
    * Provisions a restaurant, seeds the system roles (with their permissions)
    * from `@rms/permissions`, the system table statuses and cancellation reasons
    * the floor and billing code depend on, an empty onboarding draft, and creates
-   * the signing-up user with the OWNER role — all in a single transaction so a
-   * failure part-way leaves nothing behind (AC4).
+   * the signing-up user with the OWNER role — all in a single transaction so a failure part-way
+   * leaves nothing behind (AC4). There is no subscription until the owner picks a plan in setup.
    */
   provisionOwner(input: ProvisionOwnerInput): Promise<ProvisionOwnerResult> {
     return this.prisma.$transaction(async (tx) => {

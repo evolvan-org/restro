@@ -1,4 +1,4 @@
-/** How a one-time code reaches the phone (REST-116: WhatsApp, via REST-119's platform number). */
+/** How a one-time code reaches the phone (REST-179: SMS, via Twilio). */
 
 export const OTP_SENDER = Symbol('OTP_SENDER');
 
@@ -11,11 +11,11 @@ export interface OtpSender {
    * senders leave it undefined and the code is random.
    */
   readonly fixedCode?: string;
-  /** `idempotencyKey` is the challenge id: a retried send can't deliver two codes. */
+  /** `idempotencyKey` is the challenge id, a reference for logs. Senders must not retry. */
   send(message: { to: string; code: string; idempotencyKey: string }): Promise<void>;
 }
 
-/** The channel is down, misconfigured or its template isn't approved: nothing the user can fix. */
+/** The channel is down, misconfigured or refusing us: nothing the user can fix. */
 export class OtpDeliveryUnavailableError extends Error {
   constructor(message: string, options?: { cause?: unknown }) {
     super(message, options);

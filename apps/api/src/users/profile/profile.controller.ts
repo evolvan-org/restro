@@ -33,13 +33,14 @@ import {
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 
+import { AllowDuringLapse } from '../../common/auth/allow-during-lapse.decorator';
 import { AllowDuringSetup } from '../../common/auth/allow-during-setup.decorator';
 import type { Actor } from '../../common/auth/authenticated-request';
 import { CurrentActor } from '../../common/auth/current-actor.decorator';
 import { CurrentUserId } from '../../common/auth/current-user-id.decorator';
 import { JwtAuthGuard } from '../../common/auth/jwt-auth.guard';
 import { PermissionsGuard } from '../../common/auth/permissions.guard';
-import { RequirePermissions } from '../../common/auth/require-permissions.decorator';
+import { RequireAnyPermission } from '../../common/auth/require-permissions.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { apiError, zodOpenApiSchema } from '../../common/swagger/zod-openapi';
 import { ProfileService } from './profile.service';
@@ -48,6 +49,7 @@ import { ProfileService } from './profile.service';
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 @AllowDuringSetup()
+@AllowDuringLapse()
 @Controller('users/profile')
 export class ProfileController {
   constructor(private readonly profileService: ProfileService) {}
@@ -111,9 +113,14 @@ export class ProfileController {
   @Put('approval-pin')
   @HttpCode(HttpStatus.OK)
   @UseGuards(PermissionsGuard)
-  @RequirePermissions(Permission.BILL_APPROVE_DISCOUNT)
+  @RequireAnyPermission(
+    Permission.BILL_APPROVE_DISCOUNT,
+    Permission.BILL_REPRINT,
+    Permission.RESERVATION_APPROVE_UNVERIFIED,
+  )
   @ApiOperation({
-    summary: "Set or change the caller's manager approval PIN (needs bill:approve-discount)",
+    summary:
+      "Set or change the caller's manager approval PIN (needs bill:approve-discount, bill:reprint or reservation:approve-unverified)",
   })
   @ApiBody({ schema: zodOpenApiSchema(setApprovalPinRequestSchema) })
   @ApiOkResponse({
@@ -121,7 +128,9 @@ export class ProfileController {
     schema: zodOpenApiSchema(changePasswordResponseSchema),
   })
   @ApiBadRequestResponse(apiError('The PIN is invalid or the current password is incorrect'))
-  @ApiForbiddenResponse(apiError('Missing bill:approve-discount'))
+  @ApiForbiddenResponse(
+    apiError('Missing bill:approve-discount, bill:reprint and reservation:approve-unverified'),
+  )
   @ApiUnauthorizedResponse(apiError('Authentication failed or the account is inactive'))
   setApprovalPin(
     @CurrentActor() actor: Actor,

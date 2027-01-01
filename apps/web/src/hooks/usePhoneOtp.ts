@@ -46,7 +46,7 @@ export type PhoneOtp = {
 };
 
 /**
- * WhatsApp code verification for one phone field (REST-116). Progress belongs to the number it was
+ * SMS code verification for one phone field (REST-116). Progress belongs to the number it was
  * started for: editing the phone drops back to "send a code", and a proof that expired is
  * forgotten, so a form can only ever submit a token for the number it shows. When the server runs
  * with PHONE_VERIFICATION_DISABLED=true, any valid number is "verified" straight away.

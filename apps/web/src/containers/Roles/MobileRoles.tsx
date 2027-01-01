@@ -130,12 +130,14 @@ export default function MobileRoles(props: Props): ReactElement {
         >
           <ChevronLeft className="size-4" /> Roles
         </button>
-        <h2 className="text-lg font-semibold">Compare roles</h2>
-        <ContextualHelp topic="Comparing roles">
-          {
-            'Compare which permissions each role grants. A locked permission cannot be changed from this account.'
-          }
-        </ContextualHelp>
+        <div className="flex items-center gap-1">
+          <h2 className="text-lg font-semibold">Compare roles</h2>
+          <ContextualHelp topic="Comparing roles" besideLabel>
+            {
+              'Compare which permissions each role grants. A locked permission cannot be changed from this account.'
+            }
+          </ContextualHelp>
+        </div>
         <div className="grid grid-cols-2 gap-2">
           {[0, 1].map((slot) => (
             <TomSelect

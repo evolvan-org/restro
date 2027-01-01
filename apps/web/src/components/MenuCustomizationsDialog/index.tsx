@@ -6,6 +6,7 @@ import {
   menuCustomizationsSchema,
   type MenuItem,
 } from '@rms/api-contract';
+import { Feature } from '@rms/entitlements';
 import { type ReactElement, useEffect, useState } from 'react';
 import {
   type Control,
@@ -29,6 +30,7 @@ import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { TomSelect } from '@/components/ui/tom-select';
 import useShowApiError from '@/hooks/api/useShowApiError';
+import useFeatures from '@/hooks/auth/useFeatures';
 import {
   useConfigureMenuItem,
   useMenuCustomizationOptions,
@@ -61,6 +63,8 @@ type GroupProps = {
   addOns: AddOnRecipes;
   onAddOn: (modifierId: string, rows: AddOnRow[]) => void;
   stockOptions: StockOption[];
+  /** The package includes inventory, so add-ons can carry ingredients (REST-167). */
+  showIngredients: boolean;
 };
 
 /**
@@ -151,6 +155,7 @@ function ModifierGroupFields({
   addOns,
   onAddOn,
   stockOptions,
+  showIngredients,
 }: GroupProps): ReactElement {
   // keyName keeps the modifier's own `id` on the field (react-hook-form replaces `id` otherwise).
   const modifiers = useFieldArray({
@@ -216,13 +221,15 @@ function ModifierGroupFields({
               {...register(`groups.${index}.modifiers.${optionIndex}.kitchenNote`)}
             />
           </label>
-          <AddOnIngredients
-            label={names[optionIndex]?.name || `Option ${optionIndex + 1}`}
-            rows={addOns[field.id] ?? []}
-            onChange={(rows) => onAddOn(field.id, rows)}
-            stockOptions={stockOptions}
-            disabled={disabled}
-          />
+          {showIngredients && (
+            <AddOnIngredients
+              label={names[optionIndex]?.name || `Option ${optionIndex + 1}`}
+              rows={addOns[field.id] ?? []}
+              onChange={(rows) => onAddOn(field.id, rows)}
+              stockOptions={stockOptions}
+              disabled={disabled}
+            />
+          )}
           <Button
             type="button"
             variant="outline"
@@ -265,7 +272,9 @@ export default function MenuCustomizationsDialog({ item, onClose }: Props): Reac
   const { mutateAsync: saveAddOns, isPending: savingAddOns } = useUpdateAddOnRecipes();
   const isPending = configuring || savingAddOns;
   const showApiError = useShowApiError('Unable to load combo choices.');
-  const stockItems = useStockItems(true);
+  // Add-on ingredients deduct stock, so they're part of the inventory module (REST-167).
+  const hasInventory = useFeatures().has(Feature.INVENTORY);
+  const stockItems = useStockItems(hasInventory);
   const stockOptions = (stockItems.data ?? []).map((stock) => ({
     value: stock.id,
     label: stock.name,
@@ -354,6 +363,7 @@ export default function MenuCustomizationsDialog({ item, onClose }: Props): Reac
                     setAddOnsDirty(true);
                   }}
                   stockOptions={stockOptions}
+                  showIngredients={hasInventory}
                 />
                 <Button type="button" variant="outline" onClick={() => groups.remove(index)}>
                   Remove group

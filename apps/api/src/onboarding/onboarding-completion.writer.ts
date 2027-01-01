@@ -23,6 +23,7 @@ import {
 import type { Role } from '@rms/permissions';
 
 import { PrismaService } from '../common/database/prisma.service';
+import { toAddressColumns } from '../restaurant/restaurant-address';
 import { InventoryService } from '../stock/inventory.service';
 
 /** Bulk inserts comfortably fit; the default 5s does not for 500 menu items. */
@@ -193,12 +194,10 @@ export class OnboardingCompletionWriter {
       where: { id: restaurantId },
       data: {
         name: details.name,
-        address: details.address,
         gstNumber: details.gstNumber,
         defaultGstRate: details.defaultGstRate,
         maxDiscountPercent: details.maxDiscountPercent,
-        currency: details.currency,
-        timezone: details.timezone,
+        ...toAddressColumns(details.addressDetails),
       },
       select: { name: true },
     });

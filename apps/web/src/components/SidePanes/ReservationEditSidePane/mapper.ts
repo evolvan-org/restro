@@ -1,4 +1,5 @@
 import {
+  type PhoneOverride,
   type Reservation,
   updateReservationGuestSchema,
   type UpdateReservationRequest,
@@ -18,7 +19,7 @@ const reservationEditFormSchema = updateReservationRequestSchema
     partySize: updateReservationRequestSchema.shape.partySize.unwrap(),
     guest: updateReservationGuestSchema.required(),
   })
-  .omit({ phoneVerificationToken: true });
+  .omit({ phoneVerificationToken: true, phoneOverride: true });
 
 export type ReservationEditFormValues = z.infer<typeof reservationEditFormSchema>;
 
@@ -68,7 +69,7 @@ export function toReservationEditFormDefaults(reservation: Reservation): Reserva
 export function toReservationEditRequest(
   values: ReservationEditFormValues,
   reservation: Reservation,
-  phoneVerificationToken?: string,
+  phoneProof: { phoneVerificationToken?: string; phoneOverride?: PhoneOverride } = {},
 ): UpdateReservationRequest {
   const defaults = toReservationEditFormDefaults(reservation);
   const guest = {
@@ -86,13 +87,13 @@ export function toReservationEditRequest(
     ...(values.partySize !== defaults.partySize && { partySize: values.partySize }),
     ...(values.notes !== defaults.notes && { notes: values.notes ?? '' }),
     ...(Object.keys(guest).length > 0 && { guest }),
-    ...(guest.phoneNumber !== undefined && phoneVerificationToken && { phoneVerificationToken }),
+    ...(guest.phoneNumber !== undefined && phoneProof),
   };
 }
 
 /**
  * True when the typed number is a different phone from the guest's saved one (REST-116: it then
- * needs a WhatsApp code). The same number spelled differently, or an incomplete number, is not.
+ * needs an SMS code). The same number spelled differently, or an incomplete number, is not.
  */
 export function isGuestPhoneChange(saved: string, typed: string): boolean {
   const next = normalizePhone(typed);

@@ -63,12 +63,15 @@ import {
   type UpdateLossFlagStatusRequest,
   updateLossFlagStatusRequestSchema,
 } from '@rms/api-contract';
+import { Feature } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 
 import type { Actor } from '../common/auth/authenticated-request';
 import { CurrentActor } from '../common/auth/current-actor.decorator';
+import { FeatureGuard } from '../common/auth/feature.guard';
 import { JwtAuthGuard } from '../common/auth/jwt-auth.guard';
 import { PermissionsGuard } from '../common/auth/permissions.guard';
+import { RequireFeature } from '../common/auth/require-feature.decorator';
 import { RequirePermissions } from '../common/auth/require-permissions.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { apiError, ApiZodQuery, zodOpenApiSchema } from '../common/swagger/zod-openapi';
@@ -81,10 +84,11 @@ import { LossReadService } from './loss-read.service';
 /** Loss Detective (REST-94): `loss:read` reads everything, `loss:manage` changes cases. */
 @ApiTags('loss')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, PermissionsGuard)
+@UseGuards(JwtAuthGuard, PermissionsGuard, FeatureGuard)
 @RequirePermissions(Permission.LOSS_READ)
 @ApiUnauthorizedResponse(apiError('Authentication failed or the account is inactive'))
 @ApiForbiddenResponse(apiError('Missing loss:read (or loss:manage for changes)'))
+@RequireFeature(Feature.LOSS_DETECTIVE)
 @Controller('loss')
 export class LossController {
   constructor(

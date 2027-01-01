@@ -108,6 +108,10 @@ export const billReceiptRecipientSchema = z
     guestName: z.string().nullable(),
     /** Where the number came from: the reservation/walk-in, or a guest who joined via QR. */
     source: receiptRecipientSourceSchema.nullable(),
+    /** The linked guest's email on file (REST-134), or null. */
+    email: z.string().nullable(),
+    /** The linked guest, when the bill has one; the send dialog can save the email to them. */
+    guestId: z.string().uuid().nullable(),
     /** The restaurant sends WhatsApp receipts (Settings → WhatsApp). */
     receiptsEnabled: z.boolean(),
     /** Restro's WhatsApp number is set up on this server. */
@@ -187,7 +191,7 @@ export const metaMessagesValueSchema = z.object({
 export type MetaWebhookPayload = z.infer<typeof metaWebhookPayloadSchema>;
 
 // ---------------------------------------------------------------------------
-// Owner WhatsApp number (verified with a one-time code sent over WhatsApp)
+// Owner WhatsApp number (verified with a one-time code sent by SMS)
 // ---------------------------------------------------------------------------
 
 export const WA_CODE_LENGTH = 6;
@@ -214,8 +218,6 @@ export const ownerWhatsAppSchema = z
         attemptsLeft: z.number().int().min(0),
         /** True once the code expired or ran out of attempts: a new code is needed. */
         expired: z.boolean(),
-        /** Meta's delivery status for the code message. FAILED usually means the number isn't on WhatsApp. */
-        delivery: whatsAppMsgStatusSchema,
       })
       .nullable(),
   })

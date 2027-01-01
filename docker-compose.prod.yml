@@ -1,5 +1,5 @@
 # -----------------------------------------------------------------------------
-# RMS production stack: postgres + api + web.
+# RMS production stack: postgres + api + web + admin.
 #
 # Served behind a reverse proxy (nginx) on the same host, e.g.
 #   https://restro.example.com/      -> web  (127.0.0.1:WEB_HOST_PORT)
@@ -9,6 +9,7 @@
 #   api      -> ${API_HOST_PORT:-8000}       (container 3000)
 #   postgres -> ${POSTGRES_HOST_PORT:-5434}  (container 5432)
 #   web      -> ${WEB_HOST_PORT:-3001}       (container 3001)
+#   admin    -> ${ADMIN_HOST_PORT:-3003}     (container 3002), always on 127.0.0.1
 # They bind to ${HOST_BIND_IP:-127.0.0.1}, so only the proxy (and tools on the
 # server) can reach them and nothing is exposed to the internet directly. Set
 # HOST_BIND_IP=0.0.0.0 only to serve on <server-ip>:<port> without a proxy.
@@ -22,14 +23,17 @@
 # Selected via COMPOSE_FILE in the root .env (Compose reads it automatically):
 #   COMPOSE_FILE=docker-compose.prod.yml
 # then the usual commands target this file:
-#   docker compose up -d --build
+#   docker compose up -d                                  # apply an .env edit
 #   docker compose down                                   # stop (keeps the db volume)
 #
 # Uses its own project name, image tags and volume, so it never collides with
 # the local stack on the same machine.
 #
-# NEXT_PUBLIC_API_URL and NEXT_PUBLIC_CF_ANALYTICS_TOKEN are baked into the web
-# bundle at BUILD time: after changing either, rebuild (`docker compose up -d --build`); recreating is not enough.
+# On the server, don't pass --build: deploy.yml builds the images on GitHub and the server only
+# runs them (it doesn't have the memory to build).
+#
+# NEXT_PUBLIC_API_URL and NEXT_PUBLIC_CF_ANALYTICS_TOKEN are baked into the bundles at BUILD time.
+# For production they come from GitHub repository variables, so changing one needs a new deploy.
 # -----------------------------------------------------------------------------
 
 name: rms-prod
@@ -62,6 +66,12 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    # The API gets every variable in the server's .env, so a new one needs no change here. List a
+    # variable below only to require it, give it a production default or fix its value: those win
+    # over .env. Optional because PR previews have no .env (docker-compose.preview.yml).
+    env_file:
+      - path: .env
+        required: false
     environment:
       NODE_ENV: production
       API_PORT: 3000
@@ -69,13 +79,12 @@ services:
       # URL-encode the password if it contains characters like @ : / ? #
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rms}?schema=public
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET:?ADMIN_JWT_SECRET is required}
       RATE_LIMIT_HASH_SECRET: ${RATE_LIMIT_HASH_SECRET:?RATE_LIMIT_HASH_SECRET is required}
       EMAIL_PROVIDER_API_KEY: ${EMAIL_PROVIDER_API_KEY}
       EMAIL_FROM_ADDRESS: ${EMAIL_FROM_ADDRESS:-sabarjits@evolvan.com}
       EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-Restaurant Management System}
       DEMO_REQUEST_NOTIFY_EMAIL: ${DEMO_REQUEST_NOTIFY_EMAIL:-}
-      REGISTRATION_ACCESS_KEY: ${REGISTRATION_ACCESS_KEY:-}
-      REGISTER_IP_WHITELIST: ${REGISTER_IP_WHITELIST:-}
       # Public URL of the web app (used in emailed links).
       APP_PUBLIC_URL: ${APP_PUBLIC_URL:?APP_PUBLIC_URL is required (public web URL)}
       # true when nginx sits in front of the API (real client IPs for rate limiting).
@@ -84,14 +93,40 @@ services:
       PUSHER_KEY: ${PUSHER_KEY}
       PUSHER_SECRET: ${PUSHER_SECRET}
       PUSHER_CLUSTER: ${PUSHER_CLUSTER}
-      # Razorpay online payments (REST-121). `razorpay` needs all three secrets at boot;
-      # `fake` is switched off in production (online payment hidden until configured).
+      # Web Push (staff alerts). Set all three in .env or none. Written without a value on purpose:
+      # Compose passes them only when .env sets them, and the API rejects empty strings.
+      VAPID_PUBLIC_KEY:
+      VAPID_PRIVATE_KEY:
+      VAPID_SUBJECT:
+      # Razorpay online payments (REST-121). Restaurants save their own keys, encrypted with
+      # RAZORPAY_ENCRYPTION_KEY; `fake` is switched off in production (online payment hidden until configured).
       RAZORPAY_PROVIDER: ${RAZORPAY_PROVIDER:-fake}
       RAZORPAY_ENCRYPTION_KEY: ${RAZORPAY_ENCRYPTION_KEY:-}
-      RAZORPAY_ROUTE_KEY_ID: ${RAZORPAY_ROUTE_KEY_ID:-}
-      RAZORPAY_ROUTE_KEY_SECRET: ${RAZORPAY_ROUTE_KEY_SECRET:-}
-      RAZORPAY_ROUTE_WEBHOOK_SECRET: ${RAZORPAY_ROUTE_WEBHOOK_SECRET:-}
-      RAZORPAY_ROUTE_PLATFORM_FEE_PERCENT: ${RAZORPAY_ROUTE_PLATFORM_FEE_PERCENT:-0}
+      # Restro's own Razorpay account for plan payments (REST-172).
+      RAZORPAY_PLATFORM_KEY_ID: ${RAZORPAY_PLATFORM_KEY_ID:-}
+      RAZORPAY_PLATFORM_KEY_SECRET: ${RAZORPAY_PLATFORM_KEY_SECRET:-}
+      RAZORPAY_PLATFORM_WEBHOOK_SECRET: ${RAZORPAY_PLATFORM_WEBHOOK_SECRET:-}
+      # SMS verification codes (REST-179). Defaults to twilio: with `fake`, every phone verification
+      # accepts 123456. While a TWILIO_* value is missing, codes report as unavailable.
+      SMS_PROVIDER: ${SMS_PROVIDER:-twilio}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_API_KEY_SID: ${TWILIO_API_KEY_SID:-}
+      TWILIO_API_KEY_SECRET: ${TWILIO_API_KEY_SECRET:-}
+      TWILIO_MESSAGING_SERVICE_SID: ${TWILIO_MESSAGING_SERVICE_SID:-}
+      # Fixed here so a copied .env can never switch phone codes off in production.
+      PHONE_VERIFICATION_DISABLED: 'false'
+      # Fixed here so a copied .env can never shorten trials and billing months in production.
+      ALLOW_TEST_PERIODS: 'false'
+      # WhatsApp (REST-119): receipts and guest messages. With `fake`, nothing is sent, so set
+      # WA_PROVIDER=meta in production.
+      # Meta webhook callback URL: https://<domain>/api/webhooks/whatsapp
+      WA_PROVIDER: ${WA_PROVIDER:-fake}
+      WA_API_VERSION: ${WA_API_VERSION:-v21.0}
+      WA_PLATFORM_PHONE_NUMBER_ID: ${WA_PLATFORM_PHONE_NUMBER_ID:-}
+      WA_PLATFORM_ACCESS_TOKEN: ${WA_PLATFORM_ACCESS_TOKEN:-}
+      WA_APP_SECRET: ${WA_APP_SECRET:-}
+      WA_WEBHOOK_VERIFY_TOKEN: ${WA_WEBHOOK_VERIFY_TOKEN:-}
+      WA_USE_SAMPLE_TEMPLATES: ${WA_USE_SAMPLE_TEMPLATES:-false}
       # AI scans (REST-89). Photos live on the ai-uploads volume until the scan is used.
       AI_PROVIDER: ${AI_PROVIDER:-gemini}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
@@ -111,6 +146,8 @@ services:
       AI_DAILY_RECIPE_DRAFTS: ${AI_DAILY_RECIPE_DRAFTS:-10}
       # CORS: the origin browsers load the web app from.
       WEB_ORIGIN: ${WEB_ORIGIN:?WEB_ORIGIN is required (public web origin, for CORS)}
+      # CORS: the origin browsers load the Master Admin app from.
+      ADMIN_ORIGIN: ${ADMIN_ORIGIN:-}
     volumes:
       - ai-uploads:/app/data/ai-uploads
       - waste-photos:/app/data/waste-photos
@@ -143,8 +180,6 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: production
-      REGISTRATION_ACCESS_KEY: ${REGISTRATION_ACCESS_KEY:-}
-      REGISTER_IP_WHITELIST: ${REGISTER_IP_WHITELIST:-}
       WEB_PORT: 3001
     ports:
       - '${HOST_BIND_IP:-127.0.0.1}:${WEB_HOST_PORT:-3001}:3001'
@@ -153,6 +188,35 @@ services:
         [
           'CMD-SHELL',
           'node -e "fetch(''http://localhost:3001/'').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"',
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # Master Admin, for the Restro team. Always bound to localhost, whatever HOST_BIND_IP says: it
+  # controls every restaurant's plan, so it is only reached through nginx (docker/README.md).
+  admin:
+    image: rms-admin:prod
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: admin
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?NEXT_PUBLIC_API_URL is required (browser-facing API URL)}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+    ports:
+      - '127.0.0.1:${ADMIN_HOST_PORT:-3003}:3002'
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'node -e "fetch(''http://localhost:3002/login'').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"',
         ]
       interval: 10s
       timeout: 5s

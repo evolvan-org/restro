@@ -18,6 +18,14 @@ services:
     # under `environment:` in the prod file is interpolated from the same file.
     env_file:
       - ops/preview/generated.env
+    environment:
+      # Lets the preview secrets shorten the trial, billing month and time to pay (REST-172).
+      ALLOW_TEST_PERIODS: 'true'
+
+  # Not part of previews: the proxy has no route to it. A profile nobody enables keeps it from
+  # being built or started.
+  admin:
+    profiles: ['admin']
 
   proxy:
     image: caddy:2-alpine

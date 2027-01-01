@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { AuthorizationModule } from '../common/auth/authorization.module';
 import { DatabaseModule } from '../common/database/database.module';
 import { RateLimitModule } from '../common/rate-limit/rate-limit.module';
+import { EmailModule } from '../email/email.module';
 import { LossModule } from '../loss/loss.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { WhatsAppSettingsRepository } from '../restaurant/whatsapp-settings.repository';
@@ -20,9 +21,10 @@ import { BillsService } from './bills.service';
     LossModule,
     WhatsAppModule,
     RateLimitModule,
+    EmailModule,
   ],
   controllers: [BillsController],
   providers: [BillsService, BillApprovalService, BillsRepository, WhatsAppSettingsRepository],
-  exports: [BillsService],
+  exports: [BillsService, BillApprovalService],
 })
 export class BillsModule {}

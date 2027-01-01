@@ -75,7 +75,11 @@ export async function authorizeNotificationChannel(
   const response = await api.post(
     '/notifications/auth',
     notificationChannelAuthRequestSchema.parse(input),
-    { errorDisplay: 'inline', headers: { Authorization: `Bearer ${token}` } },
+    {
+      errorDisplay: 'inline',
+      background: true,
+      headers: { Authorization: `Bearer ${token}` },
+    },
   );
   return notificationChannelAuthResponseSchema.parse(response.data);
 }
@@ -92,6 +96,8 @@ export function useMarkNotificationsRead(): UseMutationResult<
     mutationFn: async (id: string | undefined): Promise<MarkNotificationsReadResponse> => {
       const response = await api.patch(
         id ? `/notifications/${id}/read` : '/notifications/read-all',
+        undefined,
+        { background: true },
       );
       return markNotificationsReadResponseSchema.parse(response.data);
     },

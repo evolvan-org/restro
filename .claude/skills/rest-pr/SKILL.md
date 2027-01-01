@@ -1,6 +1,6 @@
 ---
 name: rest-pr
-description: Raise a Restro pull request into development. Never runs the mock CI or any local copy of the GitHub CI; GitHub CI covers that on the PR. Pushes, opens the PR titled "REST-1234 Title" with a full description and Jira link, adds labels, assigns the user, and links a GitHub issue when asked. Use whenever the user says "raise a PR", "open a PR", "create the pull request", "push and PR this", "ship this", or invokes /rest-pr.
+description: Raise a Restro pull request into development. Never runs a local copy of the GitHub CI; GitHub CI covers that on the PR. Pushes, opens the PR titled "REST-1234 Title" with a full description and Jira link, adds labels, assigns the user, and links a GitHub issue when asked. Use whenever the user says "raise a PR", "open a PR", "create the pull request", "push and PR this", "ship this", or invokes /rest-pr.
 ---
 
 # rest-pr — push and open the PR
@@ -15,11 +15,11 @@ Every PR into development runs `.github/workflows/ci.yml` on GitHub. Don't repro
 - **Clean tree**: `git status --short` must be empty. If not, run the `rest-commit` workflow first (or ask the user what to do with the leftovers).
 - **Commits**: `git log --format='%h %s' origin/development..HEAD` must list at least one commit. Every subject must match `^REST-[0-9]+: `, and none may contain a Claude co-author or "Generated with" line. If any do, stop and point it out before going further.
 - **Existing PR**: `gh pr list --head <branch> --state open`. If one exists, don't create another. Offer to update its description or labels instead.
-- **Up to date**: `git fetch origin && git merge-base --is-ancestor origin/development HEAD`. If development has moved on, tell the user. A conflict will show up on the PR, and `/rest-resolve` handles it. Don't merge or rebase without asking.
+- **Up to date**: `git fetch origin && git merge-base --is-ancestor origin/development HEAD`. If development has moved on, tell the user: GitHub requires the branch to be up to date before it can merge. `/rest-resolve` brings it up to date and handles any conflicts. Don't merge or rebase without asking.
 
-## 2. Never run the mock CI
+## 2. No local CI
 
-**Do not run `.claude/skills/rest-pr/scripts/mock-ci.sh`, and do not recreate its steps by hand.** The user does not want a local CI copy before a PR. GitHub CI runs on the PR itself. Go straight to gathering the PR content. Do run quick checks only if the user asks for them.
+Don't reproduce the CI pipeline here (CLAUDE.md); it runs on the PR. `yarn lint && yarn typecheck && yarn test` should already have passed when the work was finished, so don't repeat them. If you can't tell that they were run on these commits, say so and ask whether to run them before pushing.
 
 ## 3. Gather the PR content
 
@@ -59,8 +59,6 @@ https://restaurant-dev.atlassian.net/browse/REST-<n>
 
 If the user asked to link a GitHub issue, add `Closes #<issue>` on its own line under the Jira link (use `Refs #<issue>` if they don't want it closed on merge).
 
-Don't add a Claude attribution line to the PR body. The user has prohibited Claude attribution in their git history, and the same applies to PR text.
-
 **Labels**: pick from the repo's existing labels only:
 
 - Jira Story or new capability → `Feature`
@@ -81,7 +79,7 @@ gh pr create --base development --head "$(git branch --show-current)" \
   --assignee @me --label "<label>"
 ```
 
-Never force-push here. If the push is rejected, stop and explain why.
+The push triggers a Husky hook that runs Prettier and ESLint on the pushed files. If it fails, run `yarn prettier --write` or the workspace's `lint:fix` on the reported files, commit the fix with `rest-commit`, and push again. Never use `--no-verify`, and never force-push here. If the remote rejects the push, stop and explain why.
 
 ## 5. Report
 

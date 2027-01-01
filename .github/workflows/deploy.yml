@@ -1,8 +1,15 @@
 name: Deploy
 
-# Deploys main to the production VPS. Runs on a self-hosted runner installed on
-# the VPS itself (label `vps-prod`), which connects out to GitHub, so the server
-# needs no inbound SSH. See docker/README.md → "Continuous deployment".
+# Builds the api, web and admin images on GitHub-hosted runners, pushes them to
+# GHCR, then deploys them to the production VPS. The VPS never builds: it has too
+# little memory for a Next.js build next to the running stack.
+#
+# The deploy job runs on a self-hosted runner installed on the VPS itself (label
+# `vps-prod`), which connects out to GitHub, so the server needs no inbound SSH.
+# See docker/README.md → "Continuous deployment".
+#
+# "Run workflow" on another branch only builds and pushes that commit's images; it
+# never deploys. Use it to test a change to the build.
 #
 # main only receives changes through release PRs from `development`, enforced by
 # the required `Release source` check (release-source.yml) on main.
@@ -11,26 +18,104 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# Never run two deploys at once, and never cancel one halfway through.
+# Never run two deploys at once, and never cancel one halfway through. Only main deploys, so
+# a build-only run on another branch gets its own group and can't hold up a release.
 concurrency:
-  group: deploy-production
+  group: deploy-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
+  build:
+    name: Build ${{ matrix.app }} image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # push the images to GHCR
+    strategy:
+      matrix:
+        app: [api, web, admin]
+    steps:
+      - name: Check the public API URL is set
+        # Baked into the web and admin bundles. Without it they would call localhost.
+        env:
+          NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL }}
+        run: |
+          if [[ ! "$NEXT_PUBLIC_API_URL" =~ ^https?://[^[:space:]]+$ ]]; then
+            echo "::error::Set the repository variable NEXT_PUBLIC_API_URL to the public API URL."
+            exit 1
+          fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build and push
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          target: ${{ matrix.app }}
+          push: true
+          tags: ghcr.io/${{ github.repository }}-${{ matrix.app }}:${{ github.sha }}
+          build-args: |
+            NEXT_PUBLIC_API_URL=${{ vars.NEXT_PUBLIC_API_URL }}
+            NEXT_PUBLIC_CF_ANALYTICS_TOKEN=${{ vars.NEXT_PUBLIC_CF_ANALYTICS_TOKEN }}
+
   deploy:
     name: Deploy to VPS
+    needs: build
     # Only this workflow may target the VPS runner; PR workflows stay on GitHub-hosted runners.
     runs-on: [self-hosted, vps-prod]
     # "Run workflow" lets you pick any branch; only ever deploy main.
     if: github.ref == 'refs/heads/main'
     environment: production
     timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read # pull the images from GHCR
     env:
       APP_DIR: /opt/projects/restro
+      IMAGE_PREFIX: ghcr.io/${{ github.repository }}
+      # Old and new images are on the disk together until the new containers run.
+      MIN_FREE_GB: 10
     steps:
+      # Everything that can fail without touching the running stack comes first.
+      - name: Check free disk space
+        run: |
+          free_gb=$(df --output=avail -BG / | tail -n 1 | tr -dc '0-9')
+          echo "Free disk space: ${free_gb} GB (needs ${MIN_FREE_GB} GB)"
+          if [ "$free_gb" -lt "$MIN_FREE_GB" ]; then
+            echo "::error::Only ${free_gb} GB free on the VPS, need ${MIN_FREE_GB} GB. Nothing was changed. Free some space, then re-run the failed jobs."
+            exit 1
+          fi
+
+      - name: Pull the images
+        # The job's short-lived token goes to a temporary Docker config, so the server stores
+        # no GitHub credential.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_ACTOR: ${{ github.actor }}
+        run: |
+          DOCKER_CONFIG=$(mktemp -d)
+          export DOCKER_CONFIG
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GH_ACTOR" --password-stdin
+          for app in api web admin; do
+            docker pull --quiet "$IMAGE_PREFIX-$app:$GITHUB_SHA"
+          done
+
       - name: Update code
         # Authenticates with this job's short-lived GITHUB_TOKEN (read-only, expires when the
         # job ends), so the server stores no GitHub credential. Passed through GIT_CONFIG_*
@@ -46,19 +131,27 @@ jobs:
           git -C "$APP_DIR" reset --hard "$GITHUB_SHA"
           git -C "$APP_DIR" log -1 --oneline
 
-      - name: Build and restart
+      - name: Restart with the new images
+        # The images take the names docker-compose.prod.yml uses, so a plain `docker compose up -d`
+        # on the server (to apply an .env edit) keeps running them and never builds.
         # --wait blocks until every service passes its healthcheck (fails the job otherwise).
         # The api entrypoint applies pending Prisma migrations before it turns healthy.
         working-directory: ${{ env.APP_DIR }}
-        run: docker compose up -d --build --remove-orphans --wait --wait-timeout 300
+        run: |
+          for app in api web admin; do
+            docker tag "$IMAGE_PREFIX-$app:$GITHUB_SHA" "rms-$app:prod"
+            docker image rm "$IMAGE_PREFIX-$app:$GITHUB_SHA"
+          done
+          docker compose up -d --no-build --remove-orphans --wait --wait-timeout 300
 
       - name: Show logs on failure
         if: failure()
         working-directory: ${{ env.APP_DIR }}
         run: |
           docker compose ps
-          docker compose logs --tail=150 api web
+          docker compose logs --tail=150 api web admin
 
+      # The previous release's images lost their names above, so this removes them.
       - name: Prune dangling images
         if: success()
         run: docker image prune -f
@@ -66,18 +159,18 @@ jobs:
   # Posts the deploy outcome to n8n, which fetches the Jira tickets and publishes a card to
   # the "Restro Deployments" Google Chat space (workflow: ops/n8n/README.md).
   # A separate job on a GitHub-hosted runner, not a step on the VPS job: it can read the
-  # deploy job's failed step from the Actions API, it has gh + jq, and it never needs the VPS.
+  # failed step from the Actions API, it has gh + jq, and it never needs the VPS.
   notify:
     name: Notify n8n
-    needs: deploy
-    # always(): report success, failure and cancellation. `skipped` means the deploy never ran
-    # (e.g. "Run workflow" on a branch other than main), so there is nothing to report.
-    if: always() && needs.deploy.result != 'skipped'
+    needs: [build, deploy]
+    # always(): report success, failure and cancellation, including a build that failed before
+    # the deploy. A build-only run on another branch has nothing to report.
+    if: always() && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read # compare commits
-      actions: read # find the failed step of the deploy job
+      actions: read # find the failed step
     env:
       # Only keys of this project count, so strings like "UTF-8" are not mistaken for tickets.
       JIRA_KEY_PATTERN: '\bREST-[0-9]+\b'
@@ -89,7 +182,8 @@ jobs:
           N8N_WEBHOOK_URL: ${{ secrets.N8N_DEPLOY_WEBHOOK_URL }}
           N8N_SECRET: ${{ secrets.N8N_WEBHOOK_SECRET }}
           GH_TOKEN: ${{ github.token }}
-          STATUS: ${{ needs.deploy.result }}
+          # The deploy is skipped when a build fails or is cancelled: report the build's result then.
+          STATUS: ${{ needs.deploy.result == 'skipped' && needs.build.result || needs.deploy.result }}
           REPO: ${{ github.repository }}
           REF: ${{ github.ref_name }}
           SHA: ${{ github.sha }}
@@ -134,10 +228,11 @@ jobs:
           job_url=''
           if [ "$STATUS" != success ]; then
             jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs") || jobs='{"jobs":[]}'
-            failed_step=$(jq -r --arg n "$DEPLOY_JOB_NAME" \
-              'first(.jobs[] | select(.name == $n) | .steps[] | select(.conclusion == "failure") | .name) // ""' <<<"$jobs")
-            job_url=$(jq -r --arg n "$DEPLOY_JOB_NAME" \
-              'first(.jobs[] | select(.name == $n) | .html_url) // ""' <<<"$jobs")
+            # The first job that failed (a build or the deploy); the deploy job if none did.
+            job=$(jq -c --arg n "$DEPLOY_JOB_NAME" \
+              'first((.jobs[] | select(.conclusion == "failure")), (.jobs[] | select(.name == $n))) // {}' <<<"$jobs")
+            failed_step=$(jq -r 'first(.steps[]? | select(.conclusion == "failure") | .name) // ""' <<<"$job")
+            job_url=$(jq -r '.html_url // ""' <<<"$job")
           fi
 
           run_url="$SERVER_URL/$REPO/actions/runs/$RUN_ID"

@@ -164,6 +164,7 @@ describe('onboarding contract', () => {
       team: 5,
       review: 6,
       recipes: 7,
+      plan: 8,
     });
     for (const step of ONBOARDING_STEPS) expect(numberToStep(stepToNumber(step))).toBe(step);
     expect(stepToNumber(null)).toBe(0);

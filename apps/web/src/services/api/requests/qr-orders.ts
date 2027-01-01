@@ -495,6 +495,6 @@ export async function savePushSubscription(subscription: PushSubscriptionJSON): 
   await api.post(
     '/push/subscriptions',
     { endpoint: subscription.endpoint, keys: subscription.keys },
-    { errorDisplay: 'inline' },
+    { errorDisplay: 'inline', background: true },
   );
 }

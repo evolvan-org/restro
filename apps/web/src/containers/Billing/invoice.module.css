@@ -18,6 +18,7 @@
 }
 
 .invoice {
+  position: relative;
   min-width: 0;
   padding: 2rem;
   border: 1px solid var(--border);
@@ -29,6 +30,33 @@
 .totals {
   max-width: 24rem;
   margin-left: auto;
+}
+
+/* REST-134: shown only while a paid reprint is printing. */
+.duplicateBanner {
+  padding: 0.25rem 0.5rem;
+  border: 2px solid #b00020;
+  color: #b00020;
+  font-weight: 700;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+/* REST-134: printed in place of a paid invoice when the print wasn't recorded (e.g. Ctrl+P). */
+.printBlockedNotice {
+  display: none;
+}
+
+.watermark {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 6rem;
+  font-weight: 800;
+  color: rgb(176 0 32 / 0.12);
+  transform: rotate(-30deg);
+  pointer-events: none;
 }
 
 @media (max-width: 640px) {
@@ -62,11 +90,26 @@
     border-radius: 0;
   }
 
-  .controls {
+  .controls,
+  .invoice[data-print-blocked] {
     display: none;
+  }
+
+  .printBlockedNotice {
+    position: absolute;
+    inset: 0 auto auto 0;
+    display: block;
+    padding: 12mm;
+    visibility: visible;
   }
 
   .invoice tr {
     break-inside: avoid;
+  }
+
+  .duplicateBanner,
+  .watermark {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
   }
 }

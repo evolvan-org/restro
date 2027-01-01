@@ -48,6 +48,8 @@ describeWithPostgres('AssistantUsageService in PostgreSQL', () => {
       isOwner: true,
       permissions: [],
       emailVerifiedAt: null,
+      features: [],
+      subscription: null,
     };
   });
 

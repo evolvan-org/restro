@@ -29,10 +29,13 @@ import {
   type VerifyOwnerWhatsAppCodeRequest,
   verifyOwnerWhatsAppCodeRequestSchema,
 } from '@rms/api-contract';
+import { Feature } from '@rms/entitlements';
 
 import { AllowDuringSetup } from '../../common/auth/allow-during-setup.decorator';
 import { CurrentUserId } from '../../common/auth/current-user-id.decorator';
+import { FeatureGuard } from '../../common/auth/feature.guard';
 import { JwtAuthGuard } from '../../common/auth/jwt-auth.guard';
+import { RequireFeature } from '../../common/auth/require-feature.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { apiError, zodOpenApiSchema } from '../../common/swagger/zod-openapi';
 import { OwnerWhatsAppService } from './owner-whatsapp.service';
@@ -44,9 +47,10 @@ const okResponse = {
 
 @ApiTags('profile')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, FeatureGuard)
 @AllowDuringSetup()
 @ApiUnauthorizedResponse(apiError('Authentication failed or the account is inactive'))
+@RequireFeature(Feature.WHATSAPP)
 @Controller('users/profile/whatsapp')
 export class OwnerWhatsAppController {
   constructor(private readonly service: OwnerWhatsAppService) {}
@@ -60,10 +64,10 @@ export class OwnerWhatsAppController {
 
   @Post('code')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Send a one-time code to a number over WhatsApp' })
+  @ApiOperation({ summary: 'Send a one-time code to a number by SMS' })
   @ApiBody({ schema: zodOpenApiSchema(sendOwnerWhatsAppCodeRequestSchema) })
   @ApiOkResponse(okResponse)
-  @ApiBadRequestResponse(apiError('The number is invalid or WhatsApp refused it'))
+  @ApiBadRequestResponse(apiError('The number is invalid or cannot get texts'))
   @ApiTooManyRequestsResponse(apiError('A code was sent moments ago, or too many codes this hour'))
   sendCode(
     @CurrentUserId() userId: string,

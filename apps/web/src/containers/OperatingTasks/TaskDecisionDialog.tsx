@@ -59,17 +59,19 @@ export default function TaskDecisionDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>
-            {mode === 'resolve' ? 'Resolve exception' : 'Cancel check'} · {task.title}
-          </DialogTitle>
+          <div className="flex items-center gap-1">
+            <DialogTitle>
+              {mode === 'resolve' ? 'Resolve exception' : 'Cancel check'} · {task.title}
+            </DialogTitle>
+            <ContextualHelp topic="Check decision" besideLabel>
+              {
+                'Resolving records the corrective action taken. Cancelling records the reason the check was stopped.'
+              }
+            </ContextualHelp>
+          </div>
           <DialogDescription>
             The original observations and this decision remain in history.
           </DialogDescription>
-          <ContextualHelp topic="Check decision">
-            {
-              'Resolving records the corrective action taken. Cancelling records the reason the check was stopped.'
-            }
-          </ContextualHelp>
         </DialogHeader>
         <form onSubmit={submit} noValidate className="space-y-3">
           <label className="block text-sm">

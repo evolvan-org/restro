@@ -5,7 +5,7 @@ import { AuthorizationModule } from '../common/auth/authorization.module';
 import { DatabaseModule } from '../common/database/database.module';
 import { RateLimitModule } from '../common/rate-limit/rate-limit.module';
 import { EmailModule } from '../email/email.module';
-import { WhatsAppModule } from '../whatsapp/whatsapp.module';
+import { PhoneVerificationModule } from '../phone-verification/phone-verification.module';
 import { OwnerWhatsAppController } from './profile/owner-whatsapp.controller';
 import { OwnerWhatsAppRepository } from './profile/owner-whatsapp.repository';
 import { OwnerWhatsAppService } from './profile/owner-whatsapp.service';
@@ -23,7 +23,7 @@ import { StaffService } from './staff/staff.service';
     AuthTokenModule,
     EmailModule,
     RateLimitModule,
-    WhatsAppModule,
+    PhoneVerificationModule,
   ],
   controllers: [ProfileController, OwnerWhatsAppController, StaffController],
   providers: [

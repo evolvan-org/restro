@@ -67,12 +67,6 @@ export default function LossDetectiveSettings(): ReactElement | null {
   const editable = can(Permission.LOSS_MANAGE);
   return (
     <div className="w-full space-y-8">
-      <div>
-        <h2 className="text-xl font-bold tracking-tight">Loss Detective</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          When an ingredient&apos;s gap between counts becomes a case, and what raises a live flag.
-        </p>
-      </div>
       {settings.data ? (
         <ThresholdsForm
           key={JSON.stringify(settings.data)}
@@ -162,7 +156,7 @@ function ThresholdsForm({
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center gap-1">
             <span className="text-sm font-medium">Blind counts</span>
-            <ContextualHelp topic="Blind counts">
+            <ContextualHelp topic="Blind counts" besideLabel>
               New blind counts hide the expected quantity from counters until they submit.
             </ContextualHelp>
           </div>

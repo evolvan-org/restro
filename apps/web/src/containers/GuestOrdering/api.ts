@@ -244,7 +244,7 @@ function useSessionMutation<TVariables>(
   });
 }
 
-/** WhatsApp code calls for joining this table (REST-116); errors use the guest wording. */
+/** SMS code calls for joining this table (REST-116); errors use the guest wording. */
 export function joinPhoneOtpApi(token: string): PhoneOtpApi {
   return phoneOtpApi(`/qr/${token}/phone-otp`, {
     client: guestApi,

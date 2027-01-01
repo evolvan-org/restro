@@ -14,12 +14,18 @@ const restaurantSettingsSelect = {
   serviceChargeEnabled: true,
   serviceChargePercent: true,
   address: true,
+  addressLine1: true,
+  addressLine2: true,
+  addressDistrict: true,
+  addressStateCode: true,
+  addressPincode: true,
   targetFoodCostMin: true,
   targetFoodCostMax: true,
   reservationGraceMinutes: true,
   turnTargetMinutes: true,
   cleaningTargetMinutes: true,
   arrivingSoonMinutes: true,
+  pegPresets: true,
 } satisfies Prisma.RestaurantSelect;
 
 const floorBoardSettingsSelect = {
@@ -29,10 +35,23 @@ const floorBoardSettingsSelect = {
   reservationGraceMinutes: true,
 } satisfies Prisma.RestaurantSelect;
 
+const pegPresetsSelect = { pegPresets: true } satisfies Prisma.RestaurantSelect;
+
+export type PegPresetsRecord = Prisma.RestaurantGetPayload<{ select: typeof pegPresetsSelect }>;
+
 const dayClosingSettingsSelect = {
   dayClosingCutoffMinute: true,
   dayClosingVarianceAlert: true,
 } satisfies Prisma.RestaurantSelect;
+
+const dispatchSettingsSelect = {
+  dispatchKitchenEnabled: true,
+  dispatchBarEnabled: true,
+} satisfies Prisma.RestaurantSelect;
+
+export type DispatchSettingsRecord = Prisma.RestaurantGetPayload<{
+  select: typeof dispatchSettingsSelect;
+}>;
 
 export type DayClosingSettingsRecord = Prisma.RestaurantGetPayload<{
   select: typeof dayClosingSettingsSelect;
@@ -48,15 +67,18 @@ export type RestaurantSettingsRecord = Prisma.RestaurantGetPayload<{
 
 export type RestaurantSettingsDetails = {
   name: string;
-  currency: string;
-  timezone: string;
   gstNumber: string | null;
   defaultGstRate: number;
   liquorVatRate: number;
   maxDiscountPercent: number;
   serviceChargeEnabled: boolean;
   serviceChargePercent: number;
-  address: string | null;
+  address?: string;
+  addressLine1?: string;
+  addressLine2?: string | null;
+  addressDistrict?: string;
+  addressStateCode?: string;
+  addressPincode?: string;
   targetFoodCostMin?: number;
   targetFoodCostMax?: number;
   reservationGraceMinutes?: number;
@@ -119,6 +141,31 @@ export class RestaurantSettingsRepository {
     }
   }
 
+  findPegPresets(restaurantId: string): Promise<PegPresetsRecord | null> {
+    return this.prisma.restaurant.findUnique({
+      where: { id: restaurantId },
+      select: pegPresetsSelect,
+    });
+  }
+
+  async updatePegPresets(
+    restaurantId: string,
+    pegPresets: number[],
+  ): Promise<PegPresetsRecord | null> {
+    try {
+      return await this.prisma.restaurant.update({
+        where: { id: restaurantId },
+        data: { pegPresets },
+        select: pegPresetsSelect,
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        return null;
+      }
+      throw error;
+    }
+  }
+
   findDayClosingSettings(restaurantId: string): Promise<DayClosingSettingsRecord | null> {
     return this.prisma.restaurant.findUnique({
       where: { id: restaurantId },
@@ -135,6 +182,31 @@ export class RestaurantSettingsRepository {
         where: { id: restaurantId },
         data: settings,
         select: dayClosingSettingsSelect,
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  findDispatchSettings(restaurantId: string): Promise<DispatchSettingsRecord | null> {
+    return this.prisma.restaurant.findUnique({
+      where: { id: restaurantId },
+      select: dispatchSettingsSelect,
+    });
+  }
+
+  async updateDispatchSettings(
+    restaurantId: string,
+    settings: DispatchSettingsRecord,
+  ): Promise<DispatchSettingsRecord | null> {
+    try {
+      return await this.prisma.restaurant.update({
+        where: { id: restaurantId },
+        data: settings,
+        select: dispatchSettingsSelect,
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {

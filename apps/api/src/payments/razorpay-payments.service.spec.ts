@@ -7,6 +7,7 @@ import {
 import { Prisma } from '@rms/db';
 
 import type { BillsService } from '../bills/bills.service';
+import type { NotificationsService } from '../notifications/notifications.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import type { QrGuestRepository } from '../qr-ordering/qr-guest.repository';
 import { FakeRazorpayGateway } from './fake-razorpay.gateway';
@@ -59,11 +60,6 @@ function transaction(over: Partial<GatewayTransaction> = {}): GatewayTransaction
     source: 'QR_GUEST',
     provider: 'fake',
     razorpayCredentialId: null,
-    routeAccountId: null,
-    routeTransferAmount: null,
-    platformFeeAmount: null,
-    routeTransferId: null,
-    routeTransferStatus: null,
     method: null,
     failureReason: null,
     expiresAt: null,
@@ -127,13 +123,16 @@ function setup(
       restaurantId === stored.restaurantId && id === stored.razorpayOrderId ? stored : null,
     ),
     findByLinkId: jest.fn().mockResolvedValue(null),
-    findRouteByOrderId: jest.fn(async (id: string) =>
-      stored.routeAccountId && id === stored.razorpayOrderId ? stored : null,
-    ),
-    findRouteByLinkId: jest.fn().mockResolvedValue(null),
-    updateRouteTransfer: jest.fn().mockResolvedValue({ count: 1 }),
     findOpenShareLink: jest.fn().mockResolvedValue(null),
     findById: jest.fn(async () => stored),
+    findBill: jest.fn().mockResolvedValue({
+      id: 'b1',
+      status: 'OPEN',
+      order: {
+        reservation: null,
+        table: { id: 't1', tableNumber: '7', captainUserId: WAITER_ID },
+      },
+    }),
     findCompletedPaymentReference: jest.fn().mockResolvedValue(null),
     setFailureReason: jest.fn(),
     markCancelled: jest.fn(),
@@ -147,9 +146,16 @@ function setup(
     recordWebhookEvent: jest.fn().mockResolvedValue(true),
     markSharePaidOnline: jest.fn().mockResolvedValue(true),
     createPaidOnlineShare: jest.fn(),
-    markCaptured: jest.fn(async (_tx, _id, data: { razorpayPaymentId: string }) => {
-      stored = { ...stored, status: 'CAPTURED', razorpayPaymentId: data.razorpayPaymentId };
-    }),
+    markCaptured: jest.fn(
+      async (_tx, _id, data: { razorpayPaymentId: string; note?: string | null }) => {
+        stored = {
+          ...stored,
+          status: 'CAPTURED',
+          razorpayPaymentId: data.razorpayPaymentId,
+          failureReason: data.note ?? null,
+        };
+      },
+    ),
     markFailed: jest.fn(),
   };
   const shares = [
@@ -178,6 +184,7 @@ function setup(
     recordPayment: jest.fn().mockResolvedValue({}),
   };
   const realtime = { publish: jest.fn() };
+  const notifications = { deliver: jest.fn().mockResolvedValue(undefined) };
   const allowed = gateway.provider === 'razorpay' || nodeEnv !== 'production';
   const settings = {
     active: jest.fn().mockResolvedValue(
@@ -185,7 +192,6 @@ function setup(
         ? {
             gateway,
             credentialId: gateway.provider === 'razorpay' ? 'credential-1' : null,
-            route: null,
           }
         : null,
     ),
@@ -193,8 +199,6 @@ function setup(
       allowed && gateway.provider === row.provider ? gateway : null,
     ),
     currentWebhookSecret: jest.fn().mockResolvedValue(allowed ? gateway.webhookSecret : null),
-    routeWebhookSecret: jest.fn().mockReturnValue('route_webhook_secret'),
-    applyRouteProductEvent: jest.fn().mockResolvedValue({ restaurantId: 'r1' }),
   };
   const service = new RazorpayPaymentsService(
     settings as unknown as RazorpaySettingsService,
@@ -202,6 +206,7 @@ function setup(
     qrGuests as unknown as QrGuestRepository,
     bills as unknown as BillsService,
     realtime as unknown as QrRealtimePublisher,
+    notifications as unknown as NotificationsService,
   );
   function deliver(
     eventId: string | undefined,
@@ -225,6 +230,7 @@ function setup(
     qrGuests,
     bills,
     realtime,
+    notifications,
     shares,
     current: () => stored,
   };
@@ -617,7 +623,8 @@ describe('RazorpayPaymentsService', () => {
 
   describe('capture idempotency (verify + webhook, duplicate deliveries)', () => {
     it('applies the payment once however often it is reported', async () => {
-      const { service, deliver, repository, bills, qrGuests, shares, current } = setup();
+      const { service, deliver, repository, bills, qrGuests, shares, current, notifications } =
+        setup();
       qrGuests.findSessionView.mockResolvedValueOnce(sessionView(shares.slice(0, 3)));
       qrGuests.findSessionView.mockResolvedValue(sessionView(shares));
       const body = {
@@ -637,10 +644,11 @@ describe('RazorpayPaymentsService', () => {
       expect(repository.recordWebhookEvent).toHaveBeenCalledWith({}, 'evt_1', 'tx1');
       // Settlement is retried each time (self-healing) but is itself idempotent in BillsService.
       expect(bills.settleQrSession).toHaveBeenCalled();
+      expect(notifications.deliver).toHaveBeenCalledTimes(1);
     });
 
     it('never applies a second, different payment for the same order', async () => {
-      const { deliver, repository } = setup({
+      const { deliver, repository, notifications } = setup({
         stored: transaction({ status: 'CAPTURED', razorpayPaymentId: 'pay_1' }),
       });
       await deliver('evt_2', {
@@ -649,6 +657,7 @@ describe('RazorpayPaymentsService', () => {
       });
       expect(repository.markCaptured).not.toHaveBeenCalled();
       expect(repository.markSharePaidOnline).not.toHaveBeenCalled();
+      expect(notifications.deliver).not.toHaveBeenCalled();
     });
 
     it('records a refund note instead of a share when the visit already closed', async () => {
@@ -734,6 +743,119 @@ describe('RazorpayPaymentsService', () => {
       await expect(deliver('evt', body)).rejects.toBeInstanceOf(BadRequestException);
       expect(repository.findByOrderId).not.toHaveBeenCalled();
       expect(repository.findByLinkId).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('payment received notification', () => {
+    const captured = { razorpayPaymentId: 'pay_1', method: 'upi' };
+
+    it('tells the captain a share was paid, with the amount and tip', async () => {
+      const { service, notifications } = setup();
+      await service.capture(transaction(), captured);
+      expect(notifications.deliver).toHaveBeenCalledTimes(1);
+      expect(notifications.deliver).toHaveBeenCalledWith(
+        'r1',
+        [WAITER_ID],
+        {
+          type: 'PAYMENT_RECEIVED',
+          title: 'Payment received · Table 7',
+          body: '₹690 received online, including a ₹50 tip.',
+          entity: 'BILL',
+          entityId: 'b1',
+          tableId: 't1',
+        },
+        { url: '/billing/b1', tag: 'payment-tx1' },
+      );
+    });
+
+    it('says the table has paid in full once the bill is paid', async () => {
+      const untipped = transaction({ tipAmount: D('0.00'), totalAmount: D('640.00') });
+      const { service, repository, notifications } = setup({ stored: untipped });
+      repository.findBill.mockResolvedValue({
+        id: 'b1',
+        status: 'PAID',
+        order: {
+          reservation: null,
+          table: { id: 't1', tableNumber: '7', captainUserId: WAITER_ID },
+        },
+      });
+      await service.capture(untipped, captured);
+      expect(notifications.deliver).toHaveBeenCalledWith(
+        'r1',
+        [WAITER_ID],
+        expect.objectContaining({
+          title: 'Table 7 has paid in full',
+          body: '₹640 received online.',
+        }),
+        expect.anything(),
+      );
+    });
+
+    it('flags a payment that could not be applied as needing attention', async () => {
+      const { service, repository, notifications } = setup();
+      repository.withLockedTransaction.mockImplementation(async (_payment, run) =>
+        run({}, transaction(), false),
+      );
+      await service.capture(transaction(), captured);
+      expect(notifications.deliver).toHaveBeenCalledWith(
+        'r1',
+        [WAITER_ID],
+        expect.objectContaining({
+          title: 'Payment needs attention · Table 7',
+          body: '₹690 received online, including a ₹50 tip. Open the bill for details.',
+        }),
+        expect.anything(),
+      );
+    });
+
+    it('notifies for a staff payment link', async () => {
+      const link = transaction({ source: 'STAFF_POS', qrSessionId: null, qrShareId: null });
+      const { service, notifications } = setup({ stored: link });
+      await service.capture(link, captured);
+      expect(notifications.deliver).toHaveBeenCalledWith(
+        'r1',
+        [WAITER_ID],
+        expect.objectContaining({ type: 'PAYMENT_RECEIVED', entityId: 'b1' }),
+        { url: '/billing/b1', tag: 'payment-tx1' },
+      );
+    });
+
+    it("falls back to the reservation's captain, and otherwise tells nobody", async () => {
+      const RESERVATION_CAPTAIN = '44444444-4444-4444-8444-444444444444';
+      const { service, repository, notifications } = setup();
+      repository.findBill.mockResolvedValue({
+        id: 'b1',
+        status: 'OPEN',
+        order: {
+          reservation: { captainUserId: RESERVATION_CAPTAIN },
+          table: { id: 't1', tableNumber: '7', captainUserId: null },
+        },
+      });
+      await service.capture(transaction(), captured);
+      expect(notifications.deliver).toHaveBeenCalledWith(
+        'r1',
+        [RESERVATION_CAPTAIN],
+        expect.anything(),
+        expect.anything(),
+      );
+
+      const nobody = setup();
+      nobody.repository.findBill.mockResolvedValue({
+        id: 'b1',
+        status: 'OPEN',
+        order: { reservation: null, table: { id: 't1', tableNumber: '7', captainUserId: null } },
+      });
+      await nobody.service.capture(transaction(), captured);
+      expect(nobody.repository.markCaptured).toHaveBeenCalledTimes(1);
+      expect(nobody.notifications.deliver).not.toHaveBeenCalled();
+    });
+
+    it('never fails the payment when the notification fails', async () => {
+      const { service, repository, notifications, current } = setup();
+      notifications.deliver.mockRejectedValue(new Error('push down'));
+      await expect(service.capture(transaction(), captured)).resolves.toBeUndefined();
+      expect(repository.markCaptured).toHaveBeenCalledTimes(1);
+      expect(current().status).toBe('CAPTURED');
     });
   });
 
@@ -891,157 +1013,6 @@ describe('RazorpayPaymentsService', () => {
         (repository as unknown as { findOpenLinks: jest.Mock }).findOpenLinks,
       ).toHaveBeenCalledWith('r1', { qrShareId: SHARE_ID });
       expect(cancel).toHaveBeenCalledWith('plink_share');
-    });
-  });
-
-  describe('Route (paid through Restro)', () => {
-    const route = { accountId: 'acc_restaurant1', feePercent: D('2') };
-
-    function routeSetup() {
-      const ctx = setup();
-      ctx.settings.active.mockResolvedValue({ gateway: ctx.gateway, credentialId: null, route });
-      return ctx;
-    }
-
-    function deliverRoute(service: RazorpayPaymentsService, body: unknown, secret?: string) {
-      const raw = Buffer.from(JSON.stringify(body));
-      return service.handleRouteWebhookEvent(
-        raw,
-        hmacSha256Hex(raw, secret ?? 'route_webhook_secret'),
-        'evt_route',
-      );
-    }
-
-    it('creates the guest order with a transfer of the bill less the fee, plus the whole tip', async () => {
-      const { service, gateway, repository, qrGuests } = routeSetup();
-      qrGuests.findSessionView.mockResolvedValue(sessionView([]));
-      const createOrder = jest.spyOn(gateway, 'createOrder');
-      await service.createGuestOrder(context, {
-        shareId: SHARE_ID,
-        tipAmount: '50.00',
-        tipRecipientUserId: WAITER_ID,
-      });
-      const created = repository.create.mock.calls[0]![0] as Partial<GatewayTransaction> & {
-        id: string;
-      };
-      // 2% of 640.00 = 12.80 kept; 627.20 + 50.00 tip transferred.
-      expect(createOrder).toHaveBeenCalledWith(
-        expect.objectContaining({
-          amountPaise: 69000,
-          transfers: [
-            {
-              account: 'acc_restaurant1',
-              amountPaise: 67720,
-              notes: { transaction_id: created.id, restaurant_id: 'r1', bill_id: 'b1' },
-            },
-          ],
-        }),
-      );
-      expect(created).toMatchObject({
-        routeAccountId: 'acc_restaurant1',
-        razorpayCredentialId: null,
-      });
-      expect(created.routeTransferAmount?.toFixed(2)).toBe('677.20');
-      expect(created.platformFeeAmount?.toFixed(2)).toBe('12.80');
-      expect(repository.findReusableGuestOrder).toHaveBeenCalledWith(
-        expect.objectContaining({ routeAccountId: 'acc_restaurant1' }),
-      );
-    });
-
-    it('sends no transfers for the restaurant’s own keys', async () => {
-      const { service, gateway, repository, qrGuests } = setup();
-      qrGuests.findSessionView.mockResolvedValue(sessionView([]));
-      const createOrder = jest.spyOn(gateway, 'createOrder');
-      await service.createGuestOrder(context, { shareId: SHARE_ID });
-      expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({ transfers: undefined }));
-      expect(repository.create).toHaveBeenCalledWith(
-        expect.objectContaining({ routeAccountId: null, routeTransferAmount: null }),
-      );
-    });
-
-    it('rejects a platform webhook not signed with Restro’s secret', async () => {
-      const { service, repository } = routeSetup();
-      await expect(
-        deliverRoute(
-          service,
-          {
-            event: 'payment.captured',
-            payload: { payment: { entity: { id: 'pay_1', order_id: 'order_1' } } },
-          },
-          'someone-else',
-        ),
-      ).rejects.toBeInstanceOf(BadRequestException);
-      expect(repository.findRouteByOrderId).not.toHaveBeenCalled();
-    });
-
-    it('captures a Route payment reported on the platform webhook', async () => {
-      const stored = transaction({ routeAccountId: 'acc_restaurant1' });
-      const { service, repository } = setup({ stored });
-      await deliverRoute(service, {
-        event: 'payment.captured',
-        payload: { payment: { entity: { id: 'pay_1', order_id: 'order_1', method: 'upi' } } },
-      });
-      expect(repository.findRouteByOrderId).toHaveBeenCalledWith('order_1');
-      expect(repository.markCaptured).toHaveBeenCalledWith(
-        {},
-        'tx1',
-        expect.objectContaining({ razorpayPaymentId: 'pay_1' }),
-      );
-    });
-
-    it('records the transfer to the restaurant against the transaction in its notes', async () => {
-      const { service, repository } = routeSetup();
-      await deliverRoute(service, {
-        event: 'transfer.processed',
-        payload: {
-          transfer: {
-            entity: {
-              id: 'trf_1',
-              status: 'processed',
-              recipient: 'acc_restaurant1',
-              notes: { transaction_id: '44444444-4444-4444-8444-444444444444' },
-            },
-          },
-        },
-      });
-      expect(repository.updateRouteTransfer).toHaveBeenCalledWith(
-        '44444444-4444-4444-8444-444444444444',
-        'acc_restaurant1',
-        { id: 'trf_1', status: 'processed' },
-      );
-    });
-
-    it('keeps the linked account activation current from product webhooks', async () => {
-      const { service, settings } = routeSetup();
-      await deliverRoute(service, {
-        event: 'product.route.needs_clarification',
-        payload: {
-          merchant_product: {
-            entity: {
-              id: 'acc_prd_1',
-              activation_status: 'needs_clarification',
-              merchant_id: 'acc_restaurant1',
-            },
-            data: {
-              requirements: [
-                { field_reference: 'settlements.ifsc_code', reason_code: 'field_missing' },
-              ],
-            },
-          },
-        },
-      });
-      expect(settings.applyRouteProductEvent).toHaveBeenCalledWith('acc_restaurant1', {
-        id: 'acc_prd_1',
-        activationStatus: 'needs_clarification',
-        requirements: [
-          {
-            field: 'settlements.ifsc_code',
-            reason: 'field_missing',
-            description: null,
-            resolutionUrl: null,
-          },
-        ],
-      });
     });
   });
 });

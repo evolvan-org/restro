@@ -28,6 +28,7 @@ import { buildPageMeta } from '@rms/shared';
 
 import { actorCan } from '../common/auth/actor-permissions';
 import type { Actor } from '../common/auth/authenticated-request';
+import { tracksStock } from '../common/database/menu-setup';
 import { toMenuItemStock } from './menu-item-stock';
 import { toMenuItem } from './menu-items.mapper';
 import {
@@ -49,7 +50,7 @@ export class MenuItemsService {
       query.categoryId,
       query.itemType,
     );
-    return items.map(toMenuItem);
+    return items.map((item) => toMenuItem(item, tracksStock(actor.features)));
   }
 
   async configure(actor: Actor, id: string, config: MenuCustomizations): Promise<MenuItem> {
@@ -57,6 +58,7 @@ export class MenuItemsService {
       actor.restaurantId,
       id,
       actor.userId,
+      tracksStock(actor.features),
       async ({ current, findItem, save }) => {
         if (!current?.isActive) throw new NotFoundException('Menu item not found');
         const visit = async (itemId: string, path: ReadonlySet<string>): Promise<void> => {
@@ -72,7 +74,7 @@ export class MenuItemsService {
         for (const component of config.components) {
           await visit(component.menuItemId, new Set([id]));
         }
-        return toMenuItem(await save(config));
+        return toMenuItem(await save(config), tracksStock(actor.features));
       },
     );
   }
@@ -86,7 +88,7 @@ export class MenuItemsService {
       .replaceAddOnRecipes(actor.restaurantId, id, input.addOns, actor.userId)
       .catch(translateRecipeError);
     if (!updated) throw new NotFoundException('Menu item not found');
-    return toMenuItem(updated);
+    return toMenuItem(updated, tracksStock(actor.features));
   }
 
   async search(actor: Actor, query: MenuItemSearchQuery): Promise<MenuItemSearchResponse> {
@@ -102,7 +104,10 @@ export class MenuItemsService {
       skip: (page - 1) * pageSize,
       take: pageSize,
     });
-    return { data: items.map(toMenuItem), meta: buildPageMeta(page, pageSize, total) };
+    return {
+      data: items.map((item) => toMenuItem(item, tracksStock(actor.features))),
+      meta: buildPageMeta(page, pageSize, total),
+    };
   }
 
   async create(actor: Actor, input: CreateMenuItemRequest): Promise<MenuItem> {
@@ -118,9 +123,10 @@ export class MenuItemsService {
         recipe,
         actor.userId,
         variants,
+        tracksStock(actor.features),
       )
       .catch(translateRecipeError);
-    return toMenuItem(created);
+    return toMenuItem(created, tracksStock(actor.features));
   }
 
   async update(actor: Actor, id: string, input: UpdateMenuItemRequest): Promise<MenuItem> {
@@ -148,10 +154,11 @@ export class MenuItemsService {
         recipe,
         actor.userId,
         variants,
+        tracksStock(actor.features),
       )
       .catch(translateRecipeError);
     if (!updated) throw new NotFoundException('Menu item not found');
-    return toMenuItem(updated);
+    return toMenuItem(updated, tracksStock(actor.features));
   }
 
   async updateAvailability(
@@ -163,9 +170,10 @@ export class MenuItemsService {
       actor.restaurantId,
       id,
       input.isAvailable,
+      tracksStock(actor.features),
     );
     if (!updated) throw new NotFoundException('Menu item not found');
-    return toMenuItem(updated);
+    return toMenuItem(updated, tracksStock(actor.features));
   }
 
   async updatePrice(
@@ -180,7 +188,7 @@ export class MenuItemsService {
       actor.userId,
     );
     if (!updated) throw new NotFoundException('Menu item not found');
-    return toMenuItem(updated);
+    return toMenuItem(updated, tracksStock(actor.features));
   }
 
   /** Ingredients and the stock behind them; stock numbers only for callers with `stock:read`. */
@@ -238,7 +246,7 @@ export class MenuItemsService {
         'The item or category changed. Refresh before updating classification.',
       );
     }
-    return toMenuItem(updated);
+    return toMenuItem(updated, tracksStock(actor.features));
   }
 
   private async assertCategoryExists(restaurantId: string, categoryId: string): Promise<void> {

@@ -3,6 +3,8 @@ import {
   DEFAULT_CLEANING_TARGET_MINUTES,
   DEFAULT_RESERVATION_GRACE_MINUTES,
   DEFAULT_TURN_TARGET_MINUTES,
+  INDIAN_STATES,
+  isDistrictOfState,
   MAX_ARRIVING_SOON_MINUTES,
   MAX_CLEANING_TARGET_MINUTES,
   MAX_RESERVATION_GRACE_MINUTES,
@@ -13,21 +15,11 @@ import {
   MIN_TURN_TARGET_MINUTES,
 } from '@rms/shared';
 import { z } from 'zod';
+import { pegPresetsSchema } from './liquor-pegs';
 
 export const GST_NUMBER_MAX_LENGTH = 50;
 export const GST_RATE_MIN = 0;
 export const GST_RATE_MAX = 100;
-
-const SUPPORTED_CURRENCIES = new Set(Intl.supportedValuesOf('currency'));
-
-function isValidTimezone(value: string): boolean {
-  try {
-    new Intl.DateTimeFormat('en', { timeZone: value });
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /** The database column is Decimal(5,2), so at most two decimal places are stored. */
 function hasAtMostTwoDecimals(value: number): boolean {
@@ -40,22 +32,46 @@ const nameSchema = z
   .min(1, 'Restaurant name is required')
   .max(255, 'Restaurant name must be 255 characters or fewer');
 
-const currencySchema = z
-  .string()
-  .trim()
-  .toUpperCase()
-  .refine(
-    (code) => SUPPORTED_CURRENCIES.has(code),
-    'Enter a valid ISO 4217 currency code, e.g. INR',
-  )
-  .describe('ISO 4217 currency code; normalized to uppercase');
+/** The restaurant's postal address, printed on its bills. */
+export const restaurantAddressSchema = z
+  .object({
+    line1: z
+      .string()
+      .trim()
+      .min(1, 'Enter the address')
+      .max(150, 'Address line 1 must be 150 characters or fewer'),
+    line2: z
+      .string()
+      .trim()
+      .max(150, 'Address line 2 must be 150 characters or fewer')
+      .nullable()
+      .transform((value) => value || null),
+    stateCode: z
+      .string()
+      .refine((code) => Object.hasOwn(INDIAN_STATES, code), 'Select a state')
+      .describe('GST state code, e.g. 27 for Maharashtra'),
+    district: z.string().min(1, 'Select a district'),
+    pincode: z
+      .string()
+      .trim()
+      .regex(/^[1-9]\d{5}$/, 'Enter a 6-digit PIN code'),
+  })
+  .strict()
+  .superRefine(({ stateCode, district }, ctx) => {
+    if (
+      Object.hasOwn(INDIAN_STATES, stateCode) &&
+      district &&
+      !isDistrictOfState(stateCode, district)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['district'],
+        message: 'Select a district in this state',
+      });
+    }
+  });
 
-const timezoneSchema = z
-  .string()
-  .trim()
-  .min(1, 'Timezone is required')
-  .max(100, 'Timezone must be 100 characters or fewer')
-  .refine(isValidTimezone, 'Enter a valid IANA timezone, e.g. Asia/Kolkata');
+export type RestaurantAddress = z.infer<typeof restaurantAddressSchema>;
 
 /** A tax rate in percent (0-100, up to 2 decimal places). */
 function taxRateSchema(label: string, description: string) {
@@ -76,8 +92,6 @@ const gstRateSchema = taxRateSchema(
 export const restaurantSettingsSchema = z
   .object({
     name: nameSchema,
-    currency: currencySchema,
-    timezone: timezoneSchema,
     gstNumber: z
       .string()
       .trim()
@@ -105,12 +119,9 @@ export const restaurantSettingsSchema = z
       .max(100, 'Service charge must be between 0 and 100')
       .refine(hasAtMostTwoDecimals, 'Service charge can have at most 2 decimal places')
       .describe('Service charge in percent of (subtotal − discount); never taxed'),
-    address: z
-      .string()
-      .trim()
-      .max(500)
-      .nullable()
-      .transform((value) => value || null),
+    addressDetails: restaurantAddressSchema
+      .optional()
+      .describe('Left out: the saved address stays as it is'),
   })
   .strict();
 
@@ -178,6 +189,22 @@ export type FloorBoardSettings = z.infer<typeof floorBoardSettingsSchema>;
 export type UpdateFloorBoardSettingsRequest = z.infer<typeof updateFloorBoardSettingsRequestSchema>;
 export type FloorBoardSettingsResponse = z.infer<typeof floorBoardSettingsResponseSchema>;
 
+/** REST-158: the restaurant's peg sizes, offered by the bottle-to-peg wizard. */
+export const pegPresetsSettingsSchema = z.object({ pegPresets: pegPresetsSchema }).strict();
+
+export const updatePegPresetsRequestSchema = pegPresetsSettingsSchema;
+export const pegPresetsResponseSchema = pegPresetsSettingsSchema;
+
+export type PegPresetsSettings = z.infer<typeof pegPresetsSettingsSchema>;
+export type UpdatePegPresetsRequest = z.infer<typeof updatePegPresetsRequestSchema>;
+export type PegPresetsResponse = z.infer<typeof pegPresetsResponseSchema>;
+
+/** REST-180: which stations' ready tickets go through the Dispatch screen. */
+export const dispatchSettingsSchema = z
+  .object({ kitchenEnabled: z.boolean(), barEnabled: z.boolean() })
+  .strict();
+export type DispatchSettings = z.infer<typeof dispatchSettingsSchema>;
+
 export const updateRestaurantSettingsRequestSchema = restaurantSettingsSchema.extend({
   targetFoodCostMin: z.number().min(1).max(90).optional(),
   targetFoodCostMax: z.number().min(1).max(90).optional(),
@@ -195,13 +222,25 @@ export const restaurantSettingsResponseSchema = z
     maxDiscountPercent: z.number(),
     serviceChargeEnabled: z.boolean(),
     serviceChargePercent: z.number(),
+    /** The printed line. Free text until the structured address is first saved. */
     address: z.string().nullable(),
+    addressDetails: z
+      .object({
+        line1: z.string(),
+        line2: z.string().nullable(),
+        stateCode: z.string(),
+        district: z.string(),
+        pincode: z.string(),
+      })
+      .strict()
+      .nullable(),
     targetFoodCostMin: z.number(),
     targetFoodCostMax: z.number(),
     reservationGraceMinutes: z.number().int(),
     turnTargetMinutes: z.number().int(),
     cleaningTargetMinutes: z.number().int(),
     arrivingSoonMinutes: z.number().int(),
+    pegPresets: z.array(z.number()),
   })
   .strict();
 

@@ -98,6 +98,8 @@ async function main(): Promise<void> {
       isOwner: user.role.isOwner,
       permissions: [],
       emailVerifiedAt: null,
+      features: [],
+      subscription: null,
     };
     if (!actor.isOwner) throw new Error('Use an owner account so every data set is available');
     const { restaurant } = user;

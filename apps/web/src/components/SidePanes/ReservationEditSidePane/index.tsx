@@ -4,9 +4,12 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import {
   API_ERROR_CODES,
   MAX_PARTY_SIZE,
+  type PhoneOverride,
   type Reservation,
+  type UpdateReservationRequest,
   updateReservationRequestSchema,
 } from '@rms/api-contract';
+import { formatPhone } from '@rms/shared';
 import { type ReactElement, useEffect, useMemo } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -18,6 +21,7 @@ import { Input } from '@/components/ui/input';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
+import { useManagerApprovalRetry } from '@/hooks/billing/useManagerApprovalRetry';
 import usePhoneOtp from '@/hooks/usePhoneOtp';
 import { getApiErrorCode } from '@/lib/api-error';
 import { GUEST_PHONE_OTP_PATH, phoneOtpApi } from '@/services/api/requests/phone-otp';
@@ -50,13 +54,15 @@ export default function ReservationEditSidePane({
     resolver: zodResolver(getReservationEditFormSchema()),
     defaultValues: toReservationEditFormDefaults(reservation),
   });
-  const { reset } = form;
+  const { reset, clearErrors } = form;
   const { errors } = form.formState;
   const phone = useWatch({ control: form.control, name: 'guest.phoneNumber' });
   const otpApi = useMemo(() => phoneOtpApi(GUEST_PHONE_OTP_PATH), []);
   const otp = usePhoneOtp(phone, otpApi);
   // REST-116: a different number must be confirmed by the guest; an unchanged one never asks.
   const phoneChanged = isGuestPhoneChange(reservation.guest.phoneNumber, phone);
+  const offerNoCode = !otp.token && (otp.step === 'sent' || otp.error !== null);
+  const { run: runWithApproval, dialog: approvalDialog } = useManagerApprovalRetry();
   const settings = getReservationEditFormSettings();
   const partySizeField = form.register('partySize', {
     setValueAs: (value: string) => (value === '' ? value : Number(value)),
@@ -66,6 +72,11 @@ export default function ReservationEditSidePane({
     reset(toReservationEditFormDefaults(reservation));
   }, [reservation, reset]);
 
+  // Submit sets a manual "verify the new phone" error; drop it once the phone is verified.
+  useEffect(() => {
+    if (otp.token) clearErrors('guest.phoneNumber');
+  }, [otp.token, clearErrors]);
+
   useEffect(() => {
     if (isSuccess && data) {
       toast.success(`Reservation updated for ${data.guest.guestName}.`);
@@ -73,37 +84,60 @@ export default function ReservationEditSidePane({
     }
   }, [isSuccess, data, hideSidePane]);
 
+  /** The request for these values, or null after showing what is wrong on the fields. */
+  function buildInput(
+    values: ReservationEditFormValues,
+    phoneProof: { phoneVerificationToken?: string; phoneOverride?: PhoneOverride },
+  ): UpdateReservationRequest | null {
+    const parsed = updateReservationRequestSchema.safeParse(
+      toReservationEditRequest(values, reservation, phoneProof),
+    );
+    if (parsed.success) return parsed.data;
+    for (const issue of parsed.error.issues) {
+      const [field, guestField] = issue.path;
+      if (field === 'reservationAt' || field === 'partySize' || field === 'notes') {
+        form.setError(field, { message: issue.message });
+      } else if (
+        field === 'guest' &&
+        (guestField === 'guestName' || guestField === 'phoneNumber')
+      ) {
+        form.setError(`guest.${guestField}`, { message: issue.message });
+      }
+    }
+    return null;
+  }
+
   const onSubmit = form.handleSubmit(async (values) => {
     if (phoneChanged && !otp.token) {
       form.setError('guest.phoneNumber', {
-        message: "Verify the guest's new phone with the code we send them on WhatsApp.",
+        message: "Verify the guest's new phone with the code we text them.",
       });
       return;
     }
-    const parsed = updateReservationRequestSchema.safeParse(
-      toReservationEditRequest(values, reservation, otp.token ?? undefined),
-    );
-    if (!parsed.success) {
-      for (const issue of parsed.error.issues) {
-        const [field, guestField] = issue.path;
-        if (field === 'reservationAt' || field === 'partySize' || field === 'notes') {
-          form.setError(field, { message: issue.message });
-        } else if (
-          field === 'guest' &&
-          (guestField === 'guestName' || guestField === 'phoneNumber')
-        ) {
-          form.setError(`guest.${guestField}`, { message: issue.message });
-        }
-      }
-      return;
-    }
-
+    const input = buildInput(values, otp.token ? { phoneVerificationToken: otp.token } : {});
+    if (!input) return;
     try {
-      await updateReservation({ id: reservation.id, input: parsed.data });
+      await updateReservation({ id: reservation.id, input });
     } catch (error) {
       // The mutation hook reports the error through useShowApiError; retain the form for retry.
       if (getApiErrorCode(error) === API_ERROR_CODES.PHONE_VERIFICATION_REQUIRED) otp.reset();
     }
+  });
+
+  /** The guest can't get a code: the user's own permission, or a manager's PIN, saves the change. */
+  const saveWithoutCode = form.handleSubmit(async (values) => {
+    const input = buildInput(values, { phoneOverride: {} });
+    if (!input) return;
+    await runWithApproval({
+      title: 'Continue without a code',
+      summary: `${values.guest.guestName} · ${formatPhone(values.guest.phoneNumber)} will be saved as not verified`,
+      send: (approval) =>
+        updateReservation({
+          id: reservation.id,
+          input: approval ? { ...input, phoneOverride: { approval } } : input,
+        }),
+      onDone: () => undefined,
+    });
   });
 
   return (
@@ -148,9 +182,20 @@ export default function ReservationEditSidePane({
                 otp={otp}
                 idPrefix="reservation-edit-phone"
                 disabled={isPending}
-                sendLabel="Send WhatsApp code"
+                sendLabel="Send SMS code"
                 hint="Ask the guest to read the code out to you."
               />
+            )}
+            {phoneChanged && offerNoCode && (
+              <Button
+                type="button"
+                variant="link"
+                className="h-auto justify-start p-0 text-sm"
+                disabled={isPending}
+                onClick={() => void saveWithoutCode()}
+              >
+                Guest can&apos;t get the code?
+              </Button>
             )}
             <FieldError>{errors.guest?.phoneNumber?.message}</FieldError>
           </Field>
@@ -225,6 +270,7 @@ export default function ReservationEditSidePane({
           {settings.labels.cancel}
         </Button>
       </SheetFooter>
+      {approvalDialog}
     </>
   );
 }

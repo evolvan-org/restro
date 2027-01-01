@@ -3,6 +3,7 @@ import { Permission } from '@rms/permissions';
 
 import type { PrismaService } from '../common/database/prisma.service';
 import type { RateLimitService } from '../common/rate-limit/rate-limit.service';
+import type { EntitlementsService } from '../entitlements/entitlements.service';
 import { QrFeedbackService } from './qr-feedback.service';
 
 function setup() {
@@ -42,6 +43,7 @@ function setup() {
   const service = new QrFeedbackService(
     prisma as unknown as PrismaService,
     { consume: jest.fn() } as unknown as RateLimitService,
+    { assertActive: jest.fn() } as unknown as EntitlementsService,
   );
   return { service, prisma, tx };
 }

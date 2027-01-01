@@ -58,38 +58,41 @@ export default function BillingRangeBar({
 
   return (
     <div className={styles.rangeBar} data-compact={compact || undefined}>
-      <div className={styles.filters} role="group" aria-label={groupLabel}>
-        {DATE_RANGE_PRESETS.map((preset) => {
-          const pressed = preset === 'custom' ? customOpen : !customOpen && range.preset === preset;
-          return (
-            <button
-              type="button"
-              key={preset}
-              className={styles.filter}
-              aria-pressed={pressed}
-              aria-label={labels?.[preset] ? BILLING_PRESET_LABELS[preset] : undefined}
-              aria-expanded={preset === 'custom' ? customOpen : undefined}
-              aria-controls={preset === 'custom' ? `${id}-custom` : undefined}
-              onClick={() => {
-                if (preset === 'custom') {
-                  if (!from && resolved) setFrom(resolved.from);
-                  if (!to && resolved) setTo(resolved.to);
-                  setCustomOpen(true);
-                  return;
-                }
-                setCustomOpen(false);
-                setError(null);
-                onChange({ preset });
-              }}
-            >
-              {labels?.[preset] ?? BILLING_PRESET_LABELS[preset]}
-            </button>
-          );
-        })}
+      <div className="flex items-center gap-1">
+        <div className={styles.filters} role="group" aria-label={groupLabel}>
+          {DATE_RANGE_PRESETS.map((preset) => {
+            const pressed =
+              preset === 'custom' ? customOpen : !customOpen && range.preset === preset;
+            return (
+              <button
+                type="button"
+                key={preset}
+                className={styles.filter}
+                aria-pressed={pressed}
+                aria-label={labels?.[preset] ? BILLING_PRESET_LABELS[preset] : undefined}
+                aria-expanded={preset === 'custom' ? customOpen : undefined}
+                aria-controls={preset === 'custom' ? `${id}-custom` : undefined}
+                onClick={() => {
+                  if (preset === 'custom') {
+                    if (!from && resolved) setFrom(resolved.from);
+                    if (!to && resolved) setTo(resolved.to);
+                    setCustomOpen(true);
+                    return;
+                  }
+                  setCustomOpen(false);
+                  setError(null);
+                  onChange({ preset });
+                }}
+              >
+                {labels?.[preset] ?? BILLING_PRESET_LABELS[preset]}
+              </button>
+            );
+          })}
+        </div>
+        <ContextualHelp topic="Billing date range" besideLabel>
+          Use a preset or enter a custom start and end date to filter the bills shown.
+        </ContextualHelp>
       </div>
-      <ContextualHelp topic="Billing date range">
-        Use a preset or enter a custom start and end date to filter the bills shown.
-      </ContextualHelp>
       {customOpen && (
         <form
           id={`${id}-custom`}

@@ -14,7 +14,7 @@ import { useRegister } from '@/services/api/requests/auth';
 import { phoneOtpApi, SIGNUP_PHONE_OTP_PATH } from '@/services/api/requests/phone-otp';
 
 // FE-only: confirm-password is validated in the browser and never sent to the API. The phone
-// proof comes from the inline WhatsApp code check, not from a field.
+// proof comes from the inline SMS code check, not from a field.
 const registerFormSchema = registerRequestSchema
   .omit({ phoneVerificationToken: true })
   .extend({ confirmPassword: z.string().min(1) })
@@ -23,14 +23,9 @@ const registerFormSchema = registerRequestSchema
     path: ['confirmPassword'],
   });
 
-export type RegisterProps = {
-  /** Sign-up access key from the page URL (`?key=`); sent with the request. */
-  accessKey?: string;
-};
-
-export default function Register({ accessKey }: RegisterProps): ReactElement {
+export default function Register(): ReactElement {
   const router = useRouter();
-  const registerUser = useRegister(accessKey);
+  const registerUser = useRegister();
   const form = useForm<RegisterFormValues>({
     resolver: zodResolver(registerFormSchema),
     defaultValues: {
@@ -45,13 +40,7 @@ export default function Register({ accessKey }: RegisterProps): ReactElement {
   });
   const phone = useWatch({ control: form.control, name: 'phone' });
   const waOptIn = useWatch({ control: form.control, name: 'waOptIn' });
-  const otpApi = useMemo(
-    () =>
-      phoneOtpApi(SIGNUP_PHONE_OTP_PATH, {
-        headers: accessKey ? { 'x-registration-key': accessKey } : undefined,
-      }),
-    [accessKey],
-  );
+  const otpApi = useMemo(() => phoneOtpApi(SIGNUP_PHONE_OTP_PATH), []);
   const otp = usePhoneOtp(phone, otpApi);
   const { clearErrors } = form;
   useEffect(() => {
@@ -63,7 +52,7 @@ export default function Register({ accessKey }: RegisterProps): ReactElement {
   const onSubmit = form.handleSubmit(({ confirmPassword: _confirmPassword, ...payload }) => {
     if (!otp.token || otp.phone !== payload.phone) {
       form.setError('phone', {
-        message: 'Verify your phone number with the code we send you on WhatsApp.',
+        message: 'Verify your phone number with the code we text you.',
       });
       return;
     }

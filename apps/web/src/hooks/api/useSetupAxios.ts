@@ -2,6 +2,8 @@ import type { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axio
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import { getApiErrorCode } from '@/lib/api-error';
+import { emitPaywall } from '@/lib/paywall-events';
 import store from '@/store';
 import { useLogout } from '@/store/hooks/auth';
 
@@ -10,6 +12,9 @@ type ApiErrorBody = { message?: string; code?: string };
 
 /** Handled by routing (to onboarding / change-password), so a toast on top would only add noise. */
 const SETUP_CODES = new Set(['ONBOARDING_REQUIRED', 'PASSWORD_CHANGE_REQUIRED']);
+
+/** Shown in the manager approval dialog, which asks for a PIN or says it was wrong. */
+const APPROVAL_CODES = new Set(['APPROVAL_REQUIRED', 'APPROVAL_INVALID']);
 
 const FORBIDDEN_FALLBACK = 'You do not have permission to perform this action';
 const SERVER_ERROR_MESSAGE = 'Something went wrong. Please try again.';
@@ -23,7 +28,8 @@ const SERVER_ERROR_MESSAGE = 'Something went wrong. Please try again.';
  *   selector), so each request always carries the current token without the
  *   interceptor needing to re-register when it changes.
  * - **response** — on a 401 the session is stale, so we clear auth + cached
- *   server data, bouncing the user back to login.
+ *   server data, bouncing the user back to login. A 402 `SUBSCRIPTION_REQUIRED` (the plan has
+ *   lapsed) opens the paywall dialog.
  *
  * Interceptors are ejected on unmount so fast-refresh / remounts don't stack
  * duplicates on the singleton instance.
@@ -63,6 +69,14 @@ export default function useSetupAxios(instance: AxiosInstance): boolean {
       (error: AxiosError) => {
         const status = error.response?.status;
 
+        if (
+          status === 402 &&
+          getApiErrorCode(error) === 'SUBSCRIPTION_REQUIRED' &&
+          !error.config?.background
+        ) {
+          emitPaywall();
+        }
+
         if (status === 401) {
           logoutRef.current();
         } else if (error.config?.errorDisplay === 'inline') {
@@ -71,7 +85,7 @@ export default function useSetupAxios(instance: AxiosInstance): boolean {
         } else if (status === 403) {
           // Authorization denied on an action — surface the reason (AC4).
           const body = error.response?.data as ApiErrorBody | undefined;
-          if (!(body?.code && SETUP_CODES.has(body.code))) {
+          if (!(body?.code && (SETUP_CODES.has(body.code) || APPROVAL_CODES.has(body.code)))) {
             toast.error(body?.message ?? FORBIDDEN_FALLBACK);
           }
         } else if (status !== undefined && status >= 500) {

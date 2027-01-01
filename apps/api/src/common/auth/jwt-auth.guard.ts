@@ -2,27 +2,39 @@ import {
   type CanActivate,
   type ExecutionContext,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
-import { API_ERROR_CODES } from '@rms/api-contract';
+import { type AccessLock, API_ERROR_CODES } from '@rms/api-contract';
+import { ALL_FEATURES, resolveFeatures } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 
 import { errorDiagnostics } from '../logging/error-diagnostics';
-import { type ActorRecord, ActorRepository, LAST_SEEN_THROTTLE_MS } from './actor.repository';
+import {
+  type ActorRecord,
+  ActorRepository,
+  LAST_ACTIVE_THROTTLE_MS,
+  LAST_SEEN_THROTTLE_MS,
+} from './actor.repository';
+import { ALLOW_DURING_LAPSE_KEY } from './allow-during-lapse.decorator';
 import { ALLOW_DURING_SETUP_KEY } from './allow-during-setup.decorator';
 import type { AuthenticatedRequest } from './authenticated-request';
 import { effectivePermissions, roleCan } from './role-access';
+import { toSubscriptionSummary } from './subscription-summary';
 
 const jwtClaimsSchema = z.object({
   userId: z.string().uuid(),
   authVersion: z.number().int().nonnegative().default(0),
 });
+
+const READ_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -50,7 +62,13 @@ export class JwtAuthGuard implements CanActivate {
       throw invalidToken();
     }
     this.assertSetUp(context, user);
+    const { subscription, entitlements } = user.restaurant;
+    const summary = subscription ? toSubscriptionSummary(subscription, new Date()) : null;
+    const setupPending = user.restaurant.onboardingCompletedAt === null;
+    // An unfinished setup can only reach setup routes, and has to be able to finish.
+    if (!setupPending) this.assertUnlocked(context, request.method, summary?.lock);
     this.recordPresence(claims.userId, user.lastSeenAt);
+    this.recordRestaurantActivity(user.restaurantId, user.restaurant.lastActiveAt);
 
     request.auth = { userId: claims.userId, authVersion: claims.authVersion };
     request.actor = {
@@ -61,6 +79,18 @@ export class JwtAuthGuard implements CanActivate {
       isOwner: user.role.isOwner,
       permissions: effectivePermissions(user.role),
       emailVerifiedAt: user.emailVerifiedAt,
+      // A lapsed subscription keeps its features here; the lock is enforced separately. Setup may
+      // use every helper (e.g. scanning the menu) whatever plan was picked: it only reaches setup
+      // routes.
+      features: setupPending
+        ? [...ALL_FEATURES]
+        : subscription
+          ? resolveFeatures({
+              isAllAccess: subscription.package.isAllAccess,
+              keys: entitlements.map((entitlement) => entitlement.featureKey),
+            })
+          : [],
+      subscription: summary,
     };
     return true;
   }
@@ -96,6 +126,20 @@ export class JwtAuthGuard implements CanActivate {
         });
   }
 
+  /** An ended plan answers 402 to everything, or only to changes during the notice period. */
+  private assertUnlocked(
+    context: ExecutionContext,
+    method: string,
+    lock: AccessLock = 'NONE',
+  ): void {
+    if (lock === 'NONE' || (lock === 'READ_ONLY' && READ_METHODS.has(method))) return;
+    const allowed = this.reflector.getAllAndOverride<boolean | undefined>(ALLOW_DURING_LAPSE_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (!allowed) throw subscriptionRequired();
+  }
+
   /**
    * Captain availability for QR ordering is "seen recently": refreshed in the background, at most
    * once a minute, and never allowed to fail or slow down the request.
@@ -105,6 +149,15 @@ export class JwtAuthGuard implements CanActivate {
     if (lastSeenAt && now.getTime() - lastSeenAt.getTime() < LAST_SEEN_THROTTLE_MS) return;
     this.actors.touchLastSeen(userId, now).catch((error: unknown) => {
       this.logger.warn('Unable to record staff presence', errorDiagnostics(error));
+    });
+  }
+
+  /** Restaurant "last active" for the Master Admin; same fire-and-forget rules, every 5 minutes. */
+  private recordRestaurantActivity(restaurantId: string, lastActiveAt: Date | null): void {
+    const now = new Date();
+    if (lastActiveAt && now.getTime() - lastActiveAt.getTime() < LAST_ACTIVE_THROTTLE_MS) return;
+    this.actors.touchRestaurantActive(restaurantId, now).catch((error: unknown) => {
+      this.logger.warn('Unable to record restaurant activity', errorDiagnostics(error));
     });
   }
 
@@ -120,6 +173,16 @@ export class JwtAuthGuard implements CanActivate {
       throw error;
     }
   }
+}
+
+/** 402 for a restaurant whose plan has lapsed. */
+export function subscriptionRequired(
+  message = 'Your plan has expired. Renew to continue.',
+): HttpException {
+  return new HttpException(
+    { message, error: 'Payment Required', code: API_ERROR_CODES.SUBSCRIPTION_REQUIRED },
+    HttpStatus.PAYMENT_REQUIRED,
+  );
 }
 
 function authenticationRequired(): UnauthorizedException {

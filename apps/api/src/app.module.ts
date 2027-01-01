@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 
+import { AdminModule } from './admin/admin.module';
 import { AiModule } from './ai/ai.module';
 import { AssistantModule } from './assistant/assistant.module';
 import { AuthModule } from './auth/auth.module';
@@ -9,6 +10,7 @@ import { validateEnv } from './config/env.validation';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { DayClosingModule } from './day-closing/day-closing.module';
 import { DemoRequestsModule } from './demo-requests/demo-requests.module';
+import { EntitlementsModule } from './entitlements/entitlements.module';
 import { GuestStatisticsModule } from './guest-statistics/guest-statistics.module';
 import { LossModule } from './loss/loss.module';
 import { MenuModule } from './menu/menu.module';
@@ -24,6 +26,7 @@ import { RolesModule } from './roles/roles.module';
 import { StatusModule } from './status/status.module';
 import { StockModule } from './stock/stock.module';
 import { StockCountsModule } from './stock-counts/stock-counts.module';
+import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { TableModule } from './table/table.module';
 import { TableMovesModule } from './table-moves/table-moves.module';
 import { ThermalPrintingModule } from './thermal-printing/thermal-printing.module';
@@ -67,6 +70,9 @@ import { WasteModule } from './waste/waste.module';
     AssistantModule,
     QrOrderingModule,
     DemoRequestsModule,
+    EntitlementsModule,
+    SubscriptionsModule,
+    AdminModule,
   ],
 })
 export class AppModule {}

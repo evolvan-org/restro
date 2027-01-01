@@ -9,10 +9,11 @@ import {
   type OnboardingInvoiceDraft,
   parseDecimal,
   type ReceiptChecksResponse,
+  supplierPriceDifference,
 } from '@rms/api-contract';
 import { Permission } from '@rms/permissions';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, CircleCheck, TriangleAlert } from 'lucide-react';
+import { CircleCheck, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 import { type ReactElement, useEffect, useState } from 'react';
 
@@ -30,6 +31,8 @@ import {
 import { InvoiceReview, MarginDiffPanel } from '@/components/AiScan/invoice/InvoiceReview';
 import { InvoiceStreaming } from '@/components/AiScan/invoice/InvoiceStreaming';
 import { ScanCapture } from '@/components/AiScan/ScanCapture';
+import { PageHeader } from '@/components/PageHeader';
+import { PAGE_ROOT } from '@/components/PageHeader/classes';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { ContextualHelp } from '@/components/ui/contextual-help';
 import usePermissionGuard from '@/hooks/auth/usePermissionGuard';
@@ -44,7 +47,9 @@ import {
   previewMargins,
   releaseAiJob,
 } from '@/services/api/requests/ai';
-import { useInventoryOptions } from '@/services/api/requests/inventory';
+import { useInventoryOptions, useSupplierPriceList } from '@/services/api/requests/inventory';
+
+import { differenceSentence } from '../Inventory/inventory-view';
 
 /**
  * Inventory → Scan invoice (after setup): the invoice becomes a real goods receipt. Supplier matched
@@ -67,6 +72,7 @@ export default function InvoiceReceipt(): ReactElement | null {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<InventoryReceipt | null>(null);
   const { job, items, refetch } = useAiJob(jobId);
+  const priceList = useSupplierPriceList(checks?.supplier?.id ?? '');
 
   const candidates: MatchCandidate[] = (options.data?.items ?? []).map((item) => ({
     key: item.id,
@@ -228,30 +234,48 @@ export default function InvoiceReceipt(): ReactElement | null {
   const total = invoice ? checkInvoiceTotal(invoice) : null;
   const usable = invoice ? applicableLines(invoice).length : 0;
   const names = new Map(candidates.map((candidate) => [candidate.key, candidate.name]));
+  const setPrices = new Map(
+    priceList.data?.flatMap(({ stockItem, setPrice }) =>
+      setPrice ? [[stockItem.id, setPrice] as const] : [],
+    ),
+  );
+  const baseUnits = new Map(options.data?.items.map(({ id, baseUnit }) => [id, baseUnit]));
+  const setPriceChanges = matched.flatMap((line) => {
+    const setPrice = setPrices.get(line.ingredientKey!);
+    const unit = baseUnits.get(line.ingredientKey!);
+    const difference =
+      setPrice &&
+      unit &&
+      supplierPriceDifference(setPrice, { unitCost: line.unitCost, unit, packageSize: null });
+    return setPrice && difference
+      ? [
+          {
+            key: line.key,
+            text: `${names.get(line.ingredientKey!)}: ${differenceSentence(setPrice, difference)}`,
+          },
+        ]
+      : [];
+  });
+  // An ingredient with a set price is compared with that, not with its last purchase as well.
+  const priceJumps = (checks?.priceJumps ?? []).filter(
+    ({ stockItemId }) => !setPrices.has(stockItemId),
+  );
 
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6">
-      <div className="flex flex-col gap-2">
-        <Link
-          href="/inventory"
-          className="inline-flex min-h-11 items-center gap-1 self-start text-sm font-medium hover:underline"
-        >
-          <ArrowLeft className="size-4" aria-hidden />
-          Inventory
-        </Link>
-        <div className="flex flex-wrap items-center gap-1">
-          <h1 className="text-3xl font-semibold tracking-tight">Scan supplier invoice</h1>
-          <ContextualHelp topic="Saving a supplier invoice">
-            {
-              'Review ingredient matches and quantities before saving. The preview shows which ingredient costs the receipt would update.'
-            }
-          </ContextualHelp>
-        </div>
-        <p className="text-sm text-muted-foreground">
-          We read the invoice and match each line to an ingredient. You check it; then it is saved
-          as a goods receipt.
-        </p>
-      </div>
+    <main className={`${PAGE_ROOT} gap-6 pt-6`}>
+      <PageHeader
+        title={
+          <>
+            Scan supplier invoice{' '}
+            <ContextualHelp topic="Saving a supplier invoice" besideLabel>
+              {
+                'Review ingredient matches and quantities before saving. The preview shows which ingredient costs the receipt would update.'
+              }
+            </ContextualHelp>
+          </>
+        }
+        back={{ label: 'Back to inventory', href: '/inventory' }}
+      />
 
       {saved ? (
         <div className="flex flex-col gap-4">
@@ -357,7 +381,25 @@ export default function InvoiceReceipt(): ReactElement | null {
               {checks.duplicate.number}). Saving again would add the stock twice.
             </p>
           )}
-          {checks && checks.priceJumps.length > 0 && (
+          {setPriceChanges.length > 0 && (
+            <div
+              className="flex flex-col gap-1 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
+              role="status"
+            >
+              <span className="flex items-center gap-2 font-semibold">
+                <TriangleAlert className="size-4" aria-hidden />
+                Different from the set price
+              </span>
+              {setPriceChanges.map(({ key, text }) => (
+                <span key={key}>{text}</span>
+              ))}
+              <span>
+                You can still save. These will be listed in Price changes, and the set prices stay
+                as they are until someone accepts.
+              </span>
+            </div>
+          )}
+          {priceJumps.length > 0 && (
             <div
               className="flex flex-col gap-1 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
               role="status"
@@ -366,7 +408,7 @@ export default function InvoiceReceipt(): ReactElement | null {
                 <TriangleAlert className="size-4" aria-hidden />
                 Price changed since the last purchase
               </span>
-              {checks.priceJumps.map((jump) => (
+              {priceJumps.map((jump) => (
                 <span key={jump.stockItemId}>
                   {names.get(jump.stockItemId)}: {jump.changePercent > 0 ? 'up' : 'down'}{' '}
                   {Math.abs(jump.changePercent)}%

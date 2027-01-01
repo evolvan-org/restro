@@ -7,9 +7,18 @@ import type { InventoryBaseUnit, ServingType, Unit } from '@prisma/client';
 
 export const RESTAURANT_PROFILE = {
   gstNumber: '27AABCJ4821K1Z6',
-  address: '14 Linking Road, Bandra West, Mumbai, Maharashtra 400050',
+  address: {
+    address: '14 Linking Road, Bandra West, Mumbai Suburban, Maharashtra 400050',
+    addressLine1: '14 Linking Road',
+    addressLine2: 'Bandra West',
+    addressDistrict: 'Mumbai Suburban',
+    addressStateCode: '27',
+    addressPincode: '400050',
+  },
   defaultGstRate: 5,
   maxDiscountPercent: 20,
+  phone: '+919000000001',
+  brandColor: '#B3401C',
 } as const;
 
 // ---------------------------------------------------------------------------

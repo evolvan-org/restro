@@ -25,7 +25,8 @@ function toRecipe(rows: readonly RecipeRecord[]): MenuItem['recipe'] {
 }
 
 /** Serialises the same item shape for current responses and immutable revision snapshots. */
-export function toMenuItem(record: MenuItemRecord): MenuItem {
+/** `tracksStock`: the package includes inventory, so the REST-102 setup checks apply (REST-167). */
+export function toMenuItem(record: MenuItemRecord, tracksStock: boolean): MenuItem {
   const {
     recipeItems,
     modifierRecipeItems,
@@ -62,15 +63,18 @@ export function toMenuItem(record: MenuItemRecord): MenuItem {
     recipeReviewedAt: recipeReviewedAt?.toISOString() ?? null,
     recipe,
     // REST-102: why the dish can't be ordered yet (empty when it can).
-    setupIssues: menuSetupIssues({
-      isCombo: config.components.length > 0,
-      recipeSource: rest.recipeSource,
-      recipeReviewedAt,
-      recipe,
-      portionsHaveOwnRecipes:
-        variants.length > 0 && variants.every((variant) => variant.recipeItems.length > 0),
-      ingredients: allLines.map((line) => ({ opened: line.stockItem.openedAt !== null })),
-    }),
+    setupIssues: menuSetupIssues(
+      {
+        isCombo: config.components.length > 0,
+        recipeSource: rest.recipeSource,
+        recipeReviewedAt,
+        recipe,
+        portionsHaveOwnRecipes:
+          variants.length > 0 && variants.every((variant) => variant.recipeItems.length > 0),
+        ingredients: allLines.map((line) => ({ opened: line.stockItem.openedAt !== null })),
+      },
+      { tracksStock },
+    ),
     createdAt: createdAt.toISOString(),
     updatedAt: updatedAt.toISOString(),
   };

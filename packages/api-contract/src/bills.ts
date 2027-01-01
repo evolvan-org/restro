@@ -9,6 +9,7 @@ import {
   paginatedResponseSchema,
   paginationQuerySchema,
 } from './common';
+import { managerApprovalSchema } from './manager-approval';
 import { taxClassSchema } from './menu-categories';
 import { billWhatsAppChipSchema, whatsAppMessageSchema } from './whatsapp';
 
@@ -261,6 +262,8 @@ export const billSchema = z
     serviceChargeRate: z.string().regex(/^\d{1,3}\.\d{2}$/),
     serviceChargeAmount: billMoneySchema,
     serviceChargeRemoved: z.boolean(),
+    /** Prints of the PAID invoice so far (REST-134). */
+    printCount: z.number().int().nonnegative(),
     /** Who approved a discount above the staff limit, when one did. */
     discountApprovedById: z.string().uuid().nullable(),
     totalAmount: billMoneySchema,
@@ -286,14 +289,6 @@ export const billListResponseSchema = paginatedResponseSchema(
     waChip: billWhatsAppChipSchema.optional(),
   }),
 );
-/** A manager's email + approval PIN, entered on the actor's screen (REST-133). */
-export const managerApprovalSchema = z
-  .object({
-    email: z.string().trim().toLowerCase().email('Enter a valid email'),
-    pin: z.string().regex(/^\d{4,6}$/, 'PIN is 4–6 digits'),
-  })
-  .strict();
-
 export const updateBillRequestSchema = z
   .object({
     discount: z
@@ -586,7 +581,6 @@ export type BillSectionTotals = z.infer<typeof billSectionTotalsSchema>;
 export type BillTableTotalsResponse = z.infer<typeof billTableTotalsResponseSchema>;
 export type BillListResponse = z.infer<typeof billListResponseSchema>;
 export type UpdateBillRequest = z.infer<typeof updateBillRequestSchema>;
-export type ManagerApproval = z.infer<typeof managerApprovalSchema>;
 export type UpdateServiceChargeRequest = z.infer<typeof updateServiceChargeRequestSchema>;
 export type CompBillLineRequest = z.infer<typeof compBillLineRequestSchema>;
 export type CancelBillRequest = z.infer<typeof cancelBillRequestSchema>;
@@ -599,3 +593,43 @@ export type SeatedParty = z.infer<typeof seatedPartySchema>;
 export type BillPartyUnconfirmedError = z.infer<typeof billPartyUnconfirmedErrorSchema>;
 export type Payment = z.infer<typeof paymentSchema>;
 export type RecordPaymentResponse = z.infer<typeof recordPaymentResponseSchema>;
+
+/** Where a bill print goes (REST-134). */
+export const billPrintChannelSchema = z.enum(['A4', 'THERMAL_BROWSER', 'THERMAL_DIRECT']);
+/** Recorded before a bill is printed from the browser; direct thermal records it server-side. */
+export const recordBillPrintRequestSchema = z
+  .object({
+    channel: billPrintChannelSchema.exclude(['THERMAL_DIRECT']),
+    approval: managerApprovalSchema.optional(),
+  })
+  .strict();
+export const billPrintSchema = z
+  .object({
+    copy: z.enum(['PROFORMA', 'ORIGINAL', 'DUPLICATE']),
+    printCount: z.number().int().nonnegative(),
+  })
+  .strict();
+export const sendBillReceiptRequestSchema = z.discriminatedUnion('channel', [
+  z
+    .object({
+      channel: z.literal('EMAIL'),
+      email: z.string().trim().toLowerCase().email('Enter a valid email').max(255),
+      saveToGuest: z.boolean().default(false),
+    })
+    .strict(),
+  z
+    .object({
+      channel: z.literal('WHATSAPP'),
+      phone: z.string().regex(/^\+\d{8,15}$/, 'Use +<country code><number>'),
+    })
+    .strict(),
+]);
+export const sendBillReceiptResponseSchema = z
+  .object({ channel: z.enum(['EMAIL', 'WHATSAPP']), status: z.enum(['SENT', 'FAILED']) })
+  .strict();
+
+export type BillPrintChannel = z.infer<typeof billPrintChannelSchema>;
+export type RecordBillPrintRequest = z.infer<typeof recordBillPrintRequestSchema>;
+export type BillPrint = z.infer<typeof billPrintSchema>;
+export type SendBillReceiptRequest = z.infer<typeof sendBillReceiptRequestSchema>;
+export type SendBillReceiptResponse = z.infer<typeof sendBillReceiptResponseSchema>;

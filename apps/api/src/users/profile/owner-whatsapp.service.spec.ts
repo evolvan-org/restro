@@ -2,8 +2,11 @@ import { BadRequestException, HttpException, HttpStatus } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 
 import type { RateLimitService } from '../../common/rate-limit/rate-limit.service';
-import type { WhatsAppService } from '../../whatsapp/whatsapp.service';
-import { WhatsAppDeliveryError } from '../../whatsapp/whatsapp.types';
+import {
+  OtpDeliveryUnavailableError,
+  OtpRecipientRejectedError,
+  type OtpSender,
+} from '../../phone-verification/sender/otp-sender';
 import type { OwnerWhatsAppRepository, PhoneVerificationRecord } from './owner-whatsapp.repository';
 import { OwnerWhatsAppService } from './owner-whatsapp.service';
 
@@ -20,26 +23,24 @@ function setup(pending: PhoneVerificationRecord | null = null, env: Record<strin
   const repository = {
     findUser: jest.fn().mockResolvedValue(user),
     latestPending: jest.fn().mockResolvedValue(pending),
-    deliveryStatus: jest.fn().mockResolvedValue('QUEUED'),
     createVerification: jest.fn(),
     deleteVerification: jest.fn(),
-    recordSent: jest.fn(),
     claimAttempt: jest.fn().mockResolvedValue(true),
     markVerified: jest.fn(),
     setOptIn: jest.fn(),
     setVerifiedNumber: jest.fn(),
     removeNumber: jest.fn(),
   };
-  const whatsApp = { sendVerificationCode: jest.fn().mockResolvedValue('wamid.1') };
+  const sender = { name: 'test', isAvailable: jest.fn(() => true), send: jest.fn() };
   const rateLimit = { consume: jest.fn() };
   const config = { get: jest.fn((key: string) => env[key] ?? 'test-secret') };
   const service = new OwnerWhatsAppService(
     repository as unknown as OwnerWhatsAppRepository,
-    whatsApp as unknown as WhatsAppService,
+    sender as unknown as OtpSender,
     rateLimit as unknown as RateLimitService,
     config as unknown as ConfigService,
   );
-  return { service, repository, whatsApp, rateLimit };
+  return { service, repository, sender, rateLimit };
 }
 
 /** Sends a code with the mocks and returns the code that went out. */
@@ -48,7 +49,7 @@ async function sentCode(
 ): Promise<{ id: string; code: string; codeHash: string }> {
   await ctx.service.sendCode('u1', { phone: '+917589008005', optIn: true });
   const created = ctx.repository.createVerification.mock.calls[0][0];
-  const code = ctx.whatsApp.sendVerificationCode.mock.calls[0][0].code as string;
+  const code = ctx.sender.send.mock.calls[0][0].code as string;
   return { id: created.id, code, codeHash: created.codeHash };
 }
 
@@ -62,26 +63,23 @@ function pendingFrom(
     codeHash: sent.codeHash,
     expiresAt: new Date(Date.now() + 600_000),
     attemptsLeft: 3,
-    metaMessageId: 'wamid.1',
     createdAt: new Date(Date.now() - 60_000),
     ...overrides,
   };
 }
 
 describe('OwnerWhatsAppService.sendCode', () => {
-  it('sends a 6-digit code, stores only its hash and records the message', async () => {
+  it('sends a 6-digit code, stores only its hash', async () => {
     const ctx = setup();
     const sent = await sentCode(ctx);
     expect(sent.code).toMatch(/^\d{6}$/);
     expect(sent.codeHash).not.toContain(sent.code);
     expect(ctx.rateLimit.consume).toHaveBeenCalledWith('WA_CODE_SEND_HOUR', 'u1', 5, 3_600_000);
-    expect(ctx.repository.recordSent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        metaMessageId: 'wamid.1',
-        restaurantId: 'r1',
-        templateName: 'restro_verify_code',
-      }),
-    );
+    expect(ctx.sender.send).toHaveBeenCalledWith({
+      to: '+917589008005',
+      code: sent.code,
+      idempotencyKey: sent.id,
+    });
   });
 
   it('refuses a new code within 30 seconds of the last one', async () => {
@@ -93,19 +91,39 @@ describe('OwnerWhatsAppService.sendCode', () => {
     ).rejects.toMatchObject({
       status: HttpStatus.TOO_MANY_REQUESTS,
     });
-    expect(ctx.whatsApp.sendVerificationCode).not.toHaveBeenCalled();
+    expect(ctx.sender.send).not.toHaveBeenCalled();
   });
 
-  it('drops the code and explains when the number is not on the test allow-list', async () => {
+  it('drops the code and explains when the number is refused', async () => {
     const ctx = setup();
-    ctx.whatsApp.sendVerificationCode.mockRejectedValue(new WhatsAppDeliveryError(400, '131030'));
+    ctx.sender.send.mockRejectedValue(
+      new OtpRecipientRejectedError('Twilio 21614', 'Not a mobile'),
+    );
     const error = await ctx.service
       .sendCode('u1', { phone: '+917589008005', optIn: true })
       .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(BadRequestException);
-    expect((error as HttpException).message).toMatch(/allowed list/);
+    expect((error as HttpException).message).toBe('Not a mobile');
     expect(ctx.repository.deleteVerification).toHaveBeenCalled();
-    expect(ctx.repository.recordSent).not.toHaveBeenCalled();
+  });
+
+  it('drops the code and returns 503 when SMS is down', async () => {
+    const ctx = setup();
+    ctx.sender.send.mockRejectedValue(new OtpDeliveryUnavailableError('down'));
+    await expect(
+      ctx.service.sendCode('u1', { phone: '+917589008005', optIn: true }),
+    ).rejects.toMatchObject({ status: 503, response: { code: 'OTP_DELIVERY_UNAVAILABLE' } });
+    expect(ctx.repository.deleteVerification).toHaveBeenCalled();
+  });
+
+  it('returns 503 before creating a code when SMS is not configured', async () => {
+    const ctx = setup();
+    ctx.sender.isAvailable.mockReturnValue(false);
+    await expect(
+      ctx.service.sendCode('u1', { phone: '+917589008005', optIn: true }),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(ctx.repository.createVerification).not.toHaveBeenCalled();
+    expect(ctx.sender.send).not.toHaveBeenCalled();
   });
 });
 
@@ -114,7 +132,7 @@ describe('OwnerWhatsAppService with PHONE_VERIFICATION_DISABLED', () => {
     const ctx = setup(null, { PHONE_VERIFICATION_DISABLED: 'true' });
     await ctx.service.sendCode('u1', { phone: '+917589008005', optIn: true });
     expect(ctx.repository.setVerifiedNumber).toHaveBeenCalledWith('u1', '+917589008005');
-    expect(ctx.whatsApp.sendVerificationCode).not.toHaveBeenCalled();
+    expect(ctx.sender.send).not.toHaveBeenCalled();
     expect(ctx.repository.createVerification).not.toHaveBeenCalled();
   });
 });

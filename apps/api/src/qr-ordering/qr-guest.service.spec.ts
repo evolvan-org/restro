@@ -2,11 +2,15 @@ import {
   ConflictException,
   ForbiddenException,
   GoneException,
+  HttpException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { API_ERROR_CODES } from '@rms/api-contract';
 import { Prisma } from '@rms/db';
+import { Feature } from '@rms/entitlements';
 
 import type { RateLimitService } from '../common/rate-limit/rate-limit.service';
+import type { EntitlementsService } from '../entitlements/entitlements.service';
 import type { QrRealtimePublisher } from '../notifications/qr-realtime.publisher';
 import type { RazorpayPaymentsService } from '../payments/razorpay-payments.service';
 import type { PhoneVerificationService } from '../phone-verification/phone-verification.service';
@@ -121,6 +125,10 @@ function setup(context: QrTableContext = table()) {
     verify: jest.fn(),
     consumeIn: jest.fn().mockResolvedValue(new Date('2026-12-08T10:00:00Z')),
   };
+  const entitlements = {
+    hasFeature: jest.fn().mockResolvedValue(true),
+    assertActive: jest.fn().mockResolvedValue(undefined),
+  };
   const service = new QrGuestService(
     repository as unknown as QrGuestRepository,
     notifier as unknown as QrNotifier,
@@ -129,8 +137,9 @@ function setup(context: QrTableContext = table()) {
     escalation as unknown as QrEscalationService,
     {} as unknown as RazorpayPaymentsService,
     phoneVerification as unknown as PhoneVerificationService,
+    entitlements as unknown as EntitlementsService,
   );
-  return { service, repository, notifier, escalation, rateLimit, phoneVerification };
+  return { service, repository, notifier, escalation, rateLimit, phoneVerification, entitlements };
 }
 
 describe('QrGuestService.state', () => {
@@ -219,6 +228,50 @@ describe('QrGuestService.resolve', () => {
     const { service, rateLimit } = setup();
     await service.resolve(TOKEN, '9.9.9.9');
     expect(rateLimit.consume).toHaveBeenCalledWith('QR_RESOLVE_MINUTE', 'ip:9.9.9.9', 60, 60_000);
+  });
+});
+
+describe('QrGuestService feature gating (REST-166)', () => {
+  it('tells guests ordering is unavailable when the package lacks QR ordering', async () => {
+    const { service, entitlements, notifier } = setup();
+    entitlements.hasFeature.mockResolvedValue(false);
+    const error = await service.menu(TOKEN).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ForbiddenException);
+    expect((error as ForbiddenException).getResponse()).toMatchObject({
+      code: API_ERROR_CODES.FEATURE_NOT_IN_PLAN,
+    });
+    expect(entitlements.hasFeature).toHaveBeenCalledWith('r1', Feature.QR_ORDERING);
+    await expect(service.resolve(TOKEN, 'ip')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(notifier.noCaptainScan).not.toHaveBeenCalled();
+  });
+});
+
+describe('QrGuestService lapsed plan (REST-171)', () => {
+  const lapse = () => {
+    const context = setup();
+    context.entitlements.assertActive.mockRejectedValue(new HttpException('paused', 402));
+    return context;
+  };
+
+  it('refuses guest writes', async () => {
+    const { service, repository, phoneVerification, notifier } = lapse();
+    const attempts = [
+      service.join(TOKEN, { name: 'A', phone: '+919999999999', verificationToken: 'v' }, 'ip'),
+      service.sendJoinOtp(TOKEN, { phone: '+919999999999' }, 'ip'),
+      service.callServer(TOKEN, SECRET),
+      service.requestBill(TOKEN, SECRET),
+      service.requestPayment(TOKEN, SECRET, 'share', { method: 'CASH' }),
+    ];
+    for (const attempt of attempts) await expect(attempt).rejects.toMatchObject({ status: 402 });
+    expect(repository.join).not.toHaveBeenCalled();
+    expect(phoneVerification.send).not.toHaveBeenCalled();
+    expect(notifier.toCaptain).not.toHaveBeenCalled();
+  });
+
+  it('still shows the menu', async () => {
+    const { service, entitlements } = lapse();
+    await service.resolve(TOKEN, 'ip');
+    expect(entitlements.assertActive).not.toHaveBeenCalled();
   });
 });
 

@@ -9,6 +9,7 @@ import {
   type UpdateProfileRequest,
   updateProfileRequestSchema,
 } from '@rms/api-contract';
+import { Feature } from '@rms/entitlements';
 import { Permission } from '@rms/permissions';
 import { ShieldCheck } from 'lucide-react';
 import { type ReactElement, useEffect } from 'react';
@@ -20,6 +21,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/c
 import { Input } from '@/components/ui/input';
 import { PhoneInput } from '@/components/ui/phone-input';
 import useShowApiError from '@/hooks/api/useShowApiError';
+import useFeatures from '@/hooks/auth/useFeatures';
 import usePermissions from '@/hooks/auth/usePermissions';
 import { formatRoleLabel } from '@/lib/utils';
 import { useChangePassword, useProfile, useUpdateProfile } from '@/services/api/requests/profile';
@@ -30,7 +32,8 @@ import Authenticator from './Authenticator';
 
 export default function Profile({ security = false }: { security?: boolean }): ReactElement {
   const profile = useProfile();
-  const { can } = usePermissions();
+  const { canAny } = usePermissions();
+  const { has } = useFeatures();
   const {
     mutateAsync: updateProfile,
     isPending: isUpdatingProfile,
@@ -125,17 +128,6 @@ export default function Profile({ security = false }: { security?: boolean }): R
 
   return (
     <section className="max-w-2xl space-y-5">
-      <div>
-        <h2 className="text-2xl font-semibold tracking-tight">
-          {security ? 'Security' : 'Profile'}
-        </h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {security
-            ? 'Manage your password and authenticator.'
-            : 'Manage your personal information.'}
-        </p>
-      </div>
-
       {!security && (
         <Card>
           <CardHeader>
@@ -240,11 +232,15 @@ export default function Profile({ security = false }: { security?: boolean }): R
         </Card>
       )}
 
-      {!security && can(Permission.BILL_APPROVE_DISCOUNT) && (
-        <ApprovalPin hasPin={profile.data.hasApprovalPin} />
-      )}
+      {!security &&
+        canAny([
+          Permission.BILL_APPROVE_DISCOUNT,
+          Permission.BILL_REPRINT,
+          Permission.RESERVATION_APPROVE_UNVERIFIED,
+        ]) && <ApprovalPin hasPin={profile.data.hasApprovalPin} />}
 
-      {!security && (
+      {/* The owner's WhatsApp number is part of the WhatsApp module (REST-166 gates its API). */}
+      {!security && has(Feature.WHATSAPP) && (
         <Card>
           <CardHeader>
             <CardTitle>WhatsApp</CardTitle>

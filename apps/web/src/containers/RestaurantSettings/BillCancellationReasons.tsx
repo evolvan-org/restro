@@ -59,7 +59,7 @@ export default function BillCancellationReasons({ canEdit }: { canEdit: boolean 
       <CardHeader>
         <div className="flex flex-wrap items-center gap-1">
           <CardTitle>Bill cancellation reasons</CardTitle>
-          <ContextualHelp topic="Bill cancellation reasons">
+          <ContextualHelp topic="Bill cancellation reasons" besideLabel>
             {
               'Active reasons can be selected when cancelling a bill. Deactivate a reason to remove it from new cancellations.'
             }

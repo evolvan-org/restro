@@ -46,6 +46,10 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
       { permission: Permission.RESERVATION_WRITE, label: 'Create and edit reservations' },
       { permission: Permission.RESERVATION_ASSIGN_TABLE, label: 'Seat guests at a table' },
       { permission: Permission.RESERVATION_MOVE_TABLE, label: "Change guest's table" },
+      {
+        permission: Permission.RESERVATION_APPROVE_UNVERIFIED,
+        label: 'Approve guests without a phone code',
+      },
     ],
   },
   {
@@ -76,6 +80,7 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
       { permission: Permission.KOT_READ, label: 'View kitchen tickets' },
       { permission: Permission.KOT_WRITE, label: 'Create kitchen tickets' },
       { permission: Permission.KOT_UPDATE_STATUS, label: 'Update ticket status' },
+      { permission: Permission.KOT_DISPATCH, label: 'Send ready orders to tables' },
     ],
   },
   {
@@ -89,6 +94,7 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
         permission: Permission.BILL_APPROVE_DISCOUNT,
         label: 'Approve big discounts and comps',
       },
+      { permission: Permission.BILL_REPRINT, label: 'Reprint paid bills (approve reprints)' },
       { permission: Permission.BILL_CANCEL, label: 'Cancel bill' },
     ],
   },
@@ -152,6 +158,14 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
       { permission: Permission.USER_WRITE, label: 'Add and edit team members' },
       { permission: Permission.ROLE_READ, label: 'View roles' },
       { permission: Permission.ROLE_WRITE, label: 'Manage roles' },
+    ],
+  },
+  {
+    label: 'Plan & billing',
+    items: [
+      { permission: Permission.SUBSCRIPTION_READ, label: 'View Restro invoices' },
+      { permission: Permission.SUBSCRIPTION_PAY, label: 'Pay Restro invoices' },
+      { permission: Permission.SUBSCRIPTION_MANAGE, label: 'Choose and change the plan' },
     ],
   },
   {

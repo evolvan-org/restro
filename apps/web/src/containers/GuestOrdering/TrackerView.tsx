@@ -19,6 +19,7 @@ import { type ReactElement, type ReactNode, useState } from 'react';
 
 import { QrStatusPill, VegMark } from '@/components/QrStatus';
 import { formatClockTime, formatRupees } from '@/lib/qr';
+import { ON_MY_WAY_TEXT, READY_TEXT } from '@/lib/qr-round-notice';
 
 import { TopBar } from './parts';
 
@@ -61,17 +62,22 @@ function stepsFor(round: QrGuestRound): Step[] {
     index < stage ? 'done' : index === stage ? 'cur' : 'todo';
   const edited = round.edits.length > 0;
   const reassigned = round.previousCaptainName !== null && stage === 0;
+  const onMyWay = stage === 0 && round.onMyWayAt !== null;
+  const servedText =
+    round.servedCount > 0 ? `${round.servedCount} of ${round.dishCount} dishes served` : null;
   const confirmedIn = durationText(round.submittedAt, round.approvedAt);
   return [
     {
       title: 'Waiting for server',
       sub: reassigned
         ? `Passed to ${captain}`
-        : stage > 0
-          ? stage > 2
-            ? confirmedIn
-            : `Sent to ${captain}${confirmedIn ? ` · confirmed in ${confirmedIn}` : ''}`
-          : `Sent to ${captain}`,
+        : onMyWay
+          ? 'On the way to your table'
+          : stage > 0
+            ? stage > 2
+              ? confirmedIn
+              : `Sent to ${captain}${confirmedIn ? ` · confirmed in ${confirmedIn}` : ''}`
+            : `Sent to ${captain}`,
       state: stage > 0 ? 'done' : reassigned ? 'done' : 'cur',
       icon: stage > 0 || reassigned ? check : <CircleDot size={16} strokeWidth={2.4} aria-hidden />,
     },
@@ -82,7 +88,9 @@ function stepsFor(round: QrGuestRound): Step[] {
           ? 'Confirmed with changes'
           : 'Confirmed',
       sub: reassigned
-        ? `${captain} will send it shortly`
+        ? onMyWay
+          ? 'On the way to your table'
+          : `${captain} will send it shortly`
         : stage === 1
           ? `${captain} sent it to the kitchen and bar`
           : stage > 1
@@ -99,7 +107,7 @@ function stepsFor(round: QrGuestRound): Step[] {
       title: 'Being prepared',
       sub:
         stage === 2
-          ? 'The kitchen has your food'
+          ? (servedText ?? 'The kitchen has your food')
           : stage > 2
             ? durationText(round.approvedAt, round.readyAt)
             : '',
@@ -107,10 +115,10 @@ function stepsFor(round: QrGuestRound): Step[] {
       icon: state(2) === 'done' ? check : <Flame size={16} strokeWidth={2.4} aria-hidden />,
     },
     {
-      title: 'On its way',
+      title: 'Ready',
       sub:
         stage === 3
-          ? `${captain} is bringing it over`
+          ? 'Coming to your table shortly'
           : stage < 3 && stage >= 2
             ? 'We’ll tell you the moment it’s ready'
             : '',
@@ -131,6 +139,9 @@ function hero(round: QrGuestRound, tableNumber: string): { title: string; sub: s
   switch (round.status) {
     case 'awaiting':
     case 'escalated':
+      if (round.onMyWayAt) {
+        return { title: ON_MY_WAY_TEXT, sub: 'They’ll confirm your order with you.' };
+      }
       return round.previousCaptainName
         ? {
             title: `Waiting for ${captain} to confirm`,
@@ -152,8 +163,8 @@ function hero(round: QrGuestRound, tableNumber: string): { title: string; sub: s
           };
     case 'ready':
       return {
-        title: 'Your food is on its way',
-        sub: `The chef just marked it ready. ${captain} is bringing it to Table ${tableNumber}.`,
+        title: READY_TEXT,
+        sub: `${captain} will bring it to Table ${tableNumber} shortly.`,
       };
     case 'served':
       return {

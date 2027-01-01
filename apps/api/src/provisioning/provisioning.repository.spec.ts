@@ -73,4 +73,20 @@ describe('ProvisioningRepository.provisionOwner', () => {
     });
     expect(ownerCreate(calls)).toMatchObject({ waOptIn: false });
   });
+
+  it('leaves the plan for the owner to pick in setup', async () => {
+    const { prisma, calls } = fakeTransaction();
+    await new ProvisioningRepository(prisma).provisionOwner({
+      restaurantName: 'Spice Garden',
+      owner: {
+        name: 'Asha',
+        email: 'asha@example.com',
+        phone: '+919876543210',
+        passwordHash: 'hash',
+        waOptIn: false,
+      },
+      verifyPhone: () => Promise.resolve(new Date()),
+    });
+    expect(calls.filter((c) => c.model === 'restaurantSubscription')).toEqual([]);
+  });
 });

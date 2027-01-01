@@ -63,6 +63,8 @@ export const Permission = {
   RESERVATION_ASSIGN_TABLE: 'reservation:assign-table',
   /** Move booked or seated guests, with their order and QR session, to another table (REST-118). */
   RESERVATION_MOVE_TABLE: 'reservation:move-table',
+  /** Let a walk-in or reservation continue without the guest's phone code (REST-179). */
+  RESERVATION_APPROVE_UNVERIFIED: 'reservation:approve-unverified',
 
   // Guest statistics (top spenders, lapsed regulars, no-shows; shows phone numbers)
   GUEST_READ: 'guest:read',
@@ -80,6 +82,8 @@ export const Permission = {
   KOT_READ: 'kot:read',
   KOT_WRITE: 'kot:write',
   KOT_UPDATE_STATUS: 'kot:update-status',
+  /** Send ready orders from the dispatch table to the guest's table. */
+  KOT_DISPATCH: 'kot:dispatch',
 
   // Billing
   BILL_READ: 'bill:read',
@@ -90,6 +94,8 @@ export const Permission = {
   BILL_DISCOUNT: 'bill:discount',
   /** Approve discounts above the staff limit and complimentary items (REST-133). */
   BILL_APPROVE_DISCOUNT: 'bill:approve-discount',
+  /** Reprint a paid invoice (marked DUPLICATE); approve others' reprints (REST-134). */
+  BILL_REPRINT: 'bill:reprint',
 
   // Payments
   PAYMENT_READ: 'payment:read',
@@ -123,6 +129,14 @@ export const Permission = {
   LOSS_READ: 'loss:read',
   /** Change case status, assignee, notes and actions; edit Loss Detective settings. Receives alerts. */
   LOSS_MANAGE: 'loss:manage',
+
+  // Subscription
+  /** See the invoices Restro sends the restaurant. */
+  SUBSCRIPTION_READ: 'subscription:read',
+  /** Pay those invoices. */
+  SUBSCRIPTION_PAY: 'subscription:pay',
+  /** Choose or change the restaurant's plan (Account Owner by default). */
+  SUBSCRIPTION_MANAGE: 'subscription:manage',
 
   // AI assistant (Chotu)
   /** Ask Chotu questions about restaurant data (read-only; answers still limited by the user's other permissions). */

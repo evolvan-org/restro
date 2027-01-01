@@ -12,6 +12,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type ReactElement, useCallback, useEffect, useId, useState } from 'react';
 
+import HubTabs from '@/components/HubTabs';
+import { PageHeader, PageToolbar } from '@/components/PageHeader';
+import { PAGE_ROOT } from '@/components/PageHeader/classes';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -45,22 +48,31 @@ import CsvImportForm from './csv-import-form';
 import { InventoryDialog } from './form-controls';
 import IngredientDetailPanel, { type PanelAction } from './IngredientDetailPanel';
 import IngredientList from './IngredientList';
-import { MovementList, PurchaseList, ReceiptList, SupplierList } from './inventory-lists';
+import { MovementList, PurchaseList, ReceiptList } from './inventory-lists';
 import { primaryAction } from './inventory-view';
+import { PriceChanges } from './PriceChanges';
+import { PriceHistory } from './PriceHistory';
 import { DocumentForm } from './purchase-forms';
+import { SupplierView } from './SupplierView';
 
-type View = 'stock' | 'purchases' | 'receipts' | 'suppliers';
+type View = 'stock' | 'purchases' | 'receipts' | 'suppliers' | 'prices';
 type ItemDialog =
   | { type: 'create' | 'import' }
   | { type: 'edit' | 'open' | 'archive' | 'purchase' | 'history'; item: InventoryListItem }
+  | { type: 'prices'; item: { id: string; name: string } }
   | { type: 'adjust'; item: InventoryListItem; reason?: string }
   | { type: 'waste'; item: InventoryListItem; batch?: InventoryBatch };
 
 const PAGE_SIZE = 20;
 const SEARCH_DEBOUNCE_MS = 300;
-/** Pinned beside the list from `xl` up, under the 3.5rem app header (as on Menu items). */
-const WIDE_RAIL =
-  'xl:sticky xl:top-14 xl:max-h-[calc(100svh_-_3.5rem_-_var(--mobile-bottom-bar-height,0px))] xl:self-start xl:overflow-y-auto xl:overscroll-contain';
+/**
+ * Pinned beside the list from `xl` up. Unlike STICKY_RAIL_XL it sits below the full-width toolbar
+ * (11.25rem = 3.5rem header + 6.75rem hub tabs and view tabs + 1rem gap) rather than straight under
+ * the app header, and it caps its height instead of fixing it, so the page's bottom padding can't
+ * push it up.
+ */
+const DETAIL_RAIL =
+  'xl:sticky xl:top-[11.25rem] xl:max-h-[calc(100svh_-_11.25rem_-_var(--mobile-bottom-bar-height,0px))] xl:self-start xl:overflow-y-auto xl:overscroll-contain';
 
 /** The Stock view: ingredient list on the left, the selected ingredient's details on the right. */
 function StockView({
@@ -147,7 +159,7 @@ function StockView({
           }}
         />
       </div>
-      <div className={cn(WIDE_RAIL, !detailOpen && 'max-lg:hidden')}>
+      <div className={cn(DETAIL_RAIL, !detailOpen && 'max-lg:hidden')}>
         {selected ? (
           <IngredientDetailPanel
             item={selected}
@@ -182,7 +194,13 @@ export default function Inventory(): ReactElement | null {
   const [dialog, setDialog] = useState<ItemDialog>();
   const close = useCallback(() => setDialog(undefined), []);
   const { mutateAsync: exportCsv, isPending: exporting } = useExportInventoryCsv();
-  const openOrders = useInventoryItemSummary('', allowed).data?.openPurchaseOrders ?? 0;
+  const summary = useInventoryItemSummary('', allowed).data;
+  const openOrders = summary?.openPurchaseOrders ?? 0;
+  const openPrices = summary?.openPriceChanges ?? 0;
+  const showPrices = useCallback(
+    (item: { id: string; name: string }) => setDialog({ type: 'prices', item }),
+    [],
+  );
 
   if (!allowed) return null;
 
@@ -194,83 +212,89 @@ export default function Inventory(): ReactElement | null {
     },
     { value: 'receipts', label: 'Goods receipts' },
     { value: 'suppliers', label: 'Suppliers' },
+    { value: 'prices', label: openPrices > 0 ? `Price changes · ${openPrices}` : 'Price changes' },
   ] as const;
 
   return (
-    <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-4 px-4 py-4 sm:px-6 lg:gap-5 lg:py-6">
-      <div className="flex items-end justify-between gap-4 lg:flex-wrap">
-        <div className="flex flex-col gap-1">
-          <h1 className="font-heading text-2xl font-semibold tracking-tight">Inventory</h1>
-          <p className="text-sm text-muted-foreground">
-            Track ingredients, batches and stock movement across your kitchen.
-          </p>
-        </div>
-        <Button
-          variant="outline"
-          className="size-11 lg:hidden"
-          aria-label="Inventory actions"
-          onClick={() => setActionsOpen(true)}
-        >
-          <MoreHorizontal aria-hidden />
-        </Button>
-        <div className="flex flex-wrap gap-2 max-lg:hidden">
-          {can(Permission.STOCK_COUNT_WRITE) && (
-            <Link href="/inventory/stock-count" className={buttonVariants({ variant: 'outline' })}>
-              <ClipboardCheck aria-hidden />
-              Stock count
-            </Link>
-          )}
-          {can(Permission.INVENTORY_SCAN_INVOICE) && (
-            <Link
-              href="/inventory/scan-invoice"
-              className={buttonVariants({ variant: 'outline' })}
-              data-tour="inventory-scan"
+    <div className={`${PAGE_ROOT} gap-4 lg:gap-5`}>
+      <PageHeader
+        title="Inventory"
+        actions={
+          <>
+            <Button
+              variant="outline"
+              size="icon-sm"
+              className="lg:hidden"
+              aria-label="Inventory actions"
+              onClick={() => setActionsOpen(true)}
             >
-              <Receipt aria-hidden />
-              Scan invoice
-            </Link>
-          )}
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button variant="outline" disabled={exporting}>
-                  <Download aria-hidden />
-                  {exporting ? 'Exporting…' : 'Import / Export'}
-                </Button>
-              }
-            />
-            <DropdownMenuContent align="end" className="w-64">
-              <DropdownMenuItem onClick={() => setDialog({ type: 'import' })}>
-                <Upload aria-hidden /> Import CSV
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={async () => {
-                  try {
-                    await exportCsv({ q: search, status: filter });
-                  } catch {
-                    // The request hook displays the error.
+              <MoreHorizontal aria-hidden />
+            </Button>
+            <div className="flex items-center gap-2 max-lg:hidden">
+              {can(Permission.STOCK_COUNT_WRITE) && (
+                <Link
+                  href="/inventory/stock-count"
+                  className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                >
+                  <ClipboardCheck aria-hidden />
+                  Stock count
+                </Link>
+              )}
+              {can(Permission.INVENTORY_SCAN_INVOICE) && (
+                <Link
+                  href="/inventory/scan-invoice"
+                  className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                  data-tour="inventory-scan"
+                >
+                  <Receipt aria-hidden />
+                  Scan invoice
+                </Link>
+              )}
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button variant="outline" size="sm" disabled={exporting}>
+                      <Download aria-hidden />
+                      {exporting ? 'Exporting…' : 'Import / Export'}
+                    </Button>
                   }
-                }}
-              >
-                <Download aria-hidden /> Export CSV (current filter)
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <Button onClick={() => setDialog({ type: 'create' })}>
-            <Plus aria-hidden /> New ingredient
-          </Button>
-        </div>
-      </div>
-
-      <SegmentedControl
-        idBase={idBase}
-        data-tour="inventory-views"
-        aria-label="Inventory views"
-        options={views}
-        value={view}
-        onChange={setView}
-        className="self-start max-lg:w-full max-lg:overflow-x-auto max-lg:[scrollbar-width:none] lg:flex-wrap"
+                />
+                <DropdownMenuContent align="end" className="w-64">
+                  <DropdownMenuItem onClick={() => setDialog({ type: 'import' })}>
+                    <Upload aria-hidden /> Import CSV
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={async () => {
+                      try {
+                        await exportCsv({ q: search, status: filter });
+                      } catch {
+                        // The request hook displays the error.
+                      }
+                    }}
+                  >
+                    <Download aria-hidden /> Export CSV (current filter)
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <Button size="sm" onClick={() => setDialog({ type: 'create' })}>
+                <Plus aria-hidden /> New ingredient
+              </Button>
+            </div>
+          </>
+        }
       />
+
+      <PageToolbar tabs={<HubTabs hub="inventory" />}>
+        <SegmentedControl
+          idBase={idBase}
+          data-tour="inventory-views"
+          aria-label="Inventory views"
+          options={views}
+          value={view}
+          onChange={setView}
+          className="self-start max-lg:w-full max-lg:overflow-x-auto max-lg:[scrollbar-width:none] lg:flex-wrap"
+        />
+      </PageToolbar>
 
       <div
         role="tabpanel"
@@ -289,7 +313,8 @@ export default function Inventory(): ReactElement | null {
         )}
         {view === 'purchases' && <PurchaseList />}
         {view === 'receipts' && <ReceiptList />}
-        {view === 'suppliers' && <SupplierList />}
+        {view === 'suppliers' && <SupplierView onItemPrices={showPrices} />}
+        {view === 'prices' && <PriceChanges openCount={openPrices} onItemPrices={showPrices} />}
       </div>
 
       {dialog?.type === 'create' && <ItemForm onClose={close} />}
@@ -319,6 +344,16 @@ export default function Inventory(): ReactElement | null {
           onClose={close}
         >
           <MovementList item={dialog.item} />
+        </InventoryDialog>
+      )}
+      {dialog?.type === 'prices' && (
+        <InventoryDialog
+          wide
+          title={dialog.item.name}
+          description="Prices paid and set, before GST"
+          onClose={close}
+        >
+          <PriceHistory stockItemId={dialog.item.id} />
         </InventoryDialog>
       )}
       <ActionSheet
