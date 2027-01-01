@@ -108,7 +108,7 @@ A repository ruleset makes both jobs required on `development`. A PR also needs 
 
 1. Open a PR **from `development` into `main`** (the release PR). Only `development` is accepted: `.github/workflows/release-source.yml` fails the required `Release source` check for any other source branch.
 2. Merge it with a **merge commit**, not squash. Squashing gives `main` commits that `development` never has, so the next release PR shows old changes again and conflicts.
-3. The push to `main` triggers `.github/workflows/deploy.yml`, which deploys to the production VPS and applies pending migrations (see `docker/README.md` → "Continuous deployment").
+3. The push to `main` triggers `.github/workflows/deploy.yml`, which builds the images on GitHub, deploys them to the production VPS and applies pending migrations (see `docker/README.md` → "Continuous deployment").
 
 Hotfix: branch from `main`, fix, merge into `development`, then release `development` → `main` as usual.
 

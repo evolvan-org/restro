@@ -22,6 +22,11 @@ services:
       # Lets the preview secrets shorten the trial, billing month and time to pay (REST-172).
       ALLOW_TEST_PERIODS: 'true'
 
+  # Not part of previews: the proxy has no route to it. A profile nobody enables keeps it from
+  # being built or started.
+  admin:
+    profiles: ['admin']
+
   proxy:
     image: caddy:2-alpine
     restart: unless-stopped
