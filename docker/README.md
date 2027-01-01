@@ -1,23 +1,23 @@
 # Docker Assets
 
-Local containerized stack: **postgres + api + web**.
+Local containerized stack: **postgres + api + web + admin**.
 
 ## Files
 
-| File                    | Purpose                                                           |
-| ----------------------- | ----------------------------------------------------------------- |
-| `../docker-compose.yml` | Orchestrates the three services                                   |
-| `Dockerfile`            | Multi-target build (`api`, `web`) for the Yarn/Turborepo monorepo |
-| `entrypoint-api.sh`     | Runs `prisma migrate deploy` against Postgres, then boots the API |
+| File                    | Purpose                                                                    |
+| ----------------------- | -------------------------------------------------------------------------- |
+| `../docker-compose.yml` | Orchestrates the services                                                  |
+| `Dockerfile`            | Multi-target build (`api`, `web`, `admin`) for the Yarn/Turborepo monorepo |
+| `entrypoint-api.sh`     | Runs `prisma migrate deploy` against Postgres, then boots the API          |
 
 ## Local vs production
 
 `docker compose` picks the stack from `COMPOSE_FILE` in the root `.env`:
 
-| `COMPOSE_FILE`            | Stack      | api  | postgres | web  |
-| ------------------------- | ---------- | ---- | -------- | ---- |
-| `docker-compose.yml`      | local      | 3000 | 5433     | 3001 |
-| `docker-compose.prod.yml` | production | 8000 | 5434     | 3001 |
+| `COMPOSE_FILE`            | Stack      | api  | postgres | web  | admin |
+| ------------------------- | ---------- | ---- | -------- | ---- | ----- |
+| `docker-compose.yml`      | local      | 3000 | 5433     | 3001 | 3002  |
+| `docker-compose.prod.yml` | production | 8000 | 5434     | 3001 | 3003  |
 
 Unset defaults to `docker-compose.yml`. Production also requires
 `POSTGRES_PASSWORD`, `JWT_SECRET`, `ADMIN_JWT_SECRET` (32+ characters, different
@@ -109,7 +109,13 @@ idempotently.
 Every push to `main` deploys automatically via `.github/workflows/deploy.yml`.
 `main` only takes release PRs from `development` (see
 `docs/01-development-guide.md` → "Releases").
-It runs on a **self-hosted GitHub Actions runner installed on the VPS**: the
+
+1. **Build, on GitHub-hosted runners:** the `api`, `web` and `admin` images are built and pushed to
+   GHCR as `ghcr.io/evolvan-org/restro-<app>:<commit sha>`. The VPS never builds, because it runs
+   out of memory. If a build fails, the VPS is not touched.
+2. **Deploy, on the VPS:** pulls the images, tags them `rms-<app>:prod` and restarts the stack.
+
+The deploy job runs on a **self-hosted GitHub Actions runner installed on the VPS**: the
 runner connects _out_ to GitHub, so the server accepts no inbound SSH from
 GitHub's rotating runner IPs.
 
@@ -119,24 +125,31 @@ GitHub's rotating runner IPs.
 | Unix user          | `deploy` (in the `docker` group; owns `/opt/projects/restro`)                                             |
 | Runner             | `/home/deploy/actions-runner`, label `vps-prod`, systemd service `actions.runner.evolvan-org-restro.ezer` |
 
-A deploy runs `git fetch` + `git reset --hard <sha>` in `/opt/projects/restro`, then
-`docker compose up -d --build --wait`, which fails the job if any service is
-not healthy. Pending migrations apply on api startup.
+The deploy job checks for 10 GB of free disk and pulls the images before it changes anything. Then it
+runs `git fetch` + `git reset --hard <sha>` in `/opt/projects/restro` and
+`docker compose up -d --no-build --wait`, which fails the job if any service is not healthy. Pending
+migrations apply on api startup. The previous release's images are removed once the new one is healthy.
 
+- **Never run `docker compose up --build` on the VPS.** Plain `docker compose up -d` reuses the
+  deployed images.
+- **Public build values:** `NEXT_PUBLIC_API_URL` (required) and `NEXT_PUBLIC_CF_ANALYTICS_TOKEN` are
+  GitHub repository **variables** (Settings → Secrets and variables → Actions → Variables). Keep
+  `NEXT_PUBLIC_API_URL` in the server's `.env` too, with the same value: Compose requires it.
+- **Test a build without deploying:** Actions → Deploy → _Run workflow_ on any branch other than
+  `main`. It builds and pushes the images and skips the VPS.
 - **New or changed env variables:** edit `/opt/projects/restro/.env` before the release; a deploy
   never touches it. The `api` container gets every variable in that file (`env_file` in
   `docker-compose.prod.yml`). To apply an edit without a release, run `docker compose up -d`;
   `docker compose restart` keeps the old values. Leave out variables you don't use: the API
   rejects some empty values at boot. `NEXT_PUBLIC_*` values are built into the web app, so a new
-  one also needs a build arg in `docker-compose.prod.yml` and `docker/Dockerfile`.
+  one also needs a build arg in `deploy.yml`, `docker-compose.prod.yml` and `docker/Dockerfile`.
 - **Never add `AUTHENTICATOR_ENCRYPTION_KEY` to a running server:** without it, authenticator
   secrets are encrypted with `JWT_SECRET`, so adding it later breaks existing authenticator logins.
-- **Manual deploy / redeploy:** Actions → Deploy → _Run workflow_.
+- **Manual deploy / redeploy:** Actions → Deploy → _Run workflow_ on `main`.
 - **Rollback:** revert the commit on `main` (a revert PR) so the next deploy
   ships the previous code. Migrations do not roll back on their own.
-- **No GitHub credential is stored on the server:** the fetch uses the job's
-  short-lived `GITHUB_TOKEN`, so a manual `git pull` on the VPS will not
-  authenticate. Deploy through the workflow.
+- **No GitHub credential is stored on the server:** the fetch and the image
+  pull use the job's short-lived `GITHUB_TOKEN`. Deploy through the workflow.
 - **Run commands as `deploy`** in `/opt/projects/restro`, e.g.
   `sudo -iu deploy bash -c 'cd /opt/projects/restro && docker compose ps'`.
 - **Runner service:** `cd /home/deploy/actions-runner && sudo ./svc.sh status`
@@ -146,6 +159,23 @@ not healthy. Pending migrations apply on api startup.
   Chat space. Setup: `ops/n8n/README.md`.
 - **Security:** only `deploy.yml` may use `runs-on: [self-hosted, vps-prod]`.
   Never target this runner from a `pull_request` workflow.
+
+### Master Admin
+
+The `admin` container listens on `127.0.0.1:3003` only (`ADMIN_HOST_PORT`). The host nginx serves it
+over HTTPS with a browser password (`auth_basic`) in front of the app's own login. That password
+covers only the admin pages; the `/admin` API routes are protected by the app's login.
+
+- Set `ADMIN_ORIGIN` in the server's `.env` to the exact address in the browser, with the port and no
+  trailing slash. Without it, the browser blocks admin's API calls.
+- Create an account, or reset one, as `deploy` in `/opt/projects/restro` (password of 12+ characters):
+
+  ```bash
+  read -rs ADMIN_PASSWORD && export ADMIN_PASSWORD
+  docker compose exec -e ADMIN_PASSWORD api node apps/api/dist/scripts/create-platform-admin.js \
+    --email you@example.com --name "Your Name" --role SUPER_ADMIN
+  unset ADMIN_PASSWORD
+  ```
 
 ### Public registration
 
@@ -169,14 +199,14 @@ stack. It runs on a GitHub-hosted runner (`.github/workflows/preview.yml`), neve
 The URL is a random `https://<name>.trycloudflare.com` published by a Cloudflare Quick Tunnel,
 and it is posted in one sticky PR comment (marker `<!-- rms-preview -->`, edited in place).
 
-| What              | Where                                                                                     |
-| ----------------- | ----------------------------------------------------------------------------------------- |
-| Workflow          | `.github/workflows/preview.yml` (runs on `ubuntu-latest`)                                 |
-| Stack             | `docker-compose.prod.yml` + `docker-compose.preview.yml` (adds `proxy`, api `env_file`)   |
-| Proxy routes      | `ops/preview/Caddyfile`: `/api/*` → api (prefix stripped), else web                       |
-| Non-secret config | `ops/preview/preview.env` (committed)                                                     |
-| Env renderer      | `ops/preview/render-env.mjs` writes `ops/preview/generated.env` (git- and docker-ignored) |
-| Comment upsert    | `ops/preview/sticky-comment.sh`                                                           |
+| What              | Where                                                                                             |
+| ----------------- | ------------------------------------------------------------------------------------------------- |
+| Workflow          | `.github/workflows/preview.yml` (runs on `ubuntu-latest`)                                         |
+| Stack             | `docker-compose.prod.yml` + `docker-compose.preview.yml` (adds `proxy`, api `env_file`; no admin) |
+| Proxy routes      | `ops/preview/Caddyfile`: `/api/*` → api (prefix stripped), else web                               |
+| Non-secret config | `ops/preview/preview.env` (committed)                                                             |
+| Env renderer      | `ops/preview/render-env.mjs` writes `ops/preview/generated.env` (git- and docker-ignored)         |
+| Comment upsert    | `ops/preview/sticky-comment.sh`                                                                   |
 
 **Lifecycle.** Adding the label or pushing starts a preview; each push restarts it with a
 fresh database. Removing the preview labels, closing or merging the PR removes it. The
