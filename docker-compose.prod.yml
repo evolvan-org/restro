@@ -1,5 +1,5 @@
 # -----------------------------------------------------------------------------
-# RMS production stack: postgres + api + web.
+# RMS production stack: postgres + api + web + admin.
 #
 # Served behind a reverse proxy (nginx) on the same host, e.g.
 #   https://restro.example.com/      -> web  (127.0.0.1:WEB_HOST_PORT)
@@ -9,6 +9,7 @@
 #   api      -> ${API_HOST_PORT:-8000}       (container 3000)
 #   postgres -> ${POSTGRES_HOST_PORT:-5434}  (container 5432)
 #   web      -> ${WEB_HOST_PORT:-3001}       (container 3001)
+#   admin    -> ${ADMIN_HOST_PORT:-3003}     (container 3002), always on 127.0.0.1
 # They bind to ${HOST_BIND_IP:-127.0.0.1}, so only the proxy (and tools on the
 # server) can reach them and nothing is exposed to the internet directly. Set
 # HOST_BIND_IP=0.0.0.0 only to serve on <server-ip>:<port> without a proxy.
@@ -22,14 +23,17 @@
 # Selected via COMPOSE_FILE in the root .env (Compose reads it automatically):
 #   COMPOSE_FILE=docker-compose.prod.yml
 # then the usual commands target this file:
-#   docker compose up -d --build
+#   docker compose up -d                                  # apply an .env edit
 #   docker compose down                                   # stop (keeps the db volume)
 #
 # Uses its own project name, image tags and volume, so it never collides with
 # the local stack on the same machine.
 #
-# NEXT_PUBLIC_API_URL and NEXT_PUBLIC_CF_ANALYTICS_TOKEN are baked into the web
-# bundle at BUILD time: after changing either, rebuild (`docker compose up -d --build`); recreating is not enough.
+# On the server, don't pass --build: deploy.yml builds the images on GitHub and the server only
+# runs them (it doesn't have the memory to build).
+#
+# NEXT_PUBLIC_API_URL and NEXT_PUBLIC_CF_ANALYTICS_TOKEN are baked into the bundles at BUILD time.
+# For production they come from GitHub repository variables, so changing one needs a new deploy.
 # -----------------------------------------------------------------------------
 
 name: rms-prod
@@ -142,7 +146,7 @@ services:
       AI_DAILY_RECIPE_DRAFTS: ${AI_DAILY_RECIPE_DRAFTS:-10}
       # CORS: the origin browsers load the web app from.
       WEB_ORIGIN: ${WEB_ORIGIN:?WEB_ORIGIN is required (public web origin, for CORS)}
-      # Master Admin app origin; unset until that app is deployed.
+      # CORS: the origin browsers load the Master Admin app from.
       ADMIN_ORIGIN: ${ADMIN_ORIGIN:-}
     volumes:
       - ai-uploads:/app/data/ai-uploads
@@ -184,6 +188,35 @@ services:
         [
           'CMD-SHELL',
           'node -e "fetch(''http://localhost:3001/'').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"',
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # Master Admin, for the Restro team. Always bound to localhost, whatever HOST_BIND_IP says: it
+  # controls every restaurant's plan, so it is only reached through nginx (docker/README.md).
+  admin:
+    image: rms-admin:prod
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: admin
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?NEXT_PUBLIC_API_URL is required (browser-facing API URL)}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+    ports:
+      - '127.0.0.1:${ADMIN_HOST_PORT:-3003}:3002'
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'node -e "fetch(''http://localhost:3002/login'').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"',
         ]
       interval: 10s
       timeout: 5s

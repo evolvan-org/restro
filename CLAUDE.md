@@ -42,7 +42,7 @@ docker compose down -v      # stop and wipe the db volume
 
 ## Ports (they differ by context — easy to trip on)
 
-- Web: **3001**. Admin: **3002** (local only; not in `docker-compose.prod.yml` yet). API: **3000** locally and inside containers; the production stack (`docker-compose.prod.yml`) publishes it on host port **8000** by default (`API_HOST_PORT`).
+- Web: **3001**. Admin: **3002** (the production stack publishes it on host port **3003** by default, `ADMIN_HOST_PORT`, bound to localhost). API: **3000** locally and inside containers; the production stack (`docker-compose.prod.yml`) publishes it on host port **8000** by default (`API_HOST_PORT`).
 - Postgres: host **5433** → container 5432 (5432 is often already taken locally). The root `.env` / `.env.example` `DATABASE_URL` points at `localhost:5433`; inside the compose network the api reaches it at `postgres:5432`.
 
 ## Architecture
